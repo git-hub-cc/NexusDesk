@@ -1,0 +1,919 @@
+import { useGlobalPreference } from "@/hooks/usePersistentState";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Minimize, FolderOpen } from "lucide-react";
+import { MirrorAudio } from "./mirrorAudio";
+import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
+import { AndroidFileManager } from "./AndroidFileManager";
+
+type Device = { serial: string; status: string; model: string };
+type Connection = { id: string; serial: string; startup?: Promise<unknown>; decoder?: VideoDecoder; worker?: Worker; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0 };
+
+function emptyReceiveStats() {
+  return { packets: 0, bytes: 0, config: 0, key: 0, delta: 0, waitingDrop: 0, forwarded: 0, audioPackets: 0 };
+}
+type Gesture = { connection: Connection; width: number; height: number; x: number; y: number; pressed: boolean; pendingTaps?: number; timer?: ReturnType<typeof setTimeout> };
+
+function touchMessage(x: number, y: number, width: number, height: number, action: number): Uint8Array {
+  const bytes = new Uint8Array(32); bytes[0] = 2; bytes[1] = action;
+  const view = new DataView(bytes.buffer);
+  view.setBigUint64(2, 0xffffffffffffffffn);
+  view.setUint32(10, Math.max(0, Math.min(width - 1, Math.round(x))));
+  view.setUint32(14, Math.max(0, Math.min(height - 1, Math.round(y))));
+  view.setUint16(18, width); view.setUint16(20, height);
+  view.setUint16(22, action === 1 ? 0 : 65535);
+  view.setUint32(24, action === 2 ? 0 : 1); view.setUint32(28, action === 1 ? 0 : 1);
+  return bytes;
+}
+function codecFromConfig(data: Uint8Array): string | undefined {
+  for (let i = 0; i + 7 < data.length; i++) {
+    const prefix = data[i] === 0 && data[i + 1] === 0
+      ? data[i + 2] === 1 ? 3 : data[i + 2] === 0 && data[i + 3] === 1 ? 4 : 0 : 0;
+    if (prefix && (data[i + prefix] & 31) === 7) {
+      return `avc1.${Array.from(data.slice(i + prefix + 1, i + prefix + 4), b => b.toString(16).padStart(2, "0")).join("")}`;
+    }
+  }
+}
+
+async function wakeMirrorScreen(serial: string, sendControl: () => Promise<unknown>, onRefreshError: (reason: unknown) => void) {
+  await sendControl();
+  void new Promise(resolve => setTimeout(resolve, 300))
+    .then(() => invoke("mirror_refresh_brightness", { serial }))
+    .catch(onRefreshError);
+}
+
+export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boolean; onFullscreenChange?: (fullscreen: boolean) => void }) {
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [serial, setSerial] = useState("");
+  const [maxSize, setMaxSize] = useGlobalPreference<number>("nexusdesk.android.maxSize", value => value === 720 || value === 1440 ? value : 1080);
+  const [videoTransport, setVideoTransport] = useGlobalPreference<"auto" | "ipc">(
+    "nexusdesk.android.videoTransport", value => value === "ipc" ? "ipc" : "auto",
+  );
+  const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "stopping">("idle");
+  const [error, setError] = useState("");
+  const [audioStatus, setAudioStatus] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [wifiBusy, setWifiBusy] = useState(false);
+  const [scanned, setScanned] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenHint, setFullscreenHint] = useState(false);
+  const gesture = useRef<Gesture | null>(null);
+  const gestureCooldown = useRef(0);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [fps, setFps] = useState(0);
+  const frameRate = useRef({ frames: 0, started: 0 });
+  const fullscreenRequested = useRef(false);
+  const fullscreenQueue = useRef(Promise.resolve());
+  const displayWakeQueue = useRef(Promise.resolve());
+  const previousWindow = useRef<{ fullscreen: boolean; maximized: boolean } | null>(null);
+  const [screenOff, setScreenOff] = useState(false);
+  const screenOffRef = useRef(false);
+  const screenPowerRequest = useRef(0);
+  const panel = useRef<HTMLDivElement>(null);
+  const mirrorStage = useRef<HTMLDivElement>(null);
+  const refreshRequest = useRef(0);
+  const refreshPending = useRef(false);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const canvasTransferred = useRef(false);
+  const connection = useRef<Connection | null>(null);
+  const stopping = useRef<Promise<void> | null>(null);
+  const mirrorWorker = useRef<Worker | null>(null);
+  const mounted = useRef(false);
+  const visible = useRef(active && !document.hidden);
+  const pointer = useRef<number | null>(null);
+  const pendingMove = useRef<number | null>(null);
+  const lastMove = useRef<Uint8Array | null>(null);
+  const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+  const imeInput = useRef<HTMLInputElement>(null);
+  const imeComposingRef = useRef(false);
+  const imeTextRef = useRef("");
+  const imeCommittedRef = useRef("");
+  const clipboardSequence = useRef(0n);
+  const [imeOpen, setImeOpen] = useState(false);
+  const [imeText, setImeText] = useState("");
+  const [imePosition, setImePosition] = useState({ x: 50, y: 50 });
+
+  const sendText = (text: string) => {
+    if (!text) return;
+    const encoded = new TextEncoder().encode(text);
+    const useClipboardPaste = /[^\x00-\x7f]/.test(text);
+    if (useClipboardPaste && encoded.length > (1 << 18) - 14) return;
+    const bytes = new Uint8Array((useClipboardPaste ? 14 : 5) + encoded.length);
+    const view = new DataView(bytes.buffer);
+    if (useClipboardPaste) {
+      bytes[0] = 9;
+      view.setBigUint64(1, ++clipboardSequence.current);
+      bytes[9] = 1;
+      view.setUint32(10, encoded.length);
+      bytes.set(encoded, 14);
+    } else {
+      if (encoded.length > 300) return;
+      bytes[0] = 1;
+      view.setUint32(1, encoded.length);
+      bytes.set(encoded, 5);
+    }
+    send(bytes);
+  };
+  const sendAndroidBack = () => {
+    // scrcpy 的返回键既可收起系统输入法，也用于投屏画面的右键返回操作。
+    key(4);
+  };
+  const activateIme = () => {
+    if (!connected) return;
+    if (imeOpen) {
+      imeInput.current?.focus();
+      return;
+    }
+    setImeOpen(true);
+    setTimeout(() => imeInput.current?.focus(), 0);
+  };
+
+  const refresh = async (recover = false) => {
+    if (refreshPending.current) return;
+    refreshPending.current = true;
+    const request = ++refreshRequest.current;
+    setRefreshing(true); setError("");
+    try {
+      const list = await invoke<Device[]>("mirror_devices", { recover });
+      if (!mounted.current || refreshRequest.current !== request) return;
+      setScanned(true);
+      setDevices(list);
+      setSerial(previous => list.some(device => device.serial === previous && device.status === "device")
+        ? previous : list.find(device => device.status === "device")?.serial ?? "");
+    } catch (reason) { if (mounted.current && refreshRequest.current === request) setError(String(reason)); }
+    finally {
+      if (refreshRequest.current === request) {
+        refreshPending.current = false;
+        if (mounted.current) setRefreshing(false);
+      }
+    }
+  };
+
+  const disconnect = (disposeWorker = false) => {
+    cancelGesture();
+    const current = connection.current;
+    connection.current = null;
+    pointer.current = null;
+    imeComposingRef.current = false;
+    imeCommittedRef.current = "";
+    imeTextRef.current = "";
+    if (mounted.current) { setImeOpen(false); setImeText(""); }
+    if (pendingMove.current !== null) cancelAnimationFrame(pendingMove.current);
+    pendingMove.current = null; lastMove.current = null;
+    if (current) {
+      const restoreScreen = screenOffRef.current;
+      screenOffRef.current = false;
+      current.ended = true;
+      clearInterval(current.statsTimer);
+      if (current.decoder && current.decoder.state !== "closed") current.decoder.close();
+      current.worker?.postMessage({ type: "stop", id: current.id });
+      const audioClosed = current.audio?.close();
+      console.info("[android-mirror] disconnect requested", { id: current.id, disposeWorker });
+      // 先取消正在启动的会话，再等待启动返回并兜底停止，防止停止命令早于会话注册。
+      const stopRequested = (async () => {
+        await current.queue.catch(() => {});
+        try {
+          if (restoreScreen) {
+            await wakeMirrorScreen(current.serial,
+              () => invoke("mirror_control", { id: current.id, data: [10, 2] }),
+              reason => { if (mounted.current) setError(`手机亮度恢复失败：${String(reason)}`); });
+          }
+        } finally {
+          await invoke("mirror_stop", { id: current.id });
+        }
+      })();
+      stopping.current = (async () => {
+        const results = await Promise.allSettled([audioClosed, stopRequested, current.startup]);
+        await invoke("mirror_stop", { id: current.id });
+        const failure = results.slice(0, 2).find(result => result.status === "rejected");
+        if (failure?.status === "rejected") throw failure.reason;
+        console.info("[android-mirror] disconnect complete", { id: current.id });
+      })().catch(reason => {
+        console.error("[android-mirror] disconnect failed", { id: current.id, error: String(reason) });
+        if (mounted.current) setError(String(reason));
+      }).finally(() => {
+        stopping.current = null;
+        if (mounted.current && !connection.current) setStatus("idle");
+      });
+    }
+    if (disposeWorker) {
+      mirrorWorker.current?.terminate();
+      mirrorWorker.current = null;
+    }
+    // 转移给 OffscreenCanvas 后，主线程不能再获取 2D 上下文。
+    if (!canvasTransferred.current) {
+      canvas.current?.getContext("2d")?.clearRect(0, 0, canvas.current.width, canvas.current.height);
+    }
+    frameRate.current = { frames: 0, started: performance.now() };
+    if (mounted.current) { setFps(0); setStatus(stopping.current ? "stopping" : "idle"); setAudioStatus(""); setScreenOff(false); setDimensions({ width: 0, height: 0 }); }
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    void refresh();
+    return () => {
+      mounted.current = false;
+      refreshRequest.current++;
+      refreshPending.current = false;
+      disconnect(true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!active || status !== "idle") return;
+    const update = () => { if (!document.hidden) void refresh(); };
+    update();
+    const timer = setInterval(update, 3000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [active, status]);
+
+  useEffect(() => {
+    if (!active || status !== "connected" || connection.current?.worker) return;
+    frameRate.current = { frames: 0, started: performance.now() };
+    const timer = setInterval(() => {
+      const now = performance.now();
+      const { frames, started } = frameRate.current;
+      setFps(visible.current && now > started ? Math.round(frames * 1000 / (now - started)) : 0);
+      frameRate.current = { frames: 0, started: now };
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [active, status]);
+
+  const setMirrorFullscreen = (entered: boolean) => {
+    if (fullscreenRequested.current === entered) return;
+    fullscreenRequested.current = entered;
+    if (!entered) cancelGesture();
+    if (mounted.current) {
+      setFullscreen(entered);
+      onFullscreenChange?.(entered);
+    }
+    // Keep WebView2 out of DOM fullscreen: it has its own native fullscreen
+    // lifecycle, which conflicts with Tauri's window state on Windows.
+    fullscreenQueue.current = fullscreenQueue.current.then(async () => {
+      const host = getCurrentWindow();
+      if (entered) {
+        previousWindow.current = {
+          fullscreen: await host.isFullscreen(),
+          maximized: await host.isMaximized(),
+        };
+        await host.setFullscreen(true);
+      } else if (previousWindow.current) {
+        const previous = previousWindow.current;
+        await host.setFullscreen(previous.fullscreen);
+        if (!previous.fullscreen && await host.isMaximized() !== previous.maximized) {
+          if (previous.maximized) await host.maximize();
+          else await host.unmaximize();
+        }
+        previousWindow.current = null;
+      }
+    }).catch(reason => { if (mounted.current) setError(`投屏全屏切换失败：${String(reason)}`); });
+    if (entered) canvas.current?.focus();
+  };
+  useEffect(() => () => setMirrorFullscreen(false), []);
+  const toggleFullscreen = () => setMirrorFullscreen(!fullscreenRequested.current);
+  useEffect(() => {
+    setFullscreenHint(fullscreen);
+    if (!fullscreen) return;
+    const timer = setTimeout(() => setFullscreenHint(false), 3000);
+    return () => clearTimeout(timer);
+  }, [fullscreen]);
+  useEffect(() => {
+    const cancel = () => cancelGesture();
+    window.addEventListener("blur", cancel);
+    return () => window.removeEventListener("blur", cancel);
+  }, []);
+  useEffect(() => { cancelGesture(); }, [dimensions.width, dimensions.height]);
+  useEffect(() => {
+    const current = connection.current;
+    if (!current || status !== "connected") return;
+    const update = (enabled: boolean) => {
+      // 串行处理，避免快速切换全屏时旧的常亮请求覆盖释放请求。
+      displayWakeQueue.current = displayWakeQueue.current.then(() => {
+        if (current.ended || connection.current !== current) return;
+        return invoke<void>("mirror_keep_display_awake", { id: current.id, enabled });
+      }).catch(reason => {
+        console.warn("[android-mirror] display wake request failed", reason);
+        if (enabled && mounted.current && connection.current === current) {
+          setError(`电脑屏幕常亮设置失败：${String(reason)}`);
+        }
+      });
+    };
+    const visibilityChanged = () => update(fullscreen && active && !document.hidden);
+    visibilityChanged();
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      update(false);
+    };
+  }, [fullscreen, active, status]);
+  useEffect(() => {
+    if (!active || status === "idle" || status === "stopping") setMirrorFullscreen(false);
+  }, [active, status]);
+
+  // Hidden tabs keep the device session but stop delivering video over IPC.
+  useEffect(() => {
+    const update = () => {
+      visible.current = active && !document.hidden;
+      frameRate.current = { frames: 0, started: performance.now() };
+      setFps(0);
+      const current = connection.current;
+      if (current) {
+        current.waiting = true;
+        current.worker?.postMessage({ type: "visible", id: current.id, visible: visible.current });
+        void invoke("mirror_visible", { id: current.id, visible: visible.current }).catch(() => {});
+      }
+      if (!visible.current && pointer.current !== null) releasePointer();
+      if (!visible.current) cancelGesture();
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, [active]);
+
+  const connect = async () => {
+    if (!serial || connection.current || stopping.current) {
+      console.info("[android-mirror] connect ignored", { serialSelected: Boolean(serial), connectionActive: Boolean(connection.current), stopping: Boolean(stopping.current) });
+      return;
+    }
+    console.info("[android-mirror] connect requested", { serial, maxSize, videoTransport });
+    if (!("VideoDecoder" in window)) {
+      const reason = "当前 WebView 不支持 WebCodecs，请更新 WebView2 Runtime。";
+      console.error("[android-mirror] connect unavailable", reason);
+      setError(reason);
+      return;
+    }
+    setError(""); setStatus("connecting");
+    const id = crypto.randomUUID();
+    const fail = (reason: unknown) => {
+      if (connection.current?.id !== id) return;
+      console.error("[android-mirror] connect failed", { id, serial, error: String(reason) });
+      disconnect();
+      if (mounted.current) setError(String(reason));
+    };
+    let decoder: VideoDecoder | undefined;
+    let worker: Worker | undefined;
+    const decoderMetrics = new MirrorVideoMetrics();
+    const ipcMs = new TimingSamples();
+    const videoHandlerMs = new TimingSamples();
+    const audioHandlerMs = new TimingSamples();
+    let receiveStats = emptyReceiveStats();
+    let congestedAt: number | undefined;
+    try {
+      const targetCanvas = canvas.current;
+      const canUseWorker = Boolean(mirrorWorker.current || (targetCanvas && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && "transferControlToOffscreen" in targetCanvas));
+      if (canUseWorker) {
+        worker = mirrorWorker.current ?? undefined;
+        if (!worker) {
+          const offscreen = targetCanvas!.transferControlToOffscreen();
+          canvasTransferred.current = true;
+          worker = new Worker(new URL("../../workers/androidMirror.worker.js", import.meta.url), { type: "module" });
+          worker.postMessage({ type: "init", canvas: offscreen }, [offscreen]);
+          mirrorWorker.current = worker;
+        }
+        worker.onmessage = event => {
+          if (connection.current?.id !== id || (event.data.id && event.data.id !== id)) return;
+          if (event.data.type === "dimensions") setDimensions({ width: event.data.width, height: event.data.height });
+          else if (event.data.type === "stats" && event.data.id === id) {
+            const { type: _type, endedAt, ...stats } = event.data;
+            if (visible.current && stats.visible && stats.windowMs > 0) {
+              setFps(Math.round(stats.drawn * 1000 / stats.windowMs));
+            }
+            console.info("[android-mirror] video worker", {
+              ...stats, endedAtMs: Math.round(endedAt),
+              statsDeliveryMs: Math.max(0, Math.round(performance.timeOrigin + performance.now() - endedAt)),
+            });
+          }
+          else if (event.data.type === "error") fail(event.data.message);
+        };
+      } else decoder = new VideoDecoder({
+        output: frame => {
+          try {
+            const target = canvas.current;
+            if (!target || !visible.current || connection.current?.id !== id) return;
+            decoderMetrics.output(frame.timestamp, performance.now());
+            if (target.width !== frame.displayWidth || target.height !== frame.displayHeight) {
+              target.width = frame.displayWidth; target.height = frame.displayHeight;
+            }
+            // Disconnect clears the displayed dimensions but retains the canvas size.
+            // Restore them even when the new session uses the same resolution.
+            const width = frame.displayWidth, height = frame.displayHeight;
+            setDimensions(previous => previous.width === width && previous.height === height
+              ? previous : { width, height });
+            const context = target.getContext("2d");
+            if (context) {
+              const drawStarted = performance.now();
+              context.drawImage(frame, 0, 0);
+              decoderMetrics.drew(drawStarted, performance.now());
+              frameRate.current.frames++;
+            }
+          } finally { frame.close(); }
+        },
+        error: fail,
+      });
+    } catch (reason) {
+      console.error("[android-mirror] decoder initialization failed", { serial, error: String(reason) });
+      setStatus("idle");
+      setError(String(reason));
+      return;
+    }
+    const current: Connection = { id, serial, decoder, worker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0 };
+    connection.current = current;
+    worker?.postMessage({ type: "start", id, visible: visible.current });
+    let statsStarted = performance.now();
+    current.statsTimer = setInterval(() => {
+      if (current.ended || connection.current !== current) return;
+      const now = performance.now();
+      const windowMs = Math.round(now - statsStarted);
+      statsStarted = now;
+      console.info("[android-mirror] video page", {
+        id, endedAtMs: Date.now(), windowMs, timerLagMs: Math.max(0, windowMs - 1000),
+        path: worker ? "worker" : "main", visible: visible.current, ...receiveStats,
+        rustToPageMs: ipcMs.take(), videoHandlerMs: videoHandlerMs.take(), audioHandlerMs: audioHandlerMs.take(),
+        ...(decoder && { decoderQueue: decoder.decodeQueueSize, decode: decoderMetrics.take() }),
+      });
+      receiveStats = emptyReceiveStats();
+    }, 1000);
+    const audioFailed = (reason: string) => {
+      if (current.ended || connection.current !== current) return;
+      console.warn("[android-mirror] audio failed", { id, serial, reason });
+      void current.audio?.close().catch(() => {});
+      current.audio = undefined;
+      if (mounted.current) setAudioStatus(reason);
+    };
+    // Resume during the connect button's user gesture to permit audio playback.
+    let audioReady: Promise<void> = Promise.resolve();
+    try {
+      current.audio = new MirrorAudio(id);
+      audioReady = current.audio.resume().catch(reason => {
+        console.warn("[android-mirror] audio resume failed", { id, serial, error: String(reason) });
+        audioFailed("电脑音频播放失败，请检查声音设置后重新连接");
+      });
+      setAudioStatus("等待手机音频");
+    } catch (reason) {
+      console.warn("[android-mirror] audio initialization failed", { id, serial, error: String(reason) });
+      audioFailed("当前环境无法播放音频");
+    }
+    const audioChannel = new Channel<ArrayBuffer>();
+    audioChannel.onmessage = buffer => {
+      if (current.ended || connection.current !== current) return;
+      if (!buffer.byteLength) {
+        audioFailed("音频不可用：需要 Android 11+；Android 11 请解锁手机后重新连接，部分应用不允许录音");
+        return;
+      }
+      if (!current.audio) return;
+      const started = performance.now();
+      receiveStats.audioPackets++;
+      try {
+        current.audio.play(buffer);
+        setAudioStatus("声音由电脑播放");
+      } catch (reason) { audioFailed(String(reason)); }
+      finally { audioHandlerMs.add(performance.now() - started); }
+    };
+    const videoEndpoint = worker && videoTransport === "auto" ? new Channel<string>() : undefined;
+    if (videoEndpoint) {
+      videoEndpoint.onmessage = url => {
+        if (!current.ended && connection.current === current) worker?.postMessage({ type: "socket", id, url });
+      };
+    }
+    const channel = new Channel<ArrayBuffer>();
+    channel.onmessage = buffer => {
+      if (current.ended || connection.current !== current) return;
+      const receivedAt = performance.now();
+      const receivedAtMs = Date.now();
+      try {
+        if (!buffer.byteLength) { fail("设备连接已断开，请检查 USB 连接后重试。"); return; }
+        const { config, key, data, timestamp, sentAtMs, packetSize } = readMirrorVideoPacket(buffer);
+        if (sentAtMs > 0) ipcMs.add(receivedAtMs - sentAtMs);
+        receiveStats.packets++;
+        receiveStats.bytes += packetSize;
+        if (worker) {
+          if (config) receiveStats.config++;
+          else if (key) receiveStats.key++;
+          else receiveStats.delta++;
+          const forwardedAt = performance.timeOrigin + performance.now();
+          worker.postMessage({ type: "packet", id, forwardedAt, data: buffer }, [buffer]);
+          receiveStats.forwarded++;
+          return;
+        }
+        if (config) {
+          receiveStats.config++;
+          current.config = data.slice();
+          const codec = codecFromConfig(data);
+          if (!codec) throw new Error("无法读取 H.264 编码参数");
+          decoderMetrics.clearPending();
+          decoder?.configure({ codec, optimizeForLatency: true });
+          congestedAt = undefined;
+          current.waiting = true;
+          return;
+        }
+        if (!visible.current || decoder?.state !== "configured") { current.waiting = true; return; }
+        const queued = decoder.decodeQueueSize;
+        decoderMetrics.queue(queued);
+        congestedAt = queued > 3 ? congestedAt ?? receivedAt : undefined;
+        const stale = sentAtMs > 0 && receivedAtMs - sentAtMs > 120;
+        if (!current.waiting && (stale || queued >= 8 || (congestedAt !== undefined && receivedAt - congestedAt >= 80))) {
+          decoderMetrics.resetForOverload(receivedAt);
+          decoder.reset();
+          const codec = codecFromConfig(current.config);
+          if (codec) decoder.configure({ codec, optimizeForLatency: true });
+          current.waiting = true;
+          congestedAt = undefined;
+        }
+        if (stale) {
+          receiveStats.waitingDrop++;
+          decoderMetrics.waitingDrop();
+          return;
+        }
+        if (current.waiting && !key) {
+          receiveStats.waitingDrop++;
+          decoderMetrics.waitingDrop();
+          return;
+        }
+        if (key) receiveStats.key++; else receiveStats.delta++;
+        const payload = key ? new Uint8Array(current.config.length + data.length) : data;
+        if (key) { payload.set(current.config); payload.set(data, current.config.length); }
+        const chunk = new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp, data: payload });
+        decoderMetrics.submit(timestamp, performance.now());
+        decoder.decode(chunk);
+        decoderMetrics.queue(decoder.decodeQueueSize);
+        current.waiting = false;
+      } catch (reason) { fail(reason); }
+      finally { videoHandlerMs.add(performance.now() - receivedAt); }
+    };
+    try {
+      console.info("[android-mirror] waiting for audio initialization", { id, serial });
+      await audioReady;
+      if (current.ended || connection.current !== current) return;
+      console.info("[android-mirror] invoking mirror_start", { id, serial, maxSize });
+      current.startup = invoke("mirror_start", { id, serial, maxSize, channel, audioChannel, videoEndpoint });
+      await current.startup;
+      // A tab can close or disconnect while adb is still starting.
+      if (current.ended || connection.current !== current) return;
+      await invoke("mirror_visible", { id, visible: visible.current });
+      if (connection.current === current && mounted.current) {
+        // 先记录恢复责任，确保熄屏命令尚未返回时取消连接也能点亮手机。
+        screenOffRef.current = true;
+        await send(new Uint8Array([10, 0]));
+        if (current.ended || connection.current !== current) return;
+        setScreenOff(true);
+        console.info("[android-mirror] connect established", { id, serial });
+        setStatus("connected");
+      }
+    } catch (reason) { fail(reason); }
+  };
+
+  const connectWifi = async () => {
+    if (!serial || wifiBusy) return;
+    setWifiBusy(true); setError("");
+    try {
+      const endpoint = await invoke<string>("mirror_connect_wifi", { serial });
+      await refresh();
+      setSerial(endpoint);
+    } catch (reason) { setError(String(reason)); }
+    finally { setWifiBusy(false); }
+  };
+
+  const send = (bytes: Uint8Array) => {
+    const current = connection.current;
+    if (!current || current.ended) return Promise.resolve();
+    // Serialize controls so a release can never overtake its press.
+    current.queue = current.queue.then(() => {
+      if (!current.ended) return invoke("mirror_control", { id: current.id, data: Array.from(bytes) });
+    }).catch(reason => { if (mounted.current && connection.current === current) { setError(String(reason)); disconnect(); } });
+    return current.queue;
+  };
+  const key = (code: number) => {
+    for (const action of [0, 1]) {
+      const bytes = new Uint8Array(14); bytes[1] = action;
+      new DataView(bytes.buffer).setUint32(2, code); send(bytes);
+    }
+  };
+  const touch = (event: PointerEvent<HTMLCanvasElement>, action: number) => {
+    const target = event.currentTarget;
+    const rect = target.getBoundingClientRect();
+    const bytes = touchMessage((event.clientX - rect.left) * target.width / rect.width,
+      (event.clientY - rect.top) * target.height / rect.height, target.width, target.height, action);
+    lastTouch.current = bytes;
+    return bytes;
+  };
+  const lastTouch = useRef<Uint8Array | null>(null);
+  const releasePointer = () => {
+    if (pointer.current === null) return;
+    if (pendingMove.current !== null) cancelAnimationFrame(pendingMove.current);
+    pendingMove.current = null; lastMove.current = null;
+    if (lastTouch.current) {
+      const bytes = lastTouch.current.slice(); bytes[1] = 1;
+      const view = new DataView(bytes.buffer); view.setUint16(22, 0); view.setUint32(28, 0); send(bytes);
+    }
+    pointer.current = null;
+  };
+  const connected = status === "connected";
+  const cancelGesture = (cooldown = 200) => {
+    const current = gesture.current;
+    if (!current) return;
+    gesture.current = null;
+    if (current.timer !== undefined) clearTimeout(current.timer);
+    gestureCooldown.current = performance.now() + cooldown;
+    if (current.pressed && connection.current === current.connection && !current.connection.ended) {
+      void send(touchMessage(current.x, current.y, current.width, current.height, 1));
+    }
+  };
+  const startGesture = (action: "up" | "down" | "left" | "right" | "tap") => {
+    const session = connection.current;
+    const target = canvas.current;
+    if (!session || session.ended || !target || !dimensions.width || !dimensions.height
+      || pointer.current !== null || performance.now() < gestureCooldown.current) return;
+    if (gesture.current) {
+      // 快速连按空格时排队点击，避免前一次点击尚未抬起就吞掉后一次按键。
+      if (action === "tap" && gesture.current.pendingTaps !== undefined) gesture.current.pendingTaps++;
+      return;
+    }
+    const { width, height } = target;
+    const horizontal = action === "left" || action === "right";
+    const startX = width * (action === "left" ? 0.75 : 0.25);
+    const endX = width * (action === "left" ? 0.25 : 0.75);
+    const startY = height * (action === "up" ? 0.75 : 0.25);
+    const endY = height * (action === "up" ? 0.25 : 0.75);
+    const steps = action === "tap"
+      ? [
+        { x: width * 0.5, y: height * 0.5, action: 0, delay: 40 },
+        { x: width * 0.5, y: height * 0.5, action: 1, delay: 0 },
+      ]
+      : [
+        ...Array.from({ length: 11 }, (_, index) => ({
+          x: horizontal ? startX + (endX - startX) * index / 10 : width * 0.5,
+          y: horizontal ? height * 0.5 : startY + (endY - startY) * index / 10,
+          action: index === 0 ? 0 : 2, delay: index === 10 ? 0 : 25,
+        })),
+        { x: horizontal ? endX : width * 0.5, y: horizontal ? height * 0.5 : endY, action: 1, delay: 0 },
+      ];
+    const current: Gesture = { connection: session, width, height, x: steps[0].x, y: steps[0].y, pressed: false, pendingTaps: action === "tap" ? 0 : undefined };
+    gesture.current = current;
+    let step = 0;
+    // 等待每个控制包写入后再发送下一步，避免慢连接积压手势。
+    const move = async () => {
+      if (gesture.current !== current) return;
+      if (connection.current !== session || session.ended
+        || !visible.current || target.width !== width || target.height !== height) {
+        cancelGesture();
+        return;
+      }
+      const next = steps[step++];
+      current.x = next.x; current.y = next.y;
+      current.pressed = next.action !== 1;
+      await send(touchMessage(current.x, current.y, width, height, next.action));
+      if (gesture.current !== current) return;
+      if (step === steps.length && current.pendingTaps) {
+        current.pendingTaps--;
+        step = 0;
+        current.timer = setTimeout(() => void move(), 40);
+      } else if (step === steps.length) cancelGesture(action === "tap" ? 0 : 200);
+      else if (next.delay === 0) void move();
+      else current.timer = setTimeout(() => void move(), next.delay);
+    };
+    void move();
+  };
+  const clearImeInput = (input: HTMLInputElement) => {
+    input.value = "";
+    imeTextRef.current = "";
+    setImeText("");
+  };
+  const insertImeText = (text: string) => {
+    setImeOpen(true);
+    setTimeout(() => {
+      const input = imeInput.current;
+      if (!input) { sendText(text); return; }
+      input.focus();
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? start;
+      input.setRangeText(text, start, end, "end");
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
+    }, 0);
+  };
+  const content = <div ref={panel} data-mirror-fullscreen={fullscreen ? "true" : undefined}
+    className={`${fullscreen ? "fixed z-[10000] bg-black" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
+    style={fullscreen ? { inset: 0 } : undefined}
+    onKeyDownCapture={e => {
+      if (e.key === "Escape" && fullscreenRequested.current) {
+        e.preventDefault(); e.stopPropagation(); setMirrorFullscreen(false);
+        return;
+      }
+      if (!active || !connected || document.hidden || !document.hasFocus()
+        || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey
+        || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || imeComposingRef.current
+        || imeTextRef.current || imeText || imeInput.current?.value) return;
+      const target = e.target as HTMLElement;
+      if (target !== canvas.current && target !== imeInput.current
+        && target.closest('input, textarea, select, button, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!e.repeat) startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
+    }}>
+    <div className="markdown-toolbar shrink-0 flex-wrap gap-1" style={{ justifyContent: "flex-start", alignItems: "center", display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓投屏控制">
+      <Smartphone size={15} />
+      <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded bg-ide-bg p-1 text-xs" value={serial} disabled={status !== "idle"} onChange={e => setSerial(e.target.value)}>
+        <option value="">{refreshing ? "正在查找设备…" : scanned && !devices.length ? "未发现设备" : "选择设备"}</option>
+        {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
+          {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status !== "device" ? `（${device.status}）` : ""}
+        </option>)}
+      </select>
+      <button aria-label="刷新设备" title="刷新设备并尝试恢复离线连接" disabled={refreshing || status !== "idle"} onClick={() => void refresh(true)}><RefreshCw size={14} className={refreshing ? "animate-spin" : ""} /></button>
+      {serial && !serial.includes(":") && <button type="button" disabled={status !== "idle" || wifiBusy || devices.find(device => device.serial === serial)?.status !== "device"} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
+      <select aria-label="投屏最长边像素" title="最长边像素，断开后可调整" className="rounded bg-ide-bg p-1 text-xs" value={maxSize} disabled={status !== "idle"} onChange={e => setMaxSize(Number(e.target.value))}>
+        {[720, 1080, 1440].map(size => <option key={size} value={size}>{size}px</option>)}
+      </select>
+      <select aria-label="投屏视频传输" title="视频传输方式，断开后可调整" className="rounded bg-ide-bg p-1 text-xs" value={videoTransport} disabled={status !== "idle"} onChange={e => setVideoTransport(e.target.value === "ipc" ? "ipc" : "auto")}>
+        <option value="auto">自动直连</option>
+        <option value="ipc">兼容模式</option>
+      </select>
+      <button disabled={status === "stopping" || (status === "idle" && !serial)} onClick={() => status === "idle" ? void connect() : disconnect()}>
+        {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
+      </button>
+      {([["返回", ArrowLeft, () => key(4)], ["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
+        <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
+      <button aria-label={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} title={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} disabled={!connected} onClick={() => {
+        const waking = screenOff;
+        const current = connection.current;
+        const request = ++screenPowerRequest.current;
+        const queued = waking
+          ? wakeMirrorScreen(serial, () => send(new Uint8Array([10, 2])), reason => { if (mounted.current) setError(`手机亮度恢复失败：${String(reason)}`); })
+          : send(new Uint8Array([10, 0]));
+        if (!waking) screenOffRef.current = true;
+        setScreenOff(!screenOff);
+        void queued.then(() => {
+          // 点亮命令完成前保留恢复责任，且旧请求不能覆盖后续熄屏或新会话。
+          if (waking && current && !current.ended && connection.current === current && screenPowerRequest.current === request) {
+            screenOffRef.current = false;
+          }
+        }).catch(reason => { if (mounted.current) setError(String(reason)); });
+      }}><Power size={14} /></button>
+      <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
+      <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => setFilesOpen(!filesOpen)}><FolderOpen size={14} /><span>文件管理</span></button>
+    </div>
+    {fullscreen && <button aria-label="退出投屏全屏" title="退出全屏（Esc）" className="absolute right-4 top-4 z-10 rounded bg-black/60 p-2 text-white opacity-40 hover:opacity-100 focus:opacity-100" onClick={toggleFullscreen}><Minimize size={20} /></button>}
+    {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded bg-black/60 px-3 py-2 text-xs text-white">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
+    {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-xs text-red-400">{error}</div>}
+    <div className="flex min-h-0 min-w-0 flex-1">
+    <div ref={mirrorStage} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden" style={{ containerType: "size" }}>
+      {connected && <div className="pointer-events-none absolute left-2 top-2 z-10 select-none rounded bg-black/60 px-2 py-1 font-mono text-xs tabular-nums text-white" title="每秒实际绘制的投屏帧数">
+        {fps} FPS
+      </div>}
+      <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制" title="方向键滑动，空格单击，连按两次双击（无需全屏）"
+        className={`${dimensions.width ? "block" : "hidden"} shrink-0 touch-none bg-black outline-none focus-visible:outline-none`}
+        // Size the canvas itself to the available area so touch coordinates use
+        // the same bounds as the image, including after rotation or pane resize.
+        style={{
+          width: dimensions.width ? `min(100cqw, calc(100cqh * ${dimensions.width / dimensions.height}))` : "auto",
+          height: dimensions.width ? `min(100cqh, calc(100cqw * ${dimensions.height / dimensions.width}))` : "auto",
+          aspectRatio: dimensions.width ? `${dimensions.width}/${dimensions.height}` : undefined,
+        }}
+        onContextMenu={e => e.preventDefault()}
+        onPointerDown={e => {
+          if (!connected || pointer.current !== null || gesture.current) return;
+          e.preventDefault(); e.currentTarget.focus();
+          if (e.button === 2) { sendAndroidBack(); return; }
+          if (e.button !== 0) return;
+          pointer.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); send(touch(e, 0));
+        }}
+        onPointerMove={e => {
+          if (pointer.current !== e.pointerId) return;
+          lastMove.current = touch(e, 2);
+          if (pendingMove.current === null) pendingMove.current = requestAnimationFrame(() => {
+            pendingMove.current = null; if (lastMove.current) send(lastMove.current); lastMove.current = null;
+          });
+        }}
+        onPointerUp={e => {
+          if (pointer.current === e.pointerId) {
+            lastTouch.current = touch(e, 1);
+            releasePointer();
+            const stage = mirrorStage.current;
+            if (stage) {
+              const rect = stage.getBoundingClientRect();
+              setImePosition({
+                x: Math.max(8, Math.min(92, ((e.clientX - rect.left) / rect.width) * 100)),
+                y: Math.max(4, Math.min(88, ((e.clientY - rect.top) / rect.height) * 100)),
+              });
+            }
+            activateIme();
+          }
+        }}
+        onPointerCancel={releasePointer} onLostPointerCapture={releasePointer} onBlur={releasePointer}
+        onKeyDown={e => {
+          if (!connected || e.nativeEvent.isComposing) return;
+          e.stopPropagation();
+          if (e.key === "Escape" && fullscreenRequested.current) {
+            setMirrorFullscreen(false);
+            return;
+          }
+          const keys: Record<string, number> = { Enter: 66, Backspace: 67, Delete: 112, Escape: 4, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Home: 3 };
+          if (keys[e.key]) { e.preventDefault(); key(keys[e.key]); }
+          else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
+            e.preventDefault();
+            insertImeText(e.key);
+          }
+        }} />
+      {connected && imeOpen && <div
+          className={`absolute z-20 flex -translate-x-1/2 items-center rounded border border-ide-panel-border bg-ide-bg p-1 text-xs text-white shadow-lg ${imeText.length ? "" : "pointer-events-none opacity-0"}`}
+          style={{
+            left: `${imePosition.x}%`,
+            top: `calc(${imePosition.y}% + 12px)`,
+            width: imeText.length ? `min(calc(${imeText.length}ch + 1rem), calc(100% - 1rem))` : "1px",
+            padding: imeText.length ? undefined : 0,
+            borderWidth: imeText.length ? undefined : 0,
+            boxShadow: imeText.length ? undefined : "none",
+          }}
+        >
+        <input
+          ref={imeInput}
+          data-android-mirror-input="true"
+          aria-label="电脑端中文输入"
+          autoComplete="off"
+          className={`w-full min-w-0 bg-transparent outline-none focus:border-ide-accent ${imeText.length ? "px-1 py-1" : "p-0"}`}
+          onCompositionStart={event => {
+            imeComposingRef.current = true;
+            // 组合输入框只保留当前拼音，避免上一次确认的汉字成为下一次输入内容。
+            clearImeInput(event.currentTarget);
+          }}
+          onCompositionUpdate={event => setImeText(event.currentTarget.value || event.data)}
+          onCompositionEnd={event => {
+            imeComposingRef.current = false;
+            const committed = event.data;
+            if (committed && /[^\x00-\x7f]/.test(committed)) {
+              imeCommittedRef.current = committed;
+              sendText(committed);
+              // 汉字已经发送到手机，悬浮框继续显示拼音会让用户误以为它仍可修改。
+              clearImeInput(event.currentTarget);
+              setTimeout(() => { if (imeCommittedRef.current === committed) imeCommittedRef.current = ""; }, 0);
+            } else {
+              clearImeInput(event.currentTarget);
+            }
+          }}
+          onInput={event => {
+            const input = event.currentTarget;
+            const previous = imeTextRef.current;
+            const next = input.value;
+            imeTextRef.current = next;
+            if (imeComposingRef.current || event.nativeEvent.isComposing) {
+              setImeText(next);
+              return;
+            }
+            setImeText("");
+            if (event.nativeEvent.inputType === "deleteContentBackward" || event.nativeEvent.inputType === "deleteContentForward") {
+              clearImeInput(input);
+              key(event.nativeEvent.inputType === "deleteContentForward" ? 112 : 67);
+              return;
+            }
+            const inserted = event.nativeEvent.data || (next.startsWith(previous) ? next.slice(previous.length) : "");
+            if (inserted === imeCommittedRef.current) {
+              imeCommittedRef.current = "";
+              clearImeInput(input);
+            } else if (inserted) {
+              sendText(inserted);
+              // 普通字符已经直接发送到手机，不应留在候选输入框中。
+              clearImeInput(input);
+            }
+          }}
+          onKeyDown={event => {
+            if (imeComposingRef.current || event.nativeEvent.isComposing) return;
+            const keys: Record<string, number> = { Enter: 66, Backspace: 67, Delete: 112, Escape: 4, Tab: 61, " ": 62, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Home: 3 };
+            const code = keys[event.key];
+            if (code === undefined) return;
+            if (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home") {
+              key(code);
+              return;
+            }
+            event.preventDefault();
+            if (event.key === "Escape") {
+              event.currentTarget.blur(); clearImeInput(event.currentTarget); setImeOpen(false); return;
+            }
+            // 这些按键由 Android 处理，输入框只作为电脑端焦点，不保留按键字符。
+            if (event.key === "Backspace" || event.key === "Delete" || event.key === "Enter" || event.key === "Tab" || event.key === " ") {
+              clearImeInput(event.currentTarget);
+            }
+            key(code);
+          }}
+        />
+      </div>}
+      {!dimensions.width && <div role="status" className="max-w-sm p-4 text-center text-xs leading-6 text-gray-400">
+        <Smartphone size={40} className="mx-auto mb-3 opacity-40" />
+        {status === "stopping" ? "正在断开连接…" : status === "connecting" ? "正在连接设备…" : connected ? "等待手机画面…" : "连接 Android 手机，开启 USB 调试并在手机上允许此电脑。刷新设备列表后选择设备并连接。"}
+        {status === "idle" && scanned && !devices.length && <p className="mt-2 text-amber-400">ADB 未发现设备。请重新插拔 USB 数据线，确认已开启 USB 调试并解锁手机；若出现授权弹窗，请选择允许。设备列表会自动更新，也可点击刷新尝试恢复连接。</p>}
+        {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="mt-2 text-amber-400">请在手机上允许此电脑进行 USB 调试，授权后设备列表会自动更新。</p>}
+        {status === "idle" && devices.some(device => device.status === "offline") && <p className="mt-2 text-amber-400">设备处于离线状态，请点击刷新恢复连接；若仍离线，请重新插拔数据线。</p>}
+        <p className="mt-2 text-gray-500">需要 scrcpy 5.0.0 或更高版本，支持自动识别 Scoop 安装。画面支持点击、拖拽和基础键盘输入。Android 11 及以上支持通过电脑播放手机声音，Android 11 请先解锁手机。</p>
+      </div>}
+    </div>
+    {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} onClose={() => setFilesOpen(false)} /></div>}
+    </div>
+    <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-[11px] text-gray-500`} role="status">
+      {connected ? `${serial} · ${dimensions.width} × ${dimensions.height} · 自适应` : status === "stopping" ? "正在断开连接" : status === "connecting" ? "正在启动 scrcpy" : "未连接"}
+      {audioStatus && ` · ${audioStatus}`}
+    </div>
+  </div>;
+  // 保持 canvas 节点稳定，避免全屏切换时替换已转移到 Worker 的 OffscreenCanvas。
+  return content;
+}

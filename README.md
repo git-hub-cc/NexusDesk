@@ -1,0 +1,154 @@
+# NexusDesk
+
+NexusDesk 是一个集成代码编辑、文件管理、浏览器、音乐、视频和本地语音识别功能的桌面工作台。项目基于 React、Vite 和 Tauri 构建。
+
+## 文本保存
+
+本地文本编辑支持自动保存，并在写入前检查文件是否被其他窗口或程序修改。发生冲突时暂停该文件的自动保存，保留当前编辑内容；可在编辑区提示中查看差异、载入磁盘版本或确认覆盖保存。覆盖保存会按现有本地历史规则保留磁盘版本。载入磁盘版本会丢弃当前未保存的编辑，请先保留需要的内容。
+
+本地文本通过同目录临时文件替换原文件，避免正常写入失败留下半个文件；文件被占用或没有写入权限时会保留编辑内容并提示失败。SFTP 远程文件继续使用原有保存流程。
+
+## 文档预览
+
+在文件树中打开文档，或将文件拖入窗口，即可进入只读预览：
+
+- PDF：连续滚动、缩放和适合宽度；按需渲染可见页面，页码随滚动更新，也可通过上一页、下一页定位。
+- Word / PowerPoint：支持 `.docx`、`.pptx`；旧版 `.doc`、`.ppt` 先转为新版格式，再转 PDF 预览。幻灯片以静态页面展示。
+- Excel：支持 `.xlsx`；旧版 `.xls` 先转为 `.xlsx`。支持工作表切换、搜索和虚拟滚动，最多预览前 100,000 行、256 列，显示单元格已保存的值，不重新计算公式，也不还原图表及完整样式。
+
+Office 转换需要安装 LibreOffice，可通过应用的软件管理安装，也支持系统安装和 Scoop 安装。自定义安装目录需将 `program` 目录加入 PATH，然后重启应用。PDF 和新版 Excel 的预览不依赖 LibreOffice。远程文档请先保存到本地再预览。
+
+转换在本机执行，不修改原文件。结果存放在应用缓存目录的 `office-preview` 中，按文件路径、大小、修改时间及转换器版本信息复用；写入新缓存时清理超过七天的结果。转换串行执行，每次转换限时 120 秒；关闭或重新加载标签时取消尚未开始的排队任务，已开始的转换会完成并缓存。切换标签保留预览位置、缩放和表格筛选状态，后台 PDF 暂停页面渲染，正在加载的文档继续准备。加载失败时可重试或使用“本地打开”；加密文档请先在本地应用中解除密码保护。
+
+## 网络资源说明
+
+部分功能依赖第三方网站或在线下载服务。网络可达性取决于所在地区、运营商、DNS、目标站点策略和临时服务状态；在中国大陆网络环境下，以下功能可能无法打开、搜索超时、下载失败或内容不完整：
+
+| 功能 | 可能访问的服务 | 影响 |
+| --- | --- | --- |
+| 音乐页的在线搜索和歌曲下载 | 在线音乐搜索/播放接口及其音频、封面资源 | 搜索结果为空、播放失败或无法下载；已导入的本地音乐不受影响 |
+| 导航和浏览器中的境外网站 | Google、YouTube、GitHub、Hugging Face、部分 AI 和视频站点 | 页面无法加载、登录失败或资源请求超时 |
+| 视频下载 | 视频来源站点、`yt-dlp` 所需的站点接口 | 解析失败、下载速度慢或无法获取媒体 |
+| GitHub 同步和远程 Git 操作 | GitHub API、GitHub 仓库地址 | 拉取、推送、同步或扩展下载可能失败 |
+
+这些限制不是应用本身的离线功能故障。请先检查网络连接，再根据所在网络环境选择合适的代理或镜像，并遵守当地法律法规及相关网站的使用条款。
+
+### 语音识别模型
+
+语音识别使用本地 SenseVoice 模型。Windows 安装包分为内置模型版和轻量版：内置模型版安装后即可离线识别；轻量版会在首次使用时下载模型，成功后可离线识别。
+
+在 Windows 开发环境中运行 `npm run package:windows`，会在 `release` 目录输出 `NexusDesk_x.x.x_x64-setup.exe` 和 `NexusDesk-x.x.x-stt.exe`。运行 `npm run package:windows-no-stt-model` 可只生成不含 STT 内置模型的安装包。该版本仍可下载模型使用语音转文字。内置模型版打包前会从固定版本的 Hugging Face 仓库获取约 239 MB 的模型和词表，因此需要可访问该站点的网络。
+
+若轻量版自动下载失败，请：
+
+1. 在可以访问 Hugging Face 的网络环境中重试首次下载。
+2. 确认应用具有访问网络和写入用户数据目录的权限。
+3. 将模型文件通过合规的网络或镜像获取后，按应用提示放置到模型目录，再重新打开语音识别。
+
+模型下载过程中请保持网络稳定；不完整的下载文件需要删除后重新尝试。模型来源和版本由项目代码固定，修改来源时请同时检查许可证和文件完整性。
+
+### 音乐和视频
+
+- 在线音乐页需要访问远程搜索和音频服务。网络受限时，可以使用“导入音乐”将本地音频加入曲库，播放和歌单管理仍可用。
+- 视频下载依赖目标站点和本机的下载工具。请优先使用自己拥有或获授权的内容，并注意站点的访问限制。
+- 导航页会标记部分需要代理的站点；打开代理模式只会控制这些站点的显示，不会替用户提供代理服务。
+
+## 开发
+
+需要提前安装 Node.js、Rust 和 Tauri 的系统依赖。在项目根目录安装依赖：
+
+```powershell
+npm install
+```
+
+启动桌面端开发环境，并打开指定项目目录：
+
+```powershell
+npm run tauri dev -- -- -- --project "C:\Users\user\Desktop\Final-Debug"
+```
+
+可将 `--project` 后的路径替换为需要打开的项目目录。
+
+### 构建
+
+构建桌面端生产版本：
+
+```powershell
+npm run tauri build
+```
+
+### Windows 打包
+
+生成标准安装包和内置语音识别模型的安装包，输出到 `release` 目录：
+
+```powershell
+npm run package:windows
+```
+
+仅生成不含内置语音识别模型的轻量安装包：
+
+```powershell
+npm run package:windows-no-stt-model
+```
+
+轻量版可在首次使用语音识别时下载模型；内置模型版的打包过程需要访问 Hugging Face 下载模型。
+
+### Windows 旧版本安装 WinGet
+
+Windows 10 及更早版本的 Windows 可能未预装 `winget`。如果开发脚本或依赖安装提示找不到 `winget`，可以在 **PowerShell（建议以管理员身份运行）** 中执行以下脚本。脚本会从 Microsoft、NuGet 和 GitHub 下载 WinGet 及其依赖，因此同样受网络限制影响。
+
+```powershell
+# 1. 建立临时工作目录
+$workDir = "$env:TEMP\winget_install"
+if (Test-Path $workDir) { Remove-Item -Path $workDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+
+# 2. 下载所有必需组件
+Write-Host "正在下载 VC++ 运行库..." -ForegroundColor Green
+Invoke-WebRequest -Uri "https://aka.ms/Microsoft.VCLibs.x64.14.00.Desktop.appx" -OutFile "$workDir\VCLibs.appx"
+
+Write-Host "正在从 NuGet 下载 Microsoft.UI.Xaml 依赖..." -ForegroundColor Green
+Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.UI.Xaml/2.8.6" -OutFile "$workDir\xaml.zip"
+Expand-Archive -Path "$workDir\xaml.zip" -DestinationPath "$workDir\xaml_extracted" -Force
+
+Write-Host "正在下载 WinGet 主程序包..." -ForegroundColor Green
+Invoke-WebRequest -Uri "https://github.com/microsoft/winget-cli/releases/download/v1.7.11261/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" -OutFile "$workDir\WinGet.msixbundle"
+
+# 3. 按依赖顺序依次安装
+Write-Host "正在安装 VC++ 运行库..." -ForegroundColor Yellow
+Add-AppxPackage -Path "$workDir\VCLibs.appx"
+
+Write-Host "正在安装 UI.Xaml 依赖框架..." -ForegroundColor Yellow
+Add-AppxPackage -Path "$workDir\xaml_extracted\tools\AppX\x64\Release\Microsoft.UI.Xaml.2.8.appx"
+
+Write-Host "正在安装 WinGet 主程序..." -ForegroundColor Yellow
+Add-AppxPackage -Path "$workDir\WinGet.msixbundle"
+
+# 4. 清理临时文件
+Remove-Item -Path $workDir -Recurse -Force
+Write-Host "WinGet 安装全部完成！" -ForegroundColor Green
+```
+
+执行前请确认系统为 64 位 Windows，并确保 PowerShell 能够访问上述下载地址。若 `Add-AppxPackage` 报依赖、签名或权限错误，请先安装系统更新并确认使用了与系统架构匹配的安装包；也可以从 Microsoft Store 或微软官方 WinGet 发布页安装最新版。不要从不可信来源替换这些安装包。
+
+## 隐私与数据
+
+语音识别在本地运行，录音和识别结果不会因识别流程自动上传到云端；但浏览器、音乐、视频、Git 和导航功能会按目标服务的规则发起网络请求。使用 GitHub Token、代理或其他凭据时，请只在可信环境中保存，并避免将凭据提交到项目文件或日志中。
+
+
+## 终端无法使用已安装软件
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+```
+
+## winget只有一个软件源还无法自动安装
+```powershell
+winget source remove --name msstore
+```
+
+## 语音功能无法使用
+```powershell
+Set-Service -Name camsvc -StartupType Manual
+```
+
+
