@@ -6,6 +6,7 @@ import { SettingsPage } from "./SettingsPage";
 export function SoftwareSettings() {
   const [software, setSoftware] = useState<ManagedSoftware[]>([]);
   const [installed, setInstalled] = useState<Record<string, boolean>>({});
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -29,6 +30,7 @@ export function SoftwareSettings() {
         if (typeof result.installed === "boolean") status[result.id] = result.installed;
       }
       setInstalled(status);
+      setSelectedIds(ids => ids.filter(id => status[id] !== true));
       const failures = results.filter(result => "error" in result);
       if (failures.length) {
         setError(failures.map(result => `${result.name} 状态查询失败：${"error" in result ? result.error : ""}`).join("；"));
@@ -43,29 +45,63 @@ export function SoftwareSettings() {
 
   useEffect(() => { void refresh().catch(() => {}); }, [refresh]);
 
-  const run = async (item: ManagedSoftware, action: "install" | "uninstall") => {
-    setBusy(item.id);
+  const selected = software.filter(item => selectedIds.includes(item.id) && installed[item.id] === false);
+  const controlsDisabled = busy !== null || loading;
+
+  const run = async (items: ManagedSoftware[], action: "install" | "uninstall") => {
+    if (controlsDisabled || !items.length) return;
+    const actionLabel = action === "install" ? "安装" : "卸载";
+    const completedIds = new Set<string>();
+    const failures: string[] = [];
     setError("");
     setMessage("");
     try {
-      if (action === "install") await softwareApi.install(item.id);
-      else await softwareApi.uninstall(item.id);
-      await refresh();
-      setMessage(`${item.name}${action === "install" ? "安装" : "卸载"}完成。`);
-    } catch (reason) {
-      setError(String(reason));
+      for (const item of items) {
+        setBusy(item.id);
+        try {
+          if (action === "install") await softwareApi.install(item.id);
+          else await softwareApi.uninstall(item.id);
+          completedIds.add(item.id);
+        } catch (reason) {
+          failures.push(`${item.name}${actionLabel}失败：${String(reason)}`);
+        }
+      }
+      setSelectedIds(ids => ids.filter(id => !completedIds.has(id)));
+      await refresh().catch(() => {});
+      if (failures.length) {
+        setError(current => [failures.join("；"), current].filter(Boolean).join("；"));
+      }
+      if (completedIds.size) {
+        setMessage(items.length === 1
+          ? `${items[0].name}${actionLabel}完成。`
+          : `已安装 ${completedIds.size} 项软件。`);
+      }
     } finally {
       setBusy(null);
     }
   };
 
-  return <SettingsPage title="外部软件" description="通过 winget 管理外部软件。">
+  return <SettingsPage title="软件管理" description="通过 winget 管理软件。">
     <section className="space-y-4 text-sm">
-    <div className="flex justify-end">
-      <button type="button" aria-label="刷新软件状态" title="刷新软件状态" disabled={busy !== null || loading} onClick={() => void refresh().catch(() => {})} className="flex h-8 w-8 items-center justify-center rounded border border-ide-panel-border text-gray-400 hover:bg-white/5 hover:text-ide-fg disabled:opacity-50"><RefreshCw size={15} /></button>
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" disabled={controlsDisabled || !selected.length} onClick={() => void run(selected, "install")} className="inline-flex h-8 items-center justify-center gap-2 rounded border border-ide-panel-border px-3 text-ide-fg hover:bg-white/5 disabled:opacity-50">
+        <Download size={15} aria-hidden="true" />安装所选软件
+      </button>
+      <button type="button" aria-label="刷新软件状态" title="刷新软件状态" disabled={controlsDisabled} onClick={() => void refresh().catch(() => {})} className="flex h-8 w-8 items-center justify-center rounded border border-ide-panel-border text-gray-400 hover:bg-white/5 hover:text-ide-fg disabled:opacity-50"><RefreshCw size={15} /></button>
     </div>
     <div className="divide-y divide-ide-panel-border border-y border-ide-panel-border">
       {software.map(item => <div key={item.id} className="flex min-w-0 items-center gap-3 py-3">
+        <input
+          type="checkbox"
+          aria-label={`选择安装 ${item.name}`}
+          checked={installed[item.id] === false && selectedIds.includes(item.id)}
+          disabled={controlsDisabled || installed[item.id] !== false}
+          onChange={event => {
+            const { checked } = event.currentTarget;
+            setSelectedIds(ids => checked ? [...ids, item.id] : ids.filter(id => id !== item.id));
+          }}
+          className="h-4 w-4 shrink-0 cursor-pointer accent-ide-accent disabled:cursor-default disabled:opacity-40"
+        />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium">{item.name}</span>
@@ -73,7 +109,7 @@ export function SoftwareSettings() {
           </div>
           <code className="break-all text-xs text-gray-500">{item.id}</code>
         </div>
-        <button type="button" disabled={busy !== null || loading || installed[item.id] === undefined} onClick={() => void run(item, installed[item.id] ? "uninstall" : "install")} title={loading ? "正在读取软件状态" : installed[item.id] === undefined ? "软件状态未知，请刷新重试" : installed[item.id] ? "卸载" : "安装"} aria-label={loading ? `正在读取 ${item.name} 的状态` : installed[item.id] === undefined ? `${item.name} 状态未知` : `${installed[item.id] ? "卸载" : "安装"} ${item.name}`} className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-ide-panel-border text-gray-300 hover:bg-white/5 disabled:opacity-40">
+        <button type="button" disabled={controlsDisabled || installed[item.id] === undefined} onClick={() => void run([item], installed[item.id] ? "uninstall" : "install")} title={loading ? "正在读取软件状态" : installed[item.id] === undefined ? "软件状态未知，请刷新重试" : installed[item.id] ? "卸载" : "安装"} aria-label={loading ? `正在读取 ${item.name} 的状态` : installed[item.id] === undefined ? `${item.name} 状态未知` : `${installed[item.id] ? "卸载" : "安装"} ${item.name}`} className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-ide-panel-border text-gray-300 hover:bg-white/5 disabled:opacity-40">
           {loading || busy === item.id ? <LoaderCircle size={15} className="animate-spin" /> : installed[item.id] ? <Trash2 size={15} /> : <Download size={15} />}
         </button>
       </div>)}

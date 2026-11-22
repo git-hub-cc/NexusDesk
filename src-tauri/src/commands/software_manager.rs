@@ -32,7 +32,7 @@ const SOFTWARE: [ManagedSoftware; 11] = [
     },
     ManagedSoftware {
         id: "Git.Git",
-        name: "Git 2.56.0.4",
+        name: "Git",
     },
     ManagedSoftware {
         id: "OpenAI.Codex",
@@ -40,11 +40,11 @@ const SOFTWARE: [ManagedSoftware; 11] = [
     },
     ManagedSoftware {
         id: "Rustlang.Rust.MSVC",
-        name: "Rust 1.99 (MSVC 64-bit)",
+        name: "Rust (MSVC 64-bit)",
     },
     ManagedSoftware {
         id: "Python.Python.3.14",
-        name: "Python 3.14.10 (64-bit)",
+        name: "Python 3.14 (64-bit)",
     },
     ManagedSoftware {
         id: "Python.Launcher",
@@ -56,7 +56,7 @@ const SOFTWARE: [ManagedSoftware; 11] = [
     },
     ManagedSoftware {
         id: "TheDocumentFoundation.LibreOffice",
-        name: "LibreOffice 26.8.2.2",
+        name: "LibreOffice",
     },
 ];
 
@@ -137,6 +137,30 @@ async fn winget(args: &[&str]) -> Result<String, String> {
     Ok(format!("{stdout}{stderr}"))
 }
 
+async fn set_user_execution_policy() -> Result<(), String> {
+    let mut command = Command::new("powershell.exe");
+    command.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force",
+    ]);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command
+        .output()
+        .await
+        .map_err(|error| format!("无法设置 PowerShell 执行策略：{error}"))?;
+    if !output.status.success() {
+        let details = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("设置 PowerShell 执行策略失败：{}", details.trim()));
+    }
+    Ok(())
+}
+
 async fn package_is_installed(id: &str) -> Result<bool, String> {
     let output = winget(&[
         "list",
@@ -181,6 +205,7 @@ pub async fn managed_software_install(id: String) -> Result<(), String> {
     if !SOFTWARE.iter().any(|software| software.id == id) {
         return Err("未知的软件包 ID".into());
     }
+    set_user_execution_policy().await?;
     winget(&[
         "install",
         "--id",
