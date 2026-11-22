@@ -1,4 +1,4 @@
-use super::terminal_cmds::TerminalEvent;
+use super::terminal_output::{READ_SIZE, TerminalOutputState};
 use std::{
     collections::HashMap,
     io::{Read, Write},
@@ -7,7 +7,11 @@ use std::{
     sync::{Mutex, mpsc},
     time::{Duration, Instant},
 };
-use tauri::{State, ipc::Channel};
+use tauri::{
+    State, Window,
+    ipc::{Channel, Response},
+};
+use tokio::sync::mpsc as async_mpsc;
 
 type Reply = mpsc::Sender<Result<serde_json::Value, String>>;
 enum Request {
@@ -23,7 +27,7 @@ enum Request {
         String,
         u16,
         u16,
-        Channel<TerminalEvent>,
+        async_mpsc::Sender<Vec<u8>>,
         Reply,
     ),
     Input(String, String),
@@ -124,7 +128,7 @@ pub async fn connect_remote(
 
 struct RemoteShell {
     channel: ssh2::Channel,
-    events: Channel<TerminalEvent>,
+    output: async_mpsc::Sender<Vec<u8>>,
     pending: Vec<u8>,
 }
 
@@ -366,7 +370,7 @@ fn worker(ssh: ssh2::Session, sftp: ssh2::Sftp, rx: mpsc::Receiver<Request>) {
                         }
                         (reply, result)
                     }
-                    Request::Shell(id, cwd, command, cols, rows, events, reply) => {
+                    Request::Shell(id, cwd, command, cols, rows, output, reply) => {
                         let result = (|| -> Result<_, String> {
                             if shells.contains_key(&id) {
                                 return Err("远程 Shell 已启动".into());
@@ -399,7 +403,7 @@ fn worker(ssh: ssh2::Session, sftp: ssh2::Sftp, rx: mpsc::Receiver<Request>) {
                                 id,
                                 RemoteShell {
                                     channel,
-                                    events,
+                                    output,
                                     pending,
                                 },
                             );
@@ -423,7 +427,7 @@ fn worker(ssh: ssh2::Session, sftp: ssh2::Sftp, rx: mpsc::Receiver<Request>) {
             last_keepalive = Instant::now();
         }
         let mut exited = Vec::new();
-        for (id, shell) in &mut shells {
+        'shells: for (id, shell) in &mut shells {
             if !shell.pending.is_empty() {
                 match shell.channel.write(&shell.pending) {
                     Ok(n) => {
@@ -436,37 +440,37 @@ fn worker(ssh: ssh2::Session, sftp: ssh2::Sftp, rx: mpsc::Receiver<Request>) {
                     }
                 }
             }
-            let mut buffer = [0u8; 16384];
-            match shell.channel.read(&mut buffer) {
-                Ok(n) if n > 0 => {
-                    if shell
-                        .events
-                        .send(TerminalEvent::Output(buffer[..n].to_vec()))
-                        .is_err()
-                    {
+            let mut buffer = [0u8; READ_SIZE];
+            // 每轮只读有限的块，让高频输出的会话也给其他会话和输入留出处理时间。
+            for _ in 0..4 {
+                let permit = match shell.output.try_reserve() {
+                    Ok(permit) => permit,
+                    Err(async_mpsc::error::TrySendError::Full(_)) => continue 'shells,
+                    Err(async_mpsc::error::TrySendError::Closed(_)) => {
                         exited.push(id.clone());
-                        continue;
+                        continue 'shells;
+                    }
+                };
+                match shell.channel.read(&mut buffer) {
+                    Ok(n) if n > 0 => permit.send(buffer[..n].to_vec()),
+                    Err(e) if e.kind() != std::io::ErrorKind::WouldBlock => {
+                        exited.push(id.clone());
+                        break;
+                    }
+                    _ => {
+                        if shell.channel.eof() {
+                            exited.push(id.clone());
+                        }
+                        break;
                     }
                 }
-                Err(e) if e.kind() != std::io::ErrorKind::WouldBlock => {
-                    exited.push(id.clone());
-                    continue;
-                }
-                _ => {}
-            }
-            if shell.channel.eof() {
-                exited.push(id.clone());
             }
         }
         for id in exited {
-            if let Some(shell) = shells.remove(&id) {
-                let _ = shell.events.send(TerminalEvent::Exit);
-            }
+            shells.remove(&id);
         }
     }
-    for (_, shell) in shells {
-        let _ = shell.events.send(TerminalEvent::Exit);
-    }
+    drop(shells);
     let _ = ssh.disconnect(None, "NexusDesk disconnected", None);
 }
 
@@ -524,16 +528,19 @@ pub async fn remote_files(
 
 #[tauri::command]
 pub async fn start_remote_terminal(
+    window: Window,
     id: String,
     terminal_id: String,
     cwd: Option<String>,
     command: String,
     cols: u16,
     rows: u16,
-    on_event: Channel<TerminalEvent>,
+    on_event: Channel<Response>,
     state: State<'_, RemoteState>,
+    output_state: State<'_, TerminalOutputState>,
 ) -> Result<(), String> {
     let sender = sender(&state, &id)?;
+    let output = output_state.open(window.label(), &terminal_id, on_event)?;
     tauri::async_runtime::spawn_blocking(move || {
         let (tx, rx) = mpsc::channel();
         sender
@@ -543,7 +550,7 @@ pub async fn start_remote_terminal(
                 command,
                 cols,
                 rows,
-                on_event,
+                output,
                 tx,
             ))
             .map_err(|_| "远程连接已断开")?;
@@ -578,10 +585,13 @@ pub fn resize_remote_terminal(
 }
 #[tauri::command]
 pub fn close_remote_terminal(
+    window: Window,
     id: String,
     terminal_id: String,
     state: State<'_, RemoteState>,
+    output_state: State<'_, TerminalOutputState>,
 ) -> Result<(), String> {
+    output_state.close(window.label(), &terminal_id);
     sender(&state, &id)?
         .send(Request::CloseShell(terminal_id))
         .map_err(|_| "远程连接已断开".into())

@@ -6,6 +6,7 @@ pub mod remote_cmds;
 pub mod settings_cmds;
 pub mod terminal_cmds;
 pub mod terminal_drop;
+pub mod terminal_output;
 
 pub mod browser_cmds;
 pub mod browser_downloads;

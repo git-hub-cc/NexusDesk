@@ -14,8 +14,6 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
-# 保证构建脚本执行前，语音运行库已下载并复制到目标目录。
-sherpa-onnx-sys = { version = "=2.0.1", default-features = false, features = ["shared"] }
 
 [dependencies]
 log = { version = "0.4", features = ["std"] }

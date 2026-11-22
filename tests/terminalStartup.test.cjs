@@ -7,6 +7,9 @@ const ts = require('typescript');
 test('terminal preserves early TUI probe replies and passes alternate-screen keys through', async () => {
   const effects = [];
   const writes = [];
+  const acknowledgements = [];
+  const parsed = [];
+  const output = [];
   let terminal, channel, finishStart;
   const starts = [];
   const sizes = [];
@@ -37,7 +40,11 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
     registerLinkProvider(provider) { this.links = provider; return { dispose() {} }; }
     onData(handler) { this.data = handler; return { dispose() {} }; }
     input(data) { this.data(data); }
-    write() { this.data('\x1b[1;1R'); }
+    write(bytes, callback) {
+      output.push(Array.from(bytes));
+      if (bytes[0] === 27) this.data('\x1b[1;1R');
+      if (callback) parsed.push(callback);
+    }
     writeln() {} hasSelection() { return false; }
   }
   const mocks = {
@@ -53,9 +60,10 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
         if (command === 'start_terminal') {
           starts.push(args.id);
           startSizes.push(args);
-          channel.onmessage({ type: 'output', data: [27, 91, 54, 110] });
+          channel.onmessage(Uint8Array.of(27, 91, 54, 110).buffer);
           await new Promise(resolve => { finishStart = resolve; });
         } else if (command === 'write_terminal') writes.push(args.data);
+        else if (command === 'acknowledge_terminal_output') acknowledgements.push(args.parsedBatches);
         else if (command === 'resize_terminal') {
           sizes.push(args);
           if (holdResize) await new Promise(resolve => { finishResize = resolve; });
@@ -118,7 +126,11 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
   assert.equal(startSizes[0].pixelWidth, 960, "startup uses settled container pixels");
   assert.equal(startSizes[0].command, 'codex --no-alt-screen', 'default Codex startup preserves scrollback');
   assert.deepEqual(writes, [], 'probe reply waits until the backend registers its session');
+  assert.deepEqual(acknowledgements, [], 'receipt alone does not release backend capacity');
+  parsed.shift()();
+  assert.deepEqual(acknowledgements, [1], 'only parsed output releases backend capacity');
   const finishFirst = finishStart;
+  const firstChannel = channel;
   const firstTerminal = terminal;
   const nextEffect = effects.length;
   context.exports.TerminalSession({ session: { id: 'second', command: 'codex', cwd: '/work' }, active: true, autoResize: true, resizeRequest: { sessionId: 'second', version: 0 } });
@@ -196,6 +208,12 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
   observers[0]();
   await flushLayout();
   assert.equal(sizes.length, 4);
+  firstChannel.onmessage(Uint8Array.of(0xe4, 0xb8).buffer);
+  firstChannel.onmessage(Uint8Array.of(0xad).buffer);
+  assert.equal(output.length, 2, 'output waits briefly for an ongoing PTY resize');
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.deepEqual(output.slice(2), [[0xe4, 0xb8], [0xad]], 'a slow resize cannot hold back output indefinitely or reorder bytes');
+  assert.deepEqual(acknowledgements, [1]);
   for (const height of [500, 700, 800]) {
     element.clientHeight = height;
     observers[0]();

@@ -3758,7 +3758,6 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sherpa-onnx",
- "sherpa-onnx-sys",
  "softbuffer",
  "ssh2",
  "tauri",

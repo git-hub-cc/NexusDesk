@@ -18,7 +18,11 @@ fn main() {
 
 fn prepare_speech_runtime() {
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
-    let profile_dir = out_dir.ancestors().nth(3).expect("Cargo profile directory");
+    let profile_dir = out_dir
+        .ancestors()
+        .find(|path| path.file_name().is_some_and(|name| name == "build"))
+        .and_then(|path| path.parent())
+        .expect("Cargo profile directory");
     let resources =
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
             .join("resources/stt-runtime");

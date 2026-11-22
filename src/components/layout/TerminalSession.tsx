@@ -336,25 +336,44 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     let lastSize = "";
     let resizeQueue = Promise.resolve();
     let resizePending = false;
-    let resizeTasks = 0;
+    let resizeOutputTimer: ReturnType<typeof setTimeout> | undefined;
     let panelDragging = false;
     let resizeAfterDrag = false;
     let deferredOutput: Uint8Array[] = [];
+    let parsedBatches = 0;
+    let acknowledgingOutput = false;
     let writeQueue: Promise<void> = Promise.resolve();
     let fontsReady = false;
     const dimensions = () => ({ id, cols: Math.max(1, terminal.cols), rows: Math.max(1, terminal.rows),
       pixelWidth: Math.min(65535, Math.round(element.clientWidth * (window.devicePixelRatio || 1))),
       pixelHeight: Math.min(65535, Math.round(element.clientHeight * (window.devicePixelRatio || 1))) });
     const sizeKey = (size: { cols: number; rows: number }) => `${size.cols}:${size.rows}`;
-    const writeOutput = (data: Uint8Array) => {
-      if (resizeTasks) deferredOutput.push(data);
-      else terminal.write(data);
+    const acknowledgeOutput = async () => {
+      if (disposed || acknowledgingOutput) return;
+      acknowledgingOutput = true;
+      try {
+        let sent: number;
+        do {
+          sent = parsedBatches;
+          await invoke("acknowledge_terminal_output", { id, parsedBatches: sent });
+        } while (!disposed && sent !== parsedBatches);
+      } catch (error) {
+        if (!disposed) report(error);
+      } finally {
+        acknowledgingOutput = false;
+      }
     };
+    const writeOutput = (data: Uint8Array) => terminal.write(data, () => {
+      parsedBatches++;
+      void acknowledgeOutput();
+    });
     const flushDeferredOutput = () => {
-      if (resizeTasks || !deferredOutput.length) return;
+      clearTimeout(resizeOutputTimer);
+      resizeOutputTimer = undefined;
+      if (disposed) return;
       const output = deferredOutput;
       deferredOutput = [];
-      for (const data of output) terminal.write(data);
+      for (const data of output) writeOutput(data);
     };
     const resize = () => {
       if (disposed || exited || !fontsReady || !element.clientWidth || !element.clientHeight) return;
@@ -381,12 +400,12 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         const size = dimensions();
         const key = sizeKey(size);
         if (!started || key === lastSize) return;
-        resizeTasks++;
+        // PTY 调整尺寸可能要等输出管道腾出空间，因此这里只短暂延后解析。
+        resizeOutputTimer = setTimeout(flushDeferredOutput, 32);
         try {
           await terminalInvoke("resize_terminal", size);
           lastSize = key;
         } finally {
-          resizeTasks--;
           flushDeferredOutput();
           restoreViewport();
           requestAnimationFrame(restoreViewport);
@@ -422,13 +441,13 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     let layoutFrame = 0;
     const checkLayout = () => { layoutFrame = requestAnimationFrame(confirmLayout); };
     void (document.fonts?.ready ?? Promise.resolve()).then(() => { if (!disposed) { fontsReady = true; checkLayout(); } });
-    const channel = new Channel<{ type: "output"; data: number[] } | { type: "exit" }>();
-    channel.onmessage = event => {
+    const channel = new Channel<ArrayBuffer>();
+    channel.onmessage = packet => {
       if (disposed) return;
-      if (event.type === "output") {
-        const dataArr = new Uint8Array(event.data);
-        writeOutput(dataArr);
-
+      if (packet.byteLength > 0) {
+        const data = new Uint8Array(packet);
+        if (resizeOutputTimer !== undefined) deferredOutput.push(data);
+        else writeOutput(data);
       } else {
         exited = true;
         onExitRef.current?.(session.id);
@@ -532,6 +551,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       finishLayout?.();
       cancelAnimationFrame(layoutFrame);
       clearTimeout(historyClickTimer.current);
+      clearTimeout(resizeOutputTimer);
+      deferredOutput = [];
       fillHistory.current = () => {};
       parsedOutput.dispose();
       element.removeEventListener('wheel', wheel, true);

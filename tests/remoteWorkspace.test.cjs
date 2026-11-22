@@ -75,7 +75,7 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
       invoke: async (command, args) => {
         calls.push({ command, args });
         if (command === 'start_remote_terminal') {
-          channels[starts.length].onmessage({ type: 'output', data: [27, 91, 54, 110] });
+          channels[starts.length].onmessage(Uint8Array.of(27, 91, 54, 110).buffer);
           await new Promise(resolve => starts.push(resolve));
         }
       },

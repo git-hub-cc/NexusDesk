@@ -1,10 +1,14 @@
+use super::terminal_output::{READ_SIZE, TerminalOutputState};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::{
     collections::HashMap,
     io::{Read, Write},
     sync::{Arc, Mutex},
 };
-use tauri::{State, ipc::Channel};
+use tauri::{
+    State,
+    ipc::{Channel, Response},
+};
 
 struct Session {
     owner: String,
@@ -244,13 +248,6 @@ fn save_history(conn: &mut rusqlite::Connection, command: &str) -> Result<Vec<St
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(history)
-}
-
-#[derive(Clone, serde::Serialize)]
-#[serde(tag = "type", content = "data", rename_all = "camelCase")]
-pub enum TerminalEvent {
-    Output(Vec<u8>),
-    Exit,
 }
 
 #[cfg(windows)]
@@ -549,8 +546,9 @@ pub fn start_terminal(
     rows: u16,
     pixel_width: Option<u16>,
     pixel_height: Option<u16>,
-    on_event: Channel<TerminalEvent>,
+    on_event: Channel<Response>,
     state: State<'_, TerminalState>,
+    output_state: State<'_, TerminalOutputState>,
 ) -> Result<(), String> {
     let command = resolve_terminal_command(&command, cwd.as_deref())?;
     #[cfg(windows)]
@@ -619,6 +617,7 @@ pub fn start_terminal(
     }
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let output = output_state.open(window.label(), &id, on_event)?;
     let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
     #[cfg(windows)]
@@ -671,15 +670,12 @@ pub fn start_terminal(
         }
     });
     std::thread::spawn(move || {
-        let mut buffer = [0u8; 8192];
+        let mut buffer = [0u8; READ_SIZE];
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(count) => {
-                    if on_event
-                        .send(TerminalEvent::Output(buffer[..count].to_vec()))
-                        .is_err()
-                    {
+                    if output.blocking_send(buffer[..count].to_vec()).is_err() {
                         break;
                     }
                 }
@@ -697,26 +693,30 @@ pub fn start_terminal(
             }
         };
         drop(removed);
-        let _ = on_event.send(TerminalEvent::Exit);
     });
     Ok(())
 }
 
 #[tauri::command]
-pub fn write_terminal(
+pub async fn write_terminal(
     id: String,
     data: String,
     state: State<'_, TerminalState>,
 ) -> Result<(), String> {
-    let mut sessions = state.0.lock().map_err(|e| e.to_string())?;
-    let session = sessions.get_mut(&id).ok_or("终端会话已关闭")?;
-    #[cfg(unix)]
-    reset_terminal_after_interruption(session);
-    session
-        .writer
-        .write_all(data.as_bytes())
-        .and_then(|_| session.writer.flush())
-        .map_err(|e| e.to_string())
+    let sessions = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut sessions = sessions.lock().map_err(|e| e.to_string())?;
+        let session = sessions.get_mut(&id).ok_or("终端会话已关闭")?;
+        #[cfg(unix)]
+        reset_terminal_after_interruption(session);
+        session
+            .writer
+            .write_all(data.as_bytes())
+            .and_then(|_| session.writer.flush())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(unix)]
@@ -755,7 +755,7 @@ fn reset_terminal_after_interruption(session: &Session) {
 }
 
 #[tauri::command]
-pub fn resize_terminal(
+pub async fn resize_terminal(
     id: String,
     cols: u16,
     rows: u16,
@@ -763,22 +763,33 @@ pub fn resize_terminal(
     pixel_height: Option<u16>,
     state: State<'_, TerminalState>,
 ) -> Result<(), String> {
-    let sessions = state.0.lock().map_err(|e| e.to_string())?;
-    sessions
-        .get(&id)
-        .ok_or("终端会话已关闭")?
-        .master
-        .resize(PtySize {
-            cols: cols.max(1),
-            rows: rows.max(1),
-            pixel_width: pixel_width.unwrap_or(0),
-            pixel_height: pixel_height.unwrap_or(0),
-        })
-        .map_err(|e| e.to_string())
+    let sessions = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = sessions.lock().map_err(|e| e.to_string())?;
+        sessions
+            .get(&id)
+            .ok_or("终端会话已关闭")?
+            .master
+            .resize(PtySize {
+                cols: cols.max(1),
+                rows: rows.max(1),
+                pixel_width: pixel_width.unwrap_or(0),
+                pixel_height: pixel_height.unwrap_or(0),
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn close_terminal(id: String, state: State<'_, TerminalState>) -> Result<(), String> {
+pub fn close_terminal(
+    window: tauri::Window,
+    id: String,
+    state: State<'_, TerminalState>,
+    output_state: State<'_, TerminalOutputState>,
+) -> Result<(), String> {
+    output_state.close(window.label(), &id);
     let session = state.0.lock().map_err(|e| e.to_string())?.remove(&id);
     drop(session);
     Ok(())

@@ -186,6 +186,7 @@ pub fn run() {
                 commands::browser_cmds::close_window_popups(window);
                 let app = window.app_handle();
                 app.state::<commands::android_mirror::MirrorState>().close_window(window.label());
+                app.state::<commands::terminal_output::TerminalOutputState>().close_window(window.label());
                 app.state::<commands::terminal_cmds::TerminalState>().close_window(window.label());
                 // Utility windows and snapshots must not keep the application alive.
                 // Destroyed also respects any frontend cancellation of CloseRequested.
@@ -211,6 +212,7 @@ pub fn run() {
         .manage(Arc::new(core::search::SearchState::default()))
         .manage(core::fs::WatcherState::default())
         .manage(commands::terminal_cmds::TerminalState::default())
+        .manage(commands::terminal_output::TerminalOutputState::default())
         .manage(commands::remote_cmds::RemoteState::default())
         .manage(commands::preview_cmds::PreviewState::default())
         .manage(commands::http_cmds::HttpState::default())
@@ -347,6 +349,7 @@ pub fn run() {
             commands::preview_cmds::start_html_preview,
             commands::preview_cmds::stop_html_preview,
             commands::terminal_cmds::start_terminal,
+            commands::terminal_output::acknowledge_terminal_output,
             commands::terminal_cmds::check_terminal_command,
             commands::terminal_cmds::load_terminal_history,
             commands::terminal_cmds::delete_terminal_history,
@@ -427,6 +430,7 @@ pub fn run() {
                 use tauri::Manager;
                 app.state::<commands::android_mirror::MirrorState>().shutdown();
                 app.state::<commands::capture_cmds::CaptureState>().shutdown();
+                app.state::<commands::terminal_output::TerminalOutputState>().shutdown();
                 app.state::<commands::terminal_cmds::TerminalState>().shutdown();
                 app.state::<commands::remote_cmds::RemoteState>().shutdown();
                 if let Ok(mut connection) = core::db::global_db().lock() {
