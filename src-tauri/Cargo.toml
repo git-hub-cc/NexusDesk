@@ -40,7 +40,6 @@ tokio = { version = "1.37.0", features = ["full"] }
 tokio-tungstenite = "0.29"
 uuid = { version = "1", features = ["v4"] }
 dirs = "5.0.1"
-serde_yaml = "0.9"
 gray_matter = "0.2.6"
 regex = "1.10.4"
 ignore = "0.4"
