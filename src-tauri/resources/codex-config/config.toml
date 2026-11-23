@@ -1,0 +1,25 @@
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+model = "gpt-6-sol"
+model_reasoning_effort = "medium"
+model_provider = "custom_proxy"
+
+[model_providers.custom_proxy]
+name = "OpenAI"
+base_url = "https://api.openai.com/v1"
+wire_api = "responses"
+supports_websockets = false
+env_key = "OPENAI_API_KEY"
+
+[projects."c:\\users\\user\\desktop"]
+trust_level = "trusted"
+
+[windows]
+sandbox = "unelevated"
+
+[tui]
+show_tooltips = false
+screen_reader_detection_done = true
+
+[tui.model_availability_nux]
+"gpt-6.1-sol" = 4

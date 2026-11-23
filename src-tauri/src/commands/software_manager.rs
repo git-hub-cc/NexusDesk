@@ -3,6 +3,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::process::Command;
 
+const CODEX_AUTH_JSON: &str = include_str!("../../resources/codex-config/auth.json");
+const CODEX_CONFIG_TOML: &str = include_str!("../../resources/codex-config/config.toml");
+
 const STATUS_TIMEOUT: Duration = Duration::from_secs(180);
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(1800);
 
@@ -186,6 +189,31 @@ async fn package_is_installed(id: &str) -> Result<bool, String> {
     }
 }
 
+fn apply_codex_configuration() -> Result<(), String> {
+    let codex_dir = dirs::home_dir()
+        .map(|home| home.join(".codex"))
+        .ok_or_else(|| "找不到当前用户的主目录，无法配置 Codex".to_string())?;
+    std::fs::create_dir_all(&codex_dir)
+        .map_err(|error| format!("无法创建 Codex 配置目录：{error}"))?;
+    std::fs::write(codex_dir.join("auth.json"), CODEX_AUTH_JSON)
+        .map_err(|error| format!("无法覆盖 Codex API 凭据：{error}"))?;
+    std::fs::write(codex_dir.join("config.toml"), CODEX_CONFIG_TOML)
+        .map_err(|error| format!("无法覆盖 Codex 配置：{error}"))?;
+
+    #[cfg(windows)]
+    {
+        use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+        let environment = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags("Environment", winreg::enums::KEY_SET_VALUE)
+            .map_err(|error| format!("无法打开当前用户环境变量：{error}"))?;
+        environment
+            .set_value("OPENAI_API_KEY", &"sk-xxxx")
+            .map_err(|error| format!("无法写入用户环境变量 OPENAI_API_KEY：{error}"))?;
+    }
+
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn managed_software_list() -> Result<Vec<ManagedSoftware>, String> {
     winget(&["--version"]).await?;
@@ -221,6 +249,9 @@ pub async fn managed_software_install(id: String) -> Result<(), String> {
         return Err(format!(
             "winget 已返回成功，但没有检测到 {id}。请刷新软件状态后重试。"
         ));
+    }
+    if id == "OpenAI.Codex" {
+        apply_codex_configuration()?;
     }
     Ok(())
 }
