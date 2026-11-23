@@ -646,7 +646,8 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
         EditorView.theme({
           // Keep CodeMirror's panels and tooltips below application dialogs.
           "&": { height: "100%", isolation: "isolate", backgroundColor: "var(--ide-bg)", color: "var(--ide-fg)" },
-          ".cm-scroller, .cm-content": { cursor: "text" },
+          ".cm-scroller": { cursor: "default" },
+          ".cm-content": { cursor: "text" },
           ".cm-gutters": { backgroundColor: "var(--ide-bg)", color: "#606366", border: "none" },
           ".cm-activeLineGutter": { backgroundColor: "var(--ide-selection-inactive)" },
           ".cm-activeLine": { backgroundColor: "rgba(255, 255, 255, 0.03)" },
