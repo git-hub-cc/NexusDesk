@@ -90,6 +90,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
   const imeTextRef = useRef("");
   const imeCommittedRef = useRef("");
   const clipboardSequence = useRef(0n);
+  const clipboardKnown = useRef("");
   const [imeOpen, setImeOpen] = useState(false);
   const [imeText, setImeText] = useState("");
   const [imePosition, setImePosition] = useState({ x: 50, y: 50 });
@@ -335,6 +336,34 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     return () => document.removeEventListener("visibilitychange", update);
   }, [active]);
 
+  useEffect(() => {
+    if (status !== "connected") return;
+    let reading = false;
+    const syncClipboard = async () => {
+      if (reading) return;
+      reading = true;
+      try {
+        const text = await invoke<string>("read_text_clipboard");
+        if (!text || text.startsWith("nexusdesk:android-files:") || text === clipboardKnown.current) return;
+        const encoded = new TextEncoder().encode(text);
+        if (encoded.length > (1 << 18) - 14) return;
+        clipboardKnown.current = text;
+        const bytes = new Uint8Array(14 + encoded.length);
+        bytes[0] = 9;
+        const view = new DataView(bytes.buffer);
+        view.setBigUint64(1, ++clipboardSequence.current);
+        bytes[9] = 1;
+        view.setUint32(10, encoded.length);
+        bytes.set(encoded, 14);
+        await send(bytes);
+      } catch { /* 剪贴板短暂不可用时等待下一轮同步。 */ }
+      finally { reading = false; }
+    };
+    void syncClipboard();
+    const timer = setInterval(() => { void syncClipboard(); }, 700);
+    return () => clearInterval(timer);
+  }, [status]);
+
   const connect = async () => {
     if (!serial || connection.current || stopping.current) {
       console.info("[android-mirror] connect ignored", { serialSelected: Boolean(serial), connectionActive: Boolean(connection.current), stopping: Boolean(stopping.current) });
@@ -474,6 +503,14 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       } catch (reason) { audioFailed(String(reason)); }
       finally { audioHandlerMs.add(performance.now() - started); }
     };
+    const clipboardChannel = new Channel<string>();
+    clipboardChannel.onmessage = text => {
+      if (current.ended || connection.current !== current || !text) return;
+      clipboardKnown.current = text;
+      void invoke("write_text_clipboard", { text }).catch(reason => {
+        if (mounted.current && connection.current === current) setError(`同步手机剪贴板失败：${String(reason)}`);
+      });
+    };
     const videoEndpoint = worker && videoTransport === "auto" ? new Channel<string>() : undefined;
     if (videoEndpoint) {
       videoEndpoint.onmessage = url => {
@@ -550,7 +587,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       await audioReady;
       if (current.ended || connection.current !== current) return;
       console.info("[android-mirror] invoking mirror_start", { id, serial, maxSize });
-      current.startup = invoke("mirror_start", { id, serial, maxSize, channel, audioChannel, videoEndpoint });
+      current.startup = invoke("mirror_start", { id, serial, maxSize, channel, audioChannel, clipboardChannel, videoEndpoint });
       await current.startup;
       // A tab can close or disconnect while adb is still starting.
       if (current.ended || connection.current !== current) return;

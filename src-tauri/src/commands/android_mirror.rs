@@ -984,6 +984,7 @@ fn start(
     max_size: u32,
     channel: Channel<Response>,
     audio_channel: Channel<Response>,
+    clipboard_channel: Channel<String>,
     mut direct: Option<VideoSocket>,
 ) -> Result<(), String> {
     let (server, version) = server_tools()?;
@@ -1037,7 +1038,7 @@ fn start(
             "video_codec=h264",
             "control=true",
             "cleanup=true",
-            "clipboard_autosync=false",
+            "clipboard_autosync=true",
             "max_fps=60",
             "video_bit_rate=4000000",
             "video_codec_options=i-frame-interval=1",
@@ -1120,6 +1121,18 @@ fn start(
             }
             *slot = Some(control);
         }
+        let mut clipboard_reader = session.control.lock().unwrap().as_ref().unwrap().try_clone().map_err(|e| e.to_string())?;
+        thread::spawn(move || loop {
+            let mut kind = [0; 1];
+            if clipboard_reader.read_exact(&mut kind).is_err() || kind[0] != 0 { break; }
+            let mut size = [0; 4];
+            if clipboard_reader.read_exact(&mut size).is_err() { break; }
+            let size = u32::from_be_bytes(size) as usize;
+            if size > (1 << 20) { break; }
+            let mut text = vec![0; size];
+            if clipboard_reader.read_exact(&mut text).is_err() { break; }
+            if let Ok(text) = String::from_utf8(text) { let _ = clipboard_channel.send(text); }
+        });
         // scrcpy 5 将尺寸从初始头移动到会话数据包中。
         let mut metadata = vec![0; 68];
         log::info!(target: "android_mirror", "stage=read-video-metadata serial={}", session.serial);
@@ -1373,6 +1386,7 @@ pub async fn mirror_start(
     max_size: u32,
     channel: Channel<Response>,
     audio_channel: Channel<Response>,
+    clipboard_channel: Channel<String>,
     video_endpoint: Option<JavaScriptChannelId>,
 ) -> Result<(), String> {
     log::info!(target: "android_mirror", "connect request id={id} window={} serial={} max_size={max_size}", window.label(), serial);
@@ -1402,7 +1416,7 @@ pub async fn mirror_start(
     };
     tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
-        let result = session.initialize(&previous, || start(&session, max_size, channel, audio_channel, direct));
+        let result = session.initialize(&previous, || start(&session, max_size, channel, audio_channel, clipboard_channel, direct));
         match &result {
             Ok(()) => log::info!(target: "android_mirror", "connect worker initialized id={id} serial={} elapsed_ms={}", session.serial, started.elapsed().as_millis()),
             Err(error) => log::error!(target: "android_mirror", "connect worker failed id={id} serial={} error={error}", session.serial),
