@@ -71,12 +71,15 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
 
   useEffect(() => {
     if (!isTauri()) return;
-    void invoke("stt_shortcut_register").catch(error => {
-      console.warn("Cannot register wired speech shortcut:", error);
+    console.info("[speech-remote] register-request", { sessionId });
+    void invoke("stt_shortcut_register").then(() => {
+      console.info("[speech-remote] register-complete", { sessionId });
+    }).catch(error => {
+      console.warn("[speech-remote] register-failed", { sessionId, error: String(error) });
     });
     return () => {
       void invoke("stt_shortcut_unregister").catch(error => {
-        console.warn("Cannot unregister wired speech shortcut:", error);
+        console.warn("[speech-remote] unregister-failed", { sessionId, error: String(error) });
       });
     };
   }, []);
@@ -360,7 +363,16 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
 
   useEffect(() => {
     const close = () => { void stop(); };
-    const togglePauseFromRemote = () => togglePause();
+    const togglePauseFromRemote = () => {
+      console.info("[speech-remote] pause-handler-received", {
+        sessionId, paused: pausedRef.current, preparing: preparingRef.current,
+        finishing: finishingRef.current, stopping: stoppingRef.current,
+        stopped: stopped.current, streamActive: streamRef.current?.active ?? false,
+        audioState: contextRef.current?.state ?? null,
+      });
+      togglePause();
+      console.info("[speech-remote] pause-handler-applied", { sessionId, paused: pausedRef.current });
+    };
     const showError = (event: Event) => {
       const detail = (event as CustomEvent<{ message?: string }>).detail;
       if (detail?.message) setStatus(detail.message);

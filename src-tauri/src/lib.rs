@@ -20,12 +20,17 @@ fn stt_shortcut_register(app: tauri::AppHandle) -> Result<(), String> {
         use tauri_plugin_global_shortcut::GlobalShortcutExt;
         let users = STT_SHORTCUT_USERS.get_or_init(|| Mutex::new(0));
         let mut users = users.lock().map_err(|error| error.to_string())?;
+        log::info!("[speech-remote] register-request users={users}");
         if *users == 0 {
             app.global_shortcut()
                 .register("MediaPlayPause")
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| {
+                    log::warn!("[speech-remote] register-failed: {error}");
+                    error.to_string()
+                })?;
         }
         *users += 1;
+        log::info!("[speech-remote] register-ready users={users}");
     }
     #[cfg(not(windows))]
     let _ = app;
@@ -39,6 +44,7 @@ fn stt_shortcut_unregister(app: tauri::AppHandle) -> Result<(), String> {
         use tauri_plugin_global_shortcut::GlobalShortcutExt;
         let users = STT_SHORTCUT_USERS.get_or_init(|| Mutex::new(0));
         let mut users = users.lock().map_err(|error| error.to_string())?;
+        log::info!("[speech-remote] unregister-request users={users}");
         if *users == 0 {
             return Ok(());
         }
@@ -46,8 +52,12 @@ fn stt_shortcut_unregister(app: tauri::AppHandle) -> Result<(), String> {
         if *users == 0 {
             app.global_shortcut()
                 .unregister("MediaPlayPause")
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| {
+                    log::warn!("[speech-remote] unregister-failed: {error}");
+                    error.to_string()
+                })?;
         }
+        log::info!("[speech-remote] unregister-complete users={users}");
     }
     #[cfg(not(windows))]
     let _ = app;
@@ -133,10 +143,13 @@ pub fn run() {
                     if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed
                         && shortcut.key == tauri_plugin_global_shortcut::Code::MediaPlayPause
                     {
+                        log::info!("[speech-remote] native-key-received key=MediaPlayPause state=Pressed");
                         if let Err(error) = app.emit("nexusdesk-speech-toggle", serde_json::json!({
                             "wiredRemote": true,
                         })) {
-                            log::warn!("Cannot emit wired speech toggle: {error}");
+                            log::warn!("[speech-remote] native-event-emit-failed: {error}");
+                        } else {
+                            log::info!("[speech-remote] native-event-emitted");
                         }
                     }
                 })

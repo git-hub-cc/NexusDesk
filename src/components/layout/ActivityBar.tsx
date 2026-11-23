@@ -91,7 +91,11 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
         const eventName = event?.payload?.wiredRemote === true
           ? "nexusdesk-speech-pause-toggle"
           : event?.payload?.stop === true ? "nexusdesk-speech-close" : "nexusdesk-speech-toggle";
+        if (event?.payload?.wiredRemote === true) {
+          console.info("[speech-remote] frontend-event-received", { speechOpen: speechOpenRef.current, eventName });
+        }
         window.dispatchEvent(new CustomEvent(eventName));
+        if (event?.payload?.wiredRemote === true) console.info("[speech-remote] frontend-event-dispatched", { eventName });
       }).then(stop => {
         if (disposed) stop();
         else unlisten = stop;
