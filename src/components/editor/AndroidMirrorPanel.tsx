@@ -352,7 +352,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
         bytes[0] = 9;
         const view = new DataView(bytes.buffer);
         view.setBigUint64(1, ++clipboardSequence.current);
-        bytes[9] = 1;
+        bytes[9] = 0;
         view.setUint32(10, encoded.length);
         bytes.set(encoded, 14);
         await send(bytes);

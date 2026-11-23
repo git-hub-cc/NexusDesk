@@ -4,7 +4,7 @@ use super::mirror_display_power::DisplayWakeLock;
 mod video_socket;
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::{Shutdown, TcpStream},
     path::PathBuf,
     process::{Child, Command, Stdio},
@@ -979,6 +979,36 @@ fn collect_server_logs(
     });
 }
 
+fn read_clipboard_text(reader: &mut impl Read) -> io::Result<String> {
+    loop {
+        let mut kind = [0; 1];
+        reader.read_exact(&mut kind)?;
+        match kind[0] {
+            0 => {
+                let mut size = [0; 4];
+                reader.read_exact(&mut size)?;
+                let size = u32::from_be_bytes(size) as usize;
+                if size > (1 << 20) {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "剪贴板消息过长"));
+                }
+                let mut text = vec![0; size];
+                reader.read_exact(&mut text)?;
+                if let Ok(text) = String::from_utf8(text) {
+                    return Ok(text);
+                }
+            }
+            // 写入确认包包含 8 字节序列号，必须读完才能处理下一条消息。
+            1 => reader.read_exact(&mut [0; 8])?,
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "未知投屏控制消息",
+                ));
+            }
+        }
+    }
+}
+
 fn start(
     session: &Arc<Session>,
     max_size: u32,
@@ -1114,6 +1144,7 @@ fn start(
             }
             *slot = Some(audio.try_clone().map_err(|e| e.to_string())?);
         }
+        let mut clipboard_reader = control.try_clone().map_err(|e| e.to_string())?;
         {
             let mut slot = session.control.lock().unwrap();
             if session.stopped.load(Ordering::Acquire) {
@@ -1121,17 +1152,10 @@ fn start(
             }
             *slot = Some(control);
         }
-        let mut clipboard_reader = session.control.lock().unwrap().as_ref().unwrap().try_clone().map_err(|e| e.to_string())?;
-        thread::spawn(move || loop {
-            let mut kind = [0; 1];
-            if clipboard_reader.read_exact(&mut kind).is_err() || kind[0] != 0 { break; }
-            let mut size = [0; 4];
-            if clipboard_reader.read_exact(&mut size).is_err() { break; }
-            let size = u32::from_be_bytes(size) as usize;
-            if size > (1 << 20) { break; }
-            let mut text = vec![0; size];
-            if clipboard_reader.read_exact(&mut text).is_err() { break; }
-            if let Ok(text) = String::from_utf8(text) { let _ = clipboard_channel.send(text); }
+        thread::spawn(move || {
+            while let Ok(text) = read_clipboard_text(&mut clipboard_reader) {
+                let _ = clipboard_channel.send(text);
+            }
         });
         // scrcpy 5 将尺寸从初始头移动到会话数据包中。
         let mut metadata = vec![0; 68];
@@ -1552,6 +1576,18 @@ pub async fn mirror_control(
 mod tests {
     use super::*;
     use std::{io::Cursor, net::TcpListener};
+
+    #[test]
+    fn clipboard_text_is_received_after_write_acknowledgements() {
+        let mut stream = &b"\x01\x00\x00\x00\x00\x00\x00\x00\x01\
+                            \x00\x00\x00\x00\x03one\
+                            \x01\x00\x00\x00\x00\x00\x00\x00\x02\
+                            \x00\x00\x00\x00\x03two"[..];
+
+        assert_eq!(read_clipboard_text(&mut stream).unwrap(), "one");
+        assert_eq!(read_clipboard_text(&mut stream).unwrap(), "two");
+        assert!(stream.is_empty());
+    }
 
     #[test]
     fn display_power_control_accepts_normal_mode() {
