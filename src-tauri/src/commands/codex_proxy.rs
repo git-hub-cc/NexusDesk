@@ -10,7 +10,7 @@ use futures_util::{Stream, StreamExt, stream};
 use reqwest::Url;
 use serde::Serialize;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     pin::Pin,
     sync::{
         Arc, Mutex,
@@ -46,13 +46,11 @@ pub struct CodexProxyRequest {
     in_flight: bool,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProxyInfo {
-    running: bool,
-    upstream_url: Option<String>,
-    proxy_base_url: Option<String>,
-    provider_id: Option<String>,
+pub struct CaptureRoute {
+    proxy_base_url: String,
+    provider_id: String,
 }
 
 #[derive(Serialize)]
@@ -60,14 +58,6 @@ pub struct ProxyInfo {
 pub struct ProxyBatch {
     cursor: i64,
     requests: Vec<CodexProxyRequest>,
-    info: ProxyInfo,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DetectedProvider {
-    provider_id: Option<String>,
-    upstream_url: Option<String>,
 }
 
 #[derive(Default)]
@@ -78,65 +68,73 @@ struct CaptureStore {
 
 #[derive(Clone)]
 struct ProxyRuntime {
-    upstream: Url,
-    local_path_prefix: String,
+    upstream: Option<Url>,
     client: reqwest::Client,
     captures: Arc<CaptureStore>,
 }
 
 struct RunningProxy {
-    info: ProxyInfo,
-    captures: Arc<CaptureStore>,
-    shutdown: tokio::sync::oneshot::Sender<()>,
-    task: tauri::async_runtime::JoinHandle<()>,
+    base_url: String,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for RunningProxy {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 #[derive(Default)]
-pub struct CodexProxyState(Mutex<Option<RunningProxy>>);
+pub struct CodexProxyState {
+    proxies: tokio::sync::Mutex<HashMap<Option<Url>, RunningProxy>>,
+    captures: Arc<CaptureStore>,
+}
 
-fn current_provider() -> DetectedProvider {
-    let path = std::env::var_os("CODEX_HOME")
+fn current_provider() -> Result<(String, Option<Url>), String> {
+    let root = std::env::var_os("CODEX_HOME")
         .map(std::path::PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|home| home.join(".codex")))
-        .map(|root| root.join("config.toml"));
-    let Some(path) = path else {
-        return DetectedProvider {
-            provider_id: None,
-            upstream_url: None,
-        };
+        .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
+    let Some(root) = root else {
+        return Ok(("openai".into(), None));
     };
-    let Ok(source) = std::fs::read_to_string(path) else {
-        return DetectedProvider {
-            provider_id: None,
-            upstream_url: None,
-        };
+    let source = match std::fs::read_to_string(root.join("config.toml")) {
+        Ok(source) => source,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(format!("无法读取 Codex 配置：{error}")),
     };
-    let Ok(config) = source.parse::<toml::Value>() else {
-        return DetectedProvider {
-            provider_id: None,
-            upstream_url: None,
-        };
-    };
-    let Some(provider_id) = config
+    let config = source.parse::<toml::Value>().map_err(|error| {
+        format!(
+            "无法解析 Codex 配置（第 {} 字节）",
+            error.span().map_or(0, |span| span.start)
+        )
+    })?;
+    let provider_id = config
         .get("model_provider")
         .and_then(toml::Value::as_str)
-        .map(str::to_owned)
-    else {
-        return DetectedProvider {
-            provider_id: None,
-            upstream_url: None,
-        };
-    };
+        .unwrap_or("openai");
+    if provider_id == "openai" {
+        let base_url = config
+            .get("openai_base_url")
+            .and_then(toml::Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| {
+                std::env::var("OPENAI_BASE_URL")
+                    .ok()
+                    .filter(|value| !value.is_empty())
+            });
+        return Ok((
+            provider_id.into(),
+            base_url.as_deref().map(validate_upstream).transpose()?,
+        ));
+    }
     let upstream_url = config
         .get("model_providers")
-        .and_then(|providers| providers.get(&provider_id))
+        .and_then(|providers| providers.get(provider_id))
         .and_then(|provider| provider.get("base_url"))
         .and_then(toml::Value::as_str)
-        .and_then(|value| validate_upstream(value).ok().map(|url| url.to_string()));
-    DetectedProvider {
-        provider_id: Some(provider_id),
-        upstream_url,
-    }
+        .ok_or("当前 Codex 提供商没有配置可捕获的 API 地址")?;
+    Ok((provider_id.into(), Some(validate_upstream(upstream_url)?)))
 }
 
 fn validate_upstream(value: &str) -> Result<Url, String> {
@@ -312,30 +310,12 @@ fn response_error(status: StatusCode, message: &str) -> Response<Body> {
     response
 }
 
-fn upstream_target(
-    upstream: &Url,
-    local_path_prefix: &str,
-    uri: &axum::http::Uri,
-) -> Result<Url, String> {
-    let local_path = uri.path();
-    let suffix = local_path
-        .strip_prefix(local_path_prefix)
-        .unwrap_or(local_path);
-    let suffix = if suffix.is_empty() {
-        "/"
-    } else if suffix.starts_with('/') {
-        suffix
-    } else {
-        "__invalid__"
-    };
-    if suffix == "__invalid__" {
-        return Err("Codex 请求路径无效".into());
-    }
+fn upstream_target(upstream: &Url, uri: &axum::http::Uri) -> Url {
     let mut target = upstream.clone();
     let base_path = upstream.path().trim_end_matches('/');
-    target.set_path(&format!("{base_path}{suffix}"));
+    target.set_path(&format!("{base_path}{}", uri.path()));
     target.set_query(uri.query());
-    Ok(target)
+    target
 }
 
 async fn forward_request(
@@ -348,10 +328,22 @@ async fn forward_request(
     let method_text = method.to_string();
     let uri = request.uri().clone();
     let headers = request.headers().clone();
-    let target = match upstream_target(&runtime.upstream, &runtime.local_path_prefix, &uri) {
-        Ok(target) => target,
-        Err(error) => return response_error(StatusCode::BAD_REQUEST, &error),
-    };
+    if headers
+        .get(header::UPGRADE)
+        .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"websocket"))
+    {
+        // Codex 收到 426 后会回退到 HTTP 流。
+        return response_error(StatusCode::UPGRADE_REQUIRED, "请使用 HTTP 流");
+    }
+    let upstream = runtime.upstream.clone().unwrap_or_else(|| {
+        let url = if headers.contains_key("chatgpt-account-id") {
+            "https://chatgpt.com/backend-api/codex"
+        } else {
+            "https://api.openai.com/v1"
+        };
+        Url::parse(url).expect("有效的 OpenAI API 地址")
+    });
+    let target = upstream_target(&upstream, &uri);
     let shown_url = safe_url(&target);
     let body = match to_bytes(request.into_body(), MAX_REQUEST_BYTES).await {
         Ok(body) => body,
@@ -577,106 +569,57 @@ impl Drop for ResponseCapture {
 }
 
 #[tauri::command]
-pub fn codex_proxy_detect() -> DetectedProvider {
-    current_provider()
-}
-
-#[tauri::command]
-pub fn codex_proxy_status(state: TauriState<'_, CodexProxyState>) -> ProxyInfo {
-    state
-        .0
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .as_ref()
-        .map(|running| running.info.clone())
-        .unwrap_or_else(|| ProxyInfo {
-            running: false,
-            upstream_url: None,
-            proxy_base_url: None,
-            provider_id: current_provider().provider_id,
-        })
-}
-
-#[tauri::command]
 pub async fn codex_proxy_start(
-    upstream_url: String,
     state: TauriState<'_, CodexProxyState>,
-) -> Result<ProxyInfo, String> {
-    let upstream = validate_upstream(&upstream_url)?;
-    let provider_id = current_provider().provider_id;
+) -> Result<CaptureRoute, String> {
+    let (provider_id, upstream) = tauri::async_runtime::spawn_blocking(current_provider)
+        .await
+        .map_err(|error| error.to_string())??;
+    let proxy_base_url = ensure_proxy(&state, upstream).await?;
+    Ok(CaptureRoute {
+        proxy_base_url,
+        provider_id,
+    })
+}
+
+async fn ensure_proxy(state: &CodexProxyState, upstream: Option<Url>) -> Result<String, String> {
+    let mut proxies = state.proxies.lock().await;
+    if let Some(running) = proxies
+        .get(&upstream)
+        .filter(|running| !running.task.is_finished())
     {
-        let current = state.0.lock().map_err(|error| error.to_string())?;
-        if let Some(running) = current.as_ref() {
-            if running.info.upstream_url.as_deref() == Some(upstream.as_str()) {
-                return Ok(running.info.clone());
-            }
-            return Err("本地 Codex 代理已运行；请先停止，再修改上游地址".into());
-        }
+        return Ok(running.base_url.clone());
     }
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|error| error.to_string())?;
     let address = listener.local_addr().map_err(|error| error.to_string())?;
-    let local_path_prefix = upstream.path().trim_end_matches('/').to_owned();
-    let path = if local_path_prefix.is_empty() {
-        String::new()
-    } else {
-        local_path_prefix.clone()
-    };
-    let proxy_base_url = format!("http://127.0.0.1:{}{}", address.port(), path);
+    let proxy_base_url = format!("http://{address}");
     let runtime = ProxyRuntime {
         upstream: upstream.clone(),
-        local_path_prefix,
         client: reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())?,
-        captures: Arc::new(CaptureStore::default()),
+        captures: state.captures.clone(),
     };
     let app = Router::new()
         .fallback(any(forward_request))
-        .with_state(runtime.clone());
-    let (shutdown, receive) = tokio::sync::oneshot::channel();
-    let task = tauri::async_runtime::spawn(async move {
-        if let Err(error) = axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                let _ = receive.await;
-            })
-            .await
-        {
+        .with_state(runtime);
+    let task = tokio::spawn(async move {
+        if let Err(error) = axum::serve(listener, app).await {
             log::error!("Codex local proxy stopped: {error}");
         }
     });
-    let info = ProxyInfo {
-        running: true,
-        upstream_url: Some(upstream.to_string()),
-        proxy_base_url: Some(proxy_base_url),
-        provider_id,
-    };
-    let mut current = state.0.lock().map_err(|error| error.to_string())?;
-    if current.is_some() {
-        let _ = shutdown.send(());
-        task.abort();
-        return Err("本地 Codex 代理刚刚启动，请稍后重试".into());
-    }
-    *current = Some(RunningProxy {
-        info: info.clone(),
-        captures: runtime.captures,
-        shutdown,
-        task,
-    });
-    Ok(info)
-}
-
-#[tauri::command]
-pub async fn codex_proxy_stop(state: TauriState<'_, CodexProxyState>) -> Result<(), String> {
-    let running = state.0.lock().map_err(|error| error.to_string())?.take();
-    if let Some(running) = running {
-        let _ = running.shutdown.send(());
-        running.task.abort();
-    }
-    Ok(())
+    proxies.insert(
+        upstream,
+        RunningProxy {
+            base_url: proxy_base_url.clone(),
+            task,
+        },
+    );
+    Ok(proxy_base_url)
 }
 
 #[tauri::command]
@@ -684,25 +627,12 @@ pub fn codex_proxy_requests(
     cursor: Option<i64>,
     state: TauriState<'_, CodexProxyState>,
 ) -> ProxyBatch {
-    let guard = state.0.lock().unwrap_or_else(|error| error.into_inner());
-    let Some(running) = guard.as_ref() else {
-        return ProxyBatch {
-            cursor: cursor.unwrap_or(0),
-            requests: vec![],
-            info: ProxyInfo {
-                running: false,
-                upstream_url: None,
-                proxy_base_url: None,
-                provider_id: current_provider().provider_id,
-            },
-        };
-    };
-    let items = running
+    let items = state
         .captures
         .requests
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    let latest = running.captures.next_id.load(Ordering::Relaxed);
+    let latest = state.captures.next_id.load(Ordering::Relaxed);
     let start = cursor.filter(|value| *value <= latest).unwrap_or(0);
     let requests = items
         .iter()
@@ -712,7 +642,6 @@ pub fn codex_proxy_requests(
     ProxyBatch {
         cursor: latest,
         requests,
-        info: running.info.clone(),
     }
 }
 
@@ -723,9 +652,9 @@ mod tests {
     #[test]
     fn proxy_url_keeps_provider_prefix_and_query_for_forwarding() {
         let upstream = Url::parse("https://api.example.test/v1").unwrap();
-        let uri = "/v1/responses?stream=true".parse().unwrap();
+        let uri = "/responses?stream=true".parse().unwrap();
         assert_eq!(
-            upstream_target(&upstream, "/v1", &uri).unwrap().as_str(),
+            upstream_target(&upstream, &uri).as_str(),
             "https://api.example.test/v1/responses?stream=true"
         );
     }
@@ -814,28 +743,15 @@ mod tests {
         let upstream_task = tokio::spawn(async move {
             axum::serve(upstream_listener, upstream).await.unwrap();
         });
-        let captures = Arc::new(CaptureStore::default());
-        let runtime = ProxyRuntime {
-            upstream: Url::parse(&upstream_url).unwrap(),
-            local_path_prefix: "/v1".into(),
-            client: reqwest::Client::new(),
-            captures: captures.clone(),
-        };
-        let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let proxy_url = format!(
-            "http://{}/v1/responses?trace=private",
-            proxy_listener.local_addr().unwrap()
+        let state = CodexProxyState::default();
+        let upstream = Some(Url::parse(&upstream_url).unwrap());
+        let (first, second) = tokio::join!(
+            ensure_proxy(&state, upstream.clone()),
+            ensure_proxy(&state, upstream),
         );
-        let proxy_task = tokio::spawn(async move {
-            axum::serve(
-                proxy_listener,
-                Router::new()
-                    .fallback(any(forward_request))
-                    .with_state(runtime),
-            )
-            .await
-            .unwrap();
-        });
+        let proxy_base_url = first.unwrap();
+        assert_eq!(proxy_base_url, second.unwrap());
+        let proxy_url = format!("{proxy_base_url}/responses?trace=private");
         let original = r#"{ "input": [{"role":"user","content":"你好"}], "encrypted_content":"opaque", "stream":true }"#;
         let response = timeout(
             Duration::from_secs(3),
@@ -863,7 +779,7 @@ mod tests {
             .unwrap();
         assert_eq!(first.as_ref(), b"data: first\n\n");
         let id = {
-            let records = captures.requests.lock().unwrap();
+            let records = state.captures.requests.lock().unwrap();
             assert_eq!(records.len(), 1);
             let record = records.front().unwrap();
             assert!(record.in_flight);
@@ -881,7 +797,7 @@ mod tests {
             result.extend_from_slice(&chunk.unwrap());
         }
         assert_eq!(result, b"data: first\n\ndata: last\n\n");
-        let records = captures.requests.lock().unwrap();
+        let records = state.captures.requests.lock().unwrap();
         assert_eq!(records.len(), 1, "stream snapshots update the same record");
         let record = records.front().unwrap();
         assert_eq!(record.id, id);
@@ -896,6 +812,5 @@ mod tests {
         );
         assert!(!record.response_message.contains("hidden-response-cookie"));
         upstream_task.abort();
-        proxy_task.abort();
     }
 }

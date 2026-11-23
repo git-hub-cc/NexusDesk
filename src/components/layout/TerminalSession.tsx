@@ -16,7 +16,7 @@ import { resolveTerminalPath, terminalBufferFileLinks } from "@/utils/terminalLi
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 import { matchTerminalHistory, terminalPromptInput } from "@/utils/terminalHistory";
 import { codexComposerInput, fillCodexCommitMessage } from "@/utils/codexCommitMessage";
-import { codexProxyLaunchCommand, getCodexProxyStatus } from "@/utils/codexProxy";
+import { prepareCodexLaunch } from "@/utils/codexProxy";
 import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/utils/terminalDrop";
 
 export function TerminalSession({ session, active, autoResize, resizeRequest, onExit }: {
@@ -459,17 +459,15 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       try {
         const initialSize = dimensions();
         lastSize = sizeKey(initialSize);
-        // The default Codex profile must retain terminal scrollback. Alternate
-        // screens have no history in xterm. Leave custom commands untouched.
         let command = /^\s*codex\s*$/i.test(session.command) ? 'codex --no-alt-screen' : session.command;
-        if (!remoteId && /^\s*codex\s*$/i.test(session.command)) {
+        if (!remoteId) {
           try {
-            const proxy = await getCodexProxyStatus();
-            if (proxy.running && proxy.providerId && proxy.proxyBaseUrl) {
-              command = codexProxyLaunchCommand(proxy.providerId, proxy.proxyBaseUrl);
-            }
-          } catch { /* Proxy capture is optional; keep normal Codex startup. */ }
+            command = await prepareCodexLaunch(command);
+          } catch (error) {
+            report(`无法捕获当前 Codex 会话的请求：${String(error)}`);
+          }
         }
+        if (disposed) return;
         await terminalInvoke("start_terminal", { ...session, command, ...initialSize, onEvent: channel });
         started = true;
         if (disposed) {

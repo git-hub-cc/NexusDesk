@@ -4,8 +4,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { type NetworkRequest } from "@/utils/networkMonitor";
 import { NetworkInspector } from "./NetworkInspector";
-import { watchCodexProxy, type ProxyInfo } from "@/utils/codexProxy";
-import { CodexProxyControls } from "./CodexProxyControls";
+import { watchCodexProxy } from "@/utils/codexProxy";
 
 const size = (value: number) => value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : `${(value / 1048576).toFixed(1)} MB`;
 
@@ -22,7 +21,6 @@ export const NetworkMonitor: React.FC = () => {
   pausedRef.current = paused;
   const [selected, setSelected] = useState<NetworkRequest | null>(null);
   const [copyStatus, setCopyStatus] = useState("");
-  const [proxyInfo, setProxyInfo] = useState<ProxyInfo | null>(null);
   const copyMessage = async (label: string, message: string) => {
     try { await navigator.clipboard.writeText(message); setCopyStatus(`${label}已复制`); }
     catch { setCopyStatus("复制失败，请选中报文手动复制"); }
@@ -32,7 +30,7 @@ export const NetworkMonitor: React.FC = () => {
       setItems(current => [item, ...current.filter(existing => existing.id !== item.id)].slice(0, 12));
       setSelected(current => current?.id === item.id ? item : current);
     }
-  }, setProxyInfo), []);
+  }), []);
   const visible = items;
   return <div className="group/panel flex flex-col h-full w-full bg-ide-panel-bg">
     <div className="flex items-center gap-1 pl-6 pr-2 py-1 border-b border-ide-panel-border text-xs font-semibold">
@@ -40,15 +38,14 @@ export const NetworkMonitor: React.FC = () => {
       <button type="button" title={paused ? "继续更新列表" : "暂停更新列表"} onClick={() => setPaused(value => !value)} className="ml-auto p-1 text-gray-400 hover:text-white">{paused ? <Play size={13} /> : <Pause size={13} />}</button>
       <button type="button" title="清空记录" onClick={() => { setItems([]); setSelected(null); }} className="p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
     </div>
-    <CodexProxyControls info={proxyInfo} onChange={setProxyInfo} />
     <div className="flex-1 min-h-0 overflow-auto text-[11px]">
       <div className="grid min-w-[470px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>状态</span><span>耗时</span><span>请求</span><span>响应</span></div>
       {visible.map(item => <button type="button" key={item.id} title={item.url} onClick={() => { setSelected(item); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[470px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selected?.id === item.id ? "bg-ide-selection" : ""}`}>
         <span className="text-blue-300">{item.method}</span><span className="truncate text-gray-300">{item.url}</span><span className={statusColor(item)}>{item.status ?? (item.inFlight ? "…" : "ERR")}</span><span className="text-gray-400">{item.metricsUnavailable ? "--" : `${item.timeMs}ms`}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.requestBytes)}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.responseBytes)}</span>
       </button>)}
       {!visible.length && <div className="space-y-1 p-4 text-center text-gray-500">
-        <p>{paused ? "列表更新已暂停" : proxyInfo?.running ? "等待捕获会话中的请求" : "尚未启动捕获会话"}</p>
-        {!paused && <p>{proxyInfo?.running ? "启动捕获会话后，在终端向 Codex 发送消息，请求和响应将在这里显示。" : "点击上方“启动捕获会话”，开始记录 Codex 的请求和响应。"}</p>}
+        <p>{paused ? "列表更新已暂停" : "暂无 Codex 请求"}</p>
+        {!paused && <p>在本机 Codex 终端发送消息，请求和响应会自动显示在这里。</p>}
       </div>}
     </div>
     <Dialog.Root open={selected !== null} onOpenChange={open => { if (!open) setSelected(null); }}>

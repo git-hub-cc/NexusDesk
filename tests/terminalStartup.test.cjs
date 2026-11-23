@@ -51,6 +51,7 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
     '@/stores/terminalStore': { useTerminalStore: selector => selector({ historyTransparency: 0 }) },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: effect => effects.push(effect) },
     '@/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
+    '@/utils/codexProxy': { prepareCodexLaunch: async command => command },
     '@/utils/speechTarget': { getSpeechTarget: () => null, setSpeechTarget() {} },
     'react/jsx-runtime': { jsx() {}, jsxs() {} },
     '@tauri-apps/api/core': {

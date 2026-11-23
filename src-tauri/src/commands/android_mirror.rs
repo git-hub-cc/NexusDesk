@@ -1934,7 +1934,15 @@ mod tests {
             }
             Ok(())
         });
-        let started = start(&session, 720, channel, audio_channel, None);
+        let clipboard_channel = Channel::<String>::new(|_| Ok(()));
+        let started = start(
+            &session,
+            720,
+            channel,
+            audio_channel,
+            clipboard_channel,
+            None,
+        );
         let frame = if started.is_ok() {
             receiver.recv_timeout(Duration::from_secs(10)).ok()
         } else {
