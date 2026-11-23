@@ -4,6 +4,7 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     sync::{Arc, Mutex},
+    time::Instant,
 };
 use tauri::{
     State,
@@ -19,6 +20,8 @@ struct Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        let started_at = Instant::now();
+        let pid = self.child.process_id();
         // Kill the entire process group on Unix and the assigned Job Object on
         // Windows before reaping the PTY leader.
         #[cfg(windows)]
@@ -53,9 +56,11 @@ impl Drop for Session {
             }
         }
         let _ = self.child.kill();
+        log::info!(target: "terminal", "session child wait begin pid={pid:?}");
         if let Err(error) = self.child.wait() {
-            log::warn!("Cannot reap terminal process: {error}");
+            log::warn!(target: "terminal", "Cannot reap terminal process pid={pid:?} elapsed_ms={}: {error}", started_at.elapsed().as_millis());
         }
+        log::info!(target: "terminal", "session child wait complete pid={pid:?} elapsed_ms={}", started_at.elapsed().as_millis());
     }
 }
 
@@ -550,6 +555,8 @@ pub fn start_terminal(
     state: State<'_, TerminalState>,
     output_state: State<'_, TerminalOutputState>,
 ) -> Result<(), String> {
+    let started_at = Instant::now();
+    let is_codex = command.to_ascii_lowercase().contains("codex");
     let command = resolve_terminal_command(&command, cwd.as_deref())?;
     #[cfg(windows)]
     enforce_utf8_console();
@@ -626,6 +633,7 @@ pub fn start_terminal(
     }
     let sessions = state.0.clone();
     let pid = child.process_id();
+    log::info!(target: "terminal", "session started id={id} owner={} kind={} pid={pid:?} cols={} rows={} startup_ms={}", window.label(), if is_codex { "codex" } else { "shell" }, cols.max(1), rows.max(1), started_at.elapsed().as_millis());
     state.0.lock().map_err(|e| e.to_string())?.insert(
         id.clone(),
         Session {
@@ -655,7 +663,10 @@ pub fn start_terminal(
                     break;
                 }
                 match session.child.try_wait() {
-                    Ok(Some(_)) => sessions.remove(&monitor_id),
+                    Ok(Some(status)) => {
+                        log::info!(target: "terminal", "session process exited id={monitor_id} pid={pid:?} status={status} lifetime_ms={}", started_at.elapsed().as_millis());
+                        sessions.remove(&monitor_id)
+                    }
                     Ok(None) => None,
                     Err(error) => {
                         log::warn!("Cannot poll terminal process: {error}");
@@ -671,16 +682,30 @@ pub fn start_terminal(
     });
     std::thread::spawn(move || {
         let mut buffer = [0u8; READ_SIZE];
+        let mut total_bytes = 0u64;
+        let mut last_report = Instant::now();
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(count) => {
+                    total_bytes += count as u64;
+                    if last_report.elapsed() >= std::time::Duration::from_secs(10) {
+                        log::info!(target: "terminal", "session output id={id} bytes_total={total_bytes} interval_ms={}", last_report.elapsed().as_millis());
+                        last_report = Instant::now();
+                    }
+                    let send_started = Instant::now();
                     if output.blocking_send(buffer[..count].to_vec()).is_err() {
+                        log::info!(target: "terminal", "session output channel closed id={id} bytes_total={total_bytes}");
                         break;
+                    }
+                    let blocked_ms = send_started.elapsed().as_millis();
+                    if blocked_ms >= 500 {
+                        log::warn!(target: "terminal", "session output backpressure id={id} blocked_ms={blocked_ms} bytes_total={total_bytes}");
                     }
                 }
             }
         }
+        log::info!(target: "terminal", "session output ended id={id} bytes_total={total_bytes} lifetime_ms={}", started_at.elapsed().as_millis());
         let removed = {
             let mut sessions = sessions.lock().unwrap_or_else(|e| e.into_inner());
             if sessions
@@ -789,9 +814,12 @@ pub fn close_terminal(
     state: State<'_, TerminalState>,
     output_state: State<'_, TerminalOutputState>,
 ) -> Result<(), String> {
+    let started_at = Instant::now();
     output_state.close(window.label(), &id);
     let session = state.0.lock().map_err(|e| e.to_string())?.remove(&id);
+    log::info!(target: "terminal", "session cleanup begin id={id} owner={} found={}", window.label(), session.is_some());
     drop(session);
+    log::info!(target: "terminal", "session closed id={id} owner={} cleanup_ms={}", window.label(), started_at.elapsed().as_millis());
     Ok(())
 }
 

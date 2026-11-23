@@ -6,6 +6,8 @@ if (isTauri()) {
   const queue: Entry[] = [];
   let sending = false;
   const originalError = console.error.bind(console);
+  let lastHeartbeat = performance.now();
+  let lastLongTaskLog = 0;
   function format(value: unknown): string {
     try {
       if (value instanceof Error) return value.stack || `${value.name}: ${value.message}`;
@@ -26,6 +28,32 @@ if (isTauri()) {
   }
   window.addEventListener("error", event => enqueue("error", [event.error ?? `${event.message} (${event.filename}:${event.lineno}:${event.colno})`]));
   window.addEventListener("unhandledrejection", event => enqueue("error", ["Unhandled promise rejection:", event.reason]));
+  window.setInterval(() => {
+    const now = performance.now();
+    const gapMs = Math.round(now - lastHeartbeat);
+    lastHeartbeat = now;
+    enqueue("info", [`WebView heartbeat gap_ms=${gapMs} visibility=${document.visibilityState} url=${window.location.pathname}`]);
+  }, 10_000);
+  window.addEventListener("pageshow", () => {
+    const now = performance.now();
+    const gapMs = Math.round(now - lastHeartbeat);
+    lastHeartbeat = now;
+    enqueue("warn", [`WebView pageshow gap_ms=${gapMs} visibility=${document.visibilityState}`]);
+  });
+  window.addEventListener("focus", () => enqueue("info", ["WebView focus"]));
+  window.addEventListener("blur", () => enqueue("info", ["WebView blur"]));
+  if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {
+    const observer = new PerformanceObserver(list => {
+      const now = Date.now();
+      if (now - lastLongTaskLog < 5_000) return;
+      const tasks = list.getEntries().filter(entry => entry.duration >= 250);
+      if (tasks.length === 0) return;
+      lastLongTaskLog = now;
+      const longest = Math.max(...tasks.map(entry => Math.round(entry.duration)));
+      enqueue("warn", [`WebView longtask count=${tasks.length} max_ms=${longest} visibility=${document.visibilityState}`]);
+    });
+    observer.observe({ type: "longtask", buffered: true });
+  }
   async function flush() {
     if (sending || queue.length === 0) return;
     sending = true;
