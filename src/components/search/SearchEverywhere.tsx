@@ -100,7 +100,11 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
                 useWorkspaceStore.setState({ editorJump: { path: result.path, line: 1, from: result.matchStart, to: result.matchEnd, pane: current.focusedPane } });
             }
             onClose();
-        } catch (cause) { if (alive.current) setError(String(cause)); }
+        } catch {
+            if (!alive.current) return;
+            useWorkspaceStore.getState().triggerLocate(result.path);
+            onClose();
+        }
         finally { if (alive.current) setOpening(false); }
     };
 
