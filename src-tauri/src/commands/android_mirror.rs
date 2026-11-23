@@ -1559,14 +1559,31 @@ pub async fn mirror_control(
     if !valid {
         return Err("无效的投屏控制消息".into());
     }
+    let text_message = matches!(data[0], 1 | 9);
+    if text_message {
+        let offset = if data[0] == 9 { 14 } else { 5 };
+        let text = &data[offset..];
+        let sequence = (data[0] == 9).then(|| u64::from_be_bytes(data[1..9].try_into().unwrap()));
+        log::info!(target: "android_mirror", "clipboard stage=control-received id={} type={} sequence={:?} paste={} utf8_bytes={} cr={} lf={} crlf={} spaces={} tabs={}",
+            id, data[0], sequence, data[0] == 9 && data[9] == 1, text.len(),
+            text.iter().filter(|&&b| b == b'\r').count(),
+            text.iter().filter(|&&b| b == b'\n').count(),
+            text.windows(2).filter(|pair| *pair == b"\r\n").count(),
+            text.iter().filter(|&&b| b == b' ').count(),
+            text.iter().filter(|&&b| b == b'\t').count());
+    }
     let session = state.session(window.label(), &id)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut control = session.control.lock().unwrap();
-        control
+        let result = control
             .as_mut()
             .ok_or("设备尚未连接")?
             .write_all(&data)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string());
+        if text_message {
+            log::info!(target: "android_mirror", "clipboard stage=control-written id={} type={} success={} error={:?}", id, data[0], result.is_ok(), result.as_ref().err());
+        }
+        result
     })
     .await
     .map_err(|e| e.to_string())?

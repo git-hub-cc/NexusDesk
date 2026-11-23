@@ -8,6 +8,18 @@ import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirr
 import { AndroidFileManager } from "./AndroidFileManager";
 
 type Device = { serial: string; status: string; model: string };
+
+function clipboardTextStats(text: string) {
+  return {
+    utf16Length: text.length,
+    utf8Bytes: new TextEncoder().encode(text).length,
+    cr: text.split("\r").length - 1,
+    lf: text.split("\n").length - 1,
+    crlf: text.split("\r\n").length - 1,
+    spaces: text.split(" ").length - 1,
+    tabs: text.split("\t").length - 1,
+  };
+}
 type Connection = { id: string; serial: string; startup?: Promise<unknown>; decoder?: VideoDecoder; worker?: Worker; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0 };
 
 function emptyReceiveStats() {
@@ -99,7 +111,11 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     if (!text) return;
     const encoded = new TextEncoder().encode(text);
     const useClipboardPaste = /[^\x00-\x7f]/.test(text);
-    if (useClipboardPaste && encoded.length > (1 << 18) - 14) return;
+    console.info("[android-mirror][clipboard] send-text", { route: useClipboardPaste ? "clipboard-paste" : "inject-text", ...clipboardTextStats(text) });
+    if (useClipboardPaste && encoded.length > (1 << 18) - 14) {
+      console.warn("[android-mirror][clipboard] send-text skipped: clipboard size limit");
+      return;
+    }
     const bytes = new Uint8Array((useClipboardPaste ? 14 : 5) + encoded.length);
     const view = new DataView(bytes.buffer);
     if (useClipboardPaste) {
@@ -109,12 +125,32 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       view.setUint32(10, encoded.length);
       bytes.set(encoded, 14);
     } else {
-      if (encoded.length > 300) return;
+      if (encoded.length > 300) {
+        console.warn("[android-mirror][clipboard] send-text skipped: inject-text size limit");
+        return;
+      }
       bytes[0] = 1;
       view.setUint32(1, encoded.length);
       bytes.set(encoded, 5);
     }
     send(bytes);
+  };
+  const sendClipboardText = (text: string) => {
+    if (!text) return;
+    const encoded = new TextEncoder().encode(text);
+    console.info("[android-mirror][clipboard] send-pasted-text", clipboardTextStats(text));
+    if (encoded.length > (1 << 18) - 14) {
+      console.warn("[android-mirror][clipboard] send-pasted-text skipped: clipboard size limit");
+      return;
+    }
+    const bytes = new Uint8Array(14 + encoded.length);
+    const view = new DataView(bytes.buffer);
+    bytes[0] = 9;
+    view.setBigUint64(1, ++clipboardSequence.current);
+    bytes[9] = 1;
+    view.setUint32(10, encoded.length);
+    bytes.set(encoded, 14);
+    void send(bytes);
   };
   const sendAndroidBack = () => {
     // scrcpy 的返回键既可收起系统输入法，也用于投屏画面的右键返回操作。
@@ -345,8 +381,12 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       try {
         const text = await invoke<string>("read_text_clipboard");
         if (!text || text.startsWith("nexusdesk:android-files:") || text === clipboardKnown.current) return;
+        console.info("[android-mirror][clipboard] desktop-read", clipboardTextStats(text));
         const encoded = new TextEncoder().encode(text);
-        if (encoded.length > (1 << 18) - 14) return;
+        if (encoded.length > (1 << 18) - 14) {
+          console.warn("[android-mirror][clipboard] sync skipped: clipboard size limit");
+          return;
+        }
         clipboardKnown.current = text;
         const bytes = new Uint8Array(14 + encoded.length);
         bytes[0] = 9;
@@ -355,8 +395,11 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
         bytes[9] = 0;
         view.setUint32(10, encoded.length);
         bytes.set(encoded, 14);
+        console.info("[android-mirror][clipboard] sync-send", { sequence: clipboardSequence.current.toString(), paste: false, ...clipboardTextStats(text) });
         await send(bytes);
-      } catch { /* 剪贴板短暂不可用时等待下一轮同步。 */ }
+      } catch (reason) {
+        console.warn("[android-mirror][clipboard] sync failed", String(reason));
+      }
       finally { reading = false; }
     };
     void syncClipboard();
@@ -506,6 +549,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     const clipboardChannel = new Channel<string>();
     clipboardChannel.onmessage = text => {
       if (current.ended || connection.current !== current || !text) return;
+      console.info("[android-mirror][clipboard] android-received", clipboardTextStats(text));
       clipboardKnown.current = text;
       void invoke("write_text_clipboard", { text }).catch(reason => {
         if (mounted.current && connection.current === current) setError(`同步手机剪贴板失败：${String(reason)}`);
@@ -869,6 +913,12 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
           data-android-mirror-input="true"
           aria-label="电脑端中文输入"
           autoComplete="off"
+          onPaste={event => {
+            const text = event.clipboardData.getData("text/plain");
+            event.preventDefault();
+            console.info("[android-mirror][clipboard] input-paste", clipboardTextStats(text));
+            sendClipboardText(text);
+          }}
           className={`w-full min-w-0 bg-transparent outline-none focus:border-ide-accent ${imeText.length ? "px-1 py-1" : "p-0"}`}
           onCompositionStart={event => {
             imeComposingRef.current = true;
@@ -893,6 +943,13 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
             const input = event.currentTarget;
             const previous = imeTextRef.current;
             const next = input.value;
+            if (!imeComposingRef.current) {
+              console.info("[android-mirror][clipboard] input-event", {
+                inputType: event.nativeEvent.inputType,
+                value: clipboardTextStats(next),
+                data: event.nativeEvent.data == null ? null : clipboardTextStats(event.nativeEvent.data),
+              });
+            }
             imeTextRef.current = next;
             if (imeComposingRef.current || event.nativeEvent.isComposing) {
               setImeText(next);
