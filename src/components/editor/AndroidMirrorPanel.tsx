@@ -709,7 +709,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
         || imeTextRef.current || imeText || imeInput.current?.value) return;
       const target = e.target as HTMLElement;
       if (target !== canvas.current && target !== imeInput.current
-        && target.closest('input, textarea, select, button, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
+        && target.closest('.explorer-tree, input, textarea, select, button, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
       e.preventDefault(); e.stopPropagation();
       if (!e.repeat) startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
     }}>
