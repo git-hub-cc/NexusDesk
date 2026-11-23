@@ -51,6 +51,9 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 /* 让底部面板的纵向分割条与激活标签连续。 */
 .ide-resize-handle { flex-shrink: 0; background: linear-gradient(var(--ide-panel-border), var(--ide-panel-border)) center / var(--divider-size) no-repeat; touch-action: none; user-select: none; }
 .ide-resize-handle-x { --divider-size: 1px 100%; width: 4px; cursor: ew-resize; }
+.ide-resize-handle-editor-start { position: relative; background-position: right center; }
+/* 将侧栏工具栏底线延伸至编辑区左侧竖线，覆盖拖动区域的留白。 */
+.ide-resize-handle-editor-start::after { content: ""; position: absolute; top: 31px; left: 0; width: 100%; height: 1px; background: var(--ide-panel-border); pointer-events: none; }
 .ide-resize-handle-y { height: 1px; background: var(--ide-panel-border); cursor: ns-resize; }
 .terminal-host[data-alt-pressed], .terminal-host[data-alt-pressed] * { cursor: text !important; }
 .terminal-host .xterm.column-select.focus { cursor: text !important; }
@@ -524,6 +527,14 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
     background: #595b61;
     background-clip: padding-box;
     border-width: 1px;
+  }
+  .editor-scrollbars ::-webkit-scrollbar-thumb:vertical {
+    border-left-width: 8px;
+    border-right-width: 0;
+  }
+  .editor-scrollbars ::-webkit-scrollbar-thumb:vertical:hover,
+  .editor-scrollbars ::-webkit-scrollbar-thumb:vertical:active {
+    border-left-width: 2px;
   }
 }
 
