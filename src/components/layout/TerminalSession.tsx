@@ -156,10 +156,23 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     });
     const id = crypto.randomUUID();
     const remoteId = session.remoteId;
-    const terminalInvoke = <T,>(command: string, args: Record<string, unknown>) => invoke<T>(
-      remoteId ? ({ start_terminal: "start_remote_terminal", write_terminal: "write_remote_terminal", resize_terminal: "resize_remote_terminal", close_terminal: "close_remote_terminal" }[command] ?? command) : command,
-      remoteId ? { ...args, id: remoteId, terminalId: id, cwd: session.cwd ? remotePath(session.cwd).path : null } : args,
-    );
+    const terminalInvoke = async <T,>(command: string, args: Record<string, unknown>) => {
+      const began = Date.now();
+      const timer = setTimeout(() => console.warn(`Terminal IPC stalled id=${id} operation=${command} elapsed_ms=${Date.now() - began}`), 5000);
+      const remoteCommand = remoteId && command !== "acknowledge_terminal_output";
+      try {
+        return await invoke<T>(
+          remoteCommand ? ({ start_terminal: "start_remote_terminal", write_terminal: "write_remote_terminal", resize_terminal: "resize_remote_terminal", close_terminal: "close_remote_terminal" }[command] ?? command) : command,
+          remoteCommand ? { ...args, id: remoteId, terminalId: id, cwd: session.cwd ? remotePath(session.cwd).path : null } : args,
+        );
+      } catch (error) {
+        console.error(`Terminal IPC failed id=${id} operation=${command} elapsed_ms=${Date.now() - began}`, error);
+        throw error;
+      } finally {
+        clearTimeout(timer);
+        if (Date.now() - began >= 500) console.info(`Terminal IPC completed id=${id} operation=${command} elapsed_ms=${Date.now() - began}`);
+      }
+    };
     let disposed = false;
     let started = false;
     let exited = false;
@@ -342,7 +355,23 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     let deferredOutput: Uint8Array[] = [];
     let parsedBatches = 0;
     let acknowledgingOutput = false;
+    let acknowledgementScheduled = false;
     let writeQueue: Promise<void> = Promise.resolve();
+    let pendingWrite = "";
+    let writeScheduled = false;
+    const queueInput = (data: string) => {
+      pendingWrite += data;
+      if (data.includes('\x03')) console.info(`Terminal interrupt queued id=${id} pending_chars=${pendingWrite.length}`);
+      if (writeScheduled) return;
+      writeScheduled = true;
+      // 同一轮事件和等待中的输入合并发送，始终保持原始字节顺序。
+      writeQueue = writeQueue.then(async () => {
+        writeScheduled = false;
+        const batch = pendingWrite;
+        pendingWrite = "";
+        if (!disposed && !exited) await terminalInvoke<void>("write_terminal", { id, data: batch });
+      }).catch(report);
+    };
     let fontsReady = false;
     const dimensions = () => ({ id, cols: Math.max(1, terminal.cols), rows: Math.max(1, terminal.rows),
       pixelWidth: Math.min(65535, Math.round(element.clientWidth * (window.devicePixelRatio || 1))),
@@ -355,7 +384,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         let sent: number;
         do {
           sent = parsedBatches;
-          await invoke("acknowledge_terminal_output", { id, parsedBatches: sent });
+          await terminalInvoke("acknowledge_terminal_output", { id, parsedBatches: sent });
         } while (!disposed && sent !== parsedBatches);
       } catch (error) {
         if (!disposed) report(error);
@@ -365,7 +394,14 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     };
     const writeOutput = (data: Uint8Array) => terminal.write(data, () => {
       parsedBatches++;
-      void acknowledgeOutput();
+      if (!acknowledgementScheduled) {
+        acknowledgementScheduled = true;
+        // 累计确认允许合并同一轮解析完成事件，不增加流控窗口或丢弃输出。
+        void Promise.resolve().then(() => {
+          acknowledgementScheduled = false;
+          return acknowledgeOutput();
+        });
+      }
     });
     const flushDeferredOutput = () => {
       clearTimeout(resizeOutputTimer);
@@ -475,9 +511,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         } else {
           // TUI programs can query the terminal before start_terminal resolves.
           // Preserve xterm's replies during that window so startup cannot stall.
-          for (const data of pendingInput.splice(0)) {
-            if (!exited) await terminalInvoke("write_terminal", { id, data });
-          }
+          const initialInput = pendingInput.splice(0).join("");
+          if (initialInput) queueInput(initialInput);
         }
       } catch (e) {
         report(e);
@@ -506,7 +541,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         if (data.includes('\r') || data.includes('\x03') || data.includes('\x1b')) setQuery('');
         // Enter also submits history entries and pasted commands; local keystroke
         // buffering cannot tell whether the application has a command to execute.
-        writeQueue = writeQueue.then(() => terminalInvoke<void>("write_terminal", { id, data })).catch(report);
+        queueInput(data);
         if (data === '\r' && !composing && /\bcodex\b/i.test(session.command)) {
           const fillDraft = (message: string | undefined) => {
             const root = useWorkspaceStore.getState().rootPath;

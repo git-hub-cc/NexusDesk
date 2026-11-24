@@ -18,6 +18,8 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
   const windowHandlers = new Map();
   let finishResize;
   let holdResize = false;
+  let holdWrite = false;
+  let finishWrite;
   const frames = new Map();
   let frameId = 0;
   const flushLayout = async () => {
@@ -63,7 +65,10 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
           startSizes.push(args);
           channel.onmessage(Uint8Array.of(27, 91, 54, 110).buffer);
           await new Promise(resolve => { finishStart = resolve; });
-        } else if (command === 'write_terminal') writes.push(args.data);
+        } else if (command === 'write_terminal') {
+          writes.push(args.data);
+          if (holdWrite) await new Promise(resolve => { finishWrite = resolve; });
+        }
         else if (command === 'acknowledge_terminal_output') acknowledgements.push(args.parsedBatches);
         else if (command === 'resize_terminal') {
           sizes.push(args);
@@ -129,6 +134,7 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
   assert.deepEqual(writes, [], 'probe reply waits until the backend registers its session');
   assert.deepEqual(acknowledgements, [], 'receipt alone does not release backend capacity');
   parsed.shift()();
+  await Promise.resolve();
   assert.deepEqual(acknowledgements, [1], 'only parsed output releases backend capacity');
   const finishFirst = finishStart;
   const firstChannel = channel;
@@ -227,5 +233,26 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
   assert.equal(sizes.length, 5, 'queued layout changes collapse to the latest size');
   assert.equal(sizes[4].rows, 40);
   assert.equal(terminal.rows, 40);
+  const beforeAck = acknowledgements.length;
+  parsed.splice(0).forEach(callback => callback());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(acknowledgements.length, beforeAck + 1, 'multiple parse callbacks share one cumulative acknowledgement');
+  assert.equal(acknowledgements.at(-1), 3, 'the cumulative acknowledgement counts every parsed packet');
+
+  const beforeWrites = writes.length;
+  terminal.data('a');
+  terminal.data('b');
+  terminal.data('\x03');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(writes.slice(beforeWrites), ['ab\x03'], 'input bursts preserve byte order including Ctrl+C');
+  holdWrite = true;
+  terminal.data('first');
+  await new Promise(resolve => setImmediate(resolve));
+  terminal.data('second');
+  terminal.data('third');
+  holdWrite = false;
+  finishWrite();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(writes.slice(beforeWrites + 1), ['first', 'secondthird'], 'pending input is merged behind an in-flight write');
   cleanup();
 });

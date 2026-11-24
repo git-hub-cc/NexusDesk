@@ -44,8 +44,9 @@ impl TerminalOutputState {
             tokio::select! {
                 biased;
                 _ = cancelled.wait_for(|_| false) => {}
-                _ = forward_output(reader, &mut parsed, |data| events.send(Response::new(data)).is_ok()) => {}
+                _ = forward_output(reader, &mut parsed, &key.1, |data| events.send(Response::new(data)).is_ok()) => {}
             }
+            log::info!(target: "terminal", "session output forwarder ended id={} owner={} parsed_batches={}", key.1, key.0, *parsed.borrow());
             let mut sessions = state.0.lock().unwrap_or_else(|error| error.into_inner());
             if sessions
                 .get(&key)
@@ -82,15 +83,12 @@ impl TerminalOutputState {
 async fn forward_output(
     mut reader: mpsc::Receiver<Vec<u8>>,
     parsed: &mut watch::Receiver<u64>,
+    id: &str,
     mut send: impl FnMut(Vec<u8>) -> bool,
 ) {
     let mut sent = 0;
     loop {
-        if parsed
-            .wait_for(|count| sent - (*count).min(sent) < IN_FLIGHT_BATCHES)
-            .await
-            .is_err()
-        {
+        if !wait_for_acknowledgement(parsed, sent, IN_FLIGHT_BATCHES, id).await {
             return;
         }
         let Some(mut batch) = reader.recv().await else {
@@ -109,8 +107,36 @@ async fn forward_output(
         sent += 1;
     }
     // 空帧表示退出。等尾部输出解析完成后再更新会话状态。
-    if parsed.wait_for(|count| *count >= sent).await.is_ok() {
+    if wait_for_acknowledgement(parsed, sent, 1, id).await {
         send(Vec::new());
+    }
+}
+
+async fn wait_for_acknowledgement(
+    parsed: &mut watch::Receiver<u64>,
+    sent: u64,
+    capacity: u64,
+    id: &str,
+) -> bool {
+    let started = Instant::now();
+    loop {
+        match tokio::time::timeout(
+            Duration::from_secs(5),
+            parsed.wait_for(|count| sent - (*count).min(sent) < capacity),
+        )
+        .await
+        .map(|result| result.is_ok())
+        {
+            Ok(open) => {
+                if started.elapsed() >= Duration::from_millis(500) {
+                    log::info!(target: "terminal", "session output acknowledgement resumed id={id} sent={sent} parsed={} elapsed_ms={} open={open}", *parsed.borrow(), started.elapsed().as_millis());
+                }
+                return open;
+            }
+            Err(_) => {
+                log::warn!(target: "terminal", "session output acknowledgement stalled id={id} sent={sent} parsed={} elapsed_ms={}", *parsed.borrow(), started.elapsed().as_millis())
+            }
+        }
     }
 }
 
@@ -141,7 +167,10 @@ mod tests {
         let (ack, mut parsed) = watch::channel(0);
         let (send, mut received) = mpsc::unbounded_channel();
         let task = tokio::spawn(async move {
-            forward_output(reader, &mut parsed, |batch| send.send(batch).is_ok()).await;
+            forward_output(reader, &mut parsed, "test", |batch| {
+                send.send(batch).is_ok()
+            })
+            .await;
         });
         let data: Vec<_> = (1..=11).map(|index| vec![index; READ_SIZE]).collect();
         for chunk in &data {
@@ -172,5 +201,24 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn closing_acknowledgements_releases_a_blocked_output_queue() {
+        let (input, reader) = mpsc::channel(1);
+        let (ack, mut parsed) = watch::channel(0);
+        let task = tokio::spawn(async move {
+            forward_output(reader, &mut parsed, "cancel-test", |_| true).await;
+        });
+        for _ in 0..4 {
+            input.send(vec![0; BATCH_TARGET_BYTES]).await.unwrap();
+        }
+        input.send(vec![0; BATCH_TARGET_BYTES]).await.unwrap();
+        drop(ack);
+        tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(input.send(vec![0]).await.is_err());
     }
 }

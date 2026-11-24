@@ -12,56 +12,97 @@ use tauri::{
 };
 
 struct Session {
+    id: String,
     owner: String,
-    master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    pid: Option<u32>,
+    resources: Option<SessionResources>,
+}
+
+struct SessionResources {
+    master: Arc<Mutex<Box<dyn MasterPty + Send>>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Box<dyn Child + Send + Sync>,
+}
+
+fn watch_terminal_operation(id: &str, operation: &'static str) -> tokio::sync::oneshot::Sender<()> {
+    let (finished, mut completion) = tokio::sync::oneshot::channel();
+    let id = id.to_owned();
+    let began = Instant::now();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match tokio::time::timeout(std::time::Duration::from_secs(5), &mut completion).await {
+                Ok(_) => break,
+                Err(_) => {
+                    log::warn!(target: "terminal", "session operation stalled id={id} operation={operation} elapsed_ms={}", began.elapsed().as_millis())
+                }
+            }
+        }
+    });
+    finished
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let started_at = Instant::now();
-        let pid = self.child.process_id();
-        // Kill the entire process group on Unix and the assigned Job Object on
-        // Windows before reaping the PTY leader.
-        #[cfg(windows)]
-        if let Some(pid) = self.child.process_id() {
-            windows_job::terminate(pid);
-        }
-        #[cfg(unix)]
-        if let Some(pid) = self.child.process_id() {
-            // Query the still-owned PTY, rather than trusting a cached PID after
-            // try_wait may have reaped the shell. kill(pid, 0) alone cannot
-            // distinguish an unrelated process that reused that PID.
-            if let Some(fd) = self.master.as_raw_fd() {
-                let session = unsafe { libc::tcgetsid(fd) };
-                let groups = [self.master.process_group_leader(), Some(pid as libc::pid_t)];
-                for group in groups.into_iter().flatten() {
-                    if session <= 0 || group <= 1 {
-                        continue;
-                    }
-                    if unsafe { libc::getsid(group) } != session
-                        || unsafe { libc::getpgid(group) } != group
-                    {
-                        continue;
-                    }
-                    let result = unsafe { libc::kill(-group, libc::SIGKILL) };
-                    if result != 0 {
-                        let error = std::io::Error::last_os_error();
-                        if error.raw_os_error() != Some(libc::ESRCH) {
-                            log::warn!("Terminal process group cleanup ({group}): {error}");
-                        }
+        let Some(resources) = self.resources.take() else {
+            return;
+        };
+        let id = self.id.clone();
+        // 整体转移所有权，保证最后一个 PTY 引用不会在界面线程上析构。
+        std::thread::spawn(move || cleanup_session(id, resources));
+    }
+}
+
+fn cleanup_session(id: String, mut resources: SessionResources) {
+    let started_at = Instant::now();
+    let pid = resources.child.process_id();
+    let _watchdog = watch_terminal_operation(&id, "cleanup");
+    log::info!(target: "terminal", "session cleanup worker begin id={id} pid={pid:?}");
+    // Kill the entire process group on Unix and the assigned Job Object on
+    // Windows before reaping the PTY leader.
+    #[cfg(windows)]
+    if let Some(pid) = pid {
+        windows_job::terminate(pid);
+    }
+    #[cfg(unix)]
+    if let Some(pid) = pid {
+        let master = resources.master.lock().unwrap_or_else(|e| e.into_inner());
+        // Query the still-owned PTY, rather than trusting a cached PID after
+        // try_wait may have reaped the shell. kill(pid, 0) alone cannot
+        // distinguish an unrelated process that reused that PID.
+        if let Some(fd) = master.as_raw_fd() {
+            let session = unsafe { libc::tcgetsid(fd) };
+            let groups = [master.process_group_leader(), Some(pid as libc::pid_t)];
+            for group in groups.into_iter().flatten() {
+                if session <= 0 || group <= 1 {
+                    continue;
+                }
+                if unsafe { libc::getsid(group) } != session
+                    || unsafe { libc::getpgid(group) } != group
+                {
+                    continue;
+                }
+                let result = unsafe { libc::kill(-group, libc::SIGKILL) };
+                if result != 0 {
+                    let error = std::io::Error::last_os_error();
+                    if error.raw_os_error() != Some(libc::ESRCH) {
+                        log::warn!("Terminal process group cleanup ({group}): {error}");
                     }
                 }
             }
         }
-        let _ = self.child.kill();
-        log::info!(target: "terminal", "session child wait begin pid={pid:?}");
-        if let Err(error) = self.child.wait() {
-            log::warn!(target: "terminal", "Cannot reap terminal process pid={pid:?} elapsed_ms={}: {error}", started_at.elapsed().as_millis());
-        }
-        log::info!(target: "terminal", "session child wait complete pid={pid:?} elapsed_ms={}", started_at.elapsed().as_millis());
     }
+    let _ = resources.child.kill();
+    log::info!(target: "terminal", "session child wait begin id={id} pid={pid:?}");
+    if let Err(error) = resources.child.wait() {
+        log::warn!(target: "terminal", "Cannot reap terminal process pid={pid:?} elapsed_ms={}: {error}", started_at.elapsed().as_millis());
+    }
+    log::info!(target: "terminal", "session child wait complete id={id} pid={pid:?} elapsed_ms={}", started_at.elapsed().as_millis());
+    log::info!(target: "terminal", "session PTY release begin id={id} pid={pid:?} master_refs={} writer_refs={}", Arc::strong_count(&resources.master), Arc::strong_count(&resources.writer));
+    // 先关闭输入，解除 ConPTY 对光标位置等终端响应的等待，再关闭控制句柄。
+    drop(resources.writer);
+    drop(resources.master);
+    drop(resources.child);
+    log::info!(target: "terminal", "session cleanup worker complete id={id} pid={pid:?} elapsed_ms={}", started_at.elapsed().as_millis());
 }
 
 #[cfg(windows)]
@@ -137,12 +178,18 @@ mod windows_job {
     }
 
     pub fn terminate(pid: u32) {
-        let mut jobs = JOBS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(index) = jobs.iter().position(|(job_pid, _)| *job_pid == pid) {
-            let (_, job) = jobs.remove(index);
+        let job = {
+            let mut jobs = JOBS.lock().unwrap_or_else(|e| e.into_inner());
+            jobs.iter()
+                .position(|(job_pid, _)| *job_pid == pid)
+                .map(|index| jobs.remove(index).1)
+        };
+        if let Some(job) = job {
             let job = job as HANDLE;
             unsafe {
-                TerminateJobObject(job, 1);
+                if TerminateJobObject(job, 1) == 0 {
+                    log::warn!(target: "terminal", "session job termination failed pid={pid} error={}", std::io::Error::last_os_error());
+                }
                 CloseHandle(job);
             }
         } else {
@@ -163,6 +210,7 @@ mod windows_job {
     }
 }
 
+#[derive(Clone)]
 pub struct TerminalState(Arc<Mutex<HashMap<String, Session>>>);
 
 impl Default for TerminalState {
@@ -542,7 +590,7 @@ fn direct_terminal_command(
 }
 
 #[tauri::command]
-pub fn start_terminal(
+pub async fn start_terminal(
     window: tauri::Window,
     id: String,
     cwd: Option<String>,
@@ -555,171 +603,219 @@ pub fn start_terminal(
     state: State<'_, TerminalState>,
     output_state: State<'_, TerminalOutputState>,
 ) -> Result<(), String> {
-    let started_at = Instant::now();
-    let is_codex = command.to_ascii_lowercase().contains("codex");
-    let command = resolve_terminal_command(&command, cwd.as_deref())?;
-    #[cfg(windows)]
-    enforce_utf8_console();
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: rows.max(1),
-            cols: cols.max(1),
-            pixel_width: pixel_width.unwrap_or(0),
-            pixel_height: pixel_height.unwrap_or(0),
-        })
-        .map_err(|e| e.to_string())?;
-    #[cfg(windows)]
-    let mut cmd = if let Some(cmd) = direct_terminal_command(&command, cwd.as_deref())? {
-        cmd
-    } else {
-        let mut cmd = CommandBuilder::new("powershell.exe");
-        cmd.arg("-NoLogo");
-        // Keep Windows console code pages aligned with UTF-8 output from modern
-        // CLI tools. Setting the .NET encodings also makes PowerShell's own
-        // stdin/stdout handling consistent with the PTY byte stream.
-        // 保持脚本固定，通过环境变量传递启动命令，避免 PowerShell 二次解析引号。
-        let initialize_utf8 = "chcp 65001 > $null; [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; $env:NEXUSDESK_UTF8 = '1'";
-        let run_startup = "if ($env:NEXUSDESK_STARTUP_COMMAND) { & ([scriptblock]::Create($env:NEXUSDESK_STARTUP_COMMAND)) }";
-        cmd.arg("-NoExit");
-        cmd.arg("-Command");
-        cmd.arg(format!("{initialize_utf8}; {run_startup}"));
-        cmd
-    };
-    #[cfg(not(windows))]
-    let mut cmd = {
-        let mut cmd =
-            CommandBuilder::new(std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()));
-        if !command.trim().is_empty() {
-            cmd.arg("-c");
-            cmd.arg(&command);
+    let state = state.inner().clone();
+    let output_state = output_state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let started_at = Instant::now();
+        let _watchdog = watch_terminal_operation(&id, "startup");
+        log::info!(target: "terminal", "session startup begin id={id} owner={}", window.label());
+        let is_codex = command.to_ascii_lowercase().contains("codex");
+        let command = resolve_terminal_command(&command, cwd.as_deref())?;
+        #[cfg(windows)]
+        enforce_utf8_console();
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: rows.max(1),
+                cols: cols.max(1),
+                pixel_width: pixel_width.unwrap_or(0),
+                pixel_height: pixel_height.unwrap_or(0),
+            })
+            .map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        let mut cmd = if let Some(cmd) = direct_terminal_command(&command, cwd.as_deref())? {
+            cmd
         } else {
-            cmd.arg("-l");
-        }
-        cmd
-    };
-    if let Some(path) = cwd {
-        cmd.cwd(path);
-    }
-    cmd.env("TERM", "xterm-256color");
-    cmd.env("COLORTERM", "truecolor");
-    #[cfg(windows)]
-    configure_windows_utf8_builder(&mut cmd);
-    // Keep common runtimes on UTF-8 even when Windows uses a GBK system locale.
-    #[cfg(not(windows))]
-    cmd.env("LANG", "en_US.UTF-8");
-    #[cfg(not(windows))]
-    cmd.env("LC_ALL", "en_US.UTF-8");
-    #[cfg(not(windows))]
-    cmd.env("PYTHONUTF8", "1");
-    #[cfg(not(windows))]
-    cmd.env("PYTHONIOENCODING", "utf-8");
-    #[cfg(not(windows))]
-    cmd.env("NODE_CLI_FORCE_UTF8", "1");
-    #[cfg(windows)]
-    cmd.env("WT_SESSION", "1");
-    #[cfg(windows)]
-    if !command.trim().is_empty() {
-        // 将命令作为数据传递，避免把引号和转义符拼入固定的 PowerShell 启动脚本。
-        cmd.env("NEXUSDESK_STARTUP_COMMAND", &command);
-    }
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let output = output_state.open(window.label(), &id, on_event)?;
-    let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
-    drop(pair.slave);
-    #[cfg(windows)]
-    if let Some(pid) = child.process_id() {
-        windows_job::assign(pid);
-    }
-    let sessions = state.0.clone();
-    let pid = child.process_id();
-    log::info!(target: "terminal", "session started id={id} owner={} kind={} pid={pid:?} cols={} rows={} startup_ms={}", window.label(), if is_codex { "codex" } else { "shell" }, cols.max(1), rows.max(1), started_at.elapsed().as_millis());
-    state.0.lock().map_err(|e| e.to_string())?.insert(
-        id.clone(),
-        Session {
-            owner: window.label().into(),
-            master: pair.master,
-            writer,
-            child,
-        },
-    );
-    // The shell may exit while a descendant still holds the PTY output open.
-    // Poll the leader independently of reader EOF so handles and descendants
-    // are reclaimed even in that case.
-    let monitor_sessions = Arc::downgrade(&sessions);
-    let monitor_id = id.clone();
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            let Some(sessions) = monitor_sessions.upgrade() else {
-                break;
-            };
-            let removed = {
-                let mut sessions = sessions.lock().unwrap_or_else(|e| e.into_inner());
-                let Some(session) = sessions.get_mut(&monitor_id) else {
-                    break;
-                };
-                if session.child.process_id() != pid {
-                    break;
-                }
-                match session.child.try_wait() {
-                    Ok(Some(status)) => {
-                        log::info!(target: "terminal", "session process exited id={monitor_id} pid={pid:?} status={status} lifetime_ms={}", started_at.elapsed().as_millis());
-                        sessions.remove(&monitor_id)
-                    }
-                    Ok(None) => None,
-                    Err(error) => {
-                        log::warn!("Cannot poll terminal process: {error}");
-                        sessions.remove(&monitor_id)
-                    }
-                }
-            };
-            if removed.is_some() {
-                drop(removed);
-                break;
-            }
-        }
-    });
-    std::thread::spawn(move || {
-        let mut buffer = [0u8; READ_SIZE];
-        let mut total_bytes = 0u64;
-        let mut last_report = Instant::now();
-        loop {
-            match reader.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(count) => {
-                    total_bytes += count as u64;
-                    if last_report.elapsed() >= std::time::Duration::from_secs(10) {
-                        log::info!(target: "terminal", "session output id={id} bytes_total={total_bytes} interval_ms={}", last_report.elapsed().as_millis());
-                        last_report = Instant::now();
-                    }
-                    let send_started = Instant::now();
-                    if output.blocking_send(buffer[..count].to_vec()).is_err() {
-                        log::info!(target: "terminal", "session output channel closed id={id} bytes_total={total_bytes}");
-                        break;
-                    }
-                    let blocked_ms = send_started.elapsed().as_millis();
-                    if blocked_ms >= 500 {
-                        log::warn!(target: "terminal", "session output backpressure id={id} blocked_ms={blocked_ms} bytes_total={total_bytes}");
-                    }
-                }
-            }
-        }
-        log::info!(target: "terminal", "session output ended id={id} bytes_total={total_bytes} lifetime_ms={}", started_at.elapsed().as_millis());
-        let removed = {
-            let mut sessions = sessions.lock().unwrap_or_else(|e| e.into_inner());
-            if sessions
-                .get(&id)
-                .is_some_and(|session| session.child.process_id() == pid)
-            {
-                sessions.remove(&id)
+            let mut cmd = CommandBuilder::new("powershell.exe");
+            cmd.arg("-NoLogo");
+            // Keep Windows console code pages aligned with UTF-8 output from modern
+            // CLI tools. Setting the .NET encodings also makes PowerShell's own
+            // stdin/stdout handling consistent with the PTY byte stream.
+            // 保持脚本固定，通过环境变量传递启动命令，避免 PowerShell 二次解析引号。
+            let initialize_utf8 = "chcp 65001 > $null; [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; $env:NEXUSDESK_UTF8 = '1'";
+            let run_startup = "if ($env:NEXUSDESK_STARTUP_COMMAND) { & ([scriptblock]::Create($env:NEXUSDESK_STARTUP_COMMAND)) }";
+            cmd.arg("-NoExit");
+            cmd.arg("-Command");
+            cmd.arg(format!("{initialize_utf8}; {run_startup}"));
+            cmd
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            let mut cmd =
+                CommandBuilder::new(std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()));
+            if !command.trim().is_empty() {
+                cmd.arg("-c");
+                cmd.arg(&command);
             } else {
-                None
+                cmd.arg("-l");
+            }
+            cmd
+        };
+        if let Some(path) = cwd {
+            cmd.cwd(path);
+        }
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        #[cfg(windows)]
+        configure_windows_utf8_builder(&mut cmd);
+        // Keep common runtimes on UTF-8 even when Windows uses a GBK system locale.
+        #[cfg(not(windows))]
+        cmd.env("LANG", "en_US.UTF-8");
+        #[cfg(not(windows))]
+        cmd.env("LC_ALL", "en_US.UTF-8");
+        #[cfg(not(windows))]
+        cmd.env("PYTHONUTF8", "1");
+        #[cfg(not(windows))]
+        cmd.env("PYTHONIOENCODING", "utf-8");
+        #[cfg(not(windows))]
+        cmd.env("NODE_CLI_FORCE_UTF8", "1");
+        #[cfg(windows)]
+        cmd.env("WT_SESSION", "1");
+        #[cfg(windows)]
+        if !command.trim().is_empty() {
+            // 将命令作为数据传递，避免把引号和转义符拼入固定的 PowerShell 启动脚本。
+            cmd.env("NEXUSDESK_STARTUP_COMMAND", &command);
+        }
+        let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+        let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+        let output = output_state.open(window.label(), &id, on_event)?;
+        let child = match pair.slave.spawn_command(cmd) {
+            Ok(child) => child,
+            Err(error) => {
+                output_state.close(window.label(), &id);
+                return Err(error.to_string());
             }
         };
-        drop(removed);
-    });
-    Ok(())
+        drop(pair.slave);
+        #[cfg(windows)]
+        if let Some(pid) = child.process_id() {
+            windows_job::assign(pid);
+        }
+        let sessions = state.0.clone();
+        let pid = child.process_id();
+        log::info!(target: "terminal", "session started id={id} owner={} kind={} pid={pid:?} cols={} rows={} startup_ms={}", window.label(), if is_codex { "codex" } else { "shell" }, cols.max(1), rows.max(1), started_at.elapsed().as_millis());
+        state.0.lock().map_err(|e| e.to_string())?.insert(
+            id.clone(),
+            Session {
+                id: id.clone(),
+                owner: window.label().into(),
+                pid,
+                resources: Some(SessionResources {
+                    master: Arc::new(Mutex::new(pair.master)),
+                    writer: Arc::new(Mutex::new(writer)),
+                    child,
+                }),
+            },
+        );
+        // The shell may exit while a descendant still holds the PTY output open.
+        // Poll the leader independently of reader EOF so handles and descendants
+        // are reclaimed even in that case.
+        let monitor_sessions = Arc::downgrade(&sessions);
+        let monitor_id = id.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                let Some(sessions) = monitor_sessions.upgrade() else {
+                    break;
+                };
+                let removed = {
+                    let mut sessions = sessions.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(session) = sessions.get_mut(&monitor_id) else {
+                        break;
+                    };
+                    if session.pid != pid {
+                        break;
+                    }
+                    match session.resources.as_mut().unwrap().child.try_wait() {
+                        Ok(Some(status)) => {
+                            log::info!(target: "terminal", "session process exited id={monitor_id} pid={pid:?} status={status} lifetime_ms={}", started_at.elapsed().as_millis());
+                            sessions.remove(&monitor_id)
+                        }
+                        Ok(None) => None,
+                        Err(error) => {
+                            log::warn!("Cannot poll terminal process: {error}");
+                            sessions.remove(&monitor_id)
+                        }
+                    }
+                };
+                if removed.is_some() {
+                    drop(removed);
+                    break;
+                }
+            }
+        });
+        std::thread::spawn(move || {
+            pump_terminal_output(&mut *reader, output, &id, started_at, || {
+                drop(detach_session(&sessions, &id, pid));
+            });
+            drop(detach_session(&sessions, &id, pid));
+        });
+        Ok(())
+    }).await.map_err(|error| error.to_string())?
+}
+
+fn detach_session(
+    sessions: &Mutex<HashMap<String, Session>>,
+    id: &str,
+    pid: Option<u32>,
+) -> Option<Session> {
+    let mut sessions = sessions.lock().unwrap_or_else(|e| e.into_inner());
+    if sessions.get(id).is_some_and(|session| session.pid == pid) {
+        sessions.remove(id)
+    } else {
+        None
+    }
+}
+
+fn pump_terminal_output(
+    reader: &mut dyn Read,
+    output: tokio::sync::mpsc::Sender<Vec<u8>>,
+    id: &str,
+    started_at: Instant,
+    on_disconnect: impl FnOnce(),
+) {
+    let mut on_disconnect = Some(on_disconnect);
+    let mut buffer = [0u8; READ_SIZE];
+    let mut total_bytes = 0u64;
+    let mut last_report = Instant::now();
+    let mut draining = false;
+    let mut discarded_bytes = 0u64;
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => {
+                log::info!(target: "terminal", "session output read ended id={id} draining={draining} kind={:?} os={:?}", error.kind(), error.raw_os_error());
+                break;
+            }
+            Ok(count) => {
+                total_bytes += count as u64;
+                if draining {
+                    discarded_bytes += count as u64;
+                    continue;
+                }
+                if last_report.elapsed() >= std::time::Duration::from_secs(10) {
+                    log::info!(target: "terminal", "session output id={id} bytes_total={total_bytes} interval_ms={}", last_report.elapsed().as_millis());
+                    last_report = Instant::now();
+                }
+                let send_started = Instant::now();
+                if output.blocking_send(buffer[..count].to_vec()).is_err() {
+                    // 关闭前端通道后继续排空管道，否则 ClosePseudoConsole 可能等待输出而挂起。
+                    log::info!(target: "terminal", "session output drain begin id={id} bytes_total={total_bytes}");
+                    if let Some(disconnect) = on_disconnect.take() {
+                        disconnect();
+                    }
+                    draining = true;
+                    discarded_bytes += count as u64;
+                    continue;
+                }
+                let blocked_ms = send_started.elapsed().as_millis();
+                if blocked_ms >= 500 {
+                    log::warn!(target: "terminal", "session output backpressure id={id} blocked_ms={blocked_ms} bytes_total={total_bytes}");
+                }
+            }
+        }
+    }
+    log::info!(target: "terminal", "session output ended id={id} bytes_total={total_bytes} discarded_bytes={discarded_bytes} draining={draining} lifetime_ms={}", started_at.elapsed().as_millis());
 }
 
 #[tauri::command]
@@ -730,27 +826,37 @@ pub async fn write_terminal(
 ) -> Result<(), String> {
     let sessions = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
-        let mut sessions = sessions.lock().map_err(|e| e.to_string())?;
-        let session = sessions.get_mut(&id).ok_or("终端会话已关闭")?;
+        let started_at = Instant::now();
+        let _watchdog = watch_terminal_operation(&id, "input");
+        let (writer, _master) = {
+            let sessions = sessions.lock().map_err(|e| e.to_string())?;
+            let session = sessions.get(&id).ok_or("终端会话已关闭")?;
+            let resources = session.resources.as_ref().unwrap();
+            (resources.writer.clone(), resources.master.clone())
+        };
         #[cfg(unix)]
-        reset_terminal_after_interruption(session);
-        session
-            .writer
+        reset_terminal_after_interruption(&**_master.lock().map_err(|e| e.to_string())?);
+        let mut writer = writer.lock().map_err(|e| e.to_string())?;
+        let result = writer
             .write_all(data.as_bytes())
-            .and_then(|_| session.writer.flush())
-            .map_err(|e| e.to_string())
+            .and_then(|_| writer.flush())
+            .map_err(|e| e.to_string());
+        if started_at.elapsed().as_millis() >= 500 || result.is_err() || data.contains('\x03') {
+            log::info!(target: "terminal", "session input complete id={id} bytes={} interrupt={} elapsed_ms={} error={:?}", data.len(), data.contains('\x03'), started_at.elapsed().as_millis(), result.as_ref().err());
+        }
+        result
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 #[cfg(unix)]
-fn reset_terminal_after_interruption(session: &Session) {
-    let Some(fd) = session.master.as_raw_fd() else {
+fn reset_terminal_after_interruption(master: &dyn MasterPty) {
+    let Some(fd) = master.as_raw_fd() else {
         return;
     };
     let foreground = unsafe { libc::tcgetpgrp(fd) };
-    let Some(shell_group) = session.master.process_group_leader() else {
+    let Some(shell_group) = master.process_group_leader() else {
         return;
     };
     if foreground != shell_group {
@@ -790,25 +896,30 @@ pub async fn resize_terminal(
 ) -> Result<(), String> {
     let sessions = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
-        let sessions = sessions.lock().map_err(|e| e.to_string())?;
-        sessions
-            .get(&id)
-            .ok_or("终端会话已关闭")?
-            .master
+        let _watchdog = watch_terminal_operation(&id, "resize");
+        let master = {
+            let sessions = sessions.lock().map_err(|e| e.to_string())?;
+            sessions.get(&id).ok_or("终端会话已关闭")?.resources.as_ref().unwrap().master.clone()
+        };
+        let started_at = Instant::now();
+        log::info!(target: "terminal", "session resize begin id={id} cols={cols} rows={rows}");
+        let result = master.lock().map_err(|e| e.to_string())?
             .resize(PtySize {
                 cols: cols.max(1),
                 rows: rows.max(1),
                 pixel_width: pixel_width.unwrap_or(0),
                 pixel_height: pixel_height.unwrap_or(0),
             })
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string());
+        log::info!(target: "terminal", "session resize complete id={id} elapsed_ms={} error={:?}", started_at.elapsed().as_millis(), result.as_ref().err());
+        result
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn close_terminal(
+pub async fn close_terminal(
     window: tauri::Window,
     id: String,
     state: State<'_, TerminalState>,
@@ -819,13 +930,97 @@ pub fn close_terminal(
     let session = state.0.lock().map_err(|e| e.to_string())?.remove(&id);
     log::info!(target: "terminal", "session cleanup begin id={id} owner={} found={}", window.label(), session.is_some());
     drop(session);
-    log::info!(target: "terminal", "session closed id={id} owner={} cleanup_ms={}", window.label(), started_at.elapsed().as_millis());
+    log::info!(target: "terminal", "session detached id={id} owner={} elapsed_ms={}", window.label(), started_at.elapsed().as_millis());
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::validate_terminal_command;
+
+    #[test]
+    fn closed_frontend_keeps_draining_pty_until_eof() {
+        let bytes = vec![42; super::READ_SIZE * 40];
+        let mut reader = std::io::Cursor::new(bytes);
+        let (output, receiver) = tokio::sync::mpsc::channel(1);
+        drop(receiver);
+        let mut disconnected = false;
+        super::pump_terminal_output(
+            &mut reader,
+            output,
+            "drain-test",
+            std::time::Instant::now(),
+            || disconnected = true,
+        );
+        assert!(disconnected);
+        assert_eq!(reader.position(), reader.get_ref().len() as u64);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_live_conpty_detaches_promptly_and_drains_to_eof() {
+        use super::*;
+        let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+        let mut command = CommandBuilder::new("powershell.exe");
+        command.args([
+            "-NoLogo",
+            "-NoProfile",
+            "-Command",
+            "[Console]::Write(('x' * 1048576)); Start-Sleep -Seconds 30",
+        ]);
+        let child = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+        if let Some(pid) = child.process_id() {
+            windows_job::assign(pid);
+        }
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let writer = pair.master.take_writer().unwrap();
+        let session = Session {
+            id: "live-conpty-test".into(),
+            owner: "test".into(),
+            pid: child.process_id(),
+            resources: Some(SessionResources {
+                master: Arc::new(Mutex::new(pair.master)),
+                writer: Arc::new(Mutex::new(writer)),
+                child,
+            }),
+        };
+        let (output, mut receiver) = tokio::sync::mpsc::channel(1);
+        let (finished, completion) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            pump_terminal_output(
+                &mut *reader,
+                output,
+                "live-conpty-test",
+                Instant::now(),
+                || {},
+            );
+            let _ = finished.send(());
+        });
+        let first = tokio::time::timeout(std::time::Duration::from_secs(10), receiver.recv()).await;
+        // 模拟终端完成 ConPTY 启动时的光标查询，再验证运行期间关闭。
+        session
+            .resources
+            .as_ref()
+            .unwrap()
+            .writer
+            .lock()
+            .unwrap()
+            .write_all(b"\x1b[1;1R")
+            .unwrap();
+        let running =
+            tokio::time::timeout(std::time::Duration::from_secs(10), receiver.recv()).await;
+        drop(receiver);
+        let began = Instant::now();
+        drop(session);
+        assert!(began.elapsed() < std::time::Duration::from_secs(1));
+        assert!(first.unwrap().is_some());
+        assert!(running.unwrap().is_some());
+        tokio::time::timeout(std::time::Duration::from_secs(10), completion)
+            .await
+            .unwrap()
+            .unwrap();
+    }
 
     #[cfg(windows)]
     #[test]
