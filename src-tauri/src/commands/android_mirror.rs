@@ -1496,6 +1496,26 @@ pub fn mirror_visible(
 }
 
 #[tauri::command]
+pub async fn mirror_keyboard_visible(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+) -> Result<bool, String> {
+    let serial = state.session(window.label(), &id)?.serial.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut command = adb();
+        command
+            .arg("-s")
+            .arg(serial)
+            .args(["shell", "dumpsys", "input_method"]);
+        let dump = output_with_timeout(command, Duration::from_secs(2))?;
+        Ok(input_method_visible(&dump))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub fn mirror_keep_display_awake(
     window: tauri::Window,
     state: tauri::State<'_, MirrorState>,
@@ -1519,6 +1539,13 @@ pub fn mirror_keep_display_awake(
 
 fn valid_display_power_mode(mode: u8) -> bool {
     matches!(mode, 0..=4 | 6)
+}
+
+fn input_method_visible(dump: &str) -> bool {
+    dump.lines().any(|line| {
+        line.split_ascii_whitespace()
+            .any(|field| matches!(field, "mInputShown=true" | "mInputViewShown=true"))
+    })
 }
 
 #[cfg(test)]
@@ -1611,6 +1638,17 @@ mod tests {
         assert!(valid_display_power_mode(0));
         assert!(valid_display_power_mode(2));
         assert!(!valid_display_power_mode(5));
+    }
+
+    #[test]
+    fn input_method_visibility_tracks_the_shown_window() {
+        assert!(input_method_visible("mInputShown=true"));
+        assert!(input_method_visible("mInputViewShown=true"));
+        assert!(!input_method_visible(
+            "mInputShown=false\nmShowRequested=true"
+        ));
+        assert!(!input_method_visible("mLastInputShown=true"));
+        assert!(!input_method_visible("no input method state"));
     }
 
     #[test]

@@ -104,6 +104,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
   const clipboardSequence = useRef(0n);
   const clipboardKnown = useRef("");
   const [imeOpen, setImeOpen] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [imeText, setImeText] = useState("");
   const [imePosition, setImePosition] = useState({ x: 50, y: 50 });
 
@@ -406,6 +407,37 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     const timer = setInterval(() => { void syncClipboard(); }, 700);
     return () => clearInterval(timer);
   }, [status]);
+
+  useEffect(() => {
+    if (!active || status !== "connected") {
+      setKeyboardVisible(false);
+      return;
+    }
+    const id = connection.current?.id;
+    if (!id) return;
+    let pending = false;
+    let alive = true;
+    const syncKeyboardVisibility = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const shown = await invoke<boolean>("mirror_keyboard_visible", { id });
+        if (alive && connection.current?.id === id) {
+          setKeyboardVisible(previous => previous === shown ? previous : shown);
+        }
+      } catch {
+        if (alive) setKeyboardVisible(false);
+      } finally {
+        pending = false;
+      }
+    };
+    void syncKeyboardVisibility();
+    const timer = setInterval(() => { void syncKeyboardVisibility(); }, 500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [active, status]);
 
   const connect = async () => {
     if (!serial || connection.current || stopping.current) {
@@ -803,7 +835,13 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       if (target !== canvas.current && target !== imeInput.current
         && target.closest('.explorer-tree, input, textarea, select, button, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
       e.preventDefault(); e.stopPropagation();
-      if (!e.repeat) startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
+      if (keyboardVisible) {
+        const codes: Record<string, number> = { " ": 62, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22 };
+        key(codes[e.key]);
+        return;
+      }
+      if (e.repeat) return;
+      startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
     }}>
     <div className="markdown-toolbar shrink-0 flex-wrap gap-1" style={{ justifyContent: "flex-start", alignItems: "center", display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓投屏控制">
       <Smartphone size={15} />

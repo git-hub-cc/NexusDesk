@@ -36,6 +36,7 @@ function harness({ delayedStart = false, delayedStop = false, delayedAudioClose 
   const timers = new Set();
   const listeners = new Map(), fullscreenCalls = [];
   const windowListeners = new Map(), timeouts = new Map();
+  const keyboardState = { visible: false };
   const host = {
     fullscreen: initiallyFullscreen,
     maximized: initiallyMaximized,
@@ -100,6 +101,7 @@ function harness({ delayedStart = false, delayedStop = false, delayedAudioClose 
     invoke: async (command, args) => {
       calls.push({ command, args });
       if (command === "mirror_devices") return discover();
+      if (command === "mirror_keyboard_visible") return keyboardState.visible;
       if (command === "mirror_connect_wifi") return "192.168.1.20:5555";
       if (command === "mirror_start") return start;
       if (command === "mirror_stop") return stop;
@@ -132,6 +134,7 @@ function harness({ delayedStart = false, delayedStop = false, delayedAudioClose 
     currentChannel.onmessage(buffer);
   };
   return { render, calls, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
+    setKeyboardVisible: visible => { keyboardState.visible = visible; },
     blur: () => { document.focused = false; windowListeners.get("blur")?.forEach(callback => callback()); },
     runTimeouts: async ms => {
       now += ms;
@@ -389,6 +392,26 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
     assert.equal(h.touches().length, 6);
     h.press("ArrowUp"); await tick(); assert.equal(h.touches().length, 7);
     h.press(" "); await tick(); assert.equal(h.touches().length, 7);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("visible Android keyboard receives space and arrow keys instead of mirror gestures", async () => {
+  const h = await swipeHarness();
+  try {
+    h.setKeyboardVisible(true);
+    h.poll(); await tick(); await tick();
+    for (const [pressed, code] of [[" ", 62], ["ArrowUp", 19], ["ArrowDown", 20], ["ArrowLeft", 21], ["ArrowRight", 22]]) {
+      const event = h.press(pressed);
+      assert.equal(event.prevented, true);
+      await tick();
+      const messages = h.calls.filter(call => call.command === "mirror_control" && call.args.data[0] === 0);
+      const latest = new DataView(Uint8Array.from(messages.at(-1).args.data).buffer);
+      assert.equal(latest.getUint32(2), code);
+    }
+    h.press("ArrowLeft", { repeat: true }); await tick();
+    const repeated = h.calls.filter(call => call.command === "mirror_control" && call.args.data[0] === 0);
+    assert.equal(new DataView(Uint8Array.from(repeated.at(-1).args.data).buffer).getUint32(2), 21);
+    assert.equal(h.touches().length, 0);
   } finally { h.unmount(); await tick(); }
 });
 
