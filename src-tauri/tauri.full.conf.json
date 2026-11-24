@@ -1,8 +1,10 @@
 {
   "productName": "NexusDesk-full",
   "bundle": {
-    "resources": {
-      "resources/software/": "software/"
+    "windows": {
+      "nsis": {
+        "installerHooks": "installer-full-hooks.nsh"
+      }
     }
   }
 }

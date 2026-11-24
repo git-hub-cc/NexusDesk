@@ -16,7 +16,7 @@ const softwareFiles = [
   "adb/adb.exe", "adb/AdbWinApi.dll", "adb/AdbWinUsbApi.dll",
   "scrcpy/scrcpy.exe", "scrcpy/scrcpy-server",
   "ffmpeg/bin/ffmpeg.exe", "ffmpeg/bin/ffprobe.exe",
-  "yt-dlp/yt-dlp.exe", "git/cmd/git.exe", "libreoffice/program/soffice.exe",
+  "yt-dlp/yt-dlp.exe", "git/cmd/git.exe",
 ];
 
 function validateSoftware() {
@@ -83,6 +83,11 @@ try {
   if (full && noSttModel) throw new Error("--full 不能与 --no-stt-model 同时使用");
   if (full) validateSoftware();
   if (full) {
+    await new Promise((resolve, reject) => {
+      const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(root, "scripts", "prepare-full-software.ps1")], { cwd: root, stdio: "inherit", windowsHide: true });
+      child.on("error", reject);
+      child.on("exit", code => code === 0 ? resolve() : reject(new Error(`准备完整版本软件包失败：${code}`)));
+    });
     await ensureModel();
     await runTauri(["build", "--config", "src-tauri/tauri.model.conf.json", "--config", "src-tauri/tauri.full.conf.json"]);
     copyInstaller("full");

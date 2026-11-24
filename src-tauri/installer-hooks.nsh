@@ -15,6 +15,9 @@
     SetErrorLevel 1603
     Abort
   ${EndIf}
+  !ifdef NEXUSDESK_FULL
+    !insertmacro NEXUSDESK_INSTALL_SOFTWARE
+  !endif
 !macroend
 
 ; 注册为 Windows 的浏览器候选，并让旧版 Windows 直接使用 HTTP/HTTPS 关联。
