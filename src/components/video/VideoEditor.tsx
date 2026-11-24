@@ -9,7 +9,20 @@ import { AssetVideo } from "@/components/editor/MarkdownEditor";
 import { useVirtualList } from "@/hooks/useVirtualList";
 
 const size = (value: number) => value > 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(1)} GB` : `${(value / 1024 ** 2).toFixed(0)} MB`;
-type DownloadProgress = { percent: number | null; detail: string };
+type DownloadProgress = {
+  stage: "video" | "audio" | "media" | "processing" | "retrying";
+  percent: number | null;
+  detail: string;
+  formatId?: string;
+  received?: number;
+  total?: number;
+  estimated?: boolean;
+};
+
+const downloadStageLabels = {
+  video: "下载视频轨道", audio: "下载音频轨道", media: "下载音视频",
+  processing: "正在合并或整理文件…", retrying: "访问受限，正在切换格式重试…",
+};
 
 export function VideoEditor({ active }: { active: boolean }) {
   const [videos, setVideos] = useState<LocalVideo[]>([]);
@@ -213,8 +226,9 @@ export function VideoEditor({ active }: { active: boolean }) {
           </p>
           {message && <p role={error ? "alert" : "status"} className={`music-message ${error ? "is-error" : ""}`}>{message}</p>}
           {busy && <div className="video-download-progress" role="status" aria-live="polite">
-            <div className="video-download-progress-heading"><span>{downloadProgress?.percent == null ? "正在获取视频…" : `下载 ${downloadProgress.percent.toFixed(1)}%`}</span><span>{downloadProgress?.percent == null ? "" : `${downloadProgress.percent.toFixed(1)}%`}</span></div>
-            <progress max={100} value={downloadProgress?.percent ?? undefined} />
+            <div className="video-download-progress-heading"><span>{downloadProgress ? downloadStageLabels[downloadProgress.stage] : "正在获取视频…"}</span><span>{downloadProgress?.percent == null ? "" : `${downloadProgress.estimated ? "约 " : ""}${downloadProgress.percent.toFixed(1)}%`}</span></div>
+            <progress aria-label={downloadProgress ? downloadStageLabels[downloadProgress.stage] : "正在获取视频"} max={100} value={downloadProgress?.percent ?? undefined} />
+            {downloadProgress?.received != null && <small>当前轨道已下载 {size(downloadProgress.received)}{downloadProgress.total != null ? ` / ${downloadProgress.estimated ? "预计 " : ""}${size(downloadProgress.total)}` : " · 大小未知"}</small>}
             {downloadProgress?.detail && <small>{downloadProgress.detail}</small>}
           </div>}
           <div className="music-storage" title={destination || undefined}>

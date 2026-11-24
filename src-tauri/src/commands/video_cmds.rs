@@ -407,6 +407,13 @@ fn ytdlp_download_command_with_format(
     cookie_file: Option<&Path>,
 ) -> Command {
     let mut command = video_tool_command(program);
+    command.args([
+        "--progress",
+        "--progress-template",
+        r#"download:nexus-progress:{"progress":%(progress)j,"format_id":%(info.format_id)j,"vcodec":%(info.vcodec)j,"acodec":%(info.acodec)j}"#,
+        "--progress-template",
+        r#"postprocess:nexus-postprocess:%(progress)j"#,
+    ]);
     command.args(["--ignore-config", "--no-playlist", "--newline", "--write-info-json", "--windows-filenames", "--hls-prefer-native"])
         // 与内置 WebView2 的浏览器标识保持一致，避免 Cookie 与客户端不匹配。
         .args(["--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"])
@@ -498,17 +505,46 @@ async fn run_ytdlp_with_progress(
 }
 
 fn emit_ytdlp_progress(app: &tauri::AppHandle, event: &str, line: &str) {
-    if !line.contains("[download]") || !line.contains('%') {
-        return;
+    if let Some(progress) = parse_ytdlp_progress(line) {
+        let _ = app.emit(event, progress);
     }
-    let percent = line
-        .split_once('%')
-        .and_then(|(before, _)| before.split_whitespace().last())
-        .and_then(|value| value.parse::<f64>().ok());
-    let _ = app.emit(
-        event,
-        serde_json::json!({ "percent": percent, "detail": line.trim() }),
-    );
+}
+
+fn parse_ytdlp_progress(line: &str) -> Option<serde_json::Value> {
+    if line.starts_with("nexus-postprocess:") {
+        return Some(serde_json::json!({
+            "stage": "processing", "percent": null, "detail": "正在合并或整理文件…"
+        }));
+    }
+    let data: serde_json::Value =
+        serde_json::from_str(line.strip_prefix("nexus-progress:")?).ok()?;
+    let progress = &data["progress"];
+    let received = progress["downloaded_bytes"].as_u64();
+    let exact_total = progress["total_bytes"].as_u64().filter(|total| *total > 0);
+    let total = exact_total.or_else(|| {
+        progress["total_bytes_estimate"]
+            .as_u64()
+            .filter(|total| *total > 0)
+    });
+    let percent = received
+        .zip(total)
+        .map(|(bytes, total)| (bytes as f64 / total as f64 * 100.0).clamp(0.0, 100.0));
+    let stage = match (data["vcodec"].as_str(), data["acodec"].as_str()) {
+        (Some("none"), Some(codec)) if codec != "none" && codec != "NA" => "audio",
+        (Some(codec), Some("none")) if codec != "none" && codec != "NA" => "video",
+        _ => "media",
+    };
+    Some(serde_json::json!({
+        "stage": stage,
+        "formatId": data["format_id"],
+        "percent": percent,
+        "received": received,
+        "total": total,
+        "estimated": exact_total.is_none() && total.is_some(),
+        "detail": if progress["status"] == "finished" {
+            "当前轨道下载完成，等待后续处理…"
+        } else { "" },
+    }))
 }
 
 fn is_hls(url: &reqwest::Url, mime: &str) -> bool {
@@ -994,6 +1030,13 @@ async fn download_video_inner(
             }
             let stderr = String::from_utf8_lossy(&output.stderr);
             if stderr.contains("HTTP Error 403") {
+                let _ = app.emit(
+                    &format!("video-download-progress-{request_id}"),
+                    serde_json::json!({
+                        "stage": "retrying", "percent": null,
+                        "detail": "访问受限，正在切换格式重试…"
+                    }),
+                );
                 // 部分视频拒绝分离音视频地址，退回带音频的单文件格式继续下载。
                 let retry = ytdlp_download_command_with_format(
                     &program,
@@ -1135,6 +1178,32 @@ async fn download_video_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_distinguishes_tracks_and_estimated_totals() {
+        let video = parse_ytdlp_progress(r#"nexus-progress:{"progress":{"downloaded_bytes":100,"total_bytes":100,"status":"finished"},"format_id":"137","vcodec":"avc1","acodec":"none"}"#).unwrap();
+        let audio = parse_ytdlp_progress(r#"nexus-progress:{"progress":{"downloaded_bytes":10,"total_bytes_estimate":200},"format_id":"140","vcodec":"none","acodec":"aac"}"#).unwrap();
+        assert_eq!(video["stage"], "video");
+        assert_eq!(video["percent"], 100.0);
+        assert_eq!(video["estimated"], false);
+        assert_eq!(audio["stage"], "audio");
+        assert_eq!(audio["percent"], 5.0);
+        assert_eq!(audio["estimated"], true);
+        assert_ne!(video["formatId"], audio["formatId"]);
+        let processing = parse_ytdlp_progress("nexus-postprocess:{}").unwrap();
+        assert_eq!(processing["stage"], "processing");
+        assert!(processing["percent"].is_null());
+    }
+
+    #[test]
+    fn progress_handles_unknown_size_and_ignores_regular_output() {
+        let unknown = parse_ytdlp_progress(r#"nexus-progress:{"progress":{"downloaded_bytes":512,"total_bytes":0},"vcodec":"h264","acodec":"aac"}"#).unwrap();
+        assert_eq!(unknown["stage"], "media");
+        assert!(unknown["percent"].is_null());
+        assert_eq!(unknown["received"], 512);
+        assert!(parse_ytdlp_progress("[download] 100% of 1MiB").is_none());
+        assert!(parse_ytdlp_progress("nexus-progress:invalid").is_none());
+    }
 
     #[test]
     fn download_format_requires_audio_and_only_merges_with_ffmpeg() {
