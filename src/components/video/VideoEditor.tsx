@@ -3,7 +3,9 @@ import { homeDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Download, FolderOpen, Import, LoaderCircle, Maximize, Minimize, Search, Trash2, Video, X } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { AlertTriangle, Download, FolderOpen, Import, LoaderCircle, Maximize, Minimize, Search, Trash2, Video, X } from "lucide-react";
+import { DialogShell } from "@/components/DialogShell";
 import { importMedia, importSummary } from "@/utils/mediaImport";
 import { videoApi, type LocalVideo, type VideoToolStatus } from "@/utils/api";
 import { AssetVideo } from "@/components/editor/MarkdownEditor";
@@ -37,6 +39,7 @@ function VideoCover({ path }: { path: string | null }) {
 export function VideoEditor({ active }: { active: boolean }) {
   const [videos, setVideos] = useState<LocalVideo[]>([]);
   const [current, setCurrent] = useState<LocalVideo | null>(null);
+  const [confirmVideo, setConfirmVideo] = useState<LocalVideo | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -55,7 +58,7 @@ export function VideoEditor({ active }: { active: boolean }) {
   const [error, setError] = useState(false);
   const [toolStatus, setToolStatus] = useState<VideoToolStatus | null>(null);
   useEffect(() => {
-    if (!active || !expanded) return;
+    if (!active || !expanded || confirmVideo) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       const target = event.target instanceof Element ? event.target : null;
@@ -66,7 +69,7 @@ export function VideoEditor({ active }: { active: boolean }) {
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [active, expanded]);
+  }, [active, expanded, confirmVideo]);
   useEffect(() => {
     if (!active) setExpanded(false);
   }, [active]);
@@ -100,7 +103,7 @@ export function VideoEditor({ active }: { active: boolean }) {
   const selectedVideo = filtered.find(video => video.path === selection)
     ?? filtered.find(video => video.path === current?.path);
   useEffect(() => {
-    if (!active) return;
+    if (!active || confirmVideo) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (!["ArrowUp", "ArrowDown", "Enter"].includes(event.key)) return;
@@ -132,7 +135,7 @@ export function VideoEditor({ active }: { active: boolean }) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [active, filtered, selectedVideo, current, videoWindow.scrollToIndex]);
+  }, [active, confirmVideo, filtered, selectedVideo, current, videoWindow.scrollToIndex]);
   const download = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy || importing) return;
@@ -208,7 +211,7 @@ export function VideoEditor({ active }: { active: boolean }) {
             <span className="video-list-copy"><strong title={video.name}>{video.name}</strong><small>{size(video.size)}</small></span>
             </button>
             <button type="button" title="打开所在目录并选中视频文件" aria-label={`打开 ${video.name} 所在目录并选中视频文件`} className="video-row-action video-row-reveal" onClick={() => { void revealItemInDir(video.path).catch(reason => { setMessage(String(reason)); setError(true); }); }}><FolderOpen size={14} /></button>
-            <button type="button" title={`删除 ${video.name}`} aria-label={`删除 ${video.name}`} className="video-row-action video-row-delete" onClick={() => void deleteVideo(video)}><Trash2 size={14} /></button>
+            <button type="button" title={`删除 ${video.name}`} aria-label={`删除 ${video.name}`} className="video-row-action video-row-delete" onClick={() => setConfirmVideo(video)}><Trash2 size={14} /></button>
           </div></div>)}
           </div>
           {!filtered.length && <div className="video-list-empty">
@@ -253,5 +256,12 @@ export function VideoEditor({ active }: { active: boolean }) {
         {current && <AssetVideo source={current.path} note={current.path} alt={current.name} poster={current.coverPath ? convertFileSrc(current.coverPath) : undefined} fit active={active} playRequest={playRequest} />}
       </section>
     </div>
+    <Dialog.Root open={!!confirmVideo} onOpenChange={open => { if (!open) setConfirmVideo(null); }}>
+      <DialogShell purpose="confirmation">
+        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-base">删除本地视频</Dialog.Title><Dialog.Close aria-label="取消" className="rounded p-1 text-gray-400 hover:bg-white/10"><X size={16} /></Dialog.Close></header>
+        <div className="px-5 py-4"><Dialog.Description className="text-xs leading-6 text-gray-400">将删除本地视频“{confirmVideo?.name}”及其封面文件，此操作无法撤销。</Dialog.Description></div>
+        <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const video = confirmVideo; setConfirmVideo(null); if (video) void deleteVideo(video); }}>删除</button></footer>
+      </DialogShell>
+    </Dialog.Root>
   </div>;
 }

@@ -12,7 +12,7 @@ test("video keyboard selects filtered entries and toggles playback without chang
   let listener;
   let cleanup;
   const videos = [{ path: "a.mp4" }, { path: "b.mp4" }, { path: "c.mp4" }];
-  const state = { active: true, filtered: videos, selection: null, current: null, playRequest: 0 };
+  const state = { active: true, confirmVideo: null, filtered: videos, selection: null, current: null, playRequest: 0 };
   let focused = 0;
   const scrolled = [];
   const media = { paused: false, ended: false, currentTime: 42, pause() { this.paused = true; } };
@@ -91,6 +91,11 @@ test("video keyboard selects filtered entries and toggles playback without chang
   render();
   press("ArrowUp");
   assert.equal(state.selection, "c.mp4");
+  state.confirmVideo = videos[0];
+  render();
+  assert.equal(listener, null, "confirmation dialogs disable list keyboard shortcuts");
+  state.confirmVideo = null;
+  render();
   state.filtered = [];
   render();
   assert.equal(press("Enter").prevented, undefined);
