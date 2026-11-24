@@ -6,9 +6,10 @@ import { ExternalLink, Puzzle, Settings, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 const STORE_URL = "https://chromewebstore.google.com/?hl=zh-CN";
+const EDGE_STORE_URL = "https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home";
 interface ExtensionInfo { id: string; name: string; enabled: boolean; removable: boolean; options_url: string | null; popup_url: string | null }
 
-export function BrowserExtensions({ getLabel, onOpenStore, onInstalled, disabled = false, ready = true, onRequest }: { getLabel: () => string; onOpenStore: () => Promise<void>; onInstalled: () => Promise<void>; disabled?: boolean; ready?: boolean; onRequest?: () => void }) {
+export function BrowserExtensions({ getLabel, onOpenStore, onInstalled, disabled = false, ready = true, onRequest }: { getLabel: () => string; onOpenStore: (url: string) => Promise<void>; onInstalled: () => Promise<void>; disabled?: boolean; ready?: boolean; onRequest?: () => void }) {
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -69,8 +70,9 @@ export function BrowserExtensions({ getLabel, onOpenStore, onInstalled, disabled
         <Dialog.Close disabled={busy} aria-label="关闭扩展安装" className="rounded p-1 hover:bg-white/10"><X size={16} /></Dialog.Close>
       </header>
       <div className="flex max-h-[75vh] flex-col gap-4 overflow-y-auto p-4 text-sm">
-        <Dialog.Description className="text-gray-400">前往 Chrome 网上应用店选择扩展，点击“添加至 Chrome”即可安装。</Dialog.Description>
-        <button type="button" disabled={busy} onClick={() => { void onOpenStore().then(() => setOpened(false)).catch(reason => setError(String(reason))); }} className="flex items-center justify-center gap-2 rounded border border-ide-panel-border px-3 py-2 hover:bg-white/10 disabled:opacity-50"><ExternalLink size={15} />前往 Chrome 网上应用店</button>
+        <Dialog.Description className="text-gray-400">前往商店选择扩展。Chrome 商店点击“添加至 Chrome”，Microsoft Edge 扩展详情页点击“获取”即可安装。</Dialog.Description>
+        <button type="button" disabled={busy} onClick={() => { void onOpenStore(STORE_URL).then(() => setOpened(false)).catch(reason => setError(String(reason))); }} className="flex items-center justify-center gap-2 rounded border border-ide-panel-border px-3 py-2 hover:bg-white/10 disabled:opacity-50"><ExternalLink size={15} />前往Chrome应用商店</button>
+        <button type="button" disabled={busy} onClick={() => { void onOpenStore(EDGE_STORE_URL).then(() => setOpened(false)).catch(reason => setError(String(reason))); }} className="flex items-center justify-center gap-2 rounded border border-ide-panel-border px-3 py-2 hover:bg-white/10 disabled:opacity-50"><ExternalLink size={15} />前往Microsoft Edge扩展</button>
         <p className="text-xs text-gray-400">点击“设置”或“打开界面”可在新标签页中打开扩展页面。支持范围取决于 WebView2，部分 Chrome API 可能不可用。</p>
         {message && <button type="button" disabled={busy} onClick={() => { void onInstalled().then(() => setOpened(false)).catch(reason => setError(String(reason))); }} className="rounded border border-ide-panel-border px-3 py-2 hover:bg-white/10">刷新当前网页</button>}
         {message && <p role="status" className="break-all text-xs text-green-400">{message}</p>}

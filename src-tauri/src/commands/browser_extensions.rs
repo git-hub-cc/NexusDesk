@@ -190,9 +190,29 @@ mod windows_impl {
             Some(source.to_owned())
         } else {
             let url = reqwest::Url::parse(source)
-                .map_err(|_| "请输入扩展 ID、Chrome 商店链接或 HTTPS CRX 地址")?;
+                .map_err(|_| "请输入扩展 ID、Chrome / Edge 商店链接或 HTTPS CRX 地址")?;
             if url.scheme() != "https" {
                 return Err("扩展下载地址必须使用 HTTPS".into());
+            }
+            if url.host_str() == Some("microsoftedge.microsoft.com") {
+                if !url.path().starts_with("/addons/detail/") {
+                    return Err("请使用 Edge 扩展详情页链接".into());
+                }
+                let id = url
+                    .path_segments()
+                    .and_then(|parts| parts.filter(|part| !part.is_empty()).next_back())
+                    .filter(|id| valid_id(id))
+                    .ok_or("商店链接中缺少有效的扩展 ID")?;
+                let mut download =
+                    reqwest::Url::parse("https://edge.microsoft.com/extensionwebstorebase/v1/crx")
+                        .unwrap();
+                download
+                    .query_pairs_mut()
+                    .append_pair("response", "redirect")
+                    .append_pair("prodversion", "142.0.0.0")
+                    .append_pair("acceptformat", "crx2,crx3")
+                    .append_pair("x", &format!("id={id}&installsource=ondemand&uc"));
+                return Ok(download);
             }
             if matches!(
                 url.host_str(),
@@ -346,6 +366,53 @@ mod windows_impl {
             .map_err(|_| "扩展加载回调已关闭".to_string())?
     }
 
+    fn redirect_url(current: &reqwest::Url, location: &str) -> Result<reqwest::Url, String> {
+        let mut target = current.join(location).map_err(|e| e.to_string())?;
+        // Edge CDN 的 HTTP 域名不支持对应的 TLS 证书，使用其 HTTPS 域名并保留签名。
+        if target.scheme() == "http"
+            && target.host_str() == Some("msedgeextensions.f.tlu.dl.delivery.mp.microsoft.com")
+        {
+            target
+                .set_scheme("https")
+                .map_err(|_| "无法转换扩展下载地址")?;
+            target
+                .set_host(Some("msedgeextensions.sf.tlu.dl.delivery.mp.microsoft.com"))
+                .map_err(|e| e.to_string())?;
+        }
+        if target.scheme() != "https" {
+            return Err("扩展下载重定向必须使用 HTTPS".into());
+        }
+        Ok(target)
+    }
+
+    async fn download_response(
+        client: &reqwest::Client,
+        mut url: reqwest::Url,
+    ) -> Result<reqwest::Response, String> {
+        for redirects in 0..=10 {
+            let response = client
+                .get(url.clone())
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+                if redirects == 10 {
+                    return Err("扩展下载重定向次数过多".into());
+                }
+                let location = response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .ok_or("扩展下载重定向缺少目标地址")?
+                    .to_str()
+                    .map_err(|e| e.to_string())?;
+                url = redirect_url(&url, location)?;
+            } else {
+                return response.error_for_status().map_err(|e| e.to_string());
+            }
+        }
+        unreachable!()
+    }
+
     pub async fn install(
         window: tauri::Window,
         label: String,
@@ -359,15 +426,10 @@ mod windows_impl {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(120))
             .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| e.to_string())?;
-        let mut response = client
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .error_for_status()
-            .map_err(|e| e.to_string())?;
+        let mut response = download_response(&client, url).await?;
         if response
             .content_length()
             .is_some_and(|size| size > MAX_DOWNLOAD as u64)
@@ -533,6 +595,55 @@ mod windows_impl {
             );
             assert!(download_url("http://example.com/test.crx").is_err());
             assert!(download_url("https://chromewebstore.google.com/detail/bad").is_err());
+            let edge = download_url(&format!(
+                "https://microsoftedge.microsoft.com/addons/detail/test/{id}"
+            ))
+            .unwrap();
+            assert_eq!(edge.host_str(), Some("edge.microsoft.com"));
+            assert_eq!(edge.path(), "/extensionwebstorebase/v1/crx");
+            assert!(
+                edge.query_pairs().any(|(key, value)| key == "x"
+                    && value == format!("id={id}&installsource=ondemand&uc"))
+            );
+            assert!(
+                download_url("https://microsoftedge.microsoft.com/addons/detail/test/bad").is_err()
+            );
+            assert!(
+                download_url(
+                    "https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home"
+                )
+                .is_err()
+            );
+        }
+
+        #[test]
+        fn upgrades_edge_cdn_redirects_and_preserves_signatures() {
+            let current =
+                reqwest::Url::parse("https://edge.microsoft.com/extensionwebstorebase/v1/crx")
+                    .unwrap();
+            let location = "http://msedgeextensions.f.tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/test?P1=123&P4=a%2bb%2fc%3d%3d";
+            let target = redirect_url(&current, location).unwrap();
+            assert_eq!(
+                target.as_str(),
+                location.replacen(
+                    "http://msedgeextensions.f.tlu.",
+                    "https://msedgeextensions.sf.tlu.",
+                    1
+                )
+            );
+            assert_eq!(
+                redirect_url(&current, "/next").unwrap().as_str(),
+                "https://edge.microsoft.com/next"
+            );
+            assert!(redirect_url(&current, "http://example.com/file.crx").is_err());
+            assert!(
+                redirect_url(
+                    &current,
+                    "http://msedgeextensions.f.tlu.dl.delivery.mp.microsoft.com.evil.test/file.crx"
+                )
+                .is_err()
+            );
+            assert!(redirect_url(&current, "file:///test.crx").is_err());
         }
 
         #[test]

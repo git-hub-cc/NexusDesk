@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Globe, House, RotateCw } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
-import { BrowserExtensions, CHROME_EXTENSION_STORE_URL } from "./BrowserExtensions";
+import { BrowserExtensions } from "./BrowserExtensions";
 import { BrowserPasswords } from "./BrowserPasswords";
 import { BrowserBookmarks } from "./BrowserBookmarks";
 
@@ -48,7 +48,7 @@ export function BrowserToolbar({
   }}>
     <BrowserPasswords onImported={onAutofill} />
     <BrowserExtensions disabled={!extensionsReady && !onRequestExtensions} ready={extensionsReady} onRequest={onRequestExtensions} getLabel={getLabel}
-      onOpenStore={() => onOpenStore(CHROME_EXTENSION_STORE_URL)} onInstalled={onExtensionInstalled} />
+      onOpenStore={onOpenStore} onInstalled={onExtensionInstalled} />
     {/^https?:\/\//i.test(currentUrl) && <BrowserBookmarks currentUrl={currentUrl} pageTitle={pageTitle} />}
     {currentUrl && <button type="button" title="导航页" aria-label="导航页" disabled={!ready} onClick={onHome}
       className="rounded p-1.5 hover:bg-white/10 hover:text-white disabled:opacity-40">

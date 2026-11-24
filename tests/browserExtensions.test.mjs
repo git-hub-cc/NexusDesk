@@ -58,7 +58,7 @@ function page(hostname = 'chromewebstore.google.com', framed = false) {
   const handlers = {};
   const window = { addEventListener: (type, callback, capture) => { assert.equal(capture, true); handlers[type] = callback; } };
   window.top = framed ? {} : window;
-  const location = { hostname, pathname: `/detail/test/${'a'.repeat(32)}`, href: `https://${hostname}/detail/test/${'a'.repeat(32)}?hl=zh-CN` };
+  const location = { protocol: 'https:', hostname, pathname: `/detail/test/${'a'.repeat(32)}`, href: `https://${hostname}/detail/test/${'a'.repeat(32)}?hl=zh-CN` };
   vm.runInNewContext(script, { window, location, encodeURIComponent });
   return { handlers, location };
 }
@@ -94,4 +94,31 @@ test('store interception follows SPA detail route changes', () => {
   const source = view.location.href;
   click(view, 'Add to Chrome');
   assert.equal(new URL(view.location.href).searchParams.get('source'), source);
+});
+
+
+test('Edge compatibility adapter enables original Get button', async () => {
+  const handlers = {};
+  const window = { chrome: { webview: {} }, addEventListener: (type, handler) => { handlers[type] = handler; } };
+  window.top = window;
+  const location = { protocol: 'https:', hostname: 'microsoftedge.microsoft.com', pathname: '/addons/detail/test/' + 'a'.repeat(32) };
+  location.href = 'https://' + location.hostname + location.pathname;
+  const data = { brands: [{ brand: 'Chromium', version: '142' }], mobile: false, platform: 'Windows', async getHighEntropyValues() { assert.equal(this, data); return { uaFullVersion: '142.0.0.0' }; } };
+  const navigator = { userAgent: 'Chrome/142.0.0.0', userAgentData: data };
+  vm.runInNewContext(script, { window, location, navigator, encodeURIComponent });
+  assert.ok(navigator.userAgentData.brands.some(item => item.brand.includes('Microsoft Edge')));
+  assert.equal(navigator.userAgentData.platform, 'Windows');
+  assert.equal((await navigator.userAgentData.getHighEntropyValues([])).uaFullVersion, '142.0.0.0');
+  assert.ok(window.chrome.webview);
+  window.chrome.webstorePrivate.isInIncognitoMode(value => assert.equal(value, false));
+  const view = { handlers, location };
+  assert.equal(click(view, 'Remove').prevented, false);
+  assert.equal(click(view, 'Get', true).prevented, false);
+  const source = location.href;
+  assert.equal(click(view, 'Get').prevented, true);
+  assert.equal(new URL(location.href).searchParams.get('source'), source);
+  location.pathname = '/addons/home';
+  assert.equal(click(view, 'Get').prevented, false);
+  location.pathname = '/addons/detail/other/' + 'b'.repeat(32);
+  assert.equal(click(view, 'Get').prevented, true);
 });

@@ -629,10 +629,14 @@ pub async fn create_browser(
             }
             if url.scheme() == "nexusdesk-extension" {
                 if owner.get_webview(&navigation_label)
-                    .and_then(|view| view.url().ok()).is_some_and(|current| current.scheme() == "https" && current.host_str() == Some("chromewebstore.google.com")) {
+                    .and_then(|view| view.url().ok()).is_some_and(|current| current.scheme() == "https" && matches!(current.host_str(), Some("chromewebstore.google.com" | "microsoftedge.microsoft.com"))) {
                     if let Some((_, source)) = url.query_pairs().find(|(key, _)| key == "source") {
                         // Only store detail links can cross this page bridge.
-                        if tauri::Url::parse(&source).is_ok_and(|source| source.scheme() == "https" && source.host_str() == Some("chromewebstore.google.com") && source.path().starts_with("/detail/")) {
+                        if tauri::Url::parse(&source).is_ok_and(|source| source.scheme() == "https" && match source.host_str() {
+                            Some("chromewebstore.google.com") => source.path().starts_with("/detail/"),
+                            Some("microsoftedge.microsoft.com") => source.path().starts_with("/addons/detail/"),
+                            _ => false,
+                        }) {
                             let window = owner.clone(); let label = navigation_label.clone(); let source = source.into_owned();
                             tauri::async_runtime::spawn(async move {
                                 let _ = super::browser_extensions::browser_install_extension(window, label, source).await;
