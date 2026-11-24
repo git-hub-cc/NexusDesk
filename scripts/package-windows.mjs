@@ -10,6 +10,21 @@ const require = createRequire(import.meta.url);
 const tauriCli = require.resolve("@tauri-apps/cli/tauri.js");
 const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 const noSttModel = process.argv.includes("--no-stt-model");
+const full = process.argv.includes("--full");
+const softwareDirectory = join(root, "src-tauri", "resources", "software");
+const softwareFiles = [
+  "adb/adb.exe", "adb/AdbWinApi.dll", "adb/AdbWinUsbApi.dll",
+  "scrcpy/scrcpy.exe", "scrcpy/scrcpy-server",
+  "ffmpeg/bin/ffmpeg.exe", "ffmpeg/bin/ffprobe.exe",
+  "yt-dlp/yt-dlp.exe", "git/cmd/git.exe", "libreoffice/program/soffice.exe",
+];
+
+function validateSoftware() {
+  const missing = softwareFiles.filter(file => !existsSync(join(softwareDirectory, file)));
+  if (missing.length) {
+    throw new Error(`完整版本缺少软件文件：${missing.join("、")}。请按 README 将完整发行目录放入 ${softwareDirectory}`);
+  }
+}
 const revision = "2365baeacb507f821a0c8120fcee3d484dba7a07";
 const modelDirectory = join(root, "src-tauri", "resources", "stt-model");
 const outputDirectory = join(root, "release");
@@ -65,12 +80,20 @@ function copyInstaller(label) {
 }
 
 try {
-  await runTauri(["build"]);
-  copyInstaller("no-stt");
-  if (!noSttModel) {
+  if (full && noSttModel) throw new Error("--full 不能与 --no-stt-model 同时使用");
+  if (full) validateSoftware();
+  if (full) {
     await ensureModel();
-    await runTauri(["build", "--config", "src-tauri/tauri.model.conf.json"]);
-    copyInstaller("stt");
+    await runTauri(["build", "--config", "src-tauri/tauri.model.conf.json", "--config", "src-tauri/tauri.full.conf.json"]);
+    copyInstaller("full");
+  } else {
+    await runTauri(["build"]);
+    copyInstaller("no-stt");
+    if (!noSttModel) {
+      await ensureModel();
+      await runTauri(["build", "--config", "src-tauri/tauri.model.conf.json"]);
+      copyInstaller("stt");
+    }
   }
 } catch (error) {
   console.error(error.message);

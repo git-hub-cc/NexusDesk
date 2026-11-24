@@ -37,7 +37,7 @@ Office 转换需要安装 LibreOffice，可通过应用的软件管理安装，�
 
 语音识别使用本地 SenseVoice 模型。Windows 安装包分为内置模型版和轻量版：内置模型版安装后即可离线识别；轻量版会在首次使用时下载模型，成功后可离线识别。
 
-在 Windows 开发环境中运行 `npm run package:windows`，会在 `release` 目录输出 `NexusDesk_x.x.x_x64-setup.exe` 和 `NexusDesk-x.x.x-stt.exe`。运行 `npm run package:windows-no-stt-model` 可只生成不含 STT 内置模型的安装包。该版本仍可下载模型使用语音转文字。内置模型版打包前会从固定版本的 Hugging Face 仓库获取约 239 MB 的模型和词表，因此需要可访问该站点的网络。
+在 Windows 开发环境中运行 `npm run package:windows`，会在 `release` 目录输出 `NexusDesk-x.x.x-no-stt.exe` 和 `NexusDesk-x.x.x-stt.exe`。运行 `npm run package:windows-no-stt-model` 可只生成不含 STT 内置模型的安装包。该版本仍可下载模型使用语音转文字。内置模型版打包前会从固定版本的 Hugging Face 仓库获取约 239 MB 的模型和词表，因此需要可访问该站点的网络。另可使用 `npm run package:windows-full` 生成包含模型和功能依赖软件的完整版本，准备方式见下文。
 
 若轻量版自动下载失败，请：
 
@@ -92,6 +92,25 @@ npm run package:windows-no-stt-model
 ```
 
 轻量版可在首次使用语音识别时下载模型；内置模型版的打包过程需要访问 Hugging Face 下载模型。
+
+完整版本包含 STT 模型以及 ADB、scrcpy、FFmpeg、yt-dlp、Git、LibreOffice，运行以下命令输出 `release/NexusDesk-x.x.x-full.exe`：
+
+```powershell
+npm run package:windows-full
+```
+
+打包前，将 Windows x64 的完整可移动发行目录放入 `src-tauri/resources/software/`，保持以下布局（DLL、支持文件和许可证也必须保留，不能仅复制 exe）：
+
+| 目录 | 必须存在的入口文件 |
+| --- | --- |
+| `adb/` | `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` |
+| `scrcpy/` | `scrcpy.exe`、`scrcpy-server`（版本需为 5.0.0 或更高） |
+| `ffmpeg/bin/` | `ffmpeg.exe`、`ffprobe.exe` |
+| `yt-dlp/` | `yt-dlp.exe` |
+| `git/` | `cmd/git.exe`（完整 PortableGit 目录） |
+| `libreoffice/` | `program/soffice.exe`（完整 LibreOffice 目录） |
+
+脚本会检查这些入口文件，缺失时在构建前报错；软件目录整体随安装包分发，不会自动下载软件。请使用有权再分发的发行包并保留其许可证。应用启动时会将随包软件目录加入自身及子进程的 PATH，无需修改系统 PATH。此版本包含内置功能的依赖；软件管理中供开发环境使用的 Codex、Rust、Python 和 Node.js 仍按需安装。
 
 ### Windows 旧版本安装 WinGet
 

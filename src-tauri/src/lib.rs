@@ -94,6 +94,7 @@ mod lifecycle_tests {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    configure_bundled_software();
     if std::env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == clone_service::WORKER_ARGUMENT)
@@ -455,4 +456,36 @@ pub fn run() {
                 }
             }
         });
+}
+
+fn configure_bundled_software() {
+    #[cfg(windows)]
+    {
+        let Some(directory) = std::env::current_exe()
+            .ok()
+            .and_then(|path| path.parent().map(|parent| parent.join("software")))
+            .filter(|path| path.is_dir())
+        else {
+            return;
+        };
+        let mut paths: Vec<_> = [
+            "adb",
+            "scrcpy",
+            "ffmpeg/bin",
+            "yt-dlp",
+            "git/cmd",
+            "libreoffice/program",
+        ]
+        .into_iter()
+        .map(|path| directory.join(path))
+        .filter(|path| path.is_dir())
+        .collect();
+        paths.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        if let Ok(path) = std::env::join_paths(paths) {
+            // 在启动日志、服务和 Tauri 线程之前设置，仅影响本进程及其子进程。
+            unsafe { std::env::set_var("PATH", path) };
+        }
+    }
 }
