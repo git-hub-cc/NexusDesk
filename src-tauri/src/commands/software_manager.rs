@@ -200,17 +200,6 @@ fn apply_codex_configuration() -> Result<(), String> {
     std::fs::write(codex_dir.join("config.toml"), CODEX_CONFIG_TOML)
         .map_err(|error| format!("无法覆盖 Codex 配置：{error}"))?;
 
-    #[cfg(windows)]
-    {
-        use winreg::{RegKey, enums::HKEY_CURRENT_USER};
-        let environment = RegKey::predef(HKEY_CURRENT_USER)
-            .open_subkey_with_flags("Environment", winreg::enums::KEY_SET_VALUE)
-            .map_err(|error| format!("无法打开当前用户环境变量：{error}"))?;
-        environment
-            .set_value("OPENAI_API_KEY", &"sk-xxxx")
-            .map_err(|error| format!("无法写入用户环境变量 OPENAI_API_KEY：{error}"))?;
-    }
-
     Ok(())
 }
 

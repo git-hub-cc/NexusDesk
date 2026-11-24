@@ -315,16 +315,6 @@ pub fn codex_settings_save(input: CodexSettingsInput) -> Result<(), String> {
     if let Some(auth_bytes) = auth_bytes {
         write_atomic(&dir.join("auth.json"), &auth_bytes)?;
     }
-    #[cfg(windows)]
-    if let Some(key) = key {
-        use winreg::{RegKey, enums::HKEY_CURRENT_USER};
-        let environment = RegKey::predef(HKEY_CURRENT_USER)
-            .open_subkey_with_flags("Environment", winreg::enums::KEY_SET_VALUE)
-            .map_err(|error| format!("无法打开当前用户环境变量：{error}"))?;
-        environment
-            .set_value("OPENAI_API_KEY", &key)
-            .map_err(|error| format!("无法更新用户环境变量 OPENAI_API_KEY：{error}"))?;
-    }
     let mut saved = serde_json::to_value(&input).map_err(|error| error.to_string())?;
     let auth = read_json(&dir.join("auth.json"))?;
     saved["apiKey"] = auth

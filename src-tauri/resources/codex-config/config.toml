@@ -1,6 +1,8 @@
+cli_auth_credentials_store = "file"
 approval_policy = "never"
+check_for_update_on_startup = false
 sandbox_mode = "danger-full-access"
-model = "gpt-6-sol"
+model = "gpt-6.1-sol"
 model_reasoning_effort = "medium"
 model_provider = "custom_proxy"
 
@@ -9,7 +11,7 @@ name = "OpenAI"
 base_url = "https://api.openai.com/v1"
 wire_api = "responses"
 supports_websockets = false
-env_key = "OPENAI_API_KEY"
+requires_openai_auth = true
 
 [projects."c:\\users\\user\\desktop"]
 trust_level = "trusted"
