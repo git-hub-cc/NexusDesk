@@ -20,6 +20,7 @@ export const RelationalView: React.FC = () => {
   const [relations, setRelations] = useState<Relations | null>(null);
   const [navigationError, setNavigationError] = useState("");
   const [relationsOpen, setRelationsOpen] = useState(true);
+  const [captureOpen, setCaptureOpen] = useState(true);
 
   useEffect(() => {
     let live = true;
@@ -50,7 +51,7 @@ export const RelationalView: React.FC = () => {
     </div>
   );
   return <div className="group/panel flex h-full w-full min-h-0 flex-col bg-ide-panel-bg">
-    <section className={`flex min-h-0 flex-col ${relationsOpen ? "max-h-[50%] shrink" : "shrink-0"}`}>
+    <section className={`flex min-h-0 flex-col ${relationsOpen ? (captureOpen ? "max-h-[50%] shrink" : "flex-1") : "shrink-0"}`}>
       <header className="flex h-8 shrink-0 items-center gap-1 border-b border-ide-panel-border px-2 text-xs font-semibold">
         <button type="button" onClick={() => setRelationsOpen(value => !value)} aria-expanded={relationsOpen} className="flex items-center gap-1 text-gray-200 hover:text-white">
           {relationsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<Link size={14} />关联
@@ -62,9 +63,13 @@ export const RelationalView: React.FC = () => {
       {(current?.error || navigationError) && <p role="alert" className="text-xs text-red-400 break-words">{navigationError || current?.error}</p>}
       </div>
     </section>
-    <section className="flex min-h-0 flex-1 flex-col border-t border-ide-panel-border">
-      <div className="flex h-8 shrink-0 items-center gap-1 px-2 text-xs font-semibold"><Activity size={14} />Codex 捕获</div>
-      <div className="min-h-0 flex-1"><NetworkMonitor /></div>
+    <section className={`flex min-h-0 flex-col border-t border-ide-panel-border ${captureOpen ? "flex-1" : "shrink-0"}`}>
+      <header className="flex h-8 shrink-0 items-center gap-1 px-2 text-xs font-semibold">
+        <button type="button" onClick={() => setCaptureOpen(value => !value)} aria-expanded={captureOpen} className="flex items-center gap-1 text-gray-200 hover:text-white">
+          {captureOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<Activity size={14} />Codex 捕获
+        </button>
+      </header>
+      <div className={`min-h-0 flex-1 ${captureOpen ? "" : "hidden"}`}><NetworkMonitor /></div>
     </section>
   </div>;
 };
