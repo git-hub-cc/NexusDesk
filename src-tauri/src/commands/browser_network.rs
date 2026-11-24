@@ -117,11 +117,14 @@ fn emit_snapshot(app: Option<&AppHandle>, label: &str) {
     let Some(session) = all.get(label) else {
         return;
     };
-    let entries = session.entries.iter().cloned().collect::<Vec<_>>();
+    let summary = json!({
+        "count": session.entries.len(),
+        "lastUrl": session.entries.back().map(|entry| entry.url.chars().take(2048).collect::<String>()).unwrap_or_default(),
+    });
     drop(all);
     if let Some((window_label, _)) = label.split_once("-browser-") {
         if let Some(app) = app {
-            let _ = app.emit_to(window_label, &format!("browser-network-{label}"), entries);
+            let _ = app.emit_to(window_label, &format!("browser-network-{label}"), summary);
         }
     }
 }
@@ -269,8 +272,11 @@ fn handle_event(app: Option<&AppHandle>, label: &str, event: &str, params: Value
                 Ok(all) => all,
                 Err(_) => return,
             };
-            let session = all.entry(label.to_owned()).or_default();
+            let Some(session) = all.get_mut(label) else {
+                return;
+            };
             if let Some(previous_id) = session.active.get(&cdp_id).cloned() {
+                session.monotonic_starts.remove(&previous_id);
                 let redirect = &params["redirectResponse"];
                 if !redirect.is_null() {
                     if let Some(previous) = session
@@ -313,7 +319,13 @@ fn handle_event(app: Option<&AppHandle>, label: &str, event: &str, params: Value
                 response_headers: Vec::new(),
             });
             while session.entries.len() > MAX_ENTRIES {
-                session.entries.pop_front();
+                if let Some(entry) = session.entries.pop_front() {
+                    session.monotonic_starts.remove(&entry.id);
+                    session
+                        .hops
+                        .retain(|request_id, _| session.active.get(request_id) != Some(&entry.id));
+                    session.active.retain(|_, id| id != &entry.id);
+                }
             }
             drop(all);
             emit_snapshot(app, label);
@@ -351,6 +363,7 @@ fn handle_event(app: Option<&AppHandle>, label: &str, event: &str, params: Value
             let Some(session) = all.get_mut(label) else {
                 return;
             };
+            session.hops.remove(&cdp_id);
             let Some(id) = session.active.remove(&cdp_id) else {
                 return;
             };
@@ -373,6 +386,7 @@ fn handle_event(app: Option<&AppHandle>, label: &str, event: &str, params: Value
             let Some(session) = all.get_mut(label) else {
                 return;
             };
+            session.hops.remove(&cdp_id);
             let Some(id) = session.active.remove(&cdp_id) else {
                 return;
             };
@@ -398,6 +412,10 @@ pub fn start_capture(view: &tauri::Webview, window: tauri::Window) -> Result<(),
     use windows::core::w;
 
     let label = view.label().to_owned();
+    sessions()
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(label.clone(), Session::default());
     let app = window.app_handle().clone();
     let view = view.clone();
     let error_label = label.clone();
@@ -483,6 +501,10 @@ mod tests {
     #[test]
     fn cdp_events_build_har_entries() {
         clear("test-browser").unwrap();
+        sessions()
+            .lock()
+            .unwrap()
+            .insert("test-browser".into(), Session::default());
         handle_event(
             None,
             "test-browser",
@@ -513,5 +535,22 @@ mod tests {
         assert!(values[0].url.contains("sig=REDACTED"));
         let har: Value = serde_json::from_str(&export_har("test-browser").unwrap()).unwrap();
         assert_eq!(har["log"]["entries"][0]["response"]["status"], 200);
+    }
+
+    #[test]
+    fn ordinary_and_closed_views_do_not_create_capture_sessions() {
+        let label = "test-unmonitored-browser";
+        let request = json!({"requestId":"late", "request":{"url":"https://example.com"}});
+        handle_event(None, label, "Network.requestWillBeSent", request.clone());
+        assert!(!sessions().lock().unwrap().contains_key(label));
+        sessions()
+            .lock()
+            .unwrap()
+            .insert(label.into(), Session::default());
+        handle_event(None, label, "Network.requestWillBeSent", request.clone());
+        assert_eq!(requests(label).unwrap().len(), 1);
+        forget(label);
+        handle_event(None, label, "Network.requestWillBeSent", request);
+        assert!(!sessions().lock().unwrap().contains_key(label));
     }
 }

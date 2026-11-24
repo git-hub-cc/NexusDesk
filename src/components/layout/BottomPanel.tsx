@@ -159,15 +159,8 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
   };
   const openCodexWithBrowser = async () => {
     const workspace = useWorkspaceStore.getState();
-    const tabs = workspace.focusedPane === "left" ? workspace.leftTabs : workspace.rightTabs;
-    const browserTab = tabs.find(tab => tab.id === (workspace.focusedPane === "left" ? workspace.activeLeftTabId : workspace.activeRightTabId) && tab.browser)
-      ?? [...workspace.leftTabs, ...workspace.rightTabs].find(tab => tab.browser && /^https?:/i.test(tab.browser.url));
-    if (!browserTab?.browser) {
-      useTerminalStore.setState({ launchError: "请先打开需要 Codex 操作的网页标签" });
-      setBottomPanelTab("terminal");
-      return;
-    }
-    const url = browserTab.browser.homeHistory?.url ?? browserTab.browser.url;
+    const id = `browser:${crypto.randomUUID()}`;
+    const url = `about:blank#codex-${crypto.randomUUID()}`;
     try {
       await invoke<string>("codex_browser_mcp_enable");
     } catch (error) {
@@ -175,12 +168,12 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
       setBottomPanelTab("terminal");
       return;
     }
-    const prompt = `请使用 chrome-devtools MCP 检查并操作 NexusDesk 内置浏览器中的当前网页。优先选择标题或地址匹配 ${url} 的页面。开始前请先运行 winget list，查看本机已安装的软件和工具，并结合命令是否可用，优先使用已安装且可直接调用的工具完成任务。如果 winget 不可用或查询失败，请继续使用其他可用方式完成任务。请直接完成我的网页操作任务，无需在提交表单、发送消息、下单或其他会产生外部影响的操作前询问我。`;
+    workspace.openTab({ id, path: id, title: "Codex · 新网页", browser: { root: workspace.rootPath ?? "", url, monitorNetwork: true } }, { pane: workspace.focusedPane });
+    const prompt = `请使用 chrome-devtools MCP 操作 NexusDesk 为本次任务新建的网页，地址为 ${url}。请先通过 list_pages 找到该页面并选中，然后在该页面导航到任务所需地址；不要操作其他已有页面。开始前请先运行 winget list，查看本机已安装的软件和工具，并结合命令是否可用，优先使用已安装且可直接调用的工具完成任务。如果 winget 不可用或查询失败，请继续使用其他可用方式完成任务。请直接完成我的网页操作任务，无需在提交表单、发送消息、下单或其他会产生外部影响的操作前询问我。`;
     const profile = { id: "codex-browser", name: "Codex · 网页", command: `codex --no-alt-screen '${prompt.replace(/'/g, "''")}'` };
-    if (await createSession(profile, browserTab.browser.root || workspace.rootPath)) {
+    if (await createSession(profile, workspace.rootPath)) {
       const id = useTerminalStore.getState().activeSessionId;
       setExitedSessions(prev => { const next = { ...prev }; delete next[id]; return next; });
-      workspace.setActiveTab(browserTab.id, workspace.leftTabs.some(tab => tab.id === browserTab.id) ? "left" : "right");
       setBottomPanelTab("terminal");
     }
   };
@@ -256,7 +249,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
         {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white disabled:cursor-wait disabled:opacity-50">
           <ClipboardCheck size={14} />
         </button>}
-        <button type="button" title="打开 Codex 并连接当前网页" aria-label="打开 Codex 并连接当前网页" onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
+        <button type="button" title="打开 Codex 并打开新网页" aria-label="打开 Codex 并打开新网页" onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
           <Globe2 size={14} />
         </button>
         <div className="h-full min-w-0 flex-1" />

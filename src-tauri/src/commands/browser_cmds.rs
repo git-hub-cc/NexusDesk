@@ -243,7 +243,7 @@ fn is_extension_url(url: &tauri::Url) -> bool {
 
 fn allowed_browser_url(url: &tauri::Url) -> bool {
     matches!(url.scheme(), "http" | "https")
-        || url.as_str() == "about:blank"
+        || (url.scheme() == "about" && url.path() == "blank" && url.query().is_none())
         || is_extension_url(url)
 }
 
@@ -566,6 +566,7 @@ pub async fn create_browser(
     label: String,
     url: String,
     suppress_initial_downloads: bool,
+    monitor_network: Option<bool>,
 ) -> Result<(), String> {
     let create_started = std::time::Instant::now();
     let create_label = label.clone();
@@ -771,7 +772,9 @@ pub async fn create_browser(
                 super::browser_downloads::observe(
                     &view, window.clone(), view.label().into(), suppress_initial_downloads,
                 )?;
-                super::browser_network::start_capture(&view, window.clone())?;
+                if monitor_network.unwrap_or(false) {
+                    super::browser_network::start_capture(&view, window.clone())?;
+                }
                 if let Err(error) = install_browser_blackhole(&view) {
                     log::warn!(target: "browser", "optional resource filter failed: {error}");
                 }
@@ -782,6 +785,7 @@ pub async fn create_browser(
         })();
         if let Err(error) = setup {
             let _ = trace_browser_result(view.label(), "close-after-setup-failure", view.close());
+            clear_browser_state(&window, &create_label);
             return Err(error);
         }
         log::info!(target: "browser", "label={} child-created elapsed_ms={} visible=false", view.label(), create_started.elapsed().as_millis());

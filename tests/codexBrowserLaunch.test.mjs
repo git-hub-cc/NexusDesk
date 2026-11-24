@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const source = readFileSync(new URL('../src/components/layout/BottomPanel.tsx', import.meta.url), 'utf8');
+const start = source.indexOf('  const openCodexWithBrowser = async () => {');
+const end = source.indexOf('  const terminalProfile', start);
+const code = ts.transpileModule(source.slice(start, end) + '\nopenCodexWithBrowser();', {
+  compilerOptions: { target: ts.ScriptTarget.ES2022 },
+}).outputText;
+
+for (const configureFails of [false, true]) {
+  test(`Codex opens a separate monitored page; configuration failure=${configureFails}`, async () => {
+    const opened = [], launched = [], errors = [];
+    const existing = { id: 'ordinary', browser: { url: 'https://example.com' } };
+    let uuid = 0;
+    await vm.runInNewContext(code, {
+      crypto: { randomUUID: () => String(++uuid) },
+      useWorkspaceStore: { getState: () => ({
+        rootPath: 'project', focusedPane: 'right', rightTabs: [existing],
+        openTab: (tab, options) => opened.push({ tab, options }),
+      }) },
+      invoke: async () => { if (configureFails) throw new Error('configuration failed'); },
+      createSession: async (profile, root) => { launched.push({ profile, root }); return true; },
+      useTerminalStore: { getState: () => ({ activeSessionId: 'terminal' }), setState: value => errors.push(value) },
+      setExitedSessions: callback => callback({}), setBottomPanelTab: () => {},
+    });
+    assert.equal(opened.length, configureFails ? 0 : 1);
+    assert.equal(launched.length, configureFails ? 0 : 1);
+    assert.equal(errors.length, configureFails ? 1 : 0);
+    assert.equal(existing.browser.monitorNetwork, undefined);
+    if (!configureFails) {
+      assert.equal(opened[0].options.pane, 'right');
+      assert.equal(opened[0].tab.browser.monitorNetwork, true);
+      assert.match(opened[0].tab.browser.url, /^about:blank#codex-/);
+      assert.ok(launched[0].profile.command.includes(opened[0].tab.browser.url));
+    }
+  });
+}
