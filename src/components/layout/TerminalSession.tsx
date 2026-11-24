@@ -71,7 +71,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     }).catch(error => { if (!disposed) setHistoryError(String(error)); });
 
     if (!host.current) return;
-    const terminal = new Terminal({ allowProposedApi: true, altClickMovesCursor: false, cursorBlink: true, fontSize: 13, fontFamily: 'Consolas, "Cascadia Code", "Microsoft YaHei", "PingFang SC", "Noto Sans Mono CJK SC", monospace', theme: { background: "#2b2d30", foreground: "#d1d5db", cursor: "#a9b7c6" }, scrollback: 5000 });
+    // 限制长期运行 TUI 的滚动 cell 数量，避免 WebView renderer 内存持续增长。
+    const terminal = new Terminal({ allowProposedApi: true, altClickMovesCursor: false, cursorBlink: true, fontSize: 13, fontFamily: 'Consolas, "Cascadia Code", "Microsoft YaHei", "PingFang SC", "Noto Sans Mono CJK SC", monospace', theme: { background: "#2b2d30", foreground: "#d1d5db", cursor: "#a9b7c6" }, scrollback: 2000 });
     // ConPTY owns screen reflow and does not restore scrollback when rows grow.
     // xterm's default Unix resize behavior otherwise disagrees with its redraws.
     // Remote PTYs must keep their server's normal terminal behavior.
@@ -359,6 +360,9 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     let writeQueue: Promise<void> = Promise.resolve();
     let pendingWrite = "";
     let writeScheduled = false;
+    // 合并连续输出，减少 xterm 解析和布局次数。
+    let outputQueue: Uint8Array[] = [];
+    let outputFlushScheduled = false;
     const queueInput = (data: string) => {
       pendingWrite += data;
       if (data.includes('\x03')) console.info(`Terminal interrupt queued id=${id} pending_chars=${pendingWrite.length}`);
@@ -403,6 +407,26 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         });
       }
     });
+    const flushOutputQueue = () => {
+      outputFlushScheduled = false;
+      if (disposed || outputQueue.length === 0) return;
+      const chunks = outputQueue.splice(0, 8);
+      const merged = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0));
+      let offset = 0;
+      for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+      terminal.write(merged, () => {
+        parsedBatches += chunks.length;
+        if (!acknowledgementScheduled) {
+          acknowledgementScheduled = true;
+          void Promise.resolve().then(() => { acknowledgementScheduled = false; return acknowledgeOutput(); });
+        }
+      });
+      if (outputQueue.length && !outputFlushScheduled) { outputFlushScheduled = true; setTimeout(flushOutputQueue, 0); }
+    };
+    const enqueueOutput = (data: Uint8Array) => {
+      outputQueue.push(data);
+      if (!outputFlushScheduled) { outputFlushScheduled = true; setTimeout(flushOutputQueue, 0); }
+    };
     const flushDeferredOutput = () => {
       clearTimeout(resizeOutputTimer);
       resizeOutputTimer = undefined;
@@ -483,7 +507,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       if (packet.byteLength > 0) {
         const data = new Uint8Array(packet);
         if (resizeOutputTimer !== undefined) deferredOutput.push(data);
-        else writeOutput(data);
+        else enqueueOutput(data);
       } else {
         exited = true;
         onExitRef.current?.(session.id);
@@ -586,6 +610,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       clearTimeout(historyClickTimer.current);
       clearTimeout(resizeOutputTimer);
       deferredOutput = [];
+      outputQueue = [];
       fillHistory.current = () => {};
       parsedOutput.dispose();
       element.removeEventListener('wheel', wheel, true);
