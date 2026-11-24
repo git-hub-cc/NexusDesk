@@ -20,7 +20,7 @@ function clipboardTextStats(text: string) {
     tabs: text.split("\t").length - 1,
   };
 }
-type Connection = { id: string; serial: string; startup?: Promise<unknown>; decoder?: VideoDecoder; worker?: Worker; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0 };
+type Connection = { id: string; serial: string; startup?: Promise<unknown>; decoder?: VideoDecoder; worker?: Worker; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0; lastFrameAt: number; lastKeepaliveAt: number };
 
 function emptyReceiveStats() {
   return { packets: 0, bytes: 0, config: 0, key: 0, delta: 0, waitingDrop: 0, forwarded: 0, audioPackets: 0 };
@@ -525,7 +525,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       setError(String(reason));
       return;
     }
-    const current: Connection = { id, serial, decoder, worker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0 };
+    const current: Connection = { id, serial, decoder, worker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, lastFrameAt: performance.now(), lastKeepaliveAt: 0 };
     connection.current = current;
     worker?.postMessage({ type: "start", id, visible: visible.current });
     let statsStarted = performance.now();
