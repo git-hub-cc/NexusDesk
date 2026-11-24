@@ -10,9 +10,17 @@ const size = (value: number) => value < 1024 ? `${value} B` : value < 1024 * 102
 
 const statusColor = (item: NetworkRequest) => {
   if (item.inFlight) return "text-ide-accent";
-  if (item.failed || (item.status !== null && item.status >= 400)) return "text-red-400";
+  if (item.status === null) return "text-gray-400";
+  if (item.status >= 400) return "text-red-400";
   return "text-green-400";
 };
+
+const streamLabel = (item: NetworkRequest) => ({
+  receiving: "接收中", completed: "已完成", closed: "客户端关闭", error: "异常", unconfirmed: "完成未确认",
+}[item.streamState ?? (item.inFlight ? "receiving" : item.failed ? "error" : "completed")]);
+
+const streamColor = (item: NetworkRequest) => item.streamState === "closed" || item.streamState === "unconfirmed"
+  ? "text-amber-400" : item.failed ? "text-red-400" : item.inFlight ? "text-ide-accent" : "text-green-400";
 
 export const NetworkMonitor: React.FC = () => {
   const [items, setItems] = useState<NetworkRequest[]>([]);
@@ -32,9 +40,9 @@ export const NetworkMonitor: React.FC = () => {
       <button type="button" title="清空记录" onClick={() => { setItems([]); setSelected(null); }} className="ml-auto p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
     </div>
     <div className="flex-1 min-h-0 overflow-auto text-[11px]">
-      <div className="grid min-w-[470px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>状态</span><span>耗时</span><span>请求</span><span>响应</span></div>
-      {items.map(item => <button type="button" key={item.id} title={item.url} onClick={() => { setSelected(item); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[470px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selected?.id === item.id ? "bg-ide-selection" : ""}`}>
-        <span className="text-blue-300">{item.method}</span><span className="truncate text-gray-300">{item.url}</span><span className={statusColor(item)}>{item.status ?? (item.inFlight ? "…" : "ERR")}</span><span className="text-gray-400">{item.metricsUnavailable ? "--" : `${item.timeMs}ms`}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.requestBytes)}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.responseBytes)}</span>
+      <div className="grid min-w-[560px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>耗时</span><span>请求</span><span>响应</span></div>
+      {items.map(item => <button type="button" key={item.id} title={item.url} onClick={() => { setSelected(item); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[560px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selected?.id === item.id ? "bg-ide-selection" : ""}`}>
+        <span className="text-blue-300">{item.method}</span><span className="truncate text-gray-300">{item.url}</span><span className={statusColor(item)}>{item.status ?? (item.inFlight ? "…" : "ERR")}</span><span className={streamColor(item)}>{streamLabel(item)}</span><span className="text-gray-400">{item.metricsUnavailable ? "--" : `${item.timeMs}ms`}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.requestBytes)}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.responseBytes)}</span>
       </button>)}
       {!items.length && <div className="space-y-1 p-4 text-center text-gray-500">
         <p>暂无 Codex 请求</p>
@@ -48,7 +56,7 @@ export const NetworkMonitor: React.FC = () => {
           <Dialog.Close aria-label="关闭请求详情" className="p-1 text-gray-400 hover:text-white"><X size={16} /></Dialog.Close>
         </div>
         <Dialog.Description id="network-detail-description" className="text-xs text-gray-400 shrink-0">
-          {selected && <span className="block break-all text-gray-200">{selected.source === "codex" ? "Codex · " : ""}{selected.method} {selected.url} · {selected.status ?? "ERR"} · {selected.metricsUnavailable ? "耗时未记录" : `${selected.timeMs} ms`}</span>}
+          {selected && <span className="block break-all text-gray-200">{selected.source === "codex" ? "Codex · " : ""}{selected.method} {selected.url} · {selected.status ?? "ERR"} · {streamLabel(selected)} · {selected.metricsUnavailable ? "耗时未记录" : `${selected.timeMs} ms`}</span>}
           来源：Codex 捕获会话。显示请求正文与响应流，认证头已脱敏；正文中的加密字段保留原值。
           {selected?.truncated && <span className="block text-amber-400">正文超过 16 MiB，面板显示已截断；转发内容不受影响。</span>}
           {selected?.inFlight && <span className="block text-ide-accent">正在接收响应，报文持续更新…</span>}

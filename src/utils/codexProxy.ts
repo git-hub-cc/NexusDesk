@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { NetworkRequest } from "./networkMonitor";
 
 type ProxyRecord = Pick<NetworkRequest,
-  "id" | "url" | "method" | "status" | "startedAt" | "timeMs" | "failed" | "requestMessage" | "responseMessage" | "requestBytes" | "responseBytes" | "truncated" | "inFlight">;
+  "id" | "url" | "method" | "status" | "startedAt" | "timeMs" | "failed" | "requestMessage" | "responseMessage" | "requestBytes" | "responseBytes" | "truncated" | "inFlight" | "streamState">;
 type ProxyBatch = { cursor: number; requests: ProxyRecord[] };
 type CaptureRoute = { proxyBaseUrl: string; providerId: string };
 

@@ -38,6 +38,7 @@ pub struct CodexProxyRequest {
     started_at: i64,
     time_ms: u64,
     failed: bool,
+    stream_state: String,
     request_bytes: u64,
     response_bytes: u64,
     request_message: String,
@@ -377,6 +378,7 @@ async fn forward_request(
             started_at,
             time_ms: 0,
             failed: false,
+            stream_state: "receiving".into(),
             request_bytes,
             response_bytes: 0,
             request_message: request_message.clone(),
@@ -410,6 +412,7 @@ async fn forward_request(
                     started_at,
                     time_ms: elapsed,
                     failed: true,
+                    stream_state: "error".into(),
                     request_bytes,
                     response_bytes: 0,
                     request_message,
@@ -513,6 +516,59 @@ struct ResponseCapture {
     published_at: Instant,
 }
 
+// 只识别完整 SSE 帧中的顶层事件，避免正文文本或尚未收完的事件造成误判。
+fn sse_outcome(body: &str) -> Option<bool> {
+    let normalized = body.replace("\r\n", "\n").replace('\r', "\n");
+    let mut outcome = None;
+    let mut frames = normalized.split("\n\n").peekable();
+    while let Some(frame) = frames.next() {
+        if frames.peek().is_none() {
+            break;
+        }
+        let data = frame
+            .lines()
+            .filter_map(|line| {
+                line.strip_prefix("data:")
+                    .map(|value| value.strip_prefix(' ').unwrap_or(value))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&data) {
+            match value.get("type").and_then(serde_json::Value::as_str) {
+                Some("response.completed") if outcome != Some(false) => outcome = Some(true),
+                Some("response.failed" | "response.incomplete" | "error") => outcome = Some(false),
+                _ => {}
+            }
+        }
+    }
+    outcome
+}
+
+fn response_state(
+    status: u16,
+    finished: bool,
+    sse: bool,
+    body: &str,
+    error: Option<&str>,
+) -> &'static str {
+    let outcome = if sse { sse_outcome(body) } else { None };
+    if status >= 400 || outcome == Some(false) {
+        "error"
+    } else if !finished {
+        "receiving"
+    } else if outcome == Some(true) {
+        "completed"
+    } else if error == Some("客户端已断开连接") {
+        "closed"
+    } else if error.is_some() {
+        "error"
+    } else if sse {
+        "unconfirmed"
+    } else {
+        "completed"
+    }
+}
+
 impl ResponseCapture {
     fn complete(&mut self, error: Option<&str>) {
         self.finished = true;
@@ -524,6 +580,15 @@ impl ResponseCapture {
             &self.response_body,
             self.response_bytes,
             self.response_encoding.as_deref(),
+        );
+        let stream_state = response_state(
+            self.status,
+            self.finished,
+            self.response_headers
+                .to_ascii_lowercase()
+                .contains("text/event-stream"),
+            &body,
+            error,
         );
         let response_message = format!(
             "{} {}\r\n{}\r\n\r\n{}{}",
@@ -548,7 +613,8 @@ impl ResponseCapture {
                 status: Some(self.status),
                 started_at: self.started_at,
                 time_ms: self.started.elapsed().as_millis() as u64,
-                failed: error.is_some() || self.status >= 400,
+                failed: stream_state == "error",
+                stream_state: stream_state.into(),
                 request_bytes: self.request_bytes,
                 response_bytes: self.response_bytes,
                 request_message: self.request_message.clone(),
@@ -693,6 +759,84 @@ mod tests {
         let (text, truncated) = captured_body(&gzip, gzip.len() as u64, Some("gzip"));
         assert!(text.ends_with(std::str::from_utf8(original).unwrap()));
         assert!(!truncated);
+    }
+
+    #[test]
+    fn dropping_capture_preserves_completion_and_reports_unconfirmed_close() {
+        for (body, expected) in [
+            ("data: {\"type\":\"response.completed\"}\n\n", "completed"),
+            (
+                "data: {\"type\":\"response.output_text.delta\"}\n\n",
+                "closed",
+            ),
+            ("data: {\"type\":\"response.failed\"}\n\n", "error"),
+        ] {
+            let store = Arc::new(CaptureStore::default());
+            let capture = ResponseCapture {
+                id: 0,
+                stream: Box::pin(stream::empty()),
+                store: store.clone(),
+                method: "POST".into(),
+                url: "https://example.test/responses".into(),
+                status: 200,
+                started_at: 0,
+                started: Instant::now(),
+                request_bytes: 0,
+                response_bytes: body.len() as u64,
+                request_message: String::new(),
+                response_headers: "content-type: text/event-stream".into(),
+                response_encoding: None,
+                response_body: body.as_bytes().to_vec(),
+                truncated: false,
+                finished: false,
+                published_at: Instant::now(),
+            };
+            drop(capture);
+            let records = store.requests.lock().unwrap();
+            let record = records.front().unwrap();
+            assert_eq!(record.status, Some(200));
+            assert_eq!(record.stream_state, expected);
+            assert_eq!(record.failed, expected == "error");
+            assert!(!record.in_flight);
+            assert!(record.response_message.contains("客户端已断开连接"));
+        }
+    }
+
+    #[test]
+    fn distinguishes_business_completion_and_transport_shutdown() {
+        let completed = "data: {\"type\":\"response.completed\"}\n\n";
+        let partial = "data: {\"type\":\"response.completed\"}\n";
+        let failed = "data: {\"type\":\"response.failed\"}\n\n";
+        assert_eq!(
+            response_state(200, true, true, completed, Some("reset")),
+            "completed"
+        );
+        assert_eq!(
+            response_state(200, true, true, partial, Some("reset")),
+            "error"
+        );
+        assert_eq!(response_state(200, true, true, failed, None), "error");
+        assert_eq!(
+            response_state(
+                200,
+                true,
+                true,
+                "",
+                Some("\u{5ba2}\u{6237}\u{7aef}\u{5df2}\u{65ad}\u{5f00}\u{8fde}\u{63a5}")
+            ),
+            "closed"
+        );
+        assert_eq!(response_state(200, true, true, "", None), "unconfirmed");
+        assert_eq!(
+            response_state(200, true, false, completed, Some("reset")),
+            "error"
+        );
+        assert_eq!(response_state(500, true, true, completed, None), "error");
+        assert_eq!(
+            sse_outcome("data: {\"text\":\"response.completed\"}\n\n"),
+            None
+        );
+        assert_eq!(sse_outcome(&format!("{completed}{failed}")), Some(false));
     }
 
     #[tokio::test]
