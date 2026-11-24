@@ -16,6 +16,46 @@ mod native {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn SetThreadDpiAwarenessContext(context: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+        fn MonitorFromPoint(point: Point, flags: u32) -> *mut std::ffi::c_void;
+        fn GetMonitorInfoW(monitor: *mut std::ffi::c_void, info: *mut MonitorInfo) -> i32;
+    }
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct MonitorInfo {
+        size: u32,
+        monitor: Rect,
+        work: Rect,
+        flags: u32,
+    }
+
+    pub fn work_area(x: i32, y: i32) -> Option<[i64; 4]> {
+        let mut info = MonitorInfo {
+            size: std::mem::size_of::<MonitorInfo>() as u32,
+            ..Default::default()
+        };
+        let monitor = unsafe { MonitorFromPoint(Point { x, y }, 0) };
+        if monitor.is_null() || unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+            return None;
+        }
+        Some([
+            info.work.left as i64,
+            info.work.top as i64,
+            (info.work.right - info.work.left) as i64,
+            (info.work.bottom - info.work.top) as i64,
+        ])
     }
     pub fn enable_per_monitor_dpi() -> Result<(), String> {
         // The capture event loop owns this thread for its entire lifetime.
@@ -77,6 +117,101 @@ struct Pin {
     window: Rc<Window>,
     image: image::RgbaImage,
     visible: bool,
+}
+
+fn read_pin_metadata(app: &tauri::AppHandle) -> Option<capture_cmds::PinMetadata> {
+    let path = capture_cmds::pin_path(app).ok()?.with_extension("json");
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn pin_position(
+    metadata: Option<&capture_cmds::PinMetadata>,
+    width: u32,
+    height: u32,
+    area: [i64; 4],
+    scale: f64,
+) -> PhysicalPosition<i32> {
+    let offset = (12.0 * scale).round() as i64;
+    let axis = |origin: i64, available: i64, size: i64, source: Option<i64>| {
+        let maximum = origin + (available - size).max(0);
+        let preferred = source
+            .map(|v| v + offset)
+            .unwrap_or(origin + (available - size).max(0) / 2);
+        let preferred = if preferred > maximum {
+            source.map(|v| v - offset).unwrap_or(maximum)
+        } else {
+            preferred
+        };
+        preferred.clamp(origin, maximum) as i32
+    };
+    PhysicalPosition::new(
+        axis(
+            area[0],
+            area[2],
+            width as i64,
+            metadata.map(|m| m.region[0]),
+        ),
+        axis(
+            area[1],
+            area[3],
+            height as i64,
+            metadata.map(|m| m.region[1]),
+        ),
+    )
+}
+
+#[cfg(test)]
+mod pin_position_tests {
+    use super::*;
+
+    fn metadata(x: i64, y: i64) -> capture_cmds::PinMetadata {
+        capture_cmds::PinMetadata {
+            region: [x, y, 200, 100],
+            monitor: [-1920, 0, 1920, 1080],
+            image_hash: String::new(),
+        }
+    }
+
+    #[test]
+    fn offsets_in_physical_pixels_on_negative_monitor() {
+        assert_eq!(
+            pin_position(
+                Some(&metadata(-1500, 100)),
+                200,
+                100,
+                [-1920, 0, 1920, 1040],
+                1.5
+            ),
+            PhysicalPosition::new(-1482, 118)
+        );
+    }
+
+    #[test]
+    fn reverses_offset_near_work_area_edge() {
+        assert_eq!(
+            pin_position(
+                Some(&metadata(-200, 940)),
+                200,
+                100,
+                [-1920, 0, 1920, 1040],
+                1.0
+            ),
+            PhysicalPosition::new(-212, 928)
+        );
+    }
+
+    #[test]
+    fn centers_without_metadata_and_clamps_full_size_image() {
+        assert_eq!(
+            pin_position(None, 200, 100, [0, 40, 1920, 1000], 1.0),
+            PhysicalPosition::new(860, 490)
+        );
+        assert_eq!(
+            pin_position(Some(&metadata(0, 0)), 1920, 1000, [0, 40, 1920, 1000], 1.0),
+            PhysicalPosition::new(0, 40)
+        );
+    }
 }
 impl Pin {
     fn paint(&mut self) -> Result<(), String> {
@@ -469,16 +604,46 @@ impl CaptureApp {
         if !path.exists() {
             return Ok(());
         }
+        let state = self.app.state::<CaptureState>();
+        let storage = state.pin_storage.lock().map_err(|e| e.to_string())?;
         let image = image::open(path).map_err(|e| e.to_string())?.to_rgba8();
-        let monitor = event_loop
-            .primary_monitor()
+        // 哈希校验确保异常退出后不会把旧坐标应用到新图片。
+        let metadata = read_pin_metadata(&self.app).filter(|m| {
+            m.image_hash == blake3::hash(image.as_raw()).to_hex().as_str()
+                && m.region[2] == image.width() as i64
+                && m.region[3] == image.height() as i64
+        });
+        drop(storage);
+        let source_monitor = metadata.as_ref().and_then(|m| {
+            event_loop.available_monitors().find(|monitor| {
+                let p = monitor.position();
+                let s = monitor.size();
+                m.monitor == [p.x as i64, p.y as i64, s.width as i64, s.height as i64]
+            })
+        });
+        let metadata = metadata.filter(|_| source_monitor.is_some());
+        let monitor = source_monitor
+            .or_else(|| event_loop.primary_monitor())
             .or_else(|| event_loop.available_monitors().next());
+        let area = monitor
+            .as_ref()
+            .map(|monitor| {
+                let p = monitor.position();
+                let s = monitor.size();
+                #[cfg(target_os = "windows")]
+                if let Some(area) =
+                    native::work_area(p.x + s.width as i32 / 2, p.y + s.height as i32 / 2)
+                {
+                    return area;
+                }
+                [p.x as i64, p.y as i64, s.width as i64, s.height as i64]
+            })
+            .unwrap_or([0, 0, image.width() as i64, image.height() as i64]);
         let mut width = image.width();
         let mut height = image.height();
-        if let Some(monitor) = &monitor {
-            let size = monitor.size();
-            let scale = (size.width as f64 * 0.9 / width as f64)
-                .min(size.height as f64 * 0.9 / height as f64)
+        {
+            let scale = (area[2] as f64 / width as f64)
+                .min(area[3] as f64 / height as f64)
                 .min(1.0);
             width = (width as f64 * scale).max(1.0) as u32;
             height = (height as f64 * scale).max(1.0) as u32;
@@ -489,14 +654,14 @@ impl CaptureApp {
             .with_window_level(WindowLevel::AlwaysOnTop)
             .with_visible(false)
             .with_inner_size(PhysicalSize::new(width, height));
-        if let Some(monitor) = monitor {
-            let pos = monitor.position();
-            let size = monitor.size();
-            attributes = attributes.with_position(PhysicalPosition::new(
-                pos.x + (size.width.saturating_sub(width) / 2) as i32,
-                pos.y + (size.height.saturating_sub(height) / 2) as i32,
-            ));
-        }
+        let position = pin_position(
+            metadata.as_ref(),
+            width,
+            height,
+            area,
+            monitor.as_ref().map(|m| m.scale_factor()).unwrap_or(1.0),
+        );
+        attributes = attributes.with_position(position);
         #[cfg(target_os = "windows")]
         let attributes = {
             use winit::platform::windows::WindowAttributesExtWindows;
@@ -507,6 +672,8 @@ impl CaptureApp {
                 .create_window(attributes)
                 .map_err(|e| e.to_string())?,
         );
+        window.set_outer_position(position);
+        let _ = window.request_inner_size(PhysicalSize::new(width, height));
         let context = softbuffer::Context::new(window.clone()).map_err(|e| e.to_string())?;
         let surface =
             softbuffer::Surface::new(&context, window.clone()).map_err(|e| e.to_string())?;
@@ -542,8 +709,14 @@ impl CaptureApp {
             for overlay in &self.overlays {
                 overlay.window.set_visible(false);
             }
+            let monitor = [
+                o.frame.x as i64,
+                o.frame.y as i64,
+                o.frame.image.width() as i64,
+                o.frame.image.height() as i64,
+            ];
             self.overlays.clear();
-            capture_cmds::complete(self.app.clone(), image, action, region);
+            capture_cmds::complete(self.app.clone(), image, action, region, monitor);
         }
     }
 }

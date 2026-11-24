@@ -7,10 +7,18 @@ use tauri::Manager;
 
 #[derive(Default)]
 pub struct CaptureState {
+    pub(crate) pin_storage: Mutex<()>,
     ocr: Mutex<Option<crate::core::ocr::Ocr>>,
     pub shortcut_error: Mutex<Option<String>>,
     pub(crate) active: AtomicBool,
     pub(crate) proxy: OnceLock<winit::event_loop::EventLoopProxy<super::native_capture::Message>>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct PinMetadata {
+    pub region: [i64; 4],
+    pub monitor: [i64; 4],
+    pub image_hash: String,
 }
 
 impl CaptureState {
@@ -139,6 +147,7 @@ pub(crate) fn complete(
     image: RgbaImage,
     action: &'static str,
     region: [i64; 4],
+    monitor: [i64; 4],
 ) {
     crate::capture_service::emit(
         &app,
@@ -147,6 +156,8 @@ pub(crate) fn complete(
     );
     std::thread::spawn(move || {
         let result = (|| -> Result<Option<String>, String> {
+            let state = app.state::<CaptureState>();
+            let storage = state.pin_storage.lock().map_err(|e| e.to_string())?;
             let path = pin_path(&app)?;
             std::fs::create_dir_all(path.parent().ok_or("Invalid capture path")?)
                 .map_err(|e| e.to_string())?;
@@ -155,11 +166,25 @@ pub(crate) fn complete(
                 .save_with_format(&temporary, image::ImageFormat::Png)
                 .map_err(|e| e.to_string())?;
             std::fs::rename(&temporary, &path).map_err(|e| e.to_string())?;
+            let metadata = PinMetadata {
+                region,
+                monitor,
+                image_hash: blake3::hash(image.as_raw()).to_hex().to_string(),
+            };
+            let temporary_metadata = path.with_extension("tmp.json");
+            std::fs::write(
+                &temporary_metadata,
+                serde_json::to_vec(&metadata).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            std::fs::rename(&temporary_metadata, path.with_extension("json"))
+                .map_err(|e| e.to_string())?;
             let _ = app
                 .state::<CaptureState>()
                 .proxy
                 .get()
                 .map(|proxy| proxy.send_event(super::native_capture::Message::RefreshPin));
+            drop(storage);
             match action {
                 "ocr" => {
                     let state = app.state::<CaptureState>();
