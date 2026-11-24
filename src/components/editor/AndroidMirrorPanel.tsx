@@ -929,10 +929,10 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
           onCompositionEnd={event => {
             imeComposingRef.current = false;
             const committed = event.data;
-            if (committed && /[^\x00-\x7f]/.test(committed)) {
+            if (committed) {
               imeCommittedRef.current = committed;
               sendText(committed);
-              // 汉字已经发送到手机，悬浮框继续显示拼音会让用户误以为它仍可修改。
+              // 包括 Shift 确认的英文在内，已提交的文字发送后立即清空，并通过引用避免后续 input 事件重复发送。
               clearImeInput(event.currentTarget);
               setTimeout(() => { if (imeCommittedRef.current === committed) imeCommittedRef.current = ""; }, 0);
             } else {

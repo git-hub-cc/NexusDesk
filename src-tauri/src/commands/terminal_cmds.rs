@@ -1,9 +1,9 @@
 use super::terminal_output::{READ_SIZE, TerminalOutputState};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{Read, Write},
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
     time::Instant,
 };
 use tauri::{
@@ -11,7 +11,59 @@ use tauri::{
     ipc::{Channel, Response},
 };
 
+#[derive(Default)]
+struct TerminalLifecycle {
+    state: Mutex<LifecycleState>,
+    idle: Condvar,
+}
+
+#[derive(Default)]
+struct LifecycleState {
+    closed_windows: HashSet<String>,
+    exiting: bool,
+    operations: usize,
+}
+
+struct LifecycleOperation(Arc<TerminalLifecycle>);
+
+impl TerminalLifecycle {
+    fn start(self: &Arc<Self>, owner: &str) -> Result<LifecycleOperation, String> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.exiting || state.closed_windows.contains(owner) {
+            return Err("终端窗口已关闭".into());
+        }
+        state.operations += 1;
+        Ok(LifecycleOperation(self.clone()))
+    }
+
+    fn cleanup(self: &Arc<Self>) -> LifecycleOperation {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .operations += 1;
+        LifecycleOperation(self.clone())
+    }
+
+    fn wait_for_termination(&self) {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        drop(
+            self.idle
+                .wait_while(state, |state| state.operations != 0)
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+    }
+}
+
+impl Drop for LifecycleOperation {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.operations -= 1;
+        self.0.idle.notify_all();
+    }
+}
+
 struct Session {
+    termination: Option<LifecycleOperation>,
     id: String,
     owner: String,
     pid: Option<u32>,
@@ -48,11 +100,12 @@ impl Drop for Session {
         };
         let id = self.id.clone();
         // 整体转移所有权，保证最后一个 PTY 引用不会在界面线程上析构。
-        std::thread::spawn(move || cleanup_session(id, resources));
+        let termination = self.termination.take().expect("会话终止跟踪已存在");
+        std::thread::spawn(move || cleanup_session(id, resources, termination));
     }
 }
 
-fn cleanup_session(id: String, mut resources: SessionResources) {
+fn cleanup_session(id: String, mut resources: SessionResources, termination: LifecycleOperation) {
     let started_at = Instant::now();
     let pid = resources.child.process_id();
     let _watchdog = watch_terminal_operation(&id, "cleanup");
@@ -91,7 +144,12 @@ fn cleanup_session(id: String, mut resources: SessionResources) {
             }
         }
     }
-    let _ = resources.child.kill();
+    if let Err(error) = resources.child.kill() {
+        log::warn!(target: "terminal", "session child termination failed id={id} pid={pid:?}: {error}");
+    }
+    log::info!(target: "terminal", "session termination requested id={id} pid={pid:?}");
+    // 退出只等待进程终止，不等待可能阻塞的 wait 和 PTY 释放。
+    drop(termination);
     log::info!(target: "terminal", "session child wait begin id={id} pid={pid:?}");
     if let Err(error) = resources.child.wait() {
         log::warn!(target: "terminal", "Cannot reap terminal process pid={pid:?} elapsed_ms={}: {error}", started_at.elapsed().as_millis());
@@ -211,7 +269,7 @@ mod windows_job {
 }
 
 #[derive(Clone)]
-pub struct TerminalState(Arc<Mutex<HashMap<String, Session>>>);
+pub struct TerminalState(Arc<Mutex<HashMap<String, Session>>>, Arc<TerminalLifecycle>);
 
 impl Default for TerminalState {
     fn default() -> Self {
@@ -219,12 +277,27 @@ impl Default for TerminalState {
         // even during the interval before their per-session job is assigned.
         #[cfg(windows)]
         windows_job::assign(std::process::id());
-        Self(Arc::default())
+        Self(Arc::default(), Arc::default())
     }
 }
 
 impl TerminalState {
+    fn register(&self, session: Session) -> Result<(), Session> {
+        let lifecycle = self.1.state.lock().unwrap_or_else(|e| e.into_inner());
+        if lifecycle.exiting || lifecycle.closed_windows.contains(&session.owner) {
+            return Err(session);
+        }
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session.id.clone(), session);
+        Ok(())
+    }
+
     pub fn close_window(&self, owner: &str) {
+        // 与启动登记共用锁，关闭标记发布后不允许再登记此窗口的会话。
+        let mut lifecycle = self.1.state.lock().unwrap_or_else(|e| e.into_inner());
+        lifecycle.closed_windows.insert(owner.into());
         let removed = {
             let mut sessions = self.0.lock().unwrap_or_else(|error| error.into_inner());
             let ids: Vec<_> = sessions
@@ -236,13 +309,22 @@ impl TerminalState {
                 .filter_map(|id| sessions.remove(&id))
                 .collect::<Vec<_>>()
         };
+        drop(lifecycle);
         drop(removed);
     }
     pub fn shutdown(&self) {
+        log::info!(target: "terminal", "terminal shutdown begin");
+        self.1
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .exiting = true;
         // Tauri may exit without dropping its managed state.
         let sessions =
             std::mem::take(&mut *self.0.lock().unwrap_or_else(|error| error.into_inner()));
         drop(sessions);
+        self.1.wait_for_termination();
+        log::info!(target: "terminal", "terminal shutdown termination complete");
     }
 }
 
@@ -605,7 +687,9 @@ pub async fn start_terminal(
 ) -> Result<(), String> {
     let state = state.inner().clone();
     let output_state = output_state.inner().clone();
+    let startup = state.1.start(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
+        let _startup = startup;
         let started_at = Instant::now();
         let _watchdog = watch_terminal_operation(&id, "startup");
         log::info!(target: "terminal", "session startup begin id={id} owner={}", window.label());
@@ -693,19 +777,21 @@ pub async fn start_terminal(
         let sessions = state.0.clone();
         let pid = child.process_id();
         log::info!(target: "terminal", "session started id={id} owner={} kind={} pid={pid:?} cols={} rows={} startup_ms={}", window.label(), if is_codex { "codex" } else { "shell" }, cols.max(1), rows.max(1), started_at.elapsed().as_millis());
-        state.0.lock().map_err(|e| e.to_string())?.insert(
-            id.clone(),
-            Session {
-                id: id.clone(),
-                owner: window.label().into(),
-                pid,
-                resources: Some(SessionResources {
-                    master: Arc::new(Mutex::new(pair.master)),
-                    writer: Arc::new(Mutex::new(writer)),
-                    child,
-                }),
-            },
-        );
+        let session = Session {
+            termination: Some(state.1.cleanup()),
+            id: id.clone(),
+            owner: window.label().into(),
+            pid,
+            resources: Some(SessionResources {
+                master: Arc::new(Mutex::new(pair.master)),
+                writer: Arc::new(Mutex::new(writer)),
+                child,
+            }),
+        };
+        let rejected = state.register(session).err();
+        if rejected.is_some() {
+            output_state.close(window.label(), &id);
+        }
         // The shell may exit while a descendant still holds the PTY output open.
         // Poll the leader independently of reader EOF so handles and descendants
         // are reclaimed even in that case.
@@ -749,6 +835,11 @@ pub async fn start_terminal(
             });
             drop(detach_session(&sessions, &id, pid));
         });
+        // 先启动读取线程排空输出，再清理被窗口关闭取消的启动。
+        if let Some(session) = rejected {
+            drop(session);
+            return Err("终端窗口已关闭".into());
+        }
         Ok(())
     }).await.map_err(|error| error.to_string())?
 }
@@ -939,6 +1030,47 @@ mod tests {
     use super::validate_terminal_command;
 
     #[test]
+    fn closed_window_rejects_an_already_pending_startup() {
+        let state = super::TerminalState(Default::default(), Default::default());
+        let startup = state.1.start("project").unwrap();
+        state.close_window("project");
+        let session = super::Session {
+            termination: Some(state.1.cleanup()),
+            id: "pending".into(),
+            owner: "project".into(),
+            pid: None,
+            resources: None,
+        };
+        assert!(state.register(session).is_err());
+        assert!(state.0.lock().unwrap().is_empty());
+        assert!(state.1.start("project").is_err());
+        assert!(state.1.start("another-project").is_ok());
+        drop(startup);
+        state.shutdown();
+    }
+
+    #[test]
+    fn shutdown_waits_for_pending_startup_and_detached_termination() {
+        use std::{sync::mpsc, time::Duration};
+        let state = super::TerminalState(Default::default(), Default::default());
+        let startup = state.1.start("project").unwrap();
+        let termination = state.1.cleanup();
+        let (finished, completion) = mpsc::channel();
+        let shutdown_state = state.clone();
+        let worker = std::thread::spawn(move || {
+            shutdown_state.shutdown();
+            finished.send(()).unwrap();
+        });
+        assert!(completion.recv_timeout(Duration::from_millis(50)).is_err());
+        drop(startup);
+        assert!(completion.recv_timeout(Duration::from_millis(50)).is_err());
+        drop(termination);
+        completion.recv_timeout(Duration::from_secs(5)).unwrap();
+        worker.join().unwrap();
+        assert!(state.1.start("project").is_err());
+    }
+
+    #[test]
     fn closed_frontend_keeps_draining_pty_until_eof() {
         let bytes = vec![42; super::READ_SIZE * 40];
         let mut reader = std::io::Cursor::new(bytes);
@@ -976,6 +1108,7 @@ mod tests {
         let mut reader = pair.master.try_clone_reader().unwrap();
         let writer = pair.master.take_writer().unwrap();
         let session = Session {
+            termination: Some(Arc::new(TerminalLifecycle::default()).cleanup()),
             id: "live-conpty-test".into(),
             owner: "test".into(),
             pid: child.process_id(),
