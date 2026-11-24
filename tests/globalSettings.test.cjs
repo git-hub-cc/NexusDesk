@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
-const { createJSONStorage } = require('zustand/middleware');
+const { createJSONStorage, persist } = require('zustand/middleware');
+const { createStore } = require('zustand/vanilla');
 
 function setup({ native = true, values = {}, write, read } = {}) {
   const calls = [], errors = [];
@@ -41,6 +42,57 @@ test('shared settings are available before stores hydrate and refresh across pro
   await env.refreshGlobalSettings();
   assert.equal(changed, 1);
   assert.equal(env.globalJsonStorage.getItem('nexusdesk-workspace-storage').state.recentProjects[0], 'B');
+});
+
+test('application boot restores recent projects before diagnostics and preserves them across restart', async () => {
+  const key = 'nexusdesk-workspace-storage';
+  const initial = JSON.stringify({ state: { recentProjects: ['B', 'A'] }, version: 0 });
+  async function boot(values) {
+    let finishRead;
+    const loaded = new Promise(resolve => { finishRead = resolve; });
+    const env = setup({ values, read: async values => { await loaded; return values; } });
+    let store;
+    const workspace = () => {
+      store ??= createStore(persist(() => ({ recentProjects: [], transient: false }), {
+        name: key, storage: env.globalJsonStorage,
+        partialize: state => ({ recentProjects: state.recentProjects }),
+      }));
+      return { useWorkspaceStore: store };
+    };
+    let rendered;
+    const ready = new Promise(resolve => { rendered = resolve; });
+    const source = fs.readFileSync('src/main.tsx', 'utf8');
+    vm.runInNewContext(ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React },
+    }).outputText, {
+      exports: {}, console, URLSearchParams, Event,
+      window: Object.assign(env.window, { location: { search: '' } }),
+      document: { addEventListener() {}, getElementById: () => ({}) },
+      require(name) {
+        switch (name) {
+          case './utils/globalSettings': return env;
+          case './utils/memoryDiagnostics': return workspace();
+          case './stores/workspaceStore': return workspace();
+          case './stores/terminalStore': return { useTerminalStore: { persist: { rehydrate() {} } } };
+          case './utils/focusPolicy': return { installFocusPolicy() {} };
+          case '@tauri-apps/api/core': return { isTauri: () => false };
+          case 'react': return { createElement() {}, StrictMode: 'StrictMode' };
+          case 'react-dom/client': return { createRoot: () => ({ render: rendered }) };
+          default: return {};
+        }
+      },
+    });
+    assert.equal(store, undefined, 'stores must not initialize while settings are loading');
+    finishRead();
+    await ready;
+    return { env, store };
+  }
+  const first = await boot({ [key]: initial });
+  assert.deepEqual(first.store.getState().recentProjects, ['B', 'A']);
+  first.store.setState({ transient: true });
+  await first.env.flushGlobalSettings();
+  const restarted = await boot(first.env.disk);
+  assert.deepEqual(restarted.store.getState().recentProjects, ['B', 'A']);
 });
 
 test('writes serialize with their previous value and accept the backend concurrent merge', async () => {

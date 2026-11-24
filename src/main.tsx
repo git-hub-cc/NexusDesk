@@ -1,5 +1,4 @@
 import "./utils/logging";
-import "./utils/memoryDiagnostics";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { flushGlobalSettings, initializeGlobalSettings } from "./utils/globalSettings";
@@ -60,6 +59,8 @@ async function boot() {
     import("./App"), import("./stores/workspaceStore"),
     import("./stores/terminalStore"),
   ]);
+  // 诊断模块依赖工作区 Store，必须等全局配置加载后再初始化。
+  await import("./utils/memoryDiagnostics");
   window.addEventListener("global-settings-changed", () => {
     void useWorkspaceStore.persist?.rehydrate();
     void useTerminalStore.persist.rehydrate();
