@@ -11,6 +11,41 @@ const compiled = ts.transpileModule(`(() => {${source.slice(start, end)}})()`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
+test('only ready background pages schedule suspension and switching cancels the timer', () => {
+  const normalized = source.replace(/\r\n/g, '\n');
+  const timerStart = normalized.indexOf('  useEffect(() => {\n    if (!ready');
+  const timerEnd = normalized.indexOf('  }, [ready, active, isHome, viewGeneration]);', timerStart);
+  const code = ts.transpileModule(normalized.slice(timerStart, timerEnd) + '  }, []);', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  for (const [ready, active, isHome, expected] of [
+    [false, false, false, false], [true, true, false, false],
+    [true, false, false, true], [true, true, true, true],
+  ]) {
+    let callback, cleanup, delay;
+    const calls = [];
+    const timers = new Map();
+    vm.runInNewContext(code, {
+      ready, active, isHome, labelRef: { current: 'page' }, console,
+      useEffect: effect => { cleanup = effect(); },
+      invoke: (command, args) => { calls.push({ command, ...args }); return Promise.resolve(); },
+      window: {
+        setTimeout: (fn, ms) => { callback = fn; delay = ms; timers.set(1, fn); return 1; },
+        clearTimeout: id => timers.delete(id),
+      },
+    });
+    assert.equal(Boolean(callback), expected);
+    if (expected) {
+      assert.equal(delay, 45_000);
+      callback();
+      assert.equal(calls[0].action, 'suspend');
+      assert.equal(calls[0].label, 'page');
+      cleanup();
+      assert.equal(timers.size, 0);
+    }
+  }
+});
+
 for (const loaded of [false, true]) {
   test(`closing a tab during ${loaded ? 'history synchronization' : 'creation'} cannot install late observers`, async () => {
     let finish;

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 const STORE_URL = "https://chromewebstore.google.com/?hl=zh-CN";
 interface ExtensionInfo { id: string; name: string; enabled: boolean; removable: boolean; options_url: string | null; popup_url: string | null }
 
-export function BrowserExtensions({ getLabel, onOpenStore, onInstalled, disabled = false }: { getLabel: () => string; onOpenStore: () => Promise<void>; onInstalled: () => Promise<void>; disabled?: boolean }) {
+export function BrowserExtensions({ getLabel, onOpenStore, onInstalled, disabled = false, ready = true, onRequest }: { getLabel: () => string; onOpenStore: () => Promise<void>; onInstalled: () => Promise<void>; disabled?: boolean; ready?: boolean; onRequest?: () => void }) {
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -42,7 +42,7 @@ export function BrowserExtensions({ getLabel, onOpenStore, onInstalled, disabled
     }).then(stop => { if (disposed) stop(); else unlisten = stop; }).catch(reason => { if (!disposed) setError(String(reason)); });
     return () => { disposed = true; unlisten?.(); window.removeEventListener("nexusdesk-open-extensions", open); };
   }, []);
-  useEffect(() => { if (opened) void refresh(); }, [opened]);
+  useEffect(() => { if (opened && ready) void refresh(); }, [opened, ready]);
   if (!navigator.userAgent.includes("Windows")) return null;
   const openPage = async (extension: ExtensionInfo, page: "options" | "popup") => {
     setBusy(true); setError("");
@@ -61,7 +61,7 @@ export function BrowserExtensions({ getLabel, onOpenStore, onInstalled, disabled
     } catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   };
-  return <Dialog.Root open={opened} onOpenChange={value => { if (!busy) { setOpened(value); setError(""); setMessage(""); } }}>
+  return <Dialog.Root open={opened} onOpenChange={value => { if (!busy) { if (value) onRequest?.(); setOpened(value); setError(""); setMessage(""); } }}>
     <Dialog.Trigger asChild><button type="button" title="Chrome 扩展" aria-label="Chrome 扩展" disabled={disabled} className="rounded p-1.5 text-gray-400 hover:bg-white/10 hover:text-white disabled:opacity-40"><Puzzle size={15} /></button></Dialog.Trigger>
     <DialogShell wide onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => { if (busy) event.preventDefault(); }}>
       <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
@@ -76,13 +76,13 @@ export function BrowserExtensions({ getLabel, onOpenStore, onInstalled, disabled
         {message && <p role="status" className="break-all text-xs text-green-400">{message}</p>}
         {error && <p role="alert" className="break-all text-xs text-red-400">{error}</p>}
         <section className="border-t border-ide-panel-border pt-3" aria-label="已安装扩展">
-          <div className="mb-3 flex items-center justify-between"><h3>已安装扩展</h3><button type="button" disabled={busy || loading} onClick={() => void refresh()} className="text-xs hover:text-white disabled:opacity-50">刷新列表</button></div>
-          {loading ? <p role="status" className="text-xs text-gray-400">正在读取扩展…</p> : extensions.length === 0 ? <p className="text-xs text-gray-400">当前项目尚未安装扩展。</p> : <ul className="flex flex-col gap-2">
+          <div className="mb-3 flex items-center justify-between"><h3>已安装扩展</h3><button type="button" disabled={busy || loading || !ready} onClick={() => void refresh()} className="text-xs hover:text-white disabled:opacity-50">刷新列表</button></div>
+          {loading || !ready ? <p role="status" className="text-xs text-gray-400">正在读取扩展…</p> : extensions.length === 0 ? <p className="text-xs text-gray-400">当前项目尚未安装扩展。</p> : <ul className="flex flex-col gap-2">
             {extensions.map(extension => <li key={extension.id} className="flex items-center gap-3 rounded border border-ide-panel-border p-3">
               <div className="min-w-0 flex-1"><p className="break-words text-white">{extension.name}</p><p className="break-all text-xs text-gray-400">{extension.id}</p><p className="text-xs text-gray-400">{extension.enabled ? "已启用" : "已停用"}</p></div>
               {(extension.options_url || extension.popup_url) ? <button type="button" disabled={busy || loading || !extension.enabled} onClick={() => void openPage(extension, extension.options_url ? "options" : "popup")} aria-label={`${extension.options_url ? "设置" : "打开界面"} ${extension.name}`} className="flex shrink-0 items-center gap-1 rounded px-2 py-1 hover:bg-white/10 disabled:opacity-50"><Settings size={14} />{extension.options_url ? "设置" : "打开界面"}</button> : extension.removable && <span className="shrink-0 text-xs text-gray-400">无配置页</span>}
               {extension.removable
-                ? <button type="button" disabled={busy || loading} onClick={() => void remove(extension)} aria-label={`删除 ${extension.name}`} className="flex shrink-0 items-center gap-1 rounded px-2 py-1 text-red-400 hover:bg-white/10 disabled:opacity-50"><Trash2 size={14} />删除</button>
+                ? <button type="button" disabled={busy || loading || !ready} onClick={() => void remove(extension)} aria-label={`删除 ${extension.name}`} className="flex shrink-0 items-center gap-1 rounded px-2 py-1 text-red-400 hover:bg-white/10 disabled:opacity-50"><Trash2 size={14} />删除</button>
                 : <span className="shrink-0 text-xs text-gray-400" title="WebView2 内置扩展，不支持删除">内置扩展</span>}
             </li>)}
           </ul>}

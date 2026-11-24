@@ -13,6 +13,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const context = {
   exports: {}, URL, React: { createElement: (type, props) => ({ type, props }) },
+  useState: value => [value, () => {}], useEffect: () => {},
   MUSIC_HOME: 'nexusdesk:music', VIDEO_HOME: 'nexusdesk:video', CHAT_HOME: 'nexusdesk:chat',
 };
 vm.runInNewContext(compiled, context);
@@ -94,4 +95,24 @@ test('opening home keeps the native browser component mounted for the return tri
   const freshHome = BrowserEditor({ tab: { ...homeTab, browser: { ...homeTab.browser, homeHistory: undefined } }, pane: 'left', active: true });
   assert.equal(home.type, page.type);
   assert.notEqual(freshHome.type, page.type);
+});
+
+test('background tabs create their editor on first activation and retain it afterwards', () => {
+  let visited = false;
+  const effects = [];
+  const hooks = {
+    ...context, exports: {},
+    useState: () => [visited, value => { visited = value; }],
+    useEffect: effect => effects.push(effect),
+  };
+  vm.runInNewContext(compiled, hooks);
+  const render = active => {
+    const result = hooks.exports.BrowserEditor({ tab, pane: 'left', active });
+    effects.splice(0).forEach(effect => effect());
+    return result;
+  };
+  assert.equal(render(false), null);
+  const page = render(true);
+  assert.ok(page);
+  assert.equal(render(false).type, page.type);
 });

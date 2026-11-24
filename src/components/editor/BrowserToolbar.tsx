@@ -10,6 +10,7 @@ interface BrowserToolbarProps {
   pageTitle?: string;
   ready: boolean;
   extensionsReady?: boolean;
+  onRequestExtensions?: () => void;
   getLabel: () => string;
   onAddressChange: (value: string) => void;
   onNavigate: (value: string) => void;
@@ -27,7 +28,7 @@ interface BrowserToolbarProps {
 }
 
 export function BrowserToolbar({
-  address, currentUrl, pageTitle = "", ready, extensionsReady = ready, getLabel,
+  address, currentUrl, pageTitle = "", ready, extensionsReady = ready, onRequestExtensions, getLabel,
   onAddressChange, onNavigate, onBack, onForward, onReload, onHome,
   onAutofill, onOpenStore, onExtensionInstalled, onAddressFocus,
   onAddressBlur, canGoBack = ready, canGoForward = ready,
@@ -46,7 +47,7 @@ export function BrowserToolbar({
     input.current?.blur();
   }}>
     <BrowserPasswords onImported={onAutofill} />
-    <BrowserExtensions disabled={!extensionsReady} getLabel={getLabel}
+    <BrowserExtensions disabled={!extensionsReady && !onRequestExtensions} ready={extensionsReady} onRequest={onRequestExtensions} getLabel={getLabel}
       onOpenStore={() => onOpenStore(CHROME_EXTENSION_STORE_URL)} onInstalled={onExtensionInstalled} />
     {/^https?:\/\//i.test(currentUrl) && <BrowserBookmarks currentUrl={currentUrl} pageTitle={pageTitle} />}
     {currentUrl && <button type="button" title="导航页" aria-label="导航页" disabled={!ready} onClick={onHome}

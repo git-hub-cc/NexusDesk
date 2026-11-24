@@ -100,13 +100,12 @@ fn trace_browser_result<T, E: std::fmt::Display>(
 // Keep Wry's default arguments when overriding its browser arguments.
 #[cfg(target_os = "windows")]
 const BROWSER_BASE_ARGS: &str = concat!(
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IntensiveWakeUpThrottling ",
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
     // Tauri restores tabs itself; do not also restore Chromium's previous
     // browser session (which may have ended in an authentication transition).
     "--persist-session-cookies ",
     "--disable-quic ",
-    "--disable-background-timer-throttling --disable-backgrounding-occluded-windows ",
-    "--disable-renderer-backgrounding --enable-gpu-rasterization --ignore-gpu-blocklist ",
+    "--enable-gpu-rasterization --ignore-gpu-blocklist ",
     "--disk-cache-size=1073741824"
 );
 
@@ -956,6 +955,20 @@ pub async fn browser_action(
     url: Option<String>,
 ) -> Result<(), String> {
     validate_label(window.label(), &label)?;
+    if matches!(action.as_str(), "suspend" | "resume") {
+        return on_window_thread(window, move |window| {
+            #[cfg(windows)]
+            if let Some(view) = window.get_webview(&label) {
+                if action == "suspend" {
+                    super::browser_native::try_suspend(&view)?;
+                } else {
+                    super::browser_native::resume(&view)?;
+                }
+            }
+            Ok(())
+        })
+        .await;
+    }
     if action == "close" {
         return on_window_thread(window, move |window| {
             let result = if let Some(view) = window.get_webview(&label) {

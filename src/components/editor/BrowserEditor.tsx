@@ -82,6 +82,9 @@ function updateBrowserTabs(tabs: Tab[], id: string, url: string, title?: string)
 }
 
 export function BrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
+  const [visited, setVisited] = useState(active);
+  useEffect(() => { if (active) setVisited(true); }, [active]);
+  if (!visited && !active) return null;
   if (tab.browser?.url === MUSIC_HOME) return <MusicEditor active={active} />;
   if (tab.browser?.url === VIDEO_HOME) return <VideoEditor active={active} />;
   if (tab.browser?.url === CHAT_HOME) return <ChatEditor active={active} />;
@@ -93,11 +96,13 @@ export function BrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | 
 function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
   const extensionLabel = useRef("");
   const [extensionsReady, setExtensionsReady] = useState(false);
+  const [extensionsRequested, setExtensionsRequested] = useState(false);
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   useEffect(() => {
     setExtensionsReady(false);
+    if (!extensionsRequested) return;
     if (!navigator.userAgent.includes("Windows")) return;
     let isDisposed = false;
     let created = false;
@@ -121,7 +126,10 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
       if (isDisposed) await invoke("browser_action", { label, action: "close" });
       else setExtensionsReady(true);
     })().catch(reason => {
-      if (!isDisposed) console.warn("Browser extension profile unavailable", reason);
+      if (!isDisposed) {
+        setError(String(reason));
+        setExtensionsRequested(false);
+      }
       void invoke("browser_action", { label, action: "close" }).catch(() => {});
     });
     return () => {
@@ -130,7 +138,19 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
       if (created) void invoke("browser_action", { label, action: "close" }).catch(() => {});
       extensionLabel.current = "";
     };
-  }, [pane, tab.browser!.root]);
+  }, [pane, tab.browser!.root, extensionsRequested]);
+
+  useEffect(() => {
+    if (!extensionsReady) return;
+    if (active) {
+      void invoke("browser_action", { label: extensionLabel.current, action: "resume" }).catch(() => {});
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void invoke("browser_action", { label: extensionLabel.current, action: "suspend" }).catch(() => {});
+    }, 45_000);
+    return () => window.clearTimeout(timer);
+  }, [active, extensionsReady]);
 
   const openUrl = (value: string, newTab = false) => {
     try {
@@ -158,7 +178,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
     } catch (reason) { setError(reason instanceof Error ? reason.message : "请输入有效的网址"); }
   };
   return <div className={`absolute inset-0 flex flex-col bg-ide-bg ${active ? "" : "hidden"}`}>
-    <BrowserToolbar address={address} currentUrl="" ready extensionsReady={extensionsReady} getLabel={() => extensionLabel.current}
+    <BrowserToolbar address={address} currentUrl="" ready extensionsReady={extensionsReady} onRequestExtensions={() => setExtensionsRequested(true)} getLabel={() => extensionLabel.current}
       onAddressChange={setAddress} onNavigate={navigateAddress} onBack={() => {}} onForward={() => {}}
       onReload={() => setRefreshKey(value => value + 1)} onHome={() => { setAddress(""); setError(""); setRefreshKey(value => value + 1); }}
       onAutofill={async () => { if (extensionLabel.current) await invoke("browser_action", { label: extensionLabel.current, action: "autofill" }); }}
@@ -193,6 +213,16 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   const retainedIndex = useRef(-1);
   const switching = useRef(false);
   const homeTransitioning = useRef(false);
+
+  useEffect(() => {
+    if (!ready || (active && !isHome)) return;
+    const timer = window.setTimeout(() => {
+      void invoke("browser_action", { label: labelRef.current, action: "suspend" }).catch(reason => {
+        console.warn("Browser suspension unavailable", reason);
+      });
+    }, 45_000);
+    return () => window.clearTimeout(timer);
+  }, [ready, active, isHome, viewGeneration]);
 
   useEffect(() => () => {
     for (const label of retainedViews.current) {

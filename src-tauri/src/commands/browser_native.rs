@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 use tauri::{Webview, Window};
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller;
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_3, ICoreWebView2_8, ICoreWebView2Controller,
+};
+use windows::core::Interface;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     UI::WindowsAndMessaging::{
@@ -127,6 +130,52 @@ pub(super) fn hide(view: &Webview) -> Result<(), String> {
     })
 }
 
+pub(super) fn resume(view: &Webview) -> Result<(), String> {
+    with_controller(view, move |controller, _| unsafe {
+        if let Ok(core) = controller.CoreWebView2()
+            && let Ok(suspend) = core.cast::<ICoreWebView2_3>()
+        {
+            suspend.Resume().map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    })
+}
+
+pub(super) fn try_suspend(view: &Webview) -> Result<(), String> {
+    let label = view.label().to_owned();
+    with_controller(view, move |controller, _| unsafe {
+        // 延时请求到达时页面可能已重新显示，必须在窗口线程再次确认。
+        let mut visible = Default::default();
+        controller
+            .IsVisible(&mut visible)
+            .map_err(|error| error.to_string())?;
+        if visible.as_bool() {
+            return Ok(());
+        }
+        let core = controller
+            .CoreWebView2()
+            .map_err(|error| error.to_string())?;
+        if let Ok(audio) = core.cast::<ICoreWebView2_8>() {
+            let mut playing = Default::default();
+            audio
+                .IsDocumentPlayingAudio(&mut playing)
+                .map_err(|error| error.to_string())?;
+            if playing.as_bool() {
+                return Ok(());
+            }
+        }
+        let suspend = core
+            .cast::<ICoreWebView2_3>()
+            .map_err(|error| error.to_string())?;
+        suspend.TrySuspend(&webview2_com::TrySuspendCompletedHandler::create(Box::new(
+            move |error, success| {
+                log::debug!(target: "browser", "label={label} suspend success={} result={error:?}", success);
+                Ok(())
+            },
+        ))).map_err(|error| error.to_string())
+    })
+}
+
 pub(super) fn show(
     view: &Webview,
     bounds: tauri::Rect,
@@ -136,6 +185,11 @@ pub(super) fn show(
     let position = bounds.position.to_physical::<i32>(scale);
     let size = bounds.size.to_physical::<i32>(scale);
     with_controller(view, move |controller, hwnd| unsafe {
+        if let Ok(core) = controller.CoreWebView2()
+            && let Ok(suspend) = core.cast::<ICoreWebView2_3>()
+        {
+            suspend.Resume().map_err(|error| error.to_string())?;
+        }
         controller
             .SetBounds(windows::Win32::Foundation::RECT {
                 left: 0,
