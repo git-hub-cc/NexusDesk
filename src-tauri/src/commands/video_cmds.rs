@@ -117,6 +117,7 @@ pub struct VideoToolStatus {
 #[serde(rename_all = "camelCase")]
 pub struct LocalVideo {
     pub path: String,
+    pub cover_path: Option<String>,
     pub name: String,
     pub size: u64,
     pub modified: u64,
@@ -152,6 +153,7 @@ pub fn list_local_videos() -> Result<Vec<LocalVideo>, String> {
         let filename = entry.file_name().to_string_lossy().into_owned();
         let name = video_title(&path).unwrap_or(filename);
         videos.push(LocalVideo {
+            cover_path: existing_video_cover(&path).map(|path| path.to_string_lossy().into_owned()),
             path: path.to_string_lossy().into_owned(),
             name,
             size: meta.len(),
@@ -181,10 +183,110 @@ pub async fn delete_local_video(path: String) -> Result<(), String> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.to_string()),
         }
-        std::fs::remove_file(video).map_err(|error| error.to_string())
+        std::fs::remove_file(&video).map_err(|error| error.to_string())?;
+        match std::fs::remove_file(video_cover_path(&video)) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+fn video_cover_path(video: &Path) -> PathBuf {
+    let mut path = video.as_os_str().to_os_string();
+    path.push(".cover.jpg");
+    PathBuf::from(path)
+}
+
+fn existing_video_cover(video: &Path) -> Option<PathBuf> {
+    let path = video_cover_path(video);
+    std::fs::metadata(&path)
+        .ok()
+        .filter(|meta| meta.is_file() && meta.len() > 0)
+        .map(|_| path)
+}
+
+fn downloaded_video_path(output: &[u8]) -> Option<PathBuf> {
+    String::from_utf8_lossy(output)
+        .lines()
+        .rev()
+        .find_map(|line| {
+            let value = line.strip_prefix("nexus-file:")?;
+            serde_json::from_str::<String>(value)
+                .ok()
+                .map(PathBuf::from)
+        })
+}
+
+async fn generate_video_cover(
+    app: &tauri::AppHandle,
+    video: &Path,
+    ffmpeg: &Path,
+    request_id: &str,
+    cancel: &mut oneshot::Receiver<()>,
+) {
+    if existing_video_cover(video).is_some() || !video.is_file() {
+        return;
+    }
+    let _ = app.emit(
+        &format!("video-download-progress-{request_id}"),
+        serde_json::json!({"stage": "cover", "percent": null, "detail": "正在生成封面…"}),
+    );
+    let cover = video_cover_path(video);
+    let temporary = cover.with_extension(format!("{request_id}.tmp.jpg"));
+    for seek in ["1", "0"] {
+        let mut command = video_tool_command(ffmpeg);
+        command
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-y",
+                "-ss",
+                seek,
+                "-i",
+            ])
+            .arg(video)
+            .args([
+                "-map",
+                "0:v:0",
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=480:-2,format=yuvj420p",
+                "-q:v",
+                "3",
+            ])
+            .arg(&temporary)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let Ok(mut child) = command.spawn() else {
+            break;
+        };
+        let status = tokio::select! {
+            _ = &mut *cancel => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                break;
+            }
+            result = tokio::time::timeout(std::time::Duration::from_secs(15), child.wait()) => result,
+        };
+        let succeeded = matches!(status, Ok(Ok(status)) if status.success());
+        if !succeeded {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+        }
+        if succeeded && std::fs::metadata(&temporary).is_ok_and(|meta| meta.len() > 0) {
+            let _ = tokio::fs::rename(&temporary, &cover).await;
+            break;
+        }
+        let _ = tokio::fs::remove_file(&temporary).await;
+    }
+    let _ = tokio::fs::remove_file(&temporary).await;
 }
 
 fn video_title(path: &Path) -> Option<String> {
@@ -414,7 +516,7 @@ fn ytdlp_download_command_with_format(
         "--progress-template",
         r#"postprocess:nexus-postprocess:%(progress)j"#,
     ]);
-    command.args(["--ignore-config", "--no-playlist", "--newline", "--write-info-json", "--windows-filenames", "--hls-prefer-native"])
+    command.args(["--ignore-config", "--no-playlist", "--newline", "--write-info-json", "--windows-filenames", "--hls-prefer-native", "--no-simulate", "--print", "after_move:nexus-file:%(filepath)j"])
         // 与内置 WebView2 的浏览器标识保持一致，避免 Cookie 与客户端不匹配。
         .args(["--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"])
         .arg("-P").arg(destination).arg("-o").arg("%(id)s.%(ext)s");
@@ -1026,6 +1128,11 @@ async fn download_video_inner(
             )
             .await?;
             if output.status.success() {
+                if let (Some(ffmpeg), Some(path)) =
+                    (ffmpeg.as_deref(), downloaded_video_path(&output.stdout))
+                {
+                    generate_video_cover(&app, &path, ffmpeg, request_id, cancel).await;
+                }
                 return Ok("下载完成".into());
             }
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1053,6 +1160,12 @@ async fn download_video_inner(
                 );
                 let retry_output = run_ytdlp_with_progress(&app, retry, request_id, cancel).await?;
                 if retry_output.status.success() {
+                    if let (Some(ffmpeg), Some(path)) = (
+                        ffmpeg.as_deref(),
+                        downloaded_video_path(&retry_output.stdout),
+                    ) {
+                        generate_video_cover(&app, &path, ffmpeg, request_id, cancel).await;
+                    }
                     return Ok("下载完成".into());
                 }
                 let retry_stderr = String::from_utf8_lossy(&retry_output.stderr);
@@ -1172,12 +1285,39 @@ async fn download_video_inner(
             .map_err(|e| format!("保存失败：{e}"))?;
     }
     file.flush().await.map_err(|e| e.to_string())?;
+    drop(file);
+    if let Some(ffmpeg) = find_ffmpeg(None).await {
+        generate_video_cover(&app, &path, &ffmpeg, request_id, cancel).await;
+    }
     Ok(format!("已保存到 {}", path.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_paths_keep_video_extension_and_parse_final_download_output() {
+        let video = Path::new("目录 with spaces/clip.mp4");
+        assert_eq!(
+            video_cover_path(video),
+            Path::new("目录 with spaces/clip.mp4.cover.jpg")
+        );
+        assert_ne!(
+            video_cover_path(video),
+            video_cover_path(Path::new("目录 with spaces/clip.webm"))
+        );
+        let path = "C:\\视频 with spaces\\clip.mp4";
+        let output = format!(
+            "download progress\nnexus-file:{}\nfinished\n",
+            serde_json::to_string(path).unwrap()
+        );
+        assert_eq!(
+            downloaded_video_path(output.as_bytes()),
+            Some(PathBuf::from(path))
+        );
+        assert!(downloaded_video_path(b"nexus-file:invalid\n").is_none());
+    }
 
     #[test]
     fn progress_distinguishes_tracks_and_estimated_totals() {

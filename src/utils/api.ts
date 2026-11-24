@@ -76,7 +76,7 @@ export const softwareApi = {
     install: (id: string): Promise<void> => invoke("managed_software_install", { id }),
     uninstall: (id: string): Promise<void> => invoke("managed_software_uninstall", { id }),
 };
-export interface LocalVideo { path: string; name: string; size: number; modified: number }
+export interface LocalVideo { path: string; name: string; size: number; modified: number; coverPath: string | null }
 export const videoApi = {
     status: (): Promise<VideoToolStatus> => invoke("video_tool_status"),
     local: (): Promise<LocalVideo[]> => invoke("list_local_videos"),

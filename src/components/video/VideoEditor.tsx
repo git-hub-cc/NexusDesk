@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { homeDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Download, FolderOpen, Import, LoaderCircle, Maximize, Minimize, Search, Trash2, Video, X } from "lucide-react";
 import { importMedia, importSummary } from "@/utils/mediaImport";
@@ -10,7 +11,7 @@ import { useVirtualList } from "@/hooks/useVirtualList";
 
 const size = (value: number) => value > 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(1)} GB` : `${(value / 1024 ** 2).toFixed(0)} MB`;
 type DownloadProgress = {
-  stage: "video" | "audio" | "media" | "processing" | "retrying";
+  stage: "video" | "audio" | "media" | "processing" | "retrying" | "cover";
   percent: number | null;
   detail: string;
   formatId?: string;
@@ -22,7 +23,16 @@ type DownloadProgress = {
 const downloadStageLabels = {
   video: "下载视频轨道", audio: "下载音频轨道", media: "下载音视频",
   processing: "正在合并或整理文件…", retrying: "访问受限，正在切换格式重试…",
+  cover: "正在生成封面…",
 };
+
+function VideoCover({ path }: { path: string | null }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [path]);
+  return <span className="video-thumb">{path && !failed
+    ? <img src={convertFileSrc(path)} alt="" loading="lazy" onError={() => setFailed(true)} />
+    : <Video size={17} />}</span>;
+}
 
 export function VideoEditor({ active }: { active: boolean }) {
   const [videos, setVideos] = useState<LocalVideo[]>([]);
@@ -194,7 +204,7 @@ export function VideoEditor({ active }: { active: boolean }) {
             setSelection(video.path); setCurrent(video); setPlayRequest(request => request + 1);
           }}>
             <button type="button" aria-label={`播放 ${video.name}`} aria-current={current?.path === video.path ? "true" : undefined} aria-pressed={selectedVideo?.path === video.path} className="video-row-select">
-            <span className="video-thumb"><Video size={17} /></span>
+            <VideoCover path={video.coverPath} />
             <span className="video-list-copy"><strong title={video.name}>{video.name}</strong><small>{size(video.size)}</small></span>
             </button>
             <button type="button" title="打开所在目录并选中视频文件" aria-label={`打开 ${video.name} 所在目录并选中视频文件`} className="video-row-action video-row-reveal" onClick={() => { void revealItemInDir(video.path).catch(reason => { setMessage(String(reason)); setError(true); }); }}><FolderOpen size={14} /></button>
@@ -240,7 +250,7 @@ export function VideoEditor({ active }: { active: boolean }) {
         <button type="button" className="video-expand-button" aria-label={expanded ? "收起播放器" : "扩展播放器"} aria-pressed={expanded} title={expanded ? "收起播放器（Esc）" : "扩展播放器"} disabled={!current} onClick={() => setExpanded(value => !value)}>
           {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
         </button>
-        {current && <AssetVideo source={current.path} note={current.path} alt={current.name} fit active={active} playRequest={playRequest} />}
+        {current && <AssetVideo source={current.path} note={current.path} alt={current.name} poster={current.coverPath ? convertFileSrc(current.coverPath) : undefined} fit active={active} playRequest={playRequest} />}
       </section>
     </div>
   </div>;

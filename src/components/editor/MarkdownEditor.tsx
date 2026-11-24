@@ -57,7 +57,7 @@ const videoProgress = new Map<string, number>();
     }} title="双击编辑图片" />;
 } */
 
-export function AssetVideo({ source, note, alt, fit = false, active = true, playRequest = 0 }: { source: string; note: string; alt?: string; fit?: boolean; active?: boolean; playRequest?: number }) {
+export function AssetVideo({ source, note, alt, poster, fit = false, active = true, playRequest = 0 }: { source: string; note: string; alt?: string; poster?: string; fit?: boolean; active?: boolean; playRequest?: number }) {
   const playerHostRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -80,6 +80,7 @@ export function AssetVideo({ source, note, alt, fit = false, active = true, play
     const video = document.createElement("video");
     video.preload = "auto";
     video.playsInline = true;
+    if (poster) video.poster = poster;
     video.controls = true;
     video.className = "w-full h-auto";
     host.replaceChildren(video);
@@ -152,7 +153,7 @@ export function AssetVideo({ source, note, alt, fit = false, active = true, play
       player.destroy();
       host.replaceChildren();
     };
-  }, [asset.url]);
+  }, [asset.url, poster]);
 
   useEffect(() => {
     if (!playRequest || !activeRef.current) return;
