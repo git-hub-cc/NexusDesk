@@ -14,12 +14,14 @@ import { setSpeechTarget } from "@/utils/speechTarget";
 import { SortableContext, horizontalListSortingStrategy, useSortable, type SortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useDroppable } from "@dnd-kit/core";
+import { useWindowDrag } from "@/utils/useWindowDrag";
 
 interface EditorTabsProps {
   pane: "left" | "right";
 }
 
 const NewTabButtons = ({ pane }: EditorTabsProps) => {
+  const windowDrag = useWindowDrag();
   const open = (kind: "navigation" | "music" | "video" | "chat" | "mirror") => {
     if (kind === "navigation") {
       openNavigationHome(pane);
@@ -39,7 +41,7 @@ const NewTabButtons = ({ pane }: EditorTabsProps) => {
     }
   };
   return (
-    <div className="flex h-full shrink-0 items-center">
+    <div className="flex h-full shrink-0 items-center no-drag-region" {...windowDrag}>
       <button type="button" aria-label="打开导航" title="导航" onClick={() => open("navigation")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs text-gray-400 outline-none hover:bg-ide-tab-hover hover:text-white">
         <Compass size={14} />
       </button>
@@ -131,6 +133,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
 TabUI.displayName = "TabUI";
 
 const SortableTab = ({ tab, pane, isActive, closeImages, tabs }: { tab: any, pane: "left" | "right", isActive: boolean, closeImages: any, tabs: any[] }) => {
+  const windowDrag = useWindowDrag(true);
   const { setActiveTab, closeTab, closeOtherTabs, closeLeftTabs, closeRightTabs, splitRight, closeSplit, toggleTabPin } = useWorkspaceStore(useShallow(state => ({ setActiveTab: state.setActiveTab, closeTab: state.closeTab, closeOtherTabs: state.closeOtherTabs, closeLeftTabs: state.closeLeftTabs, closeRightTabs: state.closeRightTabs, splitRight: state.splitRight, closeSplit: state.closeSplit, toggleTabPin: state.toggleTabPin })));
   const sortableId = `${pane}-${tab.id}`;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -156,6 +159,7 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs }: { tab: any, pan
               style={style}
               {...attributes}
               {...listeners}
+              {...(tab.isPinned ? windowDrag : {})}
               onKeyDown={event => {
                 openContextMenuFromKeyboard(event as any);
                 if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {

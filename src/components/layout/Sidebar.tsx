@@ -74,7 +74,7 @@ export const Sidebar: React.FC = () => {
 
     return (
         <div className="sidebar-panel group/panel flex flex-col h-full">
-            <div data-tauri-drag-region className="sidebar-toolbar drag-region flex h-10 shrink-0 items-center px-1.5 border-b border-ide-panel-border bg-ide-panel-bg text-xs overflow-hidden">
+            <div className="sidebar-toolbar no-drag-region flex h-10 shrink-0 items-center px-1.5 border-b border-ide-panel-border bg-ide-panel-bg text-xs overflow-hidden">
                 <button
                     title="物理" aria-label="物理"
                     className={`flex items-center gap-1 px-1.5 py-1 rounded-sm shrink-0 transition-colors ${sidebarMode === "physical" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}

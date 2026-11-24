@@ -137,8 +137,8 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
   ] as const;
 
   return (
-    <aside data-tauri-drag-region aria-label="工具窗口" className="activity-bar drag-region">
-      <div data-tauri-drag-region className="drag-region flex flex-col gap-1">
+    <aside aria-label="工具窗口" className="activity-bar no-drag-region">
+      <div className="flex flex-col gap-1">
         {panels.map(({ label, icon: Icon, visible, toggle }) => (
           <button
             key={label}
@@ -154,7 +154,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
         ))}
       </div>
 
-      <div data-tauri-drag-region className="drag-region mt-auto flex flex-col gap-1">
+      <div className="mt-auto flex flex-col gap-1">
         {bottomPanelModes.map(({ mode, label, icon: Icon }) => (
           <button key={mode} type="button" className="activity-bar-button no-drag-region"
             aria-label={label} title={label} aria-pressed={bottomPanelVisible && bottomPanelWidth === mode}
