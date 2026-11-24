@@ -14,8 +14,11 @@ test("music and video pages follow the active browser tab when switching in eith
     compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
   }).outputText;
   const React = { createElement: (type, props) => ({ type, props }) };
-  const render = new Function("React", "MUSIC_HOME", "VIDEO_HOME", "MusicEditor", "VideoEditor",
-    `${compiled}\nreturn BrowserEditor;`)(React, "nexusdesk:music", "nexusdesk:video", "MusicEditor", "VideoEditor");
+  // 模拟已访问过的标签页，验证切换时组件及活动状态的路由。
+  const useState = () => [true, () => {}];
+  const useEffect = () => {};
+  const render = new Function("React", "useState", "useEffect", "MUSIC_HOME", "VIDEO_HOME", "MusicEditor", "VideoEditor",
+    `${compiled}\nreturn BrowserEditor;`)(React, useState, useEffect, "nexusdesk:music", "nexusdesk:video", "MusicEditor", "VideoEditor");
   const tabs = [
     { id: "music", browser: { url: "nexusdesk:music" } },
     { id: "video", browser: { url: "nexusdesk:video" } },
