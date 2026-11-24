@@ -576,13 +576,13 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         canGoBack={ready && (nativeHistory.back || retainedIndex.current > 0)}
         canGoForward={ready && (!!tab.browser?.homeHistory || nativeHistory.forward || retainedIndex.current < retainedViews.current.length - 1)} />}
     {!isHome && tab.browser!.monitorNetwork && <div className="flex items-center gap-2 border-b border-ide-panel-border px-3 py-1 text-[11px] text-gray-500">
-      <button type="button" className="hover:text-white" aria-expanded={networkOpen} onClick={() => setNetworkOpen(value => !value)}>网络请求 · {networkSummary.count}</button>
-      {networkOpen && <><button type="button" className="hover:text-white" onClick={() => void invoke("browser_network_clear", { label: labelRef.current }).then(() => setNetworkSummary({ count: 0, lastUrl: "" }))}>清空</button>
-        <button type="button" className="hover:text-white" onClick={() => void invoke<string>("browser_network_export_har", { label: labelRef.current }).then(har => {
+      <button type="button" className="shrink-0 whitespace-nowrap hover:text-white" aria-expanded={networkOpen} onClick={() => setNetworkOpen(value => !value)}>网络请求 · {networkSummary.count}</button>
+      {networkOpen && <><button type="button" className="shrink-0 whitespace-nowrap hover:text-white" onClick={() => void invoke("browser_network_clear", { label: labelRef.current }).then(() => setNetworkSummary({ count: 0, lastUrl: "" }))}>清空</button>
+        <button type="button" className="shrink-0 whitespace-nowrap hover:text-white" onClick={() => void invoke<string>("browser_network_export_har", { label: labelRef.current }).then(har => {
           const url = URL.createObjectURL(new Blob([har], { type: "application/json" }));
           const anchor = document.createElement("a"); anchor.href = url; anchor.download = `network-${new Date().toISOString().replace(/[:.]/g, "-")}.har`; anchor.click(); URL.revokeObjectURL(url);
         }).catch(reason => setError(String(reason)))}>导出 HAR</button>
-        <span className="ml-auto truncate">{networkSummary.lastUrl || "尚无请求"}</span></>}
+        <span className="ml-auto min-w-0 truncate" title={networkSummary.lastUrl || "尚无请求"}>{networkSummary.lastUrl || "尚无请求"}</span></>}
     </div>}
     {error && (isHome ? <div role="status" className="border-b border-ide-panel-border px-3 py-2 text-xs text-red-400">{error}</div>
       : <div data-browser-error role="status" className="px-3 py-2 text-xs text-red-400 border-b border-ide-panel-border">{error} <button type="button" className="ml-2 underline" onClick={() => void action("reload")}>重新加载</button> <button type="button" className="ml-2 underline" onClick={() => {
