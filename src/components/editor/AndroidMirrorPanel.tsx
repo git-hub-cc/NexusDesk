@@ -668,10 +668,13 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     }).catch(reason => { if (mounted.current && connection.current === current) { setError(String(reason)); disconnect(); } });
     return current.queue;
   };
-  const key = (code: number) => {
+  const key = (code: number, metaState = 0) => {
     for (const action of [0, 1]) {
       const bytes = new Uint8Array(14); bytes[1] = action;
-      new DataView(bytes.buffer).setUint32(2, code); send(bytes);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(2, code);
+      view.setUint32(10, metaState);
+      send(bytes);
     }
   };
   const touch = (event: PointerEvent<HTMLCanvasElement>, action: number) => {
@@ -780,6 +783,14 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     className={`${fullscreen ? "fixed z-[10000] bg-black" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
     style={fullscreen ? { inset: 0 } : undefined}
     onKeyDownCapture={e => {
+      if (active && connected && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
+        && e.key.toLowerCase() === "a" && (e.target === canvas.current || e.target === imeInput.current)
+        && !imeComposingRef.current && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+        e.preventDefault(); e.stopPropagation();
+        // 将 Ctrl+A 发送给手机当前输入框，避免只选中电脑端的输入代理。
+        key(29, 0x1000);
+        return;
+      }
       if (e.key === "Escape" && fullscreenRequested.current) {
         e.preventDefault(); e.stopPropagation(); setMirrorFullscreen(false);
         return;
