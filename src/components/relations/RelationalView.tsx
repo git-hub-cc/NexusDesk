@@ -63,7 +63,7 @@ export const RelationalView: React.FC = () => {
       {(current?.error || navigationError) && <p role="alert" className="text-xs text-red-400 break-words">{navigationError || current?.error}</p>}
       </div>
     </section>
-    <section className={`flex min-h-0 flex-col border-t border-ide-panel-border ${captureOpen ? "flex-1" : "shrink-0"}`}>
+    <section className={`flex min-h-0 flex-col border-ide-panel-border ${relationsOpen ? "border-t" : ""} ${captureOpen ? "flex-1" : "shrink-0"}`}>
       <header className="flex h-8 shrink-0 items-center gap-1 px-2 text-xs font-semibold">
         <button type="button" onClick={() => setCaptureOpen(value => !value)} aria-expanded={captureOpen} className="flex items-center gap-1 text-gray-200 hover:text-white">
           {captureOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<Activity size={14} />Codex 捕获
