@@ -328,6 +328,45 @@ pub fn codex_settings_save(input: CodexSettingsInput) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn codex_browser_mcp_enable(app: tauri::AppHandle) -> Result<String, String> {
+    let _write_guard = SETTINGS_WRITE_LOCK
+        .lock()
+        .map_err(|error| format!("无法锁定 Codex 配置：{error}"))?;
+    // WebView2 将远程调试端口文件写在 UDF\EBWebView 目录下。
+    let profile_directory = crate::profiles::data_directory(&app)
+        .join("browser")
+        .join("EBWebView");
+    fs::create_dir_all(&profile_directory).map_err(|error| error.to_string())?;
+    let mut config = read_config(&codex_dir()?.join("config.toml"))?;
+    let root = config.as_table_mut().ok_or("config.toml 顶层必须是表")?;
+    let servers = root
+        .entry("mcp_servers")
+        .or_insert_with(|| toml::Value::Table(Default::default()))
+        .as_table_mut()
+        .ok_or("mcp_servers 必须是表")?;
+    let server = servers
+        .entry("nexusdesk-browser")
+        .or_insert_with(|| toml::Value::Table(Default::default()))
+        .as_table_mut()
+        .ok_or("mcp_servers.nexusdesk-browser 必须是表")?;
+    server.insert("command".into(), toml::Value::String("npx".into()));
+    let arguments = [
+        "-y".to_owned(),
+        "chrome-devtools-mcp@latest".to_owned(),
+        "--autoConnect".to_owned(),
+        format!("--user-data-dir={}", profile_directory.display()),
+    ];
+    server.insert(
+        "args".into(),
+        toml::Value::Array(arguments.into_iter().map(toml::Value::String).collect()),
+    );
+    let path = codex_dir()?.join("config.toml");
+    let source = toml::to_string_pretty(&config).map_err(|error| error.to_string())?;
+    write_atomic(&path, source.as_bytes())?;
+    Ok(profile_directory.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{auth_credentials, update_base_url};

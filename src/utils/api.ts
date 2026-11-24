@@ -69,6 +69,17 @@ export const musicApi = {
     deleteLocal: (id: string): Promise<void> => invoke("delete_local_music", { id }),
 };
 export interface VideoToolStatus { ytDlpAvailable: boolean; path: string | null; ffmpegAvailable: boolean }
+export interface BrowserNetworkEntry {
+    id: string; url: string; method: string; status: number | null; statusText: string;
+    resourceType: string; mimeType: string; startedAt: number; timeMs: number;
+    requestBytes: number; responseBytes: number; failed: boolean; failure: string | null;
+    requestHeaders: { name: string; value: string }[]; responseHeaders: { name: string; value: string }[];
+}
+export const browserNetworkApi = {
+    requests: (label: string): Promise<BrowserNetworkEntry[]> => invoke("browser_network_requests", { label }),
+    clear: (label: string): Promise<void> => invoke("browser_network_clear", { label }),
+    exportHar: (label: string): Promise<string> => invoke("browser_network_export_har", { label }),
+};
 export interface ManagedSoftware { id: string; name: string }
 export const softwareApi = {
     list: (): Promise<ManagedSoftware[]> => invoke("managed_software_list"),

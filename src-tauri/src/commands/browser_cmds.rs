@@ -100,6 +100,8 @@ fn trace_browser_result<T, E: std::fmt::Display>(
 // Keep Wry's default arguments when overriding its browser arguments.
 #[cfg(target_os = "windows")]
 const BROWSER_BASE_ARGS: &str = concat!(
+    // Chrome DevTools MCP 通过 WebView2 profile 中的 DevToolsActivePort 连接。
+    "--remote-debugging-port=0 ",
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
     // Tauri restores tabs itself; do not also restore Chromium's previous
     // browser session (which may have ended in an authentication transition).
@@ -363,6 +365,7 @@ fn validate_label(owner: &str, label: &str) -> Result<(), String> {
 
 fn clear_browser_state(window: &tauri::Window, label: &str) {
     browser_window(window, |state| state.forget(label));
+    super::browser_network::forget(label);
     if let Ok(mut titles) = document_titles().lock() {
         titles.remove(label);
     }
@@ -768,6 +771,7 @@ pub async fn create_browser(
                 super::browser_downloads::observe(
                     &view, window.clone(), view.label().into(), suppress_initial_downloads,
                 )?;
+                super::browser_network::start_capture(&view, window.clone())?;
                 if let Err(error) = install_browser_blackhole(&view) {
                     log::warn!(target: "browser", "optional resource filter failed: {error}");
                 }

@@ -14,6 +14,7 @@ pub mod browser_extensions;
 mod browser_layout_state;
 #[cfg(windows)]
 mod browser_native;
+pub mod browser_network;
 pub mod browser_passwords;
 pub mod chat;
 pub mod chat_images;

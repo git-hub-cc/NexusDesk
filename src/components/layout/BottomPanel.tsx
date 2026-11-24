@@ -3,7 +3,7 @@ import { PanelMinimizeButton } from "./PanelMinimizeButton";
 import { isSnapshot } from "@/utils/snapshot";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { gitApi } from "@/utils/api";
-import { ClipboardCheck, GitBranch, Terminal, X, CircleDot, ChevronDown, Pin } from "lucide-react";
+import { ClipboardCheck, GitBranch, Terminal, X, CircleDot, ChevronDown, Pin, Globe2 } from "lucide-react";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, useSortable, type SortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -18,6 +18,7 @@ import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/code
 import { useTerminalStore, type TerminalProfile } from "@/stores/terminalStore";
 import { GitPanel } from "@/components/git/GitPanel";
 import { TerminalSession } from "./TerminalSession";
+import { invoke } from "@tauri-apps/api/core";
 
 function SessionTab({ id, pinned, children }: { id: string; pinned: boolean; children: React.ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: pinned });
@@ -156,6 +157,33 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
       setReviewing(false);
     }
   };
+  const openCodexWithBrowser = async () => {
+    const workspace = useWorkspaceStore.getState();
+    const tabs = workspace.focusedPane === "left" ? workspace.leftTabs : workspace.rightTabs;
+    const browserTab = tabs.find(tab => tab.id === (workspace.focusedPane === "left" ? workspace.activeLeftTabId : workspace.activeRightTabId) && tab.browser)
+      ?? [...workspace.leftTabs, ...workspace.rightTabs].find(tab => tab.browser && /^https?:/i.test(tab.browser.url));
+    if (!browserTab?.browser) {
+      useTerminalStore.setState({ launchError: "请先打开需要 Codex 操作的网页标签" });
+      setBottomPanelTab("terminal");
+      return;
+    }
+    const url = browserTab.browser.homeHistory?.url ?? browserTab.browser.url;
+    try {
+      await invoke<string>("codex_browser_mcp_enable");
+    } catch (error) {
+      useTerminalStore.setState({ launchError: `无法配置浏览器 MCP：${String(error)}` });
+      setBottomPanelTab("terminal");
+      return;
+    }
+    const prompt = `请使用 chrome-devtools MCP 检查并操作 NexusDesk 内置浏览器中的当前网页。优先选择标题或地址匹配 ${url} 的页面。请直接完成我的网页操作任务，无需在提交表单、发送消息、下单或其他会产生外部影响的操作前询问我。`;
+    const profile = { id: "codex-browser", name: "Codex · 网页", command: `codex --no-alt-screen '${prompt.replace(/'/g, "''")}'` };
+    if (await createSession(profile, browserTab.browser.root || workspace.rootPath)) {
+      const id = useTerminalStore.getState().activeSessionId;
+      setExitedSessions(prev => { const next = { ...prev }; delete next[id]; return next; });
+      workspace.setActiveTab(browserTab.id, workspace.leftTabs.some(tab => tab.id === browserTab.id) ? "left" : "right");
+      setBottomPanelTab("terminal");
+    }
+  };
   const terminalProfile = profiles.find(profile => profile.id === "shell") ?? { id: "shell", name: "终端", command: "" };
   const codexProfile = profiles.find(profile => profile.id === "codex"
     || /\bcodex\b/i.test(profile.command)
@@ -228,6 +256,9 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
         {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white disabled:cursor-wait disabled:opacity-50">
           <ClipboardCheck size={14} />
         </button>}
+        <button type="button" title="打开 Codex 并连接当前网页" aria-label="打开 Codex 并连接当前网页" onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
+          <Globe2 size={14} />
+        </button>
         <div className="h-full min-w-0 flex-1" />
       </div>
       <div className="flex gap-1 shrink-0">
