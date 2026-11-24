@@ -51,13 +51,23 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 /* 让底部面板的纵向分割条与激活标签连续。 */
 .ide-resize-handle { flex-shrink: 0; background: linear-gradient(var(--ide-panel-border), var(--ide-panel-border)) center / var(--divider-size) no-repeat; touch-action: none; user-select: none; }
 .ide-resize-handle-x { --divider-size: 1px 100%; width: 4px; cursor: ew-resize; }
+.ide-resize-handle-workspace { position: relative; }
+.ide-resize-handle-workspace::after { content: ""; position: absolute; top: calc(var(--workspace-toolbar-height) - 1px); left: 0; width: 100%; height: 1px; background: var(--ide-panel-border); pointer-events: none; }
 .ide-resize-handle-editor-start { position: relative; background-position: right center; }
-/* 将侧栏工具栏底线延伸至编辑区左侧竖线，覆盖拖动区域的留白。 */
-.ide-resize-handle-editor-start::after { content: ""; position: absolute; top: 31px; left: 0; width: 100%; height: 1px; background: var(--ide-panel-border); pointer-events: none; }
+/* 将工具栏底线延伸至各横向分隔条，覆盖拖动区域的留白。 */
 .ide-resize-handle-y { height: 1px; background: var(--ide-panel-border); cursor: ns-resize; }
 .terminal-host[data-alt-pressed], .terminal-host[data-alt-pressed] * { cursor: text !important; }
 .terminal-host .xterm.column-select.focus { cursor: text !important; }
 .ide-resize-handle[role="separator"]:focus-visible { outline: 1px solid var(--ide-accent); outline-offset: -1px; }
+
+:root { --workspace-toolbar-height: 40px; }
+.workspace-toolbar {
+  box-sizing: border-box;
+  height: var(--workspace-toolbar-height);
+  min-height: var(--workspace-toolbar-height);
+  flex: 0 0 var(--workspace-toolbar-height);
+  align-items: center;
+}
 
 .activity-bar { display: flex; flex: 0 0 44px; flex-direction: column; gap: 8px; align-items: center; padding: 6px 0; border-right: 1px solid var(--ide-panel-border); background: var(--ide-panel-bg); user-select: none; }
 .activity-bar-button { position: relative; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 6px; color: #9298a4; transition: color .15s, background-color .15s; }
@@ -342,6 +352,8 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
   padding: 5px 10px;
   border-bottom: 1px solid var(--ide-panel-border);
 }
+.workspace-toolbar-scroll { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+.workspace-toolbar-scroll > * { flex: 0 0 auto; }
 .markdown-toolbar button {
   display: inline-flex;
   align-items: center;

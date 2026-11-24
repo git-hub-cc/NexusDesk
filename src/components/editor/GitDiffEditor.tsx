@@ -45,7 +45,7 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
       event.preventDefault(); event.stopPropagation(); jumpToDiff(event.shiftKey ? -1 : 1);
     }
   }}>
-    <div className="git-diff-toolbar">
+    <div className="workspace-toolbar git-diff-toolbar">
       <span className="truncate">{title}</span>
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-1">

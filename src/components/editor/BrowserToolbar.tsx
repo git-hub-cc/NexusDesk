@@ -41,7 +41,7 @@ export function BrowserToolbar({
     event.currentTarget.select();
   };
 
-  return <form className="flex h-10 shrink-0 items-center gap-1 border-b border-ide-panel-border px-2 text-gray-400" onSubmit={event => {
+  return <form className="workspace-toolbar flex items-center gap-1 border-b border-ide-panel-border px-2 text-gray-400" onSubmit={event => {
     event.preventDefault();
     onNavigate(address);
     input.current?.blur();

@@ -246,7 +246,7 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); if (ready && !busy) void persist(false); }
   }} tabIndex={0}>
     {/* 强制工具栏靠左对齐，避免宽度变化导致按钮跳动 */}
-    <div className="markdown-toolbar flex-wrap gap-2" style={{ justifyContent: 'flex-start', alignItems: 'center' }}>
+    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-2" style={{ justifyContent: 'flex-start' }}>
       {([ ["move", "移动"], ["mark", "标记"], ["mosaic", "马赛克"], ["crop", "裁剪"] ] as const).map(([id, label]) => <button key={id} disabled={!ready || busy} aria-pressed={tool === id} onClick={() => setTool(id)}>{label}</button>)}
       <input aria-label="标记颜色" type="color" value={color} onChange={e => setColor(e.target.value)} />
       <input aria-label="画笔宽度" type="range" min="1" max="40" value={width} onChange={e => setWidth(Number(e.target.value))} className="w-20" />

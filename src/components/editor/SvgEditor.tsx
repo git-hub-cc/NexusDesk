@@ -12,7 +12,7 @@ export function SvgEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
 
   return <div className="absolute inset-0 flex min-h-0 flex-col"
     onFocusCapture={() => setFocusedPane(pane)} onPointerDown={() => setFocusedPane(pane)}>
-    <div className="markdown-toolbar" role="group" aria-label="SVG 显示模式">
+    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="SVG 显示模式">
       <button type="button" aria-pressed={mode === "text"} onClick={() => setMode("text")}>
         <Code size={14} aria-hidden="true" />文本
       </button>

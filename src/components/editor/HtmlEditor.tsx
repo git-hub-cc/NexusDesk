@@ -45,7 +45,7 @@ export function HtmlEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
 
   return <div className="absolute inset-0 flex min-h-0 flex-col"
     onFocusCapture={() => setFocusedPane(pane)} onPointerDown={() => setFocusedPane(pane)}>
-    <div className="markdown-toolbar flex-wrap items-center" role="group" aria-label="HTML 显示模式">
+    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="HTML 显示模式">
       <button type="button" aria-pressed={mode === "text"} onClick={() => setMode("text")}>
         <Code size={14} aria-hidden="true" />文本
       </button>

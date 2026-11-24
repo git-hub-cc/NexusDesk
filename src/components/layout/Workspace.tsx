@@ -246,7 +246,7 @@ export const Workspace: React.FC = () => {
                       >
                         <div ref={sidebarContainer} className="h-full min-w-0" style={{ paddingBottom: bottomPanelVisible && bottomPanelAtSidebar ? "var(--bottom-panel-height)" : 0 }}><Sidebar /></div>
                       </Panel>
-                      <PanelResizeHandle onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-editor-start" />
+                      <PanelResizeHandle onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace ide-resize-handle-editor-start" />
                     </>
                   )}
 
@@ -258,7 +258,7 @@ export const Workspace: React.FC = () => {
                           <div ref={leftEditorContainer} className="h-full min-w-0"><EditorGroupPanel groupId="left" /></div>
                         </Panel>
 
-                        {isSplitMode && <PanelResizeHandle key="split-handle" onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x z-10" />}
+                        {isSplitMode && <PanelResizeHandle key="split-handle" onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace z-10" />}
 
                         {/* 右侧编辑器组 */}
                         {isSplitMode && <Panel key="right" id="right-editor" order={2} defaultSize={100 - editorSplitRatio} minSize={20} className="flex flex-col relative">
@@ -268,7 +268,7 @@ export const Workspace: React.FC = () => {
                   </Panel>
                   {rightSidebarVisible && (
                     <>
-                      <PanelResizeHandle onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x" />
+                      <PanelResizeHandle onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace" />
                       <Panel id="relations-sidebar" order={3} {...sidebarPanelSizing(rightSidebarWidth, horizontalMinSize)} onResize={size => updatePanelSize("rightSidebarWidth", size, setRightSidebarWidth)} className="bg-ide-panel-bg"><RelationalView /></Panel>
                     </>
                   )}

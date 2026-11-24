@@ -499,7 +499,7 @@ export function HttpEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
 
   return (
     <div className="absolute inset-0 flex min-h-0 flex-col" onFocusCapture={() => setFocusedPane(pane)} onPointerDown={() => setFocusedPane(pane)}>
-      <div className="markdown-toolbar" role="group" aria-label="HTTP 显示模式">
+      <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="HTTP 显示模式">
         {modes.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" aria-pressed={mode === id}
                   title={id === "preview" ? "图形化调试" : id === "split" ? "左源码，右调试" : "编辑 HTTP 源码"}

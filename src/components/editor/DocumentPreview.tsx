@@ -110,7 +110,7 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
     });
   };
   return <div className="flex flex-col h-full min-h-0">
-    <div className="flex items-center gap-3 px-3 py-2 border-b border-ide-panel-border text-xs">
+    <div className="workspace-toolbar flex items-center gap-3 px-3 py-2 border-b border-ide-panel-border text-xs">
       <button title="上一页" disabled={page === 1} onClick={() => scrollToPage(page - 1)}><ChevronLeft size={16} /></button>
       <span>第 {page} / {resource.document.numPages} 页</span>
       <button title="下一页" disabled={page === resource.document.numPages} onClick={() => scrollToPage(page + 1)}><ChevronRight size={16} /></button>
@@ -150,7 +150,7 @@ function SpreadsheetPreview({ workbook, root, path }: { workbook: WorkBook; root
   const end = Math.min(rows.length, start + Math.ceil(height / 28) + 12);
   const resetScroll = () => { setScrollTop(0); if (container.current) container.current.scrollTop = 0; };
   return <div className="h-full flex flex-col min-h-0 text-xs">
-    <div className="flex gap-3 items-center px-3 py-2 border-b border-ide-panel-border">
+    <div className="workspace-toolbar flex gap-3 items-center px-3 py-2 border-b border-ide-panel-border">
       <select aria-label="工作表" className="bg-ide-bg border border-ide-panel-border rounded px-2 py-1" value={sheet} onChange={event => { setSheet(event.target.value); resetScroll(); }}>
         {workbook.SheetNames.map(name => <option key={name}>{name}</option>)}
       </select>
@@ -227,7 +227,7 @@ export function DocumentPreview({ path, active }: { path: string; active: boolea
     };
   }, [path, attempt, local]);
   return <div className="h-full flex flex-col bg-ide-bg text-ide-fg">
-    <div className="flex items-center gap-3 px-3 py-2 border-b border-ide-panel-border text-xs shrink-0">
+    <div className="workspace-toolbar flex items-center gap-3 px-3 py-2 border-b border-ide-panel-border text-xs">
       <span className="flex-1">文档预览 · 只读</span>
       <button className="flex items-center gap-1 hover:text-white" onClick={() => setAttempt(value => value + 1)}><RotateCw size={14} />重新加载</button>
       <button className="flex items-center gap-1 hover:text-white" disabled={!local} onClick={() => { void openPath(path).catch(reason => setError(String(reason))); }}><ExternalLink size={14} />本地打开</button>
