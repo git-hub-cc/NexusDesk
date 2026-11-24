@@ -1,4 +1,5 @@
 import "./utils/logging";
+import "./utils/memoryDiagnostics";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { flushGlobalSettings, initializeGlobalSettings } from "./utils/globalSettings";

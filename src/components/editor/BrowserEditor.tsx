@@ -227,8 +227,11 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   }, [ready, active, isHome, viewGeneration]);
 
   useEffect(() => () => {
+    console.info("[memory] browser-editor-unmount", { tab: tab.id, retainedLabels: [...retainedViews.current] });
     for (const label of retainedViews.current) {
-      void invoke("browser_action", { label, action: "close" }).catch(() => {});
+      void invoke("browser_action", { label, action: "close" }).catch(reason => {
+        console.warn("[memory] browser-close-failed", { label, reason: String(reason) });
+      });
     }
     retainedViews.current = [];
     pendingView.current = undefined;

@@ -3,6 +3,7 @@ mod clone_service;
 pub mod commands;
 pub mod core;
 mod logging;
+mod memory_diagnostics;
 mod profiles;
 mod speech_input;
 pub mod state;
@@ -214,6 +215,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            memory_diagnostics::start(app.handle().clone());
             if commands::settings_cmds::needs_migration()? {
                 commands::settings_cmds::start_migration(app.handle())?;
             } else {

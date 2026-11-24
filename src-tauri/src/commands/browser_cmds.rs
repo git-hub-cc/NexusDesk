@@ -978,7 +978,9 @@ pub async fn browser_action(
         .await;
     }
     if action == "close" {
+        log::info!(target: "memory", "label={label} close-request");
         return on_window_thread(window, move |window| {
+            let started = std::time::Instant::now();
             let result = if let Some(view) = window.get_webview(&label) {
                 let _ = hide_browser(&window, &view);
                 trace_browser_result(&label, "close", view.close())
@@ -986,6 +988,7 @@ pub async fn browser_action(
                 Ok(())
             };
             clear_browser_state(&window, &label);
+            log::info!(target: "memory", "label={label} close-completed success={} elapsed_ms={} still_registered={}", result.is_ok(), started.elapsed().as_millis(), window.get_webview(&label).is_some());
             result
         })
         .await;
