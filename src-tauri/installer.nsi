@@ -911,6 +911,19 @@ SectionEnd
 
 Function RestorePreviousInstallLocation
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+  ; 旧版按安装包类型使用不同名称，沿用原目录以保留随包软件。
+  ${If} $4 == ""
+    ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusDesk-full" "UninstallString"
+    ${If} $0 != ""
+      ReadRegStr $4 HKLM "${MANUKEY}\NexusDesk-full" ""
+    ${EndIf}
+  ${EndIf}
+  ${If} $4 == ""
+    ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\NexusDesk-stt" "UninstallString"
+    ${If} $0 != ""
+      ReadRegStr $4 HKLM "${MANUKEY}\NexusDesk-stt" ""
+    ${EndIf}
+  ${EndIf}
   StrCmp $4 "" +2 0
     StrCpy $INSTDIR $4
 FunctionEnd

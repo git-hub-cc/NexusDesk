@@ -112,7 +112,9 @@ npm run package:windows-full
 
 `libreoffice/` 还必须包含且仅包含一个官方 x64 `.msi` 安装包。脚本检查入口文件，将 LibreOffice MSI 和其他五个软件的 ZIP 包嵌入安装程序，不再将完整解压目录交给 NSIS；生成的中间文件位于 `src-tauri/resources/full-installers/`。不自动下载软件，请保留许可证。
 
-安装 full 版时需要可正常运行的 winget（Microsoft 应用安装程序）。安装器用 `winget list --id ... --exact` 查询，已安装则跳过；缺失时从随包 MSI 静默安装 LibreOffice，其他软件部署到应用的 `software/` 目录。便携软件由 NexusDesk 管理，不注册成 winget 软件，再次安装也会检查已有入口。应用启动时将这些目录加入自身及子进程的 PATH。winget 查询错误或安装失败会中止安装，日志保存在 `%TEMP%/NexusDesk-full-software.log`；LibreOffice 安装日志在同目录 `NexusDesk-LibreOffice.log`。winget 查询可能需要访问软件源，因此不保证完全离线安装。系统安装的 LibreOffice 在卸载 NexusDesk 时保留。Codex、Rust、Python 和 Node.js 仍按需安装。
+安装 full 版时需要可正常运行的 winget（Microsoft 应用安装程序）。安装器先检查已有随包软件入口，再用 `winget list --id ... --exact` 查询，已安装则跳过；缺失时从随包 MSI 静默安装 LibreOffice，其他软件部署到应用的 `software/` 目录。LibreOffice 安装后再次验证 winget 识别结果。便携软件由 NexusDesk 管理，不注册成 winget 软件；软件管理页会识别这些入口并显示“随包软件”，安装前也会复查，避免再次通过 winget 安装。卸载随包软件仅移除对应目录，权限不足时请求管理员权限；如果系统中还有同名 winget 软件，刷新后会显示它。应用启动时将这些目录加入自身及子进程的 PATH。winget 查询错误或安装失败会中止安装，日志保存在 `%TEMP%/NexusDesk-full-software.log`；LibreOffice 安装日志在同目录 `NexusDesk-LibreOffice.log`。winget 查询可能需要访问软件源，因此不保证完全离线安装。系统安装的 LibreOffice 在卸载 NexusDesk 时保留。Codex、Rust、Python 和 Node.js 仍按需安装。
+
+三种安装包统一使用 `NexusDesk` 应用名称与卸载注册信息，包文件名仍区分 `no-stt`、`stt`、`full`。检测到旧版 `NexusDesk-full` 或 `NexusDesk-stt` 时，安装阶段会先卸载旧主程序；没有普通版安装目录时优先沿用旧目录，保留其中的随包软件。迁移失败会中止安装。
 
 ### Windows 旧版本安装 WinGet
 

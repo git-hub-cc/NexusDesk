@@ -1,11 +1,12 @@
 import { Check, Download, LoaderCircle, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { softwareApi, type ManagedSoftware } from "@/utils/api";
+import { softwareApi, type ManagedSoftware, type SoftwareStatus } from "@/utils/api";
 import { SettingsPage } from "./SettingsPage";
 
 export function SoftwareSettings() {
   const [software, setSoftware] = useState<ManagedSoftware[]>([]);
   const [installed, setInstalled] = useState<Record<string, boolean>>({});
+  const [sources, setSources] = useState<Record<string, SoftwareStatus["source"]>>({});
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -20,16 +21,21 @@ export function SoftwareSettings() {
       setSoftware(items);
       const results = await Promise.all(items.map(async item => {
         try {
-          return { id: item.id, name: item.name, installed: await softwareApi.status(item.id) };
+          return { id: item.id, name: item.name, status: await softwareApi.status(item.id) };
         } catch (reason) {
           return { id: item.id, name: item.name, error: String(reason) };
         }
       }));
       const status: Record<string, boolean> = {};
+      const nextSources: Record<string, SoftwareStatus["source"]> = {};
       for (const result of results) {
-        if (typeof result.installed === "boolean") status[result.id] = result.installed;
+        if (result.status) {
+          status[result.id] = result.status.installed;
+          nextSources[result.id] = result.status.source;
+        }
       }
       setInstalled(status);
+      setSources(nextSources);
       setSelectedIds(ids => ids.filter(id => status[id] !== true));
       const failures = results.filter(result => "error" in result);
       if (failures.length) {
@@ -81,7 +87,7 @@ export function SoftwareSettings() {
     }
   };
 
-  return <SettingsPage title="软件管理" description="通过 winget 管理软件。">
+  return <SettingsPage title="软件管理" description="管理随包软件及通过 winget 安装的软件。">
     <section className="space-y-4 text-sm">
     <div className="flex flex-wrap justify-end gap-2">
       <button type="button" disabled={controlsDisabled || !selected.length} onClick={() => void run(selected, "install")} className="inline-flex h-8 items-center justify-center gap-2 rounded border border-ide-panel-border px-3 text-ide-fg hover:bg-white/5 disabled:opacity-50">
@@ -105,7 +111,7 @@ export function SoftwareSettings() {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium">{item.name}</span>
-            {installed[item.id] && <span className="inline-flex items-center gap-1 text-xs text-green-400"><Check size={13} />已安装</span>}
+            {installed[item.id] && <span className="inline-flex items-center gap-1 text-xs text-green-400"><Check size={13} />已安装（{sources[item.id] === "bundled" ? "随包软件" : "winget"}）</span>}
           </div>
           <code className="break-all text-xs text-gray-500">{item.id}</code>
         </div>
@@ -113,7 +119,7 @@ export function SoftwareSettings() {
           {loading || busy === item.id ? <LoaderCircle size={15} className="animate-spin" /> : installed[item.id] ? <Trash2 size={15} /> : <Download size={15} />}
         </button>
       </div>)}
-      {loading && <div role="status" className="flex items-center justify-center gap-2 py-5 text-xs text-gray-500"><LoaderCircle size={14} className="animate-spin" />正在读取 winget 软件状态…</div>}
+      {loading && <div role="status" className="flex items-center justify-center gap-2 py-5 text-xs text-gray-500"><LoaderCircle size={14} className="animate-spin" />正在读取软件状态…</div>}
       {!loading && !software.length && !error && <div className="py-5 text-center text-xs text-gray-500">暂无可管理的软件</div>}
     </div>
     {message && <p role="status" className="text-xs text-green-400">{message}</p>}

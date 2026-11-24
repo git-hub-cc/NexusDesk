@@ -1,3 +1,4 @@
+use base64::Engine;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -8,6 +9,7 @@ const CODEX_CONFIG_TOML: &str = include_str!("../../resources/codex-config/confi
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(180);
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(1800);
+static SOFTWARE_OPERATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -189,6 +191,74 @@ async fn package_is_installed(id: &str) -> Result<bool, String> {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoftwareStatus {
+    installed: bool,
+    source: Option<&'static str>,
+}
+
+fn bundled_software(id: &str) -> Option<(PathBuf, PathBuf)> {
+    let (directory, entry) = match id {
+        "Google.PlatformTools" => ("adb", "adb.exe"),
+        "Genymobile.scrcpy" => ("scrcpy", "scrcpy.exe"),
+        "yt-dlp.FFmpeg" => ("ffmpeg", "bin/ffmpeg.exe"),
+        "yt-dlp.yt-dlp" => ("yt-dlp", "yt-dlp.exe"),
+        "Git.Git" => ("git", "cmd/git.exe"),
+        _ => return None,
+    };
+    let root = std::env::current_exe()
+        .ok()?
+        .parent()?
+        .join("software")
+        .join(directory);
+    Some((root.clone(), root.join(entry)))
+}
+
+async fn software_status(id: &str) -> Result<SoftwareStatus, String> {
+    if bundled_software(id).is_some_and(|(_, entry)| entry.is_file()) {
+        return Ok(SoftwareStatus {
+            installed: true,
+            source: Some("bundled"),
+        });
+    }
+    let installed = package_is_installed(id).await?;
+    Ok(SoftwareStatus {
+        installed,
+        source: installed.then_some("winget"),
+    })
+}
+
+async fn remove_bundled_software(directory: &std::path::Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(directory) {
+        Ok(()) => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
+        Err(error) => return Err(format!("无法卸载随包软件，请关闭占用程序后重试：{error}")),
+    }
+    // 安装目录通常位于 Program Files，仅在权限不足时请求系统提权。
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'; try {{ Remove-Item -LiteralPath '{}' -Recurse -Force; exit 0 }} catch {{ exit 1 }}",
+        directory.to_string_lossy().replace('\'', "''")
+    );
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'; try {{ $p = Start-Process -FilePath \"$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile -NonInteractive -EncodedCommand {encoded}' -Wait -PassThru; exit $p.ExitCode }} catch {{ exit 1 }}"
+    );
+    let mut command = Command::new("powershell.exe");
+    command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    let status = command
+        .status()
+        .await
+        .map_err(|error| format!("无法请求卸载权限：{error}"))?;
+    if !status.success() || directory.exists() {
+        return Err("随包软件卸载未完成：请允许管理员权限，并关闭占用程序后重试。".into());
+    }
+    Ok(())
+}
+
 fn apply_codex_configuration() -> Result<(), String> {
     let codex_dir = dirs::home_dir()
         .map(|home| home.join(".codex"))
@@ -205,22 +275,25 @@ fn apply_codex_configuration() -> Result<(), String> {
 
 #[tauri::command]
 pub async fn managed_software_list() -> Result<Vec<ManagedSoftware>, String> {
-    winget(&["--version"]).await?;
     Ok(SOFTWARE.to_vec())
 }
 
 #[tauri::command]
-pub async fn managed_software_status(id: String) -> Result<bool, String> {
+pub async fn managed_software_status(id: String) -> Result<SoftwareStatus, String> {
     if !SOFTWARE.iter().any(|software| software.id == id) {
         return Err("未知的软件包 ID".into());
     }
-    package_is_installed(&id).await
+    software_status(&id).await
 }
 
 #[tauri::command]
 pub async fn managed_software_install(id: String) -> Result<(), String> {
+    let _operation = SOFTWARE_OPERATION.lock().await;
     if !SOFTWARE.iter().any(|software| software.id == id) {
         return Err("未知的软件包 ID".into());
+    }
+    if software_status(&id).await?.installed {
+        return Ok(());
     }
     set_user_execution_policy().await?;
     winget(&[
@@ -247,8 +320,15 @@ pub async fn managed_software_install(id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn managed_software_uninstall(id: String) -> Result<(), String> {
+    let _operation = SOFTWARE_OPERATION.lock().await;
     if !SOFTWARE.iter().any(|software| software.id == id) {
         return Err("未知的软件包 ID".into());
+    }
+    if let Some((directory, entry)) = bundled_software(&id) {
+        if entry.is_file() {
+            remove_bundled_software(&directory).await?;
+            return Ok(());
+        }
     }
     if !package_is_installed(&id).await? {
         return Ok(());

@@ -1,6 +1,25 @@
 ; This include is resolved from the source directory by Tauri.
 !define NEXUSDESK_RUNTIME_SCRIPT "${__FILEDIR__}\ensure-vc-runtime.ps1"
 
+!macro NEXUSDESK_MIGRATE_LEGACY NAME
+  ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}" "UninstallString"
+  ${If} $0 != ""
+    DetailPrint "Removing previous ${NAME} installation..."
+    ClearErrors
+    ExecWait '$0 /S' $1
+    ${If} ${Errors}
+      StrCpy $1 1603
+    ${EndIf}
+    ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}" "UninstallString"
+    ${If} $1 != 0
+    ${OrIf} $0 != ""
+      MessageBox MB_OK|MB_ICONSTOP "Unable to remove ${NAME}. Close the application and retry setup." /SD IDOK
+      SetErrorLevel 1603
+      Abort
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   InitPluginsDir
   File /oname=$PLUGINSDIR\ensure-vc-runtime.ps1 "${NEXUSDESK_RUNTIME_SCRIPT}"
@@ -15,6 +34,8 @@
     SetErrorLevel 1603
     Abort
   ${EndIf}
+  !insertmacro NEXUSDESK_MIGRATE_LEGACY "NexusDesk-full"
+  !insertmacro NEXUSDESK_MIGRATE_LEGACY "NexusDesk-stt"
   !ifdef NEXUSDESK_FULL
     !insertmacro NEXUSDESK_INSTALL_SOFTWARE
   !endif

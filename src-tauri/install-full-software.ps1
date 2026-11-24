@@ -10,6 +10,11 @@ try {
     $packages = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'packages.json') -Encoding UTF8 -Raw | ConvertFrom-Json
     foreach ($package in $packages) {
         Write-Output "检查 $($package.id)..."
+        $target = Join-Path $InstallDirectory "software\$($package.name)"
+        if ($package.name -ne 'libreoffice' -and (Test-Path -LiteralPath (Join-Path $target $package.entry) -PathType Leaf)) {
+            Write-Output '随包软件已存在，跳过。'
+            continue
+        }
         $result = & $winget list --id $package.id --exact --accept-source-agreements --disable-interactivity 2>&1
         $code = $LASTEXITCODE
         if ($code -eq 0 -and ($result -match [regex]::Escape($package.id))) {
@@ -25,6 +30,10 @@ try {
             $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList @('/i', "`"$archive`"", '/qn', '/norestart', '/L*v', "`"$env:TEMP\NexusDesk-LibreOffice.log`"") -Wait -PassThru -WindowStyle Hidden
             if ($process.ExitCode -eq 3010) { $reboot = $true }
             elseif ($process.ExitCode -ne 0) { throw "LibreOffice 安装失败：$($process.ExitCode)" }
+            $verification = & $winget list --id $package.id --exact --accept-source-agreements --disable-interactivity 2>&1
+            if ($LASTEXITCODE -ne 0 -or -not ($verification -match [regex]::Escape($package.id))) {
+                throw "LibreOffice 已执行安装，但 winget 未能确认安装状态，请查看 MSI 日志后重试：$verification"
+            }
         } else {
             # 便携发行包由 NexusDesk 管理，不伪造 winget 的安装记录。
             $target = Join-Path $InstallDirectory "software\$($package.name)"

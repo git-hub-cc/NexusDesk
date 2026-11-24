@@ -1,5 +1,4 @@
 {
-  "productName": "NexusDesk-full",
   "bundle": {
     "windows": {
       "nsis": {

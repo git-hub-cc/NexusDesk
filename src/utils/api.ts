@@ -81,9 +81,10 @@ export const browserNetworkApi = {
     exportHar: (label: string): Promise<string> => invoke("browser_network_export_har", { label }),
 };
 export interface ManagedSoftware { id: string; name: string }
+export interface SoftwareStatus { installed: boolean; source: "bundled" | "winget" | null }
 export const softwareApi = {
     list: (): Promise<ManagedSoftware[]> => invoke("managed_software_list"),
-    status: (id: string): Promise<boolean> => invoke("managed_software_status", { id }),
+    status: (id: string): Promise<SoftwareStatus> => invoke("managed_software_status", { id }),
     install: (id: string): Promise<void> => invoke("managed_software_install", { id }),
     uninstall: (id: string): Promise<void> => invoke("managed_software_uninstall", { id }),
 };
