@@ -232,6 +232,8 @@ async function mutateGit<T>(command: string, args: Record<string, unknown>): Pro
 }
 
 export const gitApi = {
+    indexText: (repoPath: string, path: string): Promise<[string, string]> => invoke("get_git_index_text", { repoPath, path }),
+    saveIndexText: (repoPath: string, path: string, content: string, expected: string): Promise<string> => mutateGit("save_git_index_text", { repoPath, path, content, expected }),
     invalidateStatus: invalidateGitStatus,
     pathHistory: (path: string, limit = 100): Promise<{ root: string; entries: { commit: GitLogEntry; changes: GitRevisionChange[] }[] }> => invoke("get_git_path_history", { path, limit }),
     openSnapshot: (repoPath: string, commitId: string, focusPath?: string): Promise<void> => invoke("open_git_snapshot", { repoPath, commitId, focusPath }),

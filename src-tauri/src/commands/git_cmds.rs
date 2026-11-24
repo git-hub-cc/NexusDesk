@@ -384,6 +384,20 @@ pub async fn get_git_diff(repo_path: String, path: String, staged: bool) -> Resu
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
+pub fn get_git_index_text(repo_path: String, path: String) -> Result<(String, String), String> {
+    git::index_text(&repo_path, &path)
+}
+
+#[tauri::command]
+pub fn save_git_index_text(
+    repo_path: String,
+    path: String,
+    content: String,
+    expected: String,
+) -> Result<String, String> {
+    git::save_index_text(&repo_path, &path, &content, &expected)
+}
+#[tauri::command]
 pub fn get_git_revision_files(
     repo_path: String,
     commit_id: String,

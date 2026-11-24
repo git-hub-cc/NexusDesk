@@ -8,10 +8,11 @@ import { diffChanges, originalFromPatch, parseGitDiff, type DiffChange } from "@
 import { DiffOverview } from "./DiffOverview";
 import { useDiffSplit } from "./useDiffSplit";
 
-export function EditableGitDiff({ path, patch, contents, initialContent, title, labels, onChange, onLoad, initialEdge, onBoundary, navigationBusy }: {
+export function EditableGitDiff({ path, patch, contents, initialContent, title, labels, onChange, onLoad, loadSnapshot, saveStatus, saveError, initialEdge, onBoundary, navigationBusy }: {
   path: string; patch: string; contents?: [string, string]; initialContent?: string; title: string;
   labels?: [string, string]; onChange: (text: string) => void;
-  onLoad?: (snapshot: TextSnapshot) => void;
+  onLoad?: (snapshot: TextSnapshot) => void; loadSnapshot?: () => Promise<TextSnapshot>;
+  saveStatus?: string; saveError?: string;
   initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean;
 }) {
   const { splitStyle, splitHandle } = useDiffSplit();
@@ -50,7 +51,7 @@ export function EditableGitDiff({ path, patch, contents, initialContent, title, 
     let firstRefresh = true;
     setReady(false); setError("");
     const init = async () => {
-      const snapshot = contents ? { content: contents[1] } : await fsApi.readFileSnapshot(path, initialContent !== undefined);
+      const snapshot = contents ? { content: contents[1] } : (loadSnapshot ? await loadSnapshot() : await fsApi.readFileSnapshot(path, initialContent !== undefined));
       // 补丁对应磁盘版本；保留的编辑只用于右侧，不能替换保存校验基线。
       const right = initialContent ?? snapshot.content;
       const left = contents?.[0] ?? originalFromPatch(patch, snapshot.content);
@@ -174,6 +175,8 @@ export function EditableGitDiff({ path, patch, contents, initialContent, title, 
   }}>
     <div className="workspace-toolbar git-diff-toolbar"><span className="truncate">{title}</span><div className="flex shrink-0 items-center gap-3"><span className="text-gray-400">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jump(-1)} title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异">↑</button><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jump(1)} title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异">↓</button><span>左侧只读 · 右侧可编辑</span></div></div>
     <div className="git-diff-headings"><span>{labels?.[0] ?? "暂存区 · 修改前"}</span><span>{labels?.[1] ?? "工作区 · 修改后"}</span></div>
+    {ready && !saveError && saveStatus && <div role="status" className="shrink-0 px-3 py-1 text-xs text-gray-400">{saveStatus}</div>}
+    {saveError && <div role="alert" className="shrink-0 px-3 py-1 text-xs text-red-400">自动保存失败：{saveError}</div>}
     {error && <div role="alert" className="p-2 text-sm text-red-400">{error}</div>}
     {!ready && !error && <div className="p-2 text-sm">正在加载…</div>}
     <div className="git-diff-panes">{hosts.map((ref, i) => <div key={i} className="git-diff-side">

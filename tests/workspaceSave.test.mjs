@@ -1,7 +1,9 @@
 import { pathDeclarations } from "./helpers/loadSource.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import ts from "typescript";
 import { create } from "zustand";
 import debounce from "lodash/debounce.js";
@@ -9,12 +11,24 @@ import loadRemote from "./helpers/loadRemote.cjs";
 
 // Exercise the real store with only its filesystem boundary replaced.
 const writes = [];
+let indexContent = "initial";
+let indexVersion = "index:initial";
+const indexWrites = [];
+const gitApi = {
+  indexText: async () => [indexContent, indexVersion],
+  saveIndexText: async (root, path, content, expected) => {
+    assert.equal(expected, indexVersion);
+    indexWrites.push([root, path, content]);
+    indexContent = content;
+    return indexVersion = `index:${content}`;
+  },
+};
 let write = async (path, content) => { writes.push([path, content]); };
 const closedConnections = [];
 const removedSessions = [];
 const layoutUpdates = [];
 let sessions = [];
-globalThis.__saveTest = { fileOperationHistory: { selectProject() {}, clear() {}, record() {} }, create, debounce, ...loadRemote(), tauriInvoke: async (command, args) => {
+globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, clear() {}, record() {} }, create, debounce, ...loadRemote(), tauriInvoke: async (command, args) => {
   if (command === 'reconnect_remote') return { trusted: true };
   closedConnections.push([command, args]);
 },
@@ -32,7 +46,7 @@ globalThis.__saveTest = { fileOperationHistory: { selectProject() {}, clear() {}
 } };
 const source = pathDeclarations + readFileSync(new URL("../src/stores/workspaceStore.ts", import.meta.url), "utf8")
   .replace(/^import .*;$/gm, "");
-const compiled = ts.transpileModule("const isSnapshot = false; const isTauri = () => false; const window = { dispatchEvent() {} }; const globalJsonStorage = undefined; const settingsStorage = { getItem: () => null }; const { fileOperationHistory, create, debounce, fsApi, persist, isRemotePath, remotePath, tauriInvoke, useTerminalStore, useLayoutStore, restoreProjectLayout, showError } = globalThis.__saveTest;\n" + source,
+const compiled = ts.transpileModule("const isSnapshot = false; const isTauri = () => false; const window = { dispatchEvent() {} }; const globalJsonStorage = undefined; const settingsStorage = { getItem: () => null }; const { fileOperationHistory, create, debounce, fsApi, gitApi, persist, isRemotePath, remotePath, tauriInvoke, useTerminalStore, useLayoutStore, restoreProjectLayout, showError } = globalThis.__saveTest;\n" + source,
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const { useWorkspaceStore: store, flushPendingWrites, retryFileSave, queueEditorContent, refreshOpenFiles, resolveFileConflict, restoreLocalVersion } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const edit = content => store.getState().updateTabContent("a", content, "left");
@@ -637,4 +651,74 @@ test("local history recreates deleted files and rejects concurrent external crea
     assert.equal(disk, "external");
     assert.equal(current().content, "restored");
   } finally { api.readFileSnapshot = original.read; api.writeFileSnapshot = original.write; }
+});
+
+
+test("staged diff edits autosave both disk and index and normal edits stay unstaged", async () => {
+  const previous = store.getState();
+  const previousWrite = write;
+  const path = "staged-autosave.md";
+  indexContent = "initial";
+  indexVersion = "index:initial";
+  indexWrites.length = 0;
+  const disk = [];
+  write = async (...args) => { disk.push(args); return false; };
+  try {
+    const tab = { id: "staged", path, title: path, content: "initial", diff: "patch", diffStaged: true,
+      diffIndexVersion: indexVersion, diffContext: { root: "repo", path }, diskVersion: "disk:initial" };
+    store.setState({ leftTabs: [tab], rightTabs: [], rootPath: null });
+    store.getState().updateTabContent(tab.id, "first", "left");
+    assert.equal(current().isDirty, true);
+    await flushPendingWrites();
+    assert.equal(disk.at(-1)[1], "first");
+    assert.equal(indexContent, "first");
+    assert.equal(current().isDirty, false);
+    store.getState().updateTabContent(tab.id, "second", "left");
+    await flushPendingWrites();
+    assert.equal(indexContent, "second");
+    assert.equal(indexWrites.length, 2);
+    store.setState({ leftTabs: [{ id: "normal", path, title: path, content: "second" }], rightTabs: [] });
+    store.getState().updateTabContent("normal", "worktree only", "left");
+    await flushPendingWrites();
+    assert.equal(disk.at(-1)[1], "worktree only");
+    assert.equal(indexContent, "second");
+  } finally {
+    write = previousWrite;
+    store.setState(previous, true);
+  }
+});
+
+test("reopening a restaged diff refreshes the autosave baseline and writes the actual file", async () => {
+  const previous = store.getState();
+  const previousWrite = write;
+  const directory = mkdtempSync(join(tmpdir(), "nexusdesk-diff-save-"));
+  const path = join(directory, "note.md");
+  write = async (target, content) => { writeFileSync(target, content, "utf8"); return false; };
+  try {
+    writeFileSync(path, "initial", "utf8");
+    indexContent = "initial";
+    indexVersion = "index:initial";
+    const tab = { id: "restaged", path, title: "note.md", content: "initial", diff: "patch", diffStaged: true,
+      diffIndexVersion: indexVersion, diffContext: { root: directory, path: "note.md" }, diskVersion: "version:initial" };
+    store.setState({ leftTabs: [tab], rightTabs: [], rootPath: null });
+    store.getState().updateTabContent(tab.id, "first", "left");
+    await flushPendingWrites();
+    writeFileSync(path, "restaged", "utf8");
+    indexContent = "restaged";
+    indexVersion = "index:restaged";
+    const ordinary = { id: "ordinary", path, title: "note.md", content: "restaged", diskVersion: "version:restaged" };
+    store.setState({ leftTabs: [{ ...tab, content: "restaged", diskVersion: "version:restaged", diffIndexVersion: indexVersion }], rightTabs: [ordinary] });
+    store.getState().updateTabContent(tab.id, "edited after reopening", "left");
+    await new Promise(resolve => setTimeout(resolve, 650));
+    assert.equal(readFileSync(path, "utf8"), "edited after reopening");
+    assert.equal(indexContent, "edited after reopening");
+    assert.equal(store.getState().rightTabs[0].content, "edited after reopening");
+    assert.equal(current().isDirty, false);
+    assert.equal(current().saveError, undefined);
+    await flushPendingWrites();
+  } finally {
+    write = previousWrite;
+    store.setState(previous, true);
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

@@ -229,7 +229,7 @@ function RepositoryPanel({ root }: { root: string }) {
         await flushPendingWrites();
         const content = isBinaryAsset(file.path) ? "" : await gitApi.diff(root, file.path, staged);
         if (!mounted.current) return;
-        useWorkspaceStore.getState().openTab({ id: `git-diff:${root}:${file.path}:${staged}`, path: isImage(file.path) || staged ? file.path : file.worktreePath, diffContext: { root, path: file.path }, diffReadOnly: file.status === "删除", title: `${file.path.split("/").pop()} (${staged ? "已暂存" : "工作区"})`, diff: content, diffStaged: staged, imageDiff: isImage(file.path) ? { repoPath: root, staged } : undefined });
+        useWorkspaceStore.getState().openTab({ id: `git-diff:${root}:${file.path}:${staged}`, path: isImage(file.path) ? file.path : file.worktreePath, diffContext: { root, path: file.path }, diffReadOnly: file.status === "删除", title: `${file.path.split("/").pop()} (${staged ? "已暂存" : "工作区"})`, diff: content, diffStaged: staged, imageDiff: isImage(file.path) ? { repoPath: root, staged } : undefined });
     }
     async function selectRevision(commit: GitLogEntry) {
         const request = ++revisionRequest.current;

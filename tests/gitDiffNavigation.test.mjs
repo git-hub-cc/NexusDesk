@@ -47,9 +47,9 @@ test('next change crosses unopened files, skipping files with no text changes af
   assert.deepEqual(opened[0].diffContext, { root: '/repo', path: 'c.md' });
 });
 
-test('previous file opens its last change; staged comparisons stay staged and read only', async () => {
+test('previous file opens its last change; staged comparisons retain their worktree path', async () => {
   const { calls, opened } = await navigate({ direction: -1, current: 'd.md', staged: true });
-  assert.equal(opened[0].path, 'c.md');
+  assert.equal(opened[0].path, '/repo/c.md');
   assert.equal(opened[0].diffStaged, true);
   assert.equal(opened[0].diffEntry.edge, 'last');
   assert.ok(calls.some(call => Array.isArray(call) && call[0] === 'diff' && call[2] === true));

@@ -1061,6 +1061,43 @@ pub fn path_history(path: &str, limit: usize) -> Result<PathHistory, String> {
     Ok(result)
 }
 
+pub fn index_text(repo_path: &str, path: &str) -> Result<(String, String), String> {
+    valid_path(path)?;
+    let repo = open(repo_path)?;
+    let index = repo.index().map_err(|e| e.to_string())?;
+    if index.has_conflicts() {
+        return Err("请先解决暂存区冲突".into());
+    }
+    let entry = index.get_path(Path::new(path), 0).ok_or("暂存文件不存在")?;
+    let blob = repo.find_blob(entry.id).map_err(|e| e.to_string())?;
+    let text = std::str::from_utf8(blob.content()).map_err(|_| "暂存文件不是 UTF-8 文本")?;
+    Ok((text.replace("\r\n", "\n"), entry.id.to_string()))
+}
+
+pub fn save_index_text(
+    repo_path: &str,
+    path: &str,
+    content: &str,
+    expected: &str,
+) -> Result<String, String> {
+    valid_path(path)?;
+    let repo = open(repo_path)?;
+    let mut index = repo.index().map_err(|e| e.to_string())?;
+    let mut entry = index.get_path(Path::new(path), 0).ok_or("暂存文件不存在")?;
+    if index.has_conflicts() || entry.id.to_string() != expected {
+        return Err("FILE_CONFLICT: 暂存区已发生变化，请重新打开对比".into());
+    }
+    index
+        .add_frombuffer(&mut entry, content.as_bytes())
+        .map_err(|e| e.to_string())?;
+    index.write().map_err(|e| e.to_string())?;
+    Ok(
+        git2::Oid::hash_object(git2::ObjectType::Blob, content.as_bytes())
+            .map_err(|e| e.to_string())?
+            .to_string(),
+    )
+}
+
 pub fn diff(repo_path: &str, path: &str, staged: bool) -> Result<String, String> {
     valid_path(path)?;
     let repo = open(repo_path)?;
@@ -1095,6 +1132,25 @@ pub fn diff(repo_path: &str, path: &str, staged: bool) -> Result<String, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn index_text_edit_preserves_worktree_and_rejects_stale_versions() {
+        let f = Fixture::new();
+        f.write("initial\n");
+        stage(f.path(), "note.md", true).unwrap();
+        let (_, version) = index_text(f.path(), "note.md").unwrap();
+        let updated = save_index_text(f.path(), "note.md", "edited\n", &version).unwrap();
+        assert_eq!(
+            index_text(f.path(), "note.md").unwrap(),
+            ("edited\n".into(), updated.clone())
+        );
+        assert_eq!(
+            std::fs::read_to_string(f.0.join("note.md")).unwrap(),
+            "initial\n"
+        );
+        assert!(save_index_text(f.path(), "note.md", "stale", &version).is_err());
+        save_index_text(f.path(), "note.md", "second\n", &updated).unwrap();
+        assert_eq!(index_text(f.path(), "note.md").unwrap().0, "second\n");
+    }
     struct Fixture(std::path::PathBuf);
     impl Fixture {
         fn new() -> Self {

@@ -22,6 +22,7 @@ export interface Tab {
   content?: string;
   diff?: string;
   diffStaged?: boolean;
+  diffIndexVersion?: string;
   diffReadOnly?: boolean;
   diffLabels?: [string, string];
   diffContext?: { root: string; path: string };
@@ -113,11 +114,11 @@ const pendingWrites = new Map<string, Promise<void>>();
 
 const savedPathKey = pathKey;
 
-type SaveEntry = { path: string; title: string; pane: PaneType; content: string; saved: string | undefined; version?: string; error?: string; schedule: ReturnType<typeof debounce> };
+type SaveEntry = { path: string; title: string; pane: PaneType; content: string; saved: string | undefined; version?: string; staged?: { root: string; path: string; version: string }; error?: string; schedule: ReturnType<typeof debounce> };
 const saves = new Map<string, SaveEntry>();
 
 function isEditableFile(tab: Tab) {
-  return !tab.revision && !tab.diffReadOnly && !tab.diffStaged && !tab.readOnly && !tab.browser && !tab.reverseTree;
+  return !tab.revision && !tab.diffReadOnly && (!tab.diffStaged || !!tab.diffIndexVersion) && !tab.readOnly && !tab.browser && !tab.reverseTree;
 }
 
 function ensureSaveEditor(entry: SaveEntry, focus = false) {
@@ -147,7 +148,7 @@ export function isFileConflict(error?: string) {
 }
 
 function markFile(path: string, content: string, isDirty: boolean, saveError?: string) {
-  const update = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && !tab.revision && !tab.diffReadOnly && !tab.diffStaged && tab.content === content
+  const update = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && !tab.revision && !tab.diffReadOnly && (!tab.diffStaged || !!tab.diffIndexVersion) && tab.content === content
     ? { ...tab, isDirty, saveError } : tab);
   useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
 }
@@ -159,11 +160,16 @@ function saveFile(path: string) {
   const write = Promise.resolve().then(async () => {
     do {
       const content = entry.content;
+      const staged = entry.staged;
       if (entry.saved === content && !entry.error) {
         markFile(path, content, false);
         return;
       }
       try {
+        if (staged) {
+          const [, version] = await gitApi.indexText(staged.root, staged.path);
+          if (version !== staged.version) throw new Error("FILE_CONFLICT: 暂存区已发生变化，请重新打开对比");
+        }
         let logicalChanged: boolean;
         if (isRemotePath(path)) {
           logicalChanged = await fsApi.writeFile(path, content);
@@ -173,9 +179,16 @@ function saveFile(path: string) {
           entry.version = result.version;
           logicalChanged = result.logicalChanged;
         }
+        if (staged) {
+          const version = await gitApi.saveIndexText(staged.root, staged.path, content, staged.version);
+          staged.version = version;
+          const updateIndexVersion = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && tab.diffStaged
+            ? { ...tab, diffIndexVersion: version } : tab);
+          useWorkspaceStore.setState(state => ({ leftTabs: updateIndexVersion(state.leftTabs), rightTabs: updateIndexVersion(state.rightTabs) }));
+        }
         entry.saved = content;
         entry.error = undefined;
-        const updateVersion = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && !tab.revision && !tab.diffReadOnly && !tab.diffStaged
+        const updateVersion = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && !tab.revision && !tab.diffReadOnly && (!tab.diffStaged || !!tab.diffIndexVersion)
           ? { ...tab, diskVersion: entry.version } : tab);
         useWorkspaceStore.setState(state => ({ leftTabs: updateVersion(state.leftTabs), rightTabs: updateVersion(state.rightTabs) }));
         markFile(path, content, false);
@@ -955,7 +968,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       openTab: (tab, options) =>
         setTabs((state) => {
           const entry = saves.get(pathKey(tab.path));
-          if (entry && !tab.revision && !tab.diffReadOnly && !tab.diffStaged && !tab.readOnly && !tab.browser
+          if (entry && !tab.revision && !tab.diffReadOnly && (!tab.diffStaged || !!tab.diffIndexVersion) && !tab.readOnly && !tab.browser
             && (entry.error || entry.content !== entry.saved || pendingWrites.has(pathKey(tab.path)))) {
             tab = { ...tab, content: entry.content, diskVersion: entry.version, isDirty: true, saveError: entry.error };
           }
@@ -1134,11 +1147,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (isSnapshot) return;
         const tabs = pane === "left" ? get().leftTabs : get().rightTabs;
         const tab = tabs.find((t) => t.id === id);
-        if (!tab || tab.revision || tab.browser || tab.diffReadOnly || tab.diffStaged || tab.readOnly) return;
+        if (!tab || tab.revision || tab.browser || tab.diffReadOnly || (tab.diffStaged && !tab.diffIndexVersion) || tab.readOnly) return;
 
         if (tab.content === content) return;
         const key = pathKey(tab.path);
         let entry = saves.get(key);
+        const startingEdit = !tab.isDirty && !pendingWrites.has(key);
         if (!entry) {
           entry = { path: tab.path, title: tab.title, pane, content, saved: tab.content, version: tab.diskVersion, schedule: debounce(() => saveFile(tab.path), 500, { maxWait: 2000 }) };
           saves.set(key, entry);
@@ -1146,12 +1160,19 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           entry.saved = tab.content;
           entry.version = tab.diskVersion;
         }
+        if (tab.diffStaged && tab.diffContext && tab.diffIndexVersion) {
+          if (startingEdit || !entry.staged) {
+            entry.staged = { ...tab.diffContext, version: tab.diffIndexVersion };
+          }
+        } else {
+          entry.staged = undefined;
+        }
         entry.content = content;
         const dirty = content !== entry.saved || pendingWrites.has(key) || !!entry.error;
         const updateMatchingTabs = (tabs: Tab[]) => {
           let changed = false;
           const updated = tabs.map(t => {
-            if (!samePath(t.path, tab.path) || t.revision || t.diffReadOnly || t.diffStaged || t.readOnly || (t.content === content && t.isDirty === dirty && t.saveError === entry.error)) return t;
+            if (!samePath(t.path, tab.path) || t.revision || t.diffReadOnly || (t.diffStaged && !t.diffIndexVersion) || t.readOnly || (t.content === content && t.isDirty === dirty && t.saveError === entry.error)) return t;
             changed = true;
             return { ...t, content, isDirty: dirty, saveError: entry.error };
           });

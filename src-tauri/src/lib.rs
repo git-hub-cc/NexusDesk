@@ -431,6 +431,8 @@ pub fn run() {
             commands::git_cmds::get_git_log,
             commands::git_cmds::get_git_path_history,
             commands::git_cmds::get_git_diff,
+            commands::git_cmds::get_git_index_text,
+            commands::git_cmds::save_git_index_text,
             commands::git_cmds::get_git_revision_files,
             commands::git_cmds::get_git_revision_content,
             commands::git_cmds::get_git_revision_changes,

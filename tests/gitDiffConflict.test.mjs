@@ -28,6 +28,7 @@ function render(tab) {
   const updates = [];
   const state = { leftTabs: [tab], rightTabs: [] };
   const dependencies = {
+    isSnapshot: false,
     React: { createElement: (type, props, ...children) => ({ type, props, children }) },
     useRef: value => ({ current: value }), useState: value => [value, () => {}],
     EditableGitDiff: "editable", GitDiffEditor: "readonly",
