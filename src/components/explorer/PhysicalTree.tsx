@@ -84,6 +84,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const [dragOverPath, setDragOverPath] = useState<string | null>(null);
     const [codexInstalled, setCodexInstalled] = useState(false);
     const creatingFromMenu = useRef(false);
+    const createdFile = useRef<{ path: string; pane: "left" | "right" } | null>(null);
     const treeRef = useRef<any>(null);
     const speedSearch = useTreeSpeedSearch(treeRef, rootPath);
     const treeOpenState = useTreeOpenState(treeRef, rootPath, "physical", fileTreeData);
@@ -599,7 +600,9 @@ export const PhysicalTree: React.FC = React.memo(() => {
         if (isCreating === "file") {
             await createPhysicalFile(path);
             if (useWorkspaceStore.getState().rootPath !== project) return;
+            const pane = useWorkspaceStore.getState().focusedPane;
             openTab({ id: normalizePath(path), title: name, path, content: "", isDirty: false });
+            createdFile.current = { path, pane };
         } else await createPhysicalFolder(path);
         if (useWorkspaceStore.getState().rootPath === project) treeRef.current?.get(targetDir)?.open();
     };
@@ -760,6 +763,12 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     label={isCreating === "file" ? "文件名称" : "文件夹名称"}
                     validate={validateEntryName}
                     onCreate={handleCreate}
+                    onAfterCreate={() => {
+                        const created = createdFile.current;
+                        if (!created) return;
+                        createdFile.current = null;
+                        useWorkspaceStore.setState({ editorJump: { path: created.path, pane: created.pane, line: 1, from: 0, to: 0 } });
+                    }}
                     onClose={() => setIsCreating(null)}
                 />
             )}

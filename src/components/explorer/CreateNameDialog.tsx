@@ -11,14 +11,16 @@ interface CreateNameDialogProps {
   label: string;
   onClose: () => void;
   onCreate: (name: string) => Promise<void>;
+  onAfterCreate?: () => void;
   validate?: (name: string) => string | undefined;
 }
 
-export function CreateNameDialog({ title, description, label, onClose, onCreate, validate, initialName = "", selectBasename = false }: CreateNameDialogProps) {
+export function CreateNameDialog({ title, description, label, onClose, onCreate, onAfterCreate, validate, initialName = "", selectBasename = false }: CreateNameDialogProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const submitting = useRef(false);
+  const created = useRef(false);
   const [name, setName] = useState(initialName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -34,6 +36,7 @@ export function CreateNameDialog({ title, description, label, onClose, onCreate,
     setError("");
     try {
       await onCreate(value);
+      created.current = true;
       onClose();
     } catch (cause) {
       setError(`操作失败：${String(cause)}`);
@@ -57,6 +60,7 @@ export function CreateNameDialog({ title, description, label, onClose, onCreate,
         onCloseAutoFocus={event => {
           event.preventDefault();
           if (previousFocus.current?.isConnected) previousFocus.current.focus();
+          if (created.current) window.requestAnimationFrame(() => onAfterCreate?.());
         }}
         onEscapeKeyDown={event => { if (submitting.current) event.preventDefault(); }}>
         <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
