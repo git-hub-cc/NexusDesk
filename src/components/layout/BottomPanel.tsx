@@ -4,15 +4,12 @@ import { isSnapshot } from "@/utils/snapshot";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { gitApi } from "@/utils/api";
 import { ClipboardCheck, GitBranch, Terminal, X, CircleDot, ChevronDown, Pin, Globe2 } from "lucide-react";
+import { ClaudeIcon, CopilotIcon, GeminiIcon, OpenAIIcon } from "@/components/icons/CliIcons";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, useSortable, type SortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
 import * as ContextMenu from "@/utils/nativeMenu";
-import openaiIcon from "@/assets/cli/openai.svg";
-import claudeIcon from "@/assets/cli/claude.svg";
-import geminiIcon from "@/assets/cli/gemini.svg";
-import copilotIcon from "@/assets/cli/copilot.svg";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { isRemotePath } from "@/utils/remote";
@@ -31,9 +28,11 @@ function SessionTab({ id, pinned, children }: { id: string; pinned: boolean; chi
 }
 
 function ToolIcon({ icon }: { icon?: string }) {
-  if (icon === "codex") return <img src={openaiIcon} alt="" className="h-3.5 w-3.5 shrink-0" />;
-  const source = icon === "claude" ? claudeIcon : icon === "gemini" ? geminiIcon : icon === "copilot" ? copilotIcon : undefined;
-  return source ? <img src={source} alt="" className="h-3.5 w-3.5 shrink-0" /> : <Terminal size={14} />;
+  if (icon === "codex") return <OpenAIIcon className="h-3.5 w-3.5 shrink-0" />;
+  if (icon === "claude") return <ClaudeIcon className="h-3.5 w-3.5 shrink-0" />;
+  if (icon === "gemini") return <GeminiIcon className="h-3.5 w-3.5 shrink-0" />;
+  if (icon === "copilot") return <CopilotIcon className="h-3.5 w-3.5 shrink-0" />;
+  return <Terminal size={14} />;
 }
 
 function getSessionLabel(cwd: string | null, fallback: string) {
@@ -212,7 +211,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           return <ContextMenu.Root key={session.id}><SessionTab id={session.id} pinned={!!session.isPinned}><ContextMenu.Trigger asChild>
             <div data-session-id={session.id} title={session.cwd || session.name} className={`group flex items-center shrink-0 h-full min-w-[120px] max-w-[200px] border-r border-ide-panel-border ${activeTab === "terminal" && activeSessionId === session.id ? "bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover"}`}>
             <button className={`${tabClass(activeTab === "terminal" && activeSessionId === session.id)} min-w-0 flex-1 hover:bg-transparent ${session.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`} onClick={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>
-              {isExited ? <CircleDot size={14} className="text-gray-500" /> : isReview ? <ClipboardCheck size={14} /> : isCodex ? <img src={openaiIcon} alt="" className="h-3.5 w-3.5 shrink-0 opacity-70 group-hover:opacity-100" /> : <Terminal size={14} className="transition-colors group-hover:text-white" />}
+              {isExited ? <CircleDot size={14} className="text-gray-500" /> : isReview ? <ClipboardCheck size={14} /> : isCodex ? <OpenAIIcon className="h-3.5 w-3.5 shrink-0 opacity-70 group-hover:opacity-100" /> : <Terminal size={14} className="transition-colors group-hover:text-white" />}
               <span className="truncate">{sessionLabel}</span>
               {session.isPinned && <Pin size={12} className="shrink-0 text-gray-400 rotate-45" />}
             </button>
