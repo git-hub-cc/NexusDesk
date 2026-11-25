@@ -1548,15 +1548,6 @@ fn input_method_visible(dump: &str) -> bool {
     })
 }
 
-#[cfg(test)]
-fn brightness_pulse_test_values(brightness: u8) -> [u8; 2] {
-    if brightness == u8::MAX {
-        [brightness - 1, brightness]
-    } else {
-        [brightness + 1, brightness]
-    }
-}
-
 #[tauri::command]
 pub async fn mirror_control(
     window: tauri::Window,

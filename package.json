@@ -10,6 +10,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc && vite build",
     "test": "node --test",
+    "test:rust": "rustup run 1.95.0 cargo test --manifest-path src-tauri/Cargo.toml",
     "preview": "vite preview",
     "icons": "tauri icon src/assets/nexusdesk.svg",
     "tauri": "node scripts/tauri.mjs",

@@ -130,6 +130,7 @@ mod browser_native {
                     false,
                 )
                 .unwrap();
+                try_suspend(&view).unwrap();
                 assert_eq!(hit(128, 80), hwnd);
                 show(
                     &view,
@@ -145,6 +146,7 @@ mod browser_native {
                     assert_eq!(hit(x, y), hwnd);
                 }
                 hide(&view).unwrap();
+                resume(&view).unwrap();
                 assert_released();
                 assert_eq!(hit(2, 32), parent);
                 assert_eq!(hit(128, 300), parent);
