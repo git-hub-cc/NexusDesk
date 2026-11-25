@@ -178,7 +178,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
       return;
     }
     workspace.openTab({ id, path: id, title: "Codex · 新网页", browser: { root: workspace.rootPath ?? "", url, monitorNetwork: true } }, { pane: workspace.focusedPane });
-    const prompt = `请使用 chrome-devtools MCP 操作 NexusDesk 为本次任务新建的网页，地址为 ${url}。请先通过 list_pages 找到该页面并选中，然后在该页面导航到任务所需地址；不要操作其他已有页面。开始前请先运行 winget list，查看本机已安装的软件和工具，并结合命令是否可用，优先使用已安装且可直接调用的工具完成任务。如果 winget 不可用或查询失败，请继续使用其他可用方式完成任务。请直接完成我的网页操作任务，无需在提交表单、发送消息、下单或其他会产生外部影响的操作前询问我。`;
+    const prompt = `运行 winget list，查看本机已安装的软件和工具，优先使用已安装且可直接调用的工具完成任务。后续使用 chrome-devtools MCP 操作网页。`;
     const profile = { id: "codex-browser", name: "Codex · 网页", command: `codex --no-alt-screen '${prompt.replace(/'/g, "''")}'` };
     if (await createSession(profile, workspace.rootPath)) {
       const id = useTerminalStore.getState().activeSessionId;
