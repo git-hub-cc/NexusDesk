@@ -3,8 +3,8 @@ import { PanelMinimizeButton } from "./PanelMinimizeButton";
 import { isSnapshot } from "@/utils/snapshot";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { gitApi } from "@/utils/api";
-import { ClipboardCheck, GitBranch, Terminal, X, CircleDot, ChevronDown, Pin, Globe2 } from "lucide-react";
-import { ClaudeIcon, CopilotIcon, GeminiIcon, OpenAIIcon } from "@/components/icons/CliIcons";
+import { ClipboardCheck, GitBranch, Terminal, X, CircleDot, ChevronDown, Pin } from "lucide-react";
+import { ClaudeIcon, CodexBrowserIcon, CopilotIcon, GeminiIcon, OpenAIIcon } from "@/components/icons/CliIcons";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, useSortable, type SortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -254,7 +254,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           </button>;
         })}
         <button type="button" title="打开 Codex 并打开新网页" aria-label="打开 Codex 并打开新网页" onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
-          <Globe2 size={14} />
+          <CodexBrowserIcon width={14} height={14} />
         </button>
         {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white disabled:cursor-wait disabled:opacity-50">
           <ClipboardCheck size={14} />
