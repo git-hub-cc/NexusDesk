@@ -254,12 +254,12 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
             <ToolIcon icon={profile.icon ?? (isCodex ? "codex" : undefined)} />
           </button>;
         })}
-        {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white disabled:cursor-wait disabled:opacity-50">
-          <ClipboardCheck size={14} />
-        </button>}
         <button type="button" title="打开 Codex 并打开新网页" aria-label="打开 Codex 并打开新网页" onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
           <Globe2 size={14} />
         </button>
+        {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white disabled:cursor-wait disabled:opacity-50">
+          <ClipboardCheck size={14} />
+        </button>}
         <div className="h-full min-w-0 flex-1" />
       </div>
       <div className="flex gap-1 shrink-0">
