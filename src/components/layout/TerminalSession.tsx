@@ -356,6 +356,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     let resizeAfterDrag = false;
     let deferredOutput: Uint8Array[] = [];
     let parsedBatches = 0;
+    let receivedBatches = 0;
     let acknowledgingOutput = false;
     let acknowledgementScheduled = false;
     let writeQueue: Promise<void> = Promise.resolve();
@@ -397,8 +398,14 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         acknowledgingOutput = false;
       }
     };
-    const writeOutput = (data: Uint8Array) => terminal.write(data, () => {
+    const writeOutput = (data: Uint8Array) => {
+      const receivedAt = performance.now();
+      terminal.write(data, () => {
       parsedBatches++;
+      const parseMs = performance.now() - receivedAt;
+      if (parseMs >= 250 || parsedBatches % 32 === 0) {
+        console.info(`[terminal] output parsed id=${id} received=${receivedBatches} parsed=${parsedBatches} parse_ms=${parseMs.toFixed(1)} bytes=${data.byteLength}`);
+      }
       if (!acknowledgementScheduled) {
         acknowledgementScheduled = true;
         // 累计确认允许合并同一轮解析完成事件，不增加流控窗口或丢弃输出。
@@ -407,7 +414,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
           return acknowledgeOutput();
         });
       }
-    });
+      });
+    };
     const flushOutputQueue = () => {
       outputFlushScheduled = false;
       if (disposed || outputQueue.length === 0) return;
@@ -506,7 +514,9 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     channel.onmessage = packet => {
       if (disposed) return;
       if (packet.byteLength > 0) {
+        receivedBatches++;
         const data = new Uint8Array(packet);
+        if (receivedBatches % 32 === 1) console.debug(`[terminal] output received id=${id} received=${receivedBatches} parsed=${parsedBatches} bytes=${data.byteLength}`);
         if (resizeOutputTimer !== undefined) deferredOutput.push(data);
         else enqueueOutput(data);
       } else {

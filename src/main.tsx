@@ -9,6 +9,14 @@ import { installFocusPolicy } from "./utils/focusPolicy";
 
 installFocusPolicy();
 
+let lastEventLoopCheck = performance.now();
+window.setInterval(() => {
+  const now = performance.now();
+  const delay = now - lastEventLoopCheck - 1000;
+  if (delay >= 1000) console.warn(`[ui] event loop delayed_ms=${delay.toFixed(0)}`);
+  lastEventLoopCheck = now;
+}, 1000);
+
 // Cancel the native menu after application context-menu handlers have run.
 document.addEventListener("contextmenu", event => event.preventDefault());
 

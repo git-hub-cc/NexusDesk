@@ -101,10 +101,14 @@ async fn forward_output(
                 _ => break,
             }
         }
+        let batch_bytes = batch.len();
         if !send(batch) {
             return;
         }
         sent += 1;
+        if sent % 32 == 1 {
+            log::debug!(target: "terminal", "session output batch sent id={id} sent={sent} parsed={} bytes={batch_bytes}", *parsed.borrow());
+        }
     }
     // 空帧表示退出。等尾部输出解析完成后再更新会话状态。
     if wait_for_acknowledgement(parsed, sent, 1, id).await {
@@ -147,13 +151,20 @@ pub fn acknowledge_terminal_output(
     parsed_batches: u64,
     state: State<'_, TerminalOutputState>,
 ) {
+    let now = std::time::Instant::now();
     let sessions = state.0.lock().unwrap_or_else(|error| error.into_inner());
     if let Some(sender) = sessions.get(&(window.label().into(), id)) {
+        let previous = *sender.borrow();
         sender.send_if_modified(|count| {
             let changed = parsed_batches > *count;
             *count = (*count).max(parsed_batches);
             changed
         });
+        if parsed_batches > previous
+            && (parsed_batches - previous >= 32 || parsed_batches % 32 == 0)
+        {
+            log::debug!(target: "terminal", "session output acknowledged id={id} previous={previous} parsed={parsed_batches} elapsed_us={}", now.elapsed().as_micros());
+        }
     }
 }
 

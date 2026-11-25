@@ -323,9 +323,12 @@ pub async fn restore_pushed_git_commit(repo_path: String, base_id: String) -> Re
 }
 #[tauri::command]
 pub async fn get_git_status_snapshot(repo_path: String) -> Result<git::StatusSnapshot, String> {
-    tauri::async_runtime::spawn_blocking(move || git::status_snapshot(&repo_path))
+    let started = std::time::Instant::now();
+    let result = tauri::async_runtime::spawn_blocking(move || git::status_snapshot(&repo_path))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    log::info!(target: "git", "status snapshot complete elapsed_ms={} files={} tree={} error={:?}", started.elapsed().as_millis(), result.as_ref().map(|snapshot| snapshot.files.len()).unwrap_or(0), result.as_ref().map(|snapshot| snapshot.tree.len()).unwrap_or(0), result.as_ref().err());
+    result
 }
 
 #[tauri::command]

@@ -121,6 +121,9 @@ function RepositoryPanel({ root }: { root: string }) {
 
     const refreshStatus = useCallback(async () => {
         const request = ++statusRequest.current;
+        const startedAt = performance.now();
+        console.info(`[git] status refresh start request=${request} root=${root}`);
+        try {
         const [status] = await Promise.all([
             gitApi.status(root),
             useWorkspaceStore.getState().rootPath === root
@@ -135,6 +138,11 @@ function RepositoryPanel({ root }: { root: string }) {
                 });
             });
             setStatusUpdatedAt(new Date());
+        }
+        console.info(`[git] status refresh complete request=${request} elapsed_ms=${(performance.now() - startedAt).toFixed(1)} files=${status.length}`);
+        } catch (error) {
+            console.error(`[git] status refresh failed request=${request} elapsed_ms=${(performance.now() - startedAt).toFixed(1)}`, error);
+            throw error;
         }
     }, [root]);
     const refresh = useCallback(async () => {
