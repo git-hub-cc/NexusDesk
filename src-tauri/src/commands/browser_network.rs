@@ -489,13 +489,11 @@ mod tests {
         assert!(
             redact_url("https://example.com/video?token=secret&part=2").contains("token=REDACTED")
         );
-        assert_eq!(
-            safe_headers(Some(&json!({"Cookie":"secret", "Accept":"video/*"})))
-                .first()
-                .unwrap()
-                .value,
-            "REDACTED"
-        );
+        let headers = safe_headers(Some(&json!({"Cookie":"secret", "Accept":"video/*"})));
+        for (name, expected) in [("Cookie", "REDACTED"), ("Accept", "video/*")] {
+            let header = headers.iter().find(|header| header.name == name).unwrap();
+            assert_eq!(header.value, expected, "{name}");
+        }
     }
 
     #[test]
