@@ -417,7 +417,7 @@ export function NetworkInspector({
               ],
               ["开始时间", new Date(item.startedAt).toLocaleString()],
               [
-                "耗时",
+                "网络耗时",
                 item.metricsUnavailable
                   ? "未记录"
                   : `${item.timeMs.toLocaleString()} ms`,

@@ -42,7 +42,7 @@ export const NetworkMonitor: React.FC = () => {
       <button type="button" title="清空记录" onClick={() => { setItems([]); setSelected(null); }} className="ml-auto p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
     </div>
     <div className="flex-1 min-h-0 overflow-auto text-[11px]">
-      <div className="grid min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>耗时</span><span title="同一轮工具操作中，上次响应结束到续接请求开始的间隔；新用户输入不计入">操作耗时</span><span>请求</span><span>响应</span></div>
+      <div className="grid min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>网络耗时</span><span title="同一轮工具操作中，上次响应结束到续接请求开始的间隔；新用户输入不计入">操作耗时</span><span>请求</span><span>响应</span></div>
       {items.map((item, index) => {
         const operationMs = operationTimeMs(item, items[index + 1]);
         return <button type="button" key={item.id} title={item.url} onClick={() => { setSelected(item); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selected?.id === item.id ? "bg-ide-selection" : ""}`}>
@@ -61,7 +61,7 @@ export const NetworkMonitor: React.FC = () => {
           <Dialog.Close aria-label="关闭请求详情" className="p-1 text-gray-400 hover:text-white"><X size={16} /></Dialog.Close>
         </div>
         <Dialog.Description id="network-detail-description" className="text-xs text-gray-400 shrink-0">
-          {selected && <span className="block break-all text-gray-200">{selected.source === "codex" ? "Codex · " : ""}{selected.method} {selected.url} · {selected.status ?? "ERR"} · {streamLabel(selected)} · {selected.metricsUnavailable ? "耗时未记录" : `${selected.timeMs} ms`}</span>}
+          {selected && <span className="block break-all text-gray-200">{selected.source === "codex" ? "Codex · " : ""}{selected.method} {selected.url} · {selected.status ?? "ERR"} · {streamLabel(selected)} · {selected.metricsUnavailable ? "网络耗时未记录" : `${selected.timeMs} ms`}</span>}
           来源：Codex 捕获会话。显示请求正文与响应流，认证头已脱敏；正文中的加密字段保留原值。
           {selected?.truncated && <span className="block text-amber-400">正文超过 16 MiB，面板显示已截断；转发内容不受影响。</span>}
           {selected?.inFlight && <span className="block text-ide-accent">正在接收响应，报文持续更新…</span>}
