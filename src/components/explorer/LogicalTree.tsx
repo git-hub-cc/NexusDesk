@@ -10,7 +10,7 @@ import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
 import { CreateNameDialog } from "./CreateNameDialog";
 import React, { useEffect, useState, useRef } from "react";
 import { Tree, type NodeRendererProps } from "react-arborist";
-import { ChevronRight, ChevronDown, File } from "lucide-react";
+import { ChevronRight, ChevronDown, File, Link2, Unlink } from "lucide-react";
 import { useElementSize } from "@/hooks/useElementSize";
 import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { fsApi } from "@/utils/api";
@@ -318,11 +318,20 @@ export const LogicalTree: React.FC = React.memo(() => {
         {speedSearch.searchBox}
         {height > 0 && logicalTreeData && logicalTreeData.length > 0 ? (
           <LogicalNodeContext.Provider value={({ node, style }) => {
+            const isCategory = node.data.id.startsWith("logical_");
+            const category = logicalTreeData.find(entry => node.id.startsWith(`${entry.id}:`));
+            const isDirectChild = !isCategory && category && node.parent?.id === category.id;
+            const isLinkedDirectory = isDirectChild && !node.isLeaf;
+            const showLinkBadge = isLinkedDirectory || (isDirectChild && node.data.missing);
+            const LinkIcon = node.data.missing ? Unlink : Link2;
+            const pathTitle = displayPath(node.data.id);
+            const title = node.data.missing ? `关联已失效 · 可取消关联\n${pathTitle}`
+              : isLinkedDirectory ? `关联目录 · 可取消关联\n${pathTitle}` : pathTitle;
             const row = (
               <div
                 style={style}
                 aria-disabled={node.data.missing || undefined}
-                title={node.data.missing ? `${displayPath(node.data.id)}\n文件已不存在，可取消关联` : displayPath(node.data.id)}
+                title={title}
                 tabIndex={-1}
                 onKeyDown={openContextMenuFromKeyboard}
                 onContextMenu={() => node.select()}
@@ -336,12 +345,15 @@ export const LogicalTree: React.FC = React.memo(() => {
                 onDragEnd={() => { draggedLogicalRef.current = null; setDragOverCategory(null); }}
               >
                 <span className="w-4 flex justify-center">{!node.isLeaf && (node.isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}</span>
-                {getIcon(node)}<span className="truncate ml-1">{speedSearch.highlight(node.data.name)}</span>
+                {showLinkBadge ? (
+                  <span className="relative inline-flex h-[18px] w-[18px] shrink-0 items-start" aria-hidden="true">
+                    {getIcon(node)}
+                    <LinkIcon size={10} strokeWidth={2.5} className={`absolute bottom-0 right-0 ${node.data.missing ? "text-gray-500" : "text-ide-accent"}`} />
+                  </span>
+                ) : getIcon(node)}<span className="truncate ml-1">{speedSearch.highlight(node.data.name)}</span>
               </div>
             );
-            if (node.data.id.startsWith("logical_")) return menu(node.data.name, row);
-            const category = logicalTreeData.find(entry => node.id.startsWith(`${entry.id}:`));
-            const isDirectChild = category && node.parent?.id === category.id;
+            if (isCategory) return menu(node.data.name, row);
             return menu(isDirectChild ? category.name : null, row, node.data.id, !node.isLeaf, node.data.missing);
           }}>
           <Tree
