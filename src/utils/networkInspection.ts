@@ -4,6 +4,41 @@ export const asRecord = (value: unknown): InspectionRecord =>
     ? (value as InspectionRecord)
     : {};
 
+export function operationTimeMs(
+  current: import("./networkMonitor").NetworkRequest,
+  previous?: import("./networkMonitor").NetworkRequest,
+): number | null {
+  if (!previous || previous.inFlight || previous.metricsUnavailable || current.metricsUnavailable ||
+      previous.truncated || current.truncated || previous.url !== current.url) return null;
+  const before = inspectMessage(previous.requestMessage).json;
+  const after = inspectMessage(current.requestMessage).json;
+  const response = inspectMessage(previous.responseMessage);
+  const sessionBefore = asRecord(before.client_metadata).session_id;
+  const sessionAfter = asRecord(after.client_metadata).session_id;
+  if (sessionBefore !== sessionAfter) return null;
+  if (!Array.isArray(after.input)) return null;
+  const input = after.input;
+  let added: unknown[];
+  if (typeof after.previous_response_id === "string" && after.previous_response_id === response.response.id) {
+    added = after.input;
+  } else {
+    if (!Array.isArray(before.input) || after.input.length <= before.input.length ||
+        !before.input.every((item, index) => JSON.stringify(item) === JSON.stringify(input[index]))) return null;
+    added = after.input.slice(before.input.length);
+  }
+  // 仅统计工具调用的续接请求，避免把用户输入间隔或无法确认的请求计为操作耗时。
+  if (added.some(item => asRecord(item).role === "user")) return null;
+  const calls = new Set(responseItems(response)
+    .map(item => asRecord(item.value))
+    .filter(item => item.type === "function_call" || item.type === "custom_tool_call")
+    .map(item => item.call_id).filter(id => typeof id === "string"));
+  const continuesTool = added.some(item => {
+    const record = asRecord(item);
+    return (record.type === "function_call_output" || record.type === "custom_tool_call_output") && typeof record.call_id === "string" && calls.has(record.call_id);
+  });
+  return continuesTool ? Math.max(0, current.startedAt - previous.startedAt - previous.timeMs) : null;
+}
+
 export function decodeJson(source: string): unknown {
   let value: unknown = source;
   for (let layer = 0; layer < 8 && typeof value === "string"; layer++) {

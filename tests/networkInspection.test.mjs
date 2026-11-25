@@ -19,6 +19,31 @@ vm.runInContext(
   context,
 );
 const { inspectMessage, readableItems, responseItems } = context.exports;
+const { operationTimeMs } = context.exports;
+
+test("operation time excludes new user turns and only measures matching tool continuations", () => {
+  const user = { role: "user", content: "执行操作" };
+  const call = { type: "function_call", call_id: "call-1", name: "exec" };
+  const result = { type: "function_call_output", call_id: "call-1", output: "ok" };
+  const previous = {
+    url: "/responses", startedAt: 1000, timeMs: 200,
+    requestMessage: JSON.stringify({ input: [user] }),
+    responseMessage: JSON.stringify({ id: "resp-1", output: [call] }),
+  };
+  const current = (input, extra = {}) => ({
+    url: "/responses", startedAt: 3000,
+    requestMessage: JSON.stringify({ input, ...extra }),
+  });
+  assert.equal(operationTimeMs(current([user, call, result]), previous), 1800);
+  assert.equal(operationTimeMs(current([user, call, result, user]), previous), null);
+  assert.equal(operationTimeMs(current([user, { role: "user", content: "下一轮" }]), previous), null);
+  assert.equal(operationTimeMs(current([user]), previous), null);
+  assert.equal(operationTimeMs(current([user, { ...result, call_id: "other" }]), previous), null);
+  assert.equal(operationTimeMs(current([result], { previous_response_id: "resp-1" }), previous), 1800);
+  assert.equal(operationTimeMs(current([user, call, result]), { ...previous, inFlight: true }), null);
+  assert.equal(operationTimeMs(current([user, call, result]), { ...previous, truncated: true }), null);
+  assert.equal(operationTimeMs(current([user, call, result])), null);
+});
 const stream = (body) =>
   "200 OK\r\ncontent-type: text/event-stream\r\nx-request-id: abc:123\r\n\r\n" +
   body;
