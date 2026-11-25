@@ -10,6 +10,7 @@ export interface TerminalProfile {
   id: string;
   name: string;
   command: string;
+  icon?: string;
 }
 
 export interface SessionInfo {

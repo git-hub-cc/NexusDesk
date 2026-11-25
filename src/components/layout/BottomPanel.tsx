@@ -9,7 +9,10 @@ import { SortableContext, horizontalListSortingStrategy, useSortable, type Sorti
 import { CSS } from "@dnd-kit/utilities";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
 import * as ContextMenu from "@/utils/nativeMenu";
-import openaiIcon from "@/assets/openai.svg";
+import openaiIcon from "@/assets/cli/openai.svg";
+import claudeIcon from "@/assets/cli/claude.svg";
+import geminiIcon from "@/assets/cli/gemini.svg";
+import copilotIcon from "@/assets/cli/copilot.svg";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { isRemotePath } from "@/utils/remote";
@@ -25,6 +28,12 @@ function SessionTab({ id, pinned, children }: { id: string; pinned: boolean; chi
   return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.35 : undefined }} {...attributes} {...listeners} className="flex h-full shrink-0 items-center">
     {children}
   </div>;
+}
+
+function ToolIcon({ icon }: { icon?: string }) {
+  if (icon === "codex") return <img src={openaiIcon} alt="" className="h-3.5 w-3.5 shrink-0" />;
+  const source = icon === "claude" ? claudeIcon : icon === "gemini" ? geminiIcon : icon === "copilot" ? copilotIcon : undefined;
+  return source ? <img src={source} alt="" className="h-3.5 w-3.5 shrink-0" /> : <Terminal size={14} />;
 }
 
 function getSessionLabel(cwd: string | null, fallback: string) {
@@ -182,7 +191,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     || /\bcodex\b/i.test(profile.command)
     || profile.name.toLowerCase() === "codex")
     ?? { id: "codex", name: "Codex", command: "codex" };
-  const toolProfiles = profiles.filter(profile => profile.id !== terminalProfile.id && profile !== codexProfile);
+  const launchProfiles = [terminalProfile, codexProfile, ...profiles.filter(profile => profile !== terminalProfile && profile !== codexProfile)];
   const tabClass = (selected: boolean) => `group flex shrink-0 items-center gap-1 px-3 h-full text-gray-400 ${selected ? "bg-ide-tab-active-bg text-white hover:bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover"}`;
 
   if (isSnapshot) return <div className="flex flex-col h-full"><div className="flex items-center justify-between px-3 h-8 shrink-0 border-b border-ide-panel-border text-xs"><span>历史快照 · 只读（终端已禁用）</span><PanelMinimizeButton panel="bottom" /></div><div className="flex-1 min-h-0"><GitPanel /></div></div>;
@@ -237,15 +246,14 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>}
-        <button type="button" title="新建终端" aria-label="新建终端" onClick={() => void addSession(terminalProfile)} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
-          <Terminal size={14} />
-        </button>
-        <button type="button" title="启动 Codex" aria-label="启动 Codex" onClick={() => void addSession(codexProfile)} className="group flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
-          <img src={openaiIcon} alt="" className="h-3.5 w-3.5 shrink-0 opacity-70 group-hover:opacity-100" />
-        </button>
-        {toolProfiles.map(profile => <button key={profile.id} type="button" title={`启动 ${profile.name}`} aria-label={`启动 ${profile.name}`} onClick={() => void addSession(profile)} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
-          <Terminal size={14} />
-        </button>)}
+        {launchProfiles.map((profile, index) => {
+          const isCodex = index === 1;
+          const name = profile.name.trim() || (isCodex ? "Codex" : "终端");
+          const label = `启动 ${name}`;
+          return <button key={isCodex ? "launch-codex" : `profile-${profile.id}`} type="button" title={label} aria-label={label} onClick={() => void addSession(profile)} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
+            <ToolIcon icon={profile.icon ?? (isCodex ? "codex" : undefined)} />
+          </button>;
+        })}
         {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white disabled:cursor-wait disabled:opacity-50">
           <ClipboardCheck size={14} />
         </button>}

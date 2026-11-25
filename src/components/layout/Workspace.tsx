@@ -20,7 +20,7 @@ import { TerminalSettings } from "./TerminalSettings";
 import { SoftwareSettings } from "./SoftwareSettings";
 import { CodexSettings } from "./CodexSettings";
 import { NavigationSyncSettings } from "@/components/navigation/NavigationSyncSettings";
-import openAiIcon from "@/assets/openai.svg";
+import openAiIcon from "@/assets/cli/openai.svg";
 import { fileTreeMinWidth, sidebarPanelSizing, workspacePanelMinSize } from "@/utils/workspacePanelSizing";
 
 export const Workspace: React.FC = () => {

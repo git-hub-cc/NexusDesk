@@ -98,14 +98,19 @@ test('configured CLI tools get launch buttons that use their profile', async () 
   f.terminal.profiles = [{ id: 'shell', name: '终端', command: '' }, { id: 'codex', name: 'Codex', command: 'codex' }, claude];
   let launch;
   f.terminal.createSession = async (profile, cwd) => { launch = { profile, cwd }; return true; };
-  const tree = f.render();
-  function findButton(node) {
-    if (Array.isArray(node)) return node.flatMap(findButton);
+  function findButton(node, title) {
+    if (Array.isArray(node)) return node.flatMap(child => findButton(child, title));
     if (!node || typeof node !== 'object') return [];
-    return [...(node.type === 'button' && node.props.title === '启动 Claude' ? [node] : []), ...findButton(node.props?.children)];
+    return [...(node.type === 'button' && node.props.title === title ? [node] : []), ...findButton(node.props?.children, title)];
   }
-  const [button] = findButton(tree);
+  const [button] = findButton(f.render(), '启动 Claude');
   assert.ok(button);
   await button.props.onClick();
   assert.deepEqual(launch, { profile: claude, cwd: 'C:/workspace' });
+  f.terminal.profiles[0].name = '调试终端';
+  f.terminal.profiles[1].name = '代码助手';
+  const renamed = f.render();
+  for (const title of ['启动 调试终端', '启动 代码助手']) {
+    assert.equal(findButton(renamed, title)[0]?.props['aria-label'], title);
+  }
 });
