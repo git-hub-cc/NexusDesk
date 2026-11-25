@@ -90,10 +90,10 @@ fn parse_images(payload: serde_json::Value) -> Result<Vec<ChatImage>, String> {
     Ok(images)
 }
 
-async fn image_part(
+async fn image_bytes(
     client: &reqwest::Client,
     image: ChatImage,
-) -> Result<reqwest::multipart::Part, String> {
+) -> Result<(Vec<u8>, String), String> {
     let (bytes, mime) = if let Some(data) = image.url.strip_prefix("data:") {
         let (mime, encoded) = data.split_once(";base64,").ok_or("参考图片格式无效")?;
         if encoded.len() > MAX_IMAGE_BYTES.div_ceil(3) * 4 {
@@ -141,10 +141,46 @@ async fn image_part(
     {
         return Err("请选择不超过 20 MB 的 PNG、JPEG 或 WebP 图片".into());
     }
+    Ok((bytes, mime))
+}
+
+async fn image_part(
+    client: &reqwest::Client,
+    image: ChatImage,
+) -> Result<reqwest::multipart::Part, String> {
+    let name = image.name.clone();
+    let (bytes, mime) = image_bytes(client, image).await?;
     reqwest::multipart::Part::bytes(bytes)
-        .file_name(image.name)
+        .file_name(name)
         .mime_str(&mime)
         .map_err(|_| "参考图片类型无效".into())
+}
+
+#[tauri::command]
+pub async fn copy_chat_image(image: ChatImage) -> Result<(), String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|_| "无法创建图片请求")?;
+    let (bytes, _) = image_bytes(&client, image).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|_| "无法识别图片格式")?;
+        let pixels = reader.decode().map_err(|_| "无法解码图片")?.into_rgba8();
+        let (width, height) = pixels.dimensions();
+        arboard::Clipboard::new()
+            .and_then(|mut clipboard| {
+                clipboard.set_image(arboard::ImageData {
+                    width: width as usize,
+                    height: height as usize,
+                    bytes: std::borrow::Cow::Owned(pixels.into_raw()),
+                })
+            })
+            .map_err(|_| "复制图片失败，请检查剪贴板是否被占用".to_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

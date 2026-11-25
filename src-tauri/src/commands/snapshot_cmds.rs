@@ -43,6 +43,7 @@ pub fn allowed_command(command: &str) -> bool {
             | "native_menu_close"
             | "write_file_clipboard"
             | "write_text_clipboard"
+            | "copy_chat_image"
             | "write_console_logs"
             | "start_html_preview"
             | "stop_html_preview"

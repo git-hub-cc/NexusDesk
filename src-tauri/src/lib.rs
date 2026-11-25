@@ -332,6 +332,7 @@ pub fn run() {
             commands::codex_settings::codex_browser_mcp_enable,
             commands::chat::chat_completion,
             commands::chat_images::chat_images,
+            commands::chat_images::copy_chat_image,
             logging::write_console_logs,
             commands::remote_cmds::connect_remote,
             commands::remote_cmds::reconnect_remote,
