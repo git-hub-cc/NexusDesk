@@ -107,7 +107,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
               isOverlay ? "cursor-grabbing shadow-xl bg-ide-tab-active-bg text-white border-t-2 border-t-transparent opacity-90" :
                   isDraggingPlaceholder ? "opacity-20 bg-ide-tab-bg border-t-2 border-t-transparent" :
                   isActive ? `bg-ide-tab-active-bg text-white border-t-2 border-t-transparent ${tab.browser?.url === MIRROR_HOME ? "cursor-default" : tab.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}` :
-                          `text-gray-400 hover:bg-ide-tab-hover border-t-2 border-t-transparent ${tab.browser?.url === MIRROR_HOME ? "cursor-default" : tab.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`
+                          `text-gray-400 hover:bg-ide-tab-hover hover:text-white border-t-2 border-t-transparent ${tab.browser?.url === MIRROR_HOME ? "cursor-default" : tab.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`
           }`}
           {...props}
       >
