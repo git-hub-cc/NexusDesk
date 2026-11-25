@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 
-export function OperationProgress({ label, className = "", elapsedLabel = "已等待" }: {
+export function OperationProgress({ label, className = "", elapsedLabel = "已等待", startedAt: externalStartedAt }: {
   label: string;
   className?: string;
   elapsedLabel?: string;
+  startedAt?: number;
 }) {
-  const [startedAt] = useState(() => performance.now());
+  const [initialStartedAt] = useState(() => performance.now());
+  const startedAt = externalStartedAt ?? initialStartedAt;
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {

@@ -371,8 +371,10 @@ pub fn commit_git(repo_path: String, message: String) -> Result<String, String> 
     git::commit(&repo_path, &message)
 }
 #[tauri::command]
-pub fn get_git_log(repo_path: String, limit: usize) -> Result<Vec<git::LogEntry>, String> {
-    git::log(&repo_path, limit)
+pub async fn get_git_log(repo_path: String, limit: usize) -> Result<Vec<git::LogEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || git::log(&repo_path, limit))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn get_git_path_history(path: String, limit: usize) -> Result<git::PathHistory, String> {
