@@ -563,16 +563,28 @@ mod reference_tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&root).unwrap();
-        let path = root.join("linked.tree");
+        let path = root.join("图片接口.http");
+        std::fs::write(&path, "GET https://example.com").unwrap();
         let conn = super::init_db(Some(root.to_str().unwrap())).unwrap();
         conn.execute(
             "INSERT INTO logical_refs(path, category) VALUES (?1, 'notes')",
             [path.to_str().unwrap()],
         )
         .unwrap();
+        let existing = super::get_logical_tree(&conn).unwrap();
+        assert!(!existing[0].children.as_ref().unwrap()[0].missing);
+        std::fs::remove_file(&path).unwrap();
         let missing = super::get_logical_tree(&conn).unwrap();
         assert!(missing[0].children.as_ref().unwrap()[0].missing);
-        std::fs::write(&path, "node").unwrap();
+        assert_eq!(
+            missing[0].children.as_ref().unwrap()[0].name,
+            "图片接口.http"
+        );
+        drop(conn);
+        let conn = super::init_db(Some(root.to_str().unwrap())).unwrap();
+        let reopened = super::get_logical_tree(&conn).unwrap();
+        assert!(reopened[0].children.as_ref().unwrap()[0].missing);
+        std::fs::write(&path, "GET https://example.com").unwrap();
         let restored = super::get_logical_tree(&conn).unwrap();
         assert!(!restored[0].children.as_ref().unwrap()[0].missing);
         std::fs::rename(&path, root.join("renamed.tree")).unwrap();
