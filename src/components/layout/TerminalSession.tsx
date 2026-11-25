@@ -176,6 +176,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     };
     let disposed = false;
     let started = false;
+    let startRequested = false;
     let exited = false;
     const pendingInput: string[] = [];
     const report = (error: unknown) => {
@@ -528,6 +529,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
           }
         }
         if (disposed) return;
+        startRequested = true;
         await terminalInvoke("start_terminal", { ...session, command, ...initialSize, onEvent: channel });
         started = true;
         if (disposed) {
@@ -549,7 +551,11 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         terminal.write(data.replace(/\r/g, "\r\n"));
         return;
       }
-      if (!started) { pendingInput.push(data); return; }
+      if (!started) {
+        if (startRequested) pendingInput.push(data);
+        else terminal.write(data.replace(/\r/g, "\r\n"));
+        return;
+      }
       if (started && !exited) {
         const codexMessage = data === '\r' && !composing && /\bcodex\b/i.test(session.command)
           ? codexComposerInput(terminal.buffer.active) : undefined;

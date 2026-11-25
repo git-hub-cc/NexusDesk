@@ -145,6 +145,7 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
   const cleanupSecond = () => cleanupSecondEffects.forEach(dispose => dispose());
   await flushLayout();
   assert.equal(starts.length, 2, 'a pending PTY startup must not block another session');
+  await new Promise(resolve => setTimeout(resolve, 0));
   finishStart();
   finishFirst();
   terminal = firstTerminal;
