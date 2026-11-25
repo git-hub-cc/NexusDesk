@@ -155,6 +155,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
     try { const saved = JSON.parse(settingsStorage.getItem("nexusdesk.http.extraction.v1") || "{}"); return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {}; } catch { return {}; }
   });
   const [storageError, setStorageError] = useState("");
+  const templateInputRef = useRef<HTMLTextAreaElement>(null);
   const [activeReqId, setActiveReqId] = useState<string | null>(null);
   const [responses, setResponses] = useState<Record<string, HttpResponse>>({});
   const [loading, setLoading] = useState<Record<string, { startedAt: number } | undefined>>({});
@@ -406,8 +407,25 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                         <button role="tab" aria-selected={responseTab === "base64"} onClick={() => setResponseTab("base64")} className={`px-3 py-1.5 ${responseTab === "base64" ? "text-ide-accent" : ""}`}>Base64 提取</button>
                       </div>
                       {responseTab === "extract" && <div className="p-3 flex flex-col gap-2 border-b border-ide-panel-border">
-                        <label htmlFor={`extract-${activeReq.id}`} className="text-xs text-gray-400">内容匹配模板（按请求自动保存）</label>
-                        <textarea id={`extract-${activeReq.id}`} aria-label="流式提取模板" value={template} onChange={event => saveTemplate(event.target.value)} spellCheck={false} rows={5} placeholder={'data: {"choices":[{"delta":{"content":"{{content}}"}}]}'} className="w-full resize-y bg-ide-bg border border-ide-panel-border rounded p-2 font-mono text-xs text-gray-300" />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label htmlFor={`extract-${activeReq.id}`} className="text-xs text-gray-400">内容匹配模板（按请求自动保存）</label>
+                          <button type="button" className="text-xs text-ide-accent" onMouseDown={event => event.preventDefault()} onClick={() => {
+                            const input = templateInputRef.current;
+                            if (!input) return;
+                            const marker = "{{content}}";
+                            const start = input.selectionStart;
+                            const end = input.selectionEnd;
+                            const scrollTop = input.scrollTop;
+                            saveTemplate(template.slice(0, start) + marker + template.slice(end));
+                            requestAnimationFrame(() => {
+                              if (templateInputRef.current !== input) return;
+                              input.focus({ preventScroll: true });
+                              input.setSelectionRange(start + marker.length, start + marker.length);
+                              input.scrollTop = scrollTop;
+                            });
+                          }}>插入 {"{{content}}"}</button>
+                        </div>
+                        <textarea ref={templateInputRef} id={`extract-${activeReq.id}`} aria-label="流式提取模板" value={template} onChange={event => saveTemplate(event.target.value)} spellCheck={false} rows={5} placeholder={'data: {"choices":[{"delta":{"content":"{{content}}"}}]}'} className="w-full resize-y bg-ide-bg border border-ide-panel-border rounded p-2 font-mono text-xs text-gray-300" />
                         <p className="text-xs text-gray-400">填写部分 JSON 节点，用 {"{{content}}"} 标记文本位置。响应完成后按顺序拼接 SSE / JSONL 中的内容。</p>
                         {(storageError || extraction.error) && <p role="alert" className="text-xs text-amber-400">{storageError || extraction.error}</p>}
                       </div>}
