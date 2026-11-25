@@ -1,6 +1,7 @@
+import { EditorModeButtons } from "./EditorModeButtons";
 import { settingsStorage } from "@/utils/globalSettings";
 import { memo, useEffect, useRef, useState, useMemo } from "react";
-import { Code, Eye, Columns2, Play, Square, Clock, HardDrive, Globe, AlertTriangle, LoaderCircle } from "lucide-react";
+import { Play, Square, Clock, HardDrive, Globe, AlertTriangle, LoaderCircle } from "lucide-react";
 import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { extractStreamContent, extractResponseUrls } from "@/utils/httpStreamExtraction";
@@ -26,12 +27,6 @@ const ResponseText = memo(({ content, className }: { content: string; className:
     event.preventDefault();
   }}>{preview.text}</pre>;
 });
-
-const modes = [
-  { id: "source", label: "源码", icon: Code },
-  { id: "preview", label: "调试", icon: Eye },
-  { id: "split", label: "双栏", icon: Columns2 },
-] as const;
 
 interface HttpRequest {
   id: string;
@@ -518,13 +513,7 @@ export function HttpEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
   return (
     <div className="absolute inset-0 flex min-h-0 flex-col" onFocusCapture={() => setFocusedPane(pane)} onPointerDown={() => setFocusedPane(pane)}>
       <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="HTTP 显示模式">
-        {modes.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" aria-pressed={mode === id}
-                  title={id === "preview" ? "图形化调试" : id === "split" ? "左源码，右调试" : "编辑 HTTP 源码"}
-                  onClick={() => tab && setMode(tab.id, pane, id)}>
-            <Icon size={14} aria-hidden="true" />{label}
-          </button>
-        ))}
+        <EditorModeButtons mode={mode} onChange={id => tab && setMode(tab.id, pane, id)} />
       </div>
       <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden" style={resizing ? { cursor: "ew-resize", userSelect: "none" } : undefined}>
         <div className={`relative min-w-0 ${mode === "preview" ? "hidden" : mode === "split" ? "shrink-0" : "w-full"}`}

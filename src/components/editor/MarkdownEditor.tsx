@@ -5,7 +5,7 @@ import { imageUrl, resolveAsset } from "@/utils/assets";
 import { SvgEditor } from "./SvgEditor";
 import { HtmlEditor } from "./HtmlEditor";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { Code, Eye, Columns2 } from "lucide-react";
+import { EditorModeButtons } from "./EditorModeButtons";
 import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { TreeGraphPreview } from "./TreeGraphPreview";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
@@ -195,12 +195,6 @@ export function VideoTabPreview({ tab, active }: { tab: Tab; active: boolean }) 
     </div>
   </div>;
 }
-
-const modes = [
-  { id: "source", label: "源码", icon: Code },
-  { id: "preview", label: "预览", icon: Eye },
-  { id: "split", label: "双栏", icon: Columns2 },
-] as const;
 
 function MarkdownPreviewPane({ pane, tabId, previewRef, className, children }: {
   pane: "left" | "right";
@@ -420,13 +414,7 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
       <div className="absolute inset-0 flex min-h-0 flex-col" onFocusCapture={() => setFocusedPane(pane)} onPointerDown={() => setFocusedPane(pane)}>
         {(isMarkdown || isTree) && (
             <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="Markdown 显示模式">
-              {modes.map(({ id, label, icon: Icon }) => (
-                  <button key={id} type="button" aria-pressed={mode === id}
-                          title={id === "preview" ? "所见即所得预览" : id === "split" ? "左源码，右预览" : "编辑 Markdown 源码"}
-                          onClick={() => tab && setMode(tab.id, pane, id)}>
-                    <Icon size={14} aria-hidden="true" />{label}
-                  </button>
-              ))}
+              <EditorModeButtons mode={mode} onChange={id => tab && setMode(tab.id, pane, id)} />
             </div>
         )}
         <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden" style={resizing ? { cursor: "ew-resize", userSelect: "none" } : undefined}>

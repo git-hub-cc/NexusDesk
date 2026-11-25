@@ -1,5 +1,6 @@
+import { EditorModeButtons } from "./EditorModeButtons";
 import { useEffect, useMemo, useState } from "react";
-import { Code, Globe, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { type Tab, useWorkspaceStore } from "@/stores/workspaceStore";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
@@ -46,12 +47,8 @@ export function HtmlEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
   return <div className="absolute inset-0 flex min-h-0 flex-col"
     onFocusCapture={() => setFocusedPane(pane)} onPointerDown={() => setFocusedPane(pane)}>
     <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="HTML 显示模式">
-      <button type="button" aria-pressed={mode === "text"} onClick={() => setMode("text")}>
-        <Code size={14} aria-hidden="true" />文本
-      </button>
-      <button type="button" aria-pressed={mode === "deploy"} onClick={() => setMode("deploy")}>
-        <Globe size={14} aria-hidden="true" />部署
-      </button>
+      <EditorModeButtons mode={mode === "text" ? "source" : "preview"}
+        onChange={mode => setMode(mode === "source" ? "text" : "deploy")} split={false} />
       {mode === "deploy" && <label className="flex min-w-0 items-center gap-2 text-xs text-gray-400">根目录
         <select aria-label="部署根目录" value={root} title={root}
           className="min-w-0 max-w-80 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent"
