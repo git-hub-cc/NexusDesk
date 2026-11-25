@@ -46,7 +46,7 @@ export const useTerminalStore = create<TerminalState>()(persist(
       { id: "shell", name: "终端", command: "" },
       { id: "codex", name: "Codex", command: "codex" },
     ],
-    autoResizeTerminal: false,
+    autoResizeTerminal: true,
     setAutoResizeTerminal: (enabled) => set({ autoResizeTerminal: enabled }),
     historyTransparency: DEFAULT_HISTORY_TRANSPARENCY,
     setHistoryTransparency: (value) => set({ historyTransparency: Number.isFinite(value) ? Math.min(80, Math.max(0, Math.round(value))) : DEFAULT_HISTORY_TRANSPARENCY }),
