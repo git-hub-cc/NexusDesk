@@ -1,6 +1,6 @@
 import { PanelMinimizeButton } from "./PanelMinimizeButton";
 import React from "react";
-import { FolderGit2, Tags, LocateFixed, Network, History } from "lucide-react";
+import { Folder, Tags, LocateFixed, Network, History } from "lucide-react";
 import { GraphView } from "@/components/relations/GraphView";
 import { PhysicalTree } from "@/components/explorer/PhysicalTree";
 import { LogicalTree } from "@/components/explorer/LogicalTree";
@@ -82,7 +82,7 @@ export const Sidebar: React.FC = () => {
                     onDragEnter={handleDragEnterPhysical}
                     onDragOver={(e) => e.preventDefault()}
                 >
-                    <FolderGit2 size={14} />
+                    <Folder size={14} />
                     <span className="sidebar-mode-label">物理</span>
                 </button>
                 <button
