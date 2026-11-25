@@ -416,7 +416,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                         {activeResponse?.truncated && <span className="ml-2 text-amber-400">图片已截断，请调大截断大小后重新请求以预览和保存完整图片。</span>}
                         {saveError && <p role="alert" className="text-red-400">{saveError}</p>}
                       </div>}
-                      <div className="flex-1 overflow-auto p-3 bg-[#1e1f22] select-text">
+                      <div tabIndex={-1} data-allow-text-selection aria-label="Response Body" className="ide-content-surface flex-1 overflow-auto p-3 bg-[#1e1f22] select-text">
                         {responseTab === "base64" ? (
                           <div className="flex flex-col gap-3">
                             {extractedBase64.map(({ url, mimeType, kind }, index) => <figure key={index} className="min-w-0">
@@ -453,7 +453,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                     </div>
                     <div className="shrink-0 max-h-48 flex flex-col border border-ide-panel-border rounded overflow-hidden">
                       <div className="bg-ide-panel-bg px-3 py-1.5 text-xs font-semibold text-gray-400 border-b border-ide-panel-border shrink-0">Response Headers</div>
-                      <div className="overflow-auto p-2 bg-[#1e1f22] select-text">
+                      <div tabIndex={-1} data-allow-text-selection aria-label="Response Headers" className="ide-content-surface overflow-auto p-2 bg-[#1e1f22] select-text">
                         <table className="w-full text-xs text-left">
                           <tbody>
                             {responses[activeReq.id].headers.map(([k, v], i) => (

@@ -16,6 +16,7 @@ function setup() {
     }
     matches(selector) {
       if (selector === ":disabled") return !!this.disabled;
+      if (selector === '[data-allow-text-selection]') return !!this.textSelection;
       if (selector === "select[data-allow-native-focus]") return !!this.nativeSelect;
       if (selector.includes("data-android-mirror-input")) return !!this.android;
       if (selector.includes('[role="tree"]')) return !!this.tree;
@@ -78,6 +79,19 @@ test("controls cannot take mouse or script focus while input surfaces remain usa
     assert.equal(dispatch("focus", field).stopped, undefined);
     assert.equal(document.activeElement, field);
   }
+});
+
+test("response text surfaces preserve native selection and focus without adding Tab stops", () => {
+  const { Element, HTMLInputElement, document, dispatch } = setup();
+  const input = new HTMLInputElement({ type: "text" });
+  const response = new Element({ textSelection: true });
+  assert.equal(dispatch("mousedown", response).defaultPrevented, undefined);
+  response.focus();
+  assert.equal(dispatch("focus", response).stopped, undefined);
+  assert.equal(document.activeElement, response);
+  document.fields = [response, input];
+  dispatch("keydown", response, { key: "Tab" });
+  assert.equal(document.activeElement, input);
 });
 
 test("Tab cycles through visible enabled text fields and preserves editor Tab handling", () => {

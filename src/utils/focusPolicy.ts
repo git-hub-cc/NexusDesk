@@ -21,7 +21,8 @@ function acceptsKeyboardInput(element: Element): boolean {
 
 function allowsFocus(element: Element): boolean {
   // 滑块需要保留原生鼠标按下行为才能点击和拖动；不将其加入自定义 Tab 停靠列表。
-  return isRangeInput(element) || acceptsKeyboardInput(element) || element.matches(FILE_TREE_FOCUS_TARGET);
+  return isRangeInput(element) || acceptsKeyboardInput(element) || element.matches(FILE_TREE_FOCUS_TARGET)
+    || element.matches('[data-allow-text-selection]');
 }
 
 export function installFocusPolicy(): void {
