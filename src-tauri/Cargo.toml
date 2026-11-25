@@ -47,7 +47,6 @@ portable-pty = "0.9"
 libc = "0.2"
 ssh2 = "0.9"
 
-ort = "=2.0.0-rc.10"
 image = "0.25"
 imageproc = "0.25"
 screenshots = "0.8"
@@ -60,7 +59,11 @@ ab_glyph = "0.2"
 tauri-plugin-global-shortcut = "2"
 sherpa-onnx = { version = "=2.0.1", default-features = false, features = ["shared"] }
 
+[target.'cfg(not(windows))'.dependencies]
+ort = "=2.0.0-rc.10"
+
 [target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 winreg = "0.55"
 windows = { version = "0.62", features = ["Win32_System_Com"] }

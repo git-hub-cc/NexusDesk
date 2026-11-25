@@ -29,6 +29,10 @@ fn prepare_speech_runtime() {
     std::fs::create_dir_all(&resources).expect("create speech runtime resources");
     let deps = profile_dir.join("deps");
     std::fs::create_dir_all(&deps).expect("create Cargo test directory");
+    // Tauri 将 DirectML 放到主程序旁，Cargo 测试从 deps 加载它。
+    let directml = PathBuf::from("resources/runtime/DirectML.dll");
+    println!("cargo:rerun-if-changed={}", directml.display());
+    std::fs::copy(directml, deps.join("DirectML.dll")).expect("copy DirectML for tests");
     // 动态库随安装包放到主程序旁，同时为 Cargo 测试提供独立的 DLL 搜索路径。
     for name in [
         "sherpa-onnx-c-api.dll",

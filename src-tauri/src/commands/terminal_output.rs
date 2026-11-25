@@ -153,7 +153,8 @@ pub fn acknowledge_terminal_output(
 ) {
     let now = std::time::Instant::now();
     let sessions = state.0.lock().unwrap_or_else(|error| error.into_inner());
-    if let Some(sender) = sessions.get(&(window.label().into(), id)) {
+    let key = (window.label().into(), id);
+    if let Some(sender) = sessions.get(&key) {
         let previous = *sender.borrow();
         sender.send_if_modified(|count| {
             let changed = parsed_batches > *count;
@@ -163,7 +164,7 @@ pub fn acknowledge_terminal_output(
         if parsed_batches > previous
             && (parsed_batches - previous >= 32 || parsed_batches % 32 == 0)
         {
-            log::debug!(target: "terminal", "session output acknowledged id={id} previous={previous} parsed={parsed_batches} elapsed_us={}", now.elapsed().as_micros());
+            log::debug!(target: "terminal", "session output acknowledged id={} previous={previous} parsed={parsed_batches} elapsed_us={}", key.1, now.elapsed().as_micros());
         }
     }
 }
