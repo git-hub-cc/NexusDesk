@@ -169,16 +169,18 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     const workspace = useWorkspaceStore.getState();
     const id = `browser:${crypto.randomUUID()}`;
     const url = `about:blank#codex-${crypto.randomUUID()}`;
+    workspace.openTab({ id, path: id, title: "Codex · 新网页", browser: { root: workspace.rootPath ?? "", url, monitorNetwork: true } }, { pane: workspace.focusedPane });
+    let browserConfig: string[];
     try {
-      await invoke<string>("codex_browser_mcp_enable");
+      browserConfig = await invoke<string[]>("codex_browser_mcp_enable", { initialUrl: url });
     } catch (error) {
       useTerminalStore.setState({ launchError: `无法配置浏览器 MCP：${String(error)}` });
       setBottomPanelTab("terminal");
       return;
     }
-    workspace.openTab({ id, path: id, title: "Codex · 新网页", browser: { root: workspace.rootPath ?? "", url, monitorNetwork: true } }, { pane: workspace.focusedPane });
-    const prompt = `运行 winget list，查看本机已安装的软件和工具，优先使用已安装且可直接调用的工具完成任务。后续使用 chrome-devtools MCP 操作网页。`;
-    const profile = { id: "codex-browser", name: "Codex · 网页", command: `codex --no-alt-screen '${prompt.replace(/'/g, "''")}'` };
+    const prompt = `运行 winget list，查看本机已安装的软件和工具，优先使用已安装且可直接调用的工具完成任务。网页任务只使用 nexusdesk-browser MCP，它已绑定本次打开的网页。使用 navigate_page 在该网页打开地址，使用 evaluate_script 点击和输入；禁止访问其他网页、另开网页或使用其他浏览器工具。绑定网页关闭或连接断开时停止操作并提示重新创建会话。`;
+    const configArgs = browserConfig.map(value => `-c '${value.replace(/'/g, "''")}'`).join(" ");
+    const profile = { id: "codex-browser", name: "Codex · 网页", command: `codex ${configArgs} --no-alt-screen '${prompt.replace(/'/g, "''")}'` };
     if (await createSession(profile, workspace.rootPath)) {
       const id = useTerminalStore.getState().activeSessionId;
       setExitedSessions(prev => { const next = { ...prev }; delete next[id]; return next; });

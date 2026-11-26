@@ -329,44 +329,72 @@ pub fn codex_settings_save(input: CodexSettingsInput) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn codex_browser_mcp_enable(app: tauri::AppHandle) -> Result<String, String> {
-    let _write_guard = SETTINGS_WRITE_LOCK
-        .lock()
-        .map_err(|error| format!("无法锁定 Codex 配置：{error}"))?;
-    // WebView2 将远程调试端口文件写在 UDF\EBWebView 目录下。
-    let profile_directory = crate::profiles::data_directory(&app)
+pub async fn codex_browser_mcp_enable(
+    app: tauri::AppHandle,
+    initial_url: String,
+) -> Result<Vec<String>, String> {
+    let marker = initial_url
+        .strip_prefix("about:blank#codex-")
+        .ok_or("无效的网页标识")?;
+    uuid::Uuid::parse_str(marker).map_err(|_| "无效的网页标识")?;
+    let profile = crate::profiles::data_directory(&app)
         .join("browser")
         .join("EBWebView");
-    fs::create_dir_all(&profile_directory).map_err(|error| error.to_string())?;
-    let mut config = read_config(&codex_dir()?.join("config.toml"))?;
-    let root = config.as_table_mut().ok_or("config.toml 顶层必须是表")?;
-    let servers = root
-        .entry("mcp_servers")
-        .or_insert_with(|| toml::Value::Table(Default::default()))
-        .as_table_mut()
-        .ok_or("mcp_servers 必须是表")?;
-    let server = servers
-        .entry("nexusdesk-browser")
-        .or_insert_with(|| toml::Value::Table(Default::default()))
-        .as_table_mut()
-        .ok_or("mcp_servers.nexusdesk-browser 必须是表")?;
-    server.insert("command".into(), toml::Value::String("npx".into()));
-    let arguments = [
-        "-y".to_owned(),
-        "chrome-devtools-mcp@latest".to_owned(),
-        "--autoConnect".to_owned(),
-        format!("--user-data-dir={}", profile_directory.display()),
-    ];
-    server.insert(
-        "args".into(),
-        toml::Value::Array(arguments.into_iter().map(toml::Value::String).collect()),
-    );
-    let path = codex_dir()?.join("config.toml");
-    let source = toml::to_string_pretty(&config).map_err(|error| error.to_string())?;
-    write_atomic(&path, source.as_bytes())?;
-    Ok(profile_directory.to_string_lossy().into_owned())
+    let script = crate::profiles::data_directory(&app).join("codex-bound-browser.mjs");
+    {
+        let _write_guard = SETTINGS_WRITE_LOCK
+            .lock()
+            .map_err(|error| error.to_string())?;
+        write_atomic(&script, include_bytes!("codex_browser_mcp.mjs"))?;
+    }
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(2))
+        .build()
+        .map_err(|error| error.to_string())?;
+    // 等待本次创建的 WebView 出现在调试目标中，只按唯一初始地址绑定一次。
+    for _ in 0..50 {
+        let target = async {
+            let source = fs::read_to_string(profile.join("DevToolsActivePort")).ok()?;
+            let port: u16 = source.lines().next()?.parse().ok()?;
+            let targets: JsonValue = client
+                .get(format!("http://127.0.0.1:{port}/json/list"))
+                .send()
+                .await
+                .ok()?
+                .json()
+                .await
+                .ok()?;
+            let matches: Vec<_> = targets
+                .as_array()?
+                .iter()
+                .filter(|target| target["type"] == "page" && target["url"] == initial_url)
+                .collect();
+            if matches.len() != 1 {
+                return None;
+            }
+            matches[0]["id"].as_str().map(str::to_owned)
+        }
+        .await;
+        if let Some(target_id) = target {
+            let args = vec![
+                script.to_string_lossy().into_owned(),
+                profile.to_string_lossy().into_owned(),
+                initial_url,
+                target_id,
+            ];
+            return Ok(vec![
+                "mcp_servers.nexusdesk-browser.command=\"node\"".into(),
+                format!(
+                    "mcp_servers.nexusdesk-browser.args={}",
+                    serde_json::to_string(&args).map_err(|error| error.to_string())?
+                ),
+            ]);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    Err("等待绑定网页超时，请重新点击按钮；未连接到其他网页".into())
 }
-
 #[cfg(test)]
 mod tests {
     use super::{auth_credentials, update_base_url};
