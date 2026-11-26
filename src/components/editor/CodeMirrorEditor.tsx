@@ -575,13 +575,15 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
             return false;
           },
           dblclick: (event, view) => {
-            if (!(event.target instanceof Element) || !event.target.closest(".cm-shared-node-count")) return false;
+            if (!(event.target instanceof Element) || !event.target.closest(".cm-line")) return false;
             const path = tabRef.current?.path;
             if (!path || !/\.tree$/i.test(path)) return false;
             const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
             if (pos !== null) {
+              const line = view.state.doc.lineAt(pos);
+              if (!line.text.split("//", 1)[0].trim()) return false;
               flushEditorContent();
-              useWorkspaceStore.getState().locateGraph(path, view.state.doc.lineAt(pos).number, pane);
+              useWorkspaceStore.getState().locateGraph(path, line.number, pane);
               event.preventDefault();
               return true;
             }
