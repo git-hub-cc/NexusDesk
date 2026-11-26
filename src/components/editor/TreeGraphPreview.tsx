@@ -44,7 +44,7 @@ export function buildTreeNetwork(content: string, path: string, color: string, c
   return { nodes, edges };
 }
 
-export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree, onOpenSource, scrollLine, onScrollLine }: { content: string; path: string; pane: "left" | "right"; previewOnly: boolean; scrollLine?: number | null; onScrollLine?: (line: number) => void; reverseTree?: ReverseTreeNode; onOpenSource?: (path: string, line: number) => void }) {
+export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree, onOpenSource, onScrollLine }: { content: string; path: string; pane: "left" | "right"; previewOnly: boolean; onScrollLine?: (line: number) => void; reverseTree?: ReverseTreeNode; onOpenSource?: (path: string, line: number) => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const clipboard = useTreeClipboard(state => state.content);
   const jump = useWorkspaceStore(state => state.graphLocation);
@@ -106,15 +106,6 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
       cancelAnimationFrame(frame);
     };
   }, [flow]);
-  const userMoving = useRef(false);
-  useEffect(() => {
-    if (!flow || previewOnly || scrollLine == null || userMoving.current) return;
-    const target = flow.getNodes().filter(node => node.data.filePath === path)
-      .sort((a, b) => Math.abs(Number(a.data.line) - scrollLine) - Math.abs(Number(b.data.line) - scrollLine))[0];
-    if (!target) return;
-    void flow.setCenter(target.position.x + (target.measured?.width ?? 0) / 2,
-      target.position.y + (target.measured?.height ?? 0) / 2, { zoom: flow.getZoom(), duration: 0 });
-  }, [flow, scrollLine, previewOnly, path]);
 
   const locate = (node: Node) => {
     const filePath = String(node.data.filePath || path);
@@ -147,7 +138,6 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
   }}><div ref={containerRef} className="h-full min-h-0 relative" aria-label="Tree 网状图预览">
     {error && <p role="alert" className="absolute top-2 left-2 z-10 text-xs text-red-400">读取图谱数据失败：{error}</p>}
     {nodes.length ? <ReactFlow key={path} onInit={setFlow}
-      onMoveStart={event => { if (event) userMoving.current = true; }}
       onMove={event => {
         if (!event || !flow || previewOnly || !onScrollLine) return;
         const bounds = containerRef.current?.getBoundingClientRect();
@@ -159,7 +149,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
         })[0];
         if (closest) onScrollLine(Number(closest.data.line));
       }}
-      onMoveEnd={event => { if (event) userMoving.current = false; }} onNodeDoubleClick={(_, node) => onOpenSource && node.data.filePath ? onOpenSource(String(node.data.filePath), Number(node.data.line)) : locate(node)} zoomOnDoubleClick={false} onKeyDown={event => {
+      onNodeDoubleClick={(_, node) => onOpenSource && node.data.filePath ? onOpenSource(String(node.data.filePath), Number(node.data.line)) : locate(node)} zoomOnDoubleClick={false} onKeyDown={event => {
       if (event.key !== "Enter" && event.key !== " ") return;
       const id = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const node = nodes.find(item => item.id === id);

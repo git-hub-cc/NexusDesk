@@ -335,7 +335,6 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
   const setFocusedPane = useWorkspaceStore(state => state.setFocusedPane);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
-  const [treeScrollLine, setTreeScrollLine] = useState<number | null>(null);
   const sourceWidth = useLayoutStore(state => state.markdownSplitRatio);
   const setSourceWidth = useLayoutStore(state => state.setMarkdownSplitRatio);
   const [resizing, setResizing] = useState(false);
@@ -349,7 +348,7 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
   const mode: NonNullable<Tab["markdownMode"]> = (isMarkdown || isTree) ? tab?.markdownMode ?? "source" : "source";
 
   useEffect(() => {
-    if (mode !== "split" || (!isMarkdown && !isTree)) return;
+    if (mode !== "split" || !isMarkdown) return;
     const editor = splitContainerRef.current?.querySelector<HTMLElement>(".cm-editor");
     const view = editor ? EditorView.findFromDOM(editor) : null;
     const source = view?.scrollDOM;
@@ -361,11 +360,6 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
       const previous = expected.get(from);
       expected.delete(from);
       if (previous !== undefined && Math.abs(from.scrollTop - previous) < 1) return;
-      if (isTree) {
-        const block = view.lineBlockAtHeight(source.scrollTop);
-        setTreeScrollLine(view.state.doc.lineAt(block.from).number);
-        return;
-      }
       const range = from.scrollHeight - from.clientHeight;
       const top = range > 0 ? from.scrollTop / range * Math.max(0, to.scrollHeight - to.clientHeight) : 0;
       to.scrollTop = top;
@@ -374,14 +368,14 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
     const fromSource = () => sync(source, preview);
     const fromPreview = () => sync(preview, source);
     source.addEventListener("scroll", fromSource, { passive: true });
-    if (!isTree) preview.addEventListener("scroll", fromPreview, { passive: true });
+    preview.addEventListener("scroll", fromPreview, { passive: true });
     frame = requestAnimationFrame(fromSource);
     return () => {
       cancelAnimationFrame(frame);
       source.removeEventListener("scroll", fromSource);
       preview.removeEventListener("scroll", fromPreview);
     };
-  }, [mode, tab?.id, isMarkdown, isTree]);
+  }, [mode, tab?.id, isMarkdown]);
 
   const syncTreeToSource = (line: number) => {
     if (mode !== "split") return;
@@ -453,7 +447,7 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
           />}
           {mode !== "source" && (
               <MarkdownPreviewPane pane={pane} tabId={tab?.id ?? ""} previewRef={previewRef} key={tab?.id} className={`min-w-0 overflow-auto select-text outline-none ${mode === "split" ? "flex-1" : "w-full"}`}>
-                {isTree ? <TreeGraphPreview content={tab?.content ?? ""} path={tab?.path ?? ""} pane={pane} previewOnly={mode === "preview"} scrollLine={mode === "split" ? treeScrollLine : null} onScrollLine={syncTreeToSource} /> : <MarkdownPreview content={tab?.content ?? ""} path={tab?.path ?? ""} />}
+                {isTree ? <TreeGraphPreview content={tab?.content ?? ""} path={tab?.path ?? ""} pane={pane} previewOnly={mode === "preview"} onScrollLine={syncTreeToSource} /> : <MarkdownPreview content={tab?.content ?? ""} path={tab?.path ?? ""} />}
               </MarkdownPreviewPane>
           )}
         </div>
