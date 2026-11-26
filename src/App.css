@@ -87,7 +87,7 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .window-title-bar [data-tab-id] { -webkit-app-region: no-drag; }
 .sidebar-toolbar button { -webkit-app-region: no-drag; }
 .sidebar-panel { container: sidebar / inline-size; }
-@container sidebar (max-width: 235px) {
+@container sidebar (max-width: 225px) {
   .sidebar-mode-label { display: none; }
 }
 
