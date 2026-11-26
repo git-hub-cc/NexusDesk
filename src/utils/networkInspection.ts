@@ -8,6 +8,71 @@ export function operationTimeMs(
   current: import("./networkMonitor").NetworkRequest,
   previous?: import("./networkMonitor").NetworkRequest,
 ): number | null {
+  return operationDetails(current, previous)?.timeMs ?? null;
+}
+
+export type OperationDetails = {
+  timeMs: number;
+  calls: { id: string; name: string; command: string; copyText?: string }[];
+};
+
+export function extractShellCommands(source: string): string[] {
+  // 只静态读取工具调用中的字符串字面量，绝不执行捕获的 JavaScript。
+  const tokens = [...source.matchAll(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[A-Za-z_$][\w$]*|\s+|[\s\S]/g)]
+    .map(match => match[0])
+    .filter(token => !/^\s+$/.test(token) && !token.startsWith("//") && !token.startsWith("/*"));
+  const literal = (token: string | undefined): string | null => {
+    if (!token || !/^["'`]/.test(token) || (token[0] === "`" && token.includes("${"))) return null;
+    return token.slice(1, -1).replace(/\\(?:u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|\r\n|[\s\S])/g, (escape, point, unicode, hex) => {
+      if (point || unicode || hex) {
+        const code = parseInt(point || unicode || hex, 16);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : escape;
+      }
+      const value = escape.slice(1);
+      if (/^[\r\n]/.test(value)) return "";
+      return ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", "0": "\0" } as Record<string, string>)[value] ?? value;
+    });
+  };
+  const commands: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] !== "tools" || tokens[i + 1] !== "." ||
+        !["exec_command", "shell_command"].includes(tokens[i + 2]) ||
+        tokens[i + 3] !== "(" || tokens[i + 4] !== "{") continue;
+    let depth = 1;
+    let command: string | null = null;
+    for (let j = i + 5; j < tokens.length && depth; j++) {
+      const token = tokens[j];
+      if (depth === 1 && (tokens[j - 1] === "{" || tokens[j - 1] === ",") &&
+          ["cmd", "command"].includes(literal(token) ?? token) && tokens[j + 1] === ":") {
+        command = [",", "}"].includes(tokens[j + 3]) ? literal(tokens[j + 2]) : null;
+      }
+      if (["{", "[", "("].includes(token)) depth++;
+      if (["}", "]", ")"].includes(token)) depth--;
+      // 动态对象展开可能覆盖命令，无法静态确认时保留原始工具代码。
+      if (depth === 1 && token === "." && tokens[j + 1] === "." && tokens[j + 2] === ".") command = null;
+      if (depth === 0 && command !== null) commands.push(command);
+    }
+  }
+  return commands;
+}
+
+export function findOperationDetails(
+  current: import("./networkMonitor").NetworkRequest,
+  candidates: import("./networkMonitor").NetworkRequest[],
+): OperationDetails | null {
+  const earlier = candidates.filter(item => item.id !== current.id && item.startedAt <= current.startedAt)
+    .sort((a, b) => b.startedAt - a.startedAt || b.id - a.id);
+  for (const previous of earlier) {
+    const details = operationDetails(current, previous);
+    if (details) return details;
+  }
+  return null;
+}
+
+export function operationDetails(
+  current: import("./networkMonitor").NetworkRequest,
+  previous?: import("./networkMonitor").NetworkRequest,
+): OperationDetails | null {
   if (!previous || previous.inFlight || previous.metricsUnavailable || current.metricsUnavailable ||
       previous.truncated || current.truncated || previous.url !== current.url) return null;
   const before = inspectMessage(previous.requestMessage).json;
@@ -19,6 +84,7 @@ export function operationTimeMs(
   if (!Array.isArray(after.input)) return null;
   const input = after.input;
   let added: unknown[];
+  if (typeof after.previous_response_id === "string" && after.previous_response_id !== response.response.id) return null;
   if (typeof after.previous_response_id === "string" && after.previous_response_id === response.response.id) {
     added = after.input;
   } else {
@@ -28,15 +94,40 @@ export function operationTimeMs(
   }
   // 仅统计工具调用的续接请求，避免把用户输入间隔或无法确认的请求计为操作耗时。
   if (added.some(item => asRecord(item).role === "user")) return null;
-  const calls = new Set(responseItems(response)
+  const calls = responseItems(response)
     .map(item => asRecord(item.value))
     .filter(item => item.type === "function_call" || item.type === "custom_tool_call")
-    .map(item => item.call_id).filter(id => typeof id === "string"));
-  const continuesTool = added.some(item => {
+    .filter(item => typeof item.call_id === "string");
+  const results = new Set(added.flatMap(item => {
     const record = asRecord(item);
-    return (record.type === "function_call_output" || record.type === "custom_tool_call_output") && typeof record.call_id === "string" && calls.has(record.call_id);
+    return (record.type === "function_call_output" || record.type === "custom_tool_call_output") && typeof record.call_id === "string" ? [record.call_id] : [];
+  }));
+  const seen = new Set<string>();
+  const matched = calls.filter(call => {
+    const id = call.call_id as string;
+    if (!results.has(id) || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  }).map(call => {
+    const raw = call.arguments ?? call.input;
+    const decoded = typeof raw === "string" ? decodeJson(raw) : raw;
+    const args = asRecord(decoded);
+    const command = args.cmd ?? args.command;
+    const name = typeof call.name === "string" ? call.name : "未知工具";
+    const script = typeof decoded === "string" ? decoded : typeof args.code === "string" ? args.code : null;
+    const commands = /(?:^|\.)exec$/.test(name) && script !== null ? extractShellCommands(script) : [];
+    return {
+      id: call.call_id as string,
+      name,
+      command: script ?? (typeof command === "string" ? command
+        : typeof decoded === "string" ? decoded : JSON.stringify(decoded, null, 2) ?? "无参数"),
+      copyText: commands.length ? commands.join("\n") : undefined,
+    };
   });
-  return continuesTool ? Math.max(0, current.startedAt - previous.startedAt - previous.timeMs) : null;
+  return matched.length ? {
+    timeMs: Math.max(0, current.startedAt - previous.startedAt - previous.timeMs),
+    calls: matched,
+  } : null;
 }
 
 export function decodeJson(source: string): unknown {

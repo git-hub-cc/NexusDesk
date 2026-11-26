@@ -4,7 +4,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { type NetworkRequest } from "@/utils/networkMonitor";
 import { NetworkInspector } from "./NetworkInspector";
-import { operationTimeMs } from "@/utils/networkInspection";
+import { findOperationDetails } from "@/utils/networkInspection";
+import { OperationTime } from "./OperationTime";
 import { watchCodexProxy } from "@/utils/codexProxy";
 
 const size = (value: number) => value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : `${(value / 1048576).toFixed(1)} MB`;
@@ -43,10 +44,10 @@ export const NetworkMonitor: React.FC = () => {
     </div>
     <div className="flex-1 min-h-0 overflow-auto text-[11px]">
       <div className="grid min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>网络耗时</span><span title="同一轮工具操作中，上次响应结束到续接请求开始的间隔；新用户输入不计入">操作耗时</span><span>请求</span><span>响应</span></div>
-      {items.map((item, index) => {
-        const operationMs = operationTimeMs(item, items[index + 1]);
-        return <button type="button" key={item.id} title={item.url} onClick={() => { setSelected(item); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selected?.id === item.id ? "bg-ide-selection" : ""}`}>
-        <span className="text-blue-300">{item.method}</span><span className="truncate text-gray-300">{item.url}</span><span className={statusColor(item)}>{item.status ?? (item.inFlight ? "…" : "ERR")}</span><span className={streamColor(item)}>{streamLabel(item)}</span><span className="text-gray-400">{item.metricsUnavailable ? "--" : `${item.timeMs}ms`}</span><span className="text-gray-400" title="同一轮工具操作中，上次响应结束到续接请求开始的间隔">{operationMs === null ? "--" : `${operationMs}ms`}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.requestBytes)}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.responseBytes)}</span>
+      {items.map((item) => {
+        const operation = findOperationDetails(item, items);
+        return <button type="button" key={item.id} onClick={() => { setSelected(item); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selected?.id === item.id ? "bg-ide-selection" : ""}`}>
+        <span className="text-blue-300">{item.method}</span><span className="truncate text-gray-300" title={item.url}>{item.url}</span><span className={statusColor(item)}>{item.status ?? (item.inFlight ? "…" : "ERR")}</span><span className={streamColor(item)}>{streamLabel(item)}</span><span className="text-gray-400">{item.metricsUnavailable ? "--" : `${item.timeMs}ms`}</span><OperationTime details={operation} /><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.requestBytes)}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.responseBytes)}</span>
       </button>;
       })}
       {!items.length && <div className="space-y-1 p-4 text-center text-gray-500">

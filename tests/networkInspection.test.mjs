@@ -20,6 +20,76 @@ vm.runInContext(
 );
 const { inspectMessage, readableItems, responseItems } = context.exports;
 const { operationTimeMs } = context.exports;
+const { findOperationDetails } = context.exports;
+const { extractShellCommands } = context.exports;
+
+test("extracts executable shell text from Codex JavaScript without executing it", () => {
+  const script = String.raw`const r = await tools.exec_command({cmd:"(Get-ChildItem -LiteralPath 'C:\\Users\\user\\Desktop\\ReadGap' -File -Force | Measure-Object).Count",workdir:"C:\\Users\\user\\Desktop\\ReadGap",max_output_tokens:1000}); text(r.output);`;
+  assert.equal(extractShellCommands(script)[0], String.raw`(Get-ChildItem -LiteralPath 'C:\Users\user\Desktop\ReadGap' -File -Force | Measure-Object).Count`);
+  assert.equal(extractShellCommands(`await Promise.all([tools.exec_command({cmd: 'npm run build'}), tools.shell_command({"command": "echo a\\necho b"})]);`).join("|"), "npm run build|echo a\necho b");
+  for (const code of [
+    `// tools.exec_command({cmd: "fake"})`,
+    `text('tools.exec_command({cmd: "fake"})')`,
+    'tools.exec_command({cmd: `echo ${secret}`})',
+    'tools.exec_command({cmd: "echo " + variable})',
+    'tools.exec_command({cmd: command})',
+    'tools.exec_command({cmd: "echo ok", ...options})',
+  ]) assert.equal(extractShellCommands(code).length, 0);
+  assert.equal(extractShellCommands(String.raw`tools.exec_command({cmd: 'echo \'ok\'\\path'})`)[0], "echo 'ok'\\path");
+});
+
+test("operation summary preserves dispatcher for display and extracts shell text for copying", () => {
+  const previous = {
+    id: 1, url: "/responses", startedAt: 1000, timeMs: 200,
+    requestMessage: JSON.stringify({ input: [] }),
+    responseMessage: JSON.stringify({ id: "wrapped", output: [{
+      type: "custom_tool_call", call_id: "wrapper", name: "functions.exec",
+      input: 'text(await tools.exec_command({cmd:"npm run build"})); text(await tools.exec_command({cmd:"git status"}));',
+    }] }),
+  };
+  const current = { id: 2, url: "/responses", startedAt: 2000,
+    requestMessage: JSON.stringify({ previous_response_id: "wrapped", input: [
+      { type: "custom_tool_call_output", call_id: "wrapper", output: "done" },
+    ] }),
+  };
+  const details = findOperationDetails(current, [previous]);
+  assert.equal(details.calls.length, 1);
+  assert.equal(details.calls[0].command, JSON.parse(previous.responseMessage).output[0].input);
+  assert.equal(details.calls[0].name, "functions.exec");
+  assert.equal(details.calls[0].copyText, "npm run build\ngit status");
+});
+
+test("operation summary matches calls across interleaved sessions and excludes historical tools", () => {
+  const user = { role: "user", content: "执行" };
+  const calls = [
+    { type: "function_call", call_id: "shell", name: "exec_command", arguments: '{"cmd":"npm run build"}' },
+    { type: "custom_tool_call", call_id: "patch", name: "apply_patch", input: "*** Begin Patch" },
+    { type: "function_call", call_id: "pending", name: "exec_command", arguments: "{}" },
+  ];
+  const previous = {
+    id: 1, url: "/responses", startedAt: 1000, timeMs: 200,
+    requestMessage: JSON.stringify({ client_metadata: { session_id: "a" }, input: [user] }),
+    responseMessage: JSON.stringify({ id: "resp-a", output: calls }),
+  };
+  const current = {
+    id: 3, url: "/responses", startedAt: 3000,
+    requestMessage: JSON.stringify({ client_metadata: { session_id: "a" }, previous_response_id: "resp-a", input: [
+      { type: "function_call_output", call_id: "history", output: "old" },
+      { type: "function_call_output", call_id: "shell", output: "ok" },
+      { type: "custom_tool_call_output", call_id: "patch", output: "ok" },
+    ] }),
+  };
+  const interleaved = { ...previous, id: 2, startedAt: 2000,
+    requestMessage: JSON.stringify({ client_metadata: { session_id: "b" }, input: [user] }) };
+  const details = findOperationDetails(current, [current, interleaved, previous]);
+  assert.equal(details.timeMs, 1800);
+  assert.equal(details.calls.length, 2);
+  assert.equal(details.calls[0].command, "npm run build");
+  assert.equal(details.calls[1].command, "*** Begin Patch");
+  assert.equal(findOperationDetails(current, [interleaved]), null);
+  const wrongParent = { ...current, requestMessage: current.requestMessage.replace("resp-a", "resp-other") };
+  assert.equal(findOperationDetails(wrongParent, [previous]), null);
+});
 
 test("operation time excludes new user turns and only measures matching tool continuations", () => {
   const user = { role: "user", content: "执行操作" };
