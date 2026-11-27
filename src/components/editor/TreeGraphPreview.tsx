@@ -3,10 +3,10 @@ import { create } from "zustand";
 import * as ContextMenu from "@/utils/nativeMenu";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
-import { X } from "lucide-react";
+import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { ReactFlow, Background, Controls, MiniMap, Handle, Position, useNodesState, type Node, type Edge, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { parseTreeGraph, layoutTreeMindMap, buildReverseTree, changeTreeNode, getTreeSubtree, type ReverseTreeNode } from "@/utils/treeGraph";
+import { parseTreeGraph, layoutTreeMindMap, buildReverseTree, changeTreeNode, getTreeSubtree, type ReverseTreeNode, type TreeGraphNode } from "@/utils/treeGraph";
 import { useGraphData } from "@/hooks/useGraphData";
 import { samePath } from "@/utils/paths";
 import { findWorkspaceFile } from "@/utils/workspaceFile";
@@ -24,6 +24,7 @@ function MindMapNode({ data }: NodeProps) {
 }
 
 const nodeTypes = { mindMap: MindMapNode };
+const reverseTreeChainColors = ["#60a5fa", "#f472b6", "#4ade80", "#facc15", "#fb923c", "#a78bfa", "#22d3ee", "#f87171"];
 const useTreeClipboard = create<{ content: string }>(() => ({ content: "" }));
 
 // File-qualified IDs preserve source locations and distinguish duplicate labels.
@@ -66,8 +67,28 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
   const [commentDialog, setCommentDialog] = useState<{ node: Node; value: string } | null>(null);
   const color = categories.find(category => category.files.some(file => samePath(file, path)))?.color ?? "#60a5fa";
   const graph = useMemo(() => reverseTree ? buildReverseTreeNetwork(reverseTree, color, counts) : buildTreeNetwork(content, path, color, counts), [content, path, color, counts, reverseTree]);
-  const [nodes, setNodes, onNodesChange] = useNodesState(graph.nodes);
-  useEffect(() => { setNodes(graph.nodes); }, [graph.nodes, setNodes]);
+  const [activeChain, setActiveChain] = useState<number | "all" | null>(null);
+  const displayNodes: Node[] = useMemo(() => {
+    if (!reverseTree) return graph.nodes;
+    return graph.nodes.map(node => {
+      const chainId = node.data.chainId as number | undefined;
+      const active = activeChain === "all" || (typeof chainId === "number" && chainId === activeChain) || (chainId === undefined && activeChain !== null);
+      const dimmed = activeChain !== null && !active;
+      return { ...node, selected: active, className: `${node.className ?? ""}${active ? " reverse-tree-chain-active" : dimmed ? " reverse-tree-chain-dimmed" : ""}` };
+    });
+  }, [graph.nodes, activeChain, reverseTree]);
+  const displayEdges: Edge[] = useMemo(() => {
+    if (!reverseTree) return graph.edges;
+    return graph.edges.map(edge => {
+      const chainId = edge.data?.chainId as number | undefined;
+      const active = activeChain === "all" || (typeof chainId === "number" && chainId === activeChain);
+      const dimmed = activeChain !== null && !active;
+      return { ...edge, style: { ...(edge.style ?? {}), strokeWidth: active ? 2.5 : 1, strokeOpacity: dimmed ? 0.12 : active ? 1 : 0.5 } };
+    });
+  }, [graph.edges, activeChain, reverseTree]);
+  const [nodes, setNodes, onNodesChange] = useNodesState(displayNodes);
+  useEffect(() => { setNodes(displayNodes); }, [displayNodes, setNodes]);
+  useEffect(() => { setActiveChain(null); }, [graph.nodes]);
   useEffect(() => {
     if (!flow || !location || !samePath(location.path, path)) return;
     const id = `${path}#${location.line}`;
@@ -137,7 +158,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
     if (!node && (!clipboard || reverseTree)) event.preventDefault();
   }}><div ref={containerRef} className="h-full min-h-0 relative" aria-label="Tree 网状图预览">
     {error && <p role="alert" className="absolute top-2 left-2 z-10 text-xs text-red-400">读取图谱数据失败：{error}</p>}
-    {reverseTree && <div className="absolute right-3 top-3 z-10 flex gap-3 rounded bg-black/50 px-2 py-1 text-[11px] text-gray-300" aria-label="反向树图例"><span className="flex items-center gap-1"><i className="reverse-tree-legend-ancestor" />祖先路径</span><span className="flex items-center gap-1"><i className="reverse-tree-legend-descendant" />命中节点子树</span></div>}
+    {reverseTree && <div className="absolute left-3 top-3 z-10 flex flex-col gap-1 rounded bg-black/50 px-2 py-1 text-[11px] text-gray-300" aria-label="反向树图例"><span className="flex items-center gap-1"><ArrowLeft size={12} className="text-gray-400" />左侧 · 祖先路径</span><span className="flex items-center gap-1"><ArrowRight size={12} className="text-gray-400" />右侧 · 子树节点</span></div>}
     {nodes.length ? <ReactFlow key={path} onInit={setFlow}
       onMove={event => {
         if (!event || !flow || previewOnly || !onScrollLine) return;
@@ -150,12 +171,12 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
         })[0];
         if (closest) onScrollLine(Number(closest.data.line));
       }}
-      onNodeDoubleClick={(_, node) => onOpenSource && node.data.filePath ? onOpenSource(String(node.data.filePath), Number(node.data.line)) : locate(node)} zoomOnDoubleClick={false} onKeyDown={event => {
+      onNodeClick={reverseTree ? (_event, node) => setActiveChain(node.data.chainId == null ? "all" : Number(node.data.chainId)) : undefined} onNodeDoubleClick={(_, node) => onOpenSource && node.data.filePath ? onOpenSource(String(node.data.filePath), Number(node.data.line)) : locate(node)} onPaneClick={reverseTree ? () => setActiveChain(null) : undefined} zoomOnDoubleClick={false} onKeyDown={event => {
       if (event.key !== "Enter" && event.key !== " ") return;
       const id = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const node = nodes.find(item => item.id === id);
       if (node) { event.preventDefault(); onOpenSource && node.data.filePath ? onOpenSource(String(node.data.filePath), Number(node.data.line)) : locate(node); }
-    }} nodeTypes={nodeTypes} nodes={nodes} edges={graph.edges} onNodesChange={onNodesChange} fitView minZoom={0.05} maxZoom={3} nodesConnectable={false} colorMode="dark">
+    }} nodeTypes={nodeTypes} nodes={nodes} edges={displayEdges} onNodesChange={onNodesChange} fitView minZoom={0.05} maxZoom={3} nodesConnectable={false} colorMode="dark">
       <Background /><Controls /><MiniMap nodeColor={color} pannable zoomable />
     </ReactFlow> : <p className="p-4 text-sm text-gray-500">暂无节点，请在源码中使用缩进编写图谱。</p>}
   </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-xs" collisionPadding={8} aria-label="图谱节点操作">
@@ -221,22 +242,36 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
 }
 
 function buildReverseTreeNetwork(root: ReverseTreeNode, color: string, counts: Map<string, number>) {
+  const chainIds = new Set<number>();
+  const collectChains = (node: ReverseTreeNode): void => {
+    if (node.chainId !== undefined) chainIds.add(node.chainId);
+    node.children.forEach(collectChains);
+  };
+  collectChains(root);
+  const chainColor = (chainId: number | undefined) => chainId === undefined ? color : reverseTreeChainColors[chainId % reverseTreeChainColors.length];
   let nextId = 0;
   const layoutRoot = (node: ReverseTreeNode): any => ({ ...node, id: nextId++, children: node.children.map(layoutRoot) });
   const nodes: Node[] = [];
   const edges: Edge[] = [];
-  const tree = layoutTreeMindMap([layoutRoot(root)], counts);
+  const sideForChild = (child: TreeGraphNode): -1 | 0 | 1 => (child as ReverseTreeNode).kind === "ancestor" ? -1 : 1;
+  const tree = layoutTreeMindMap([layoutRoot(root)], counts, sideForChild);
   const layoutNodes = new Map(tree.map(item => [item.node.id, item]));
   tree.forEach(({ node, x, y, width, height, depth, side, parent, wrap }) => {
     const source = node as ReverseTreeNode;
     if (source.kind === "match") return;
     const id = `reverse:${node.id}`;
     const roleClass = source.kind === "ancestor" ? "reverse-tree-ancestor" : source.kind === "descendant" ? "reverse-tree-descendant" : "";
-    nodes.push({ id, type: "mindMap", position: { x, y }, data: { label: node.name, comment: node.comment, count: counts.get(node.name) ?? 1, filePath: source.sourcePath, line: source.sourceLine, side, depth, wrap }, className: `mind-map-node ${depth === 0 ? "mind-map-root" : depth === 1 ? "mind-map-branch" : node.children.length ? "mind-map-topic" : "mind-map-leaf"} ${roleClass}`, style: { width, height, "--mind-map-accent": color } as React.CSSProperties });
+    const nodeColor = chainColor(source.chainId);
+    nodes.push({ id, type: "mindMap", position: { x, y }, data: { label: node.name, comment: node.comment, count: counts.get(node.name) ?? 1, filePath: source.sourcePath, line: source.sourceLine, side, depth, wrap, chainId: source.chainId }, className: `mind-map-node ${depth === 0 ? "mind-map-root" : depth === 1 ? "mind-map-branch" : node.children.length ? "mind-map-topic" : "mind-map-leaf"} ${roleClass}`, style: { width, height, "--mind-map-accent": color, "--mind-map-chain": nodeColor } as React.CSSProperties });
     if (parent !== undefined) {
       let parentLayout = layoutNodes.get(parent);
       while (parentLayout && (parentLayout.node as ReverseTreeNode).kind === "match") parentLayout = parentLayout.parent ? layoutNodes.get(parentLayout.parent) : undefined;
-      if (parentLayout) edges.push({ id: `${parentLayout.node.id}->${node.id}`, source: `reverse:${parentLayout.node.id}`, target: id, sourceHandle: side === -1 ? "left" : "right", type: "default", style: { stroke: color, strokeWidth: 1, strokeOpacity: 0.35 } });
+      if (parentLayout) {
+        const parentSource = parentLayout.node as ReverseTreeNode;
+        const edgeChainId = source.chainId ?? parentSource.chainId;
+        const edgeColor = chainColor(edgeChainId);
+        edges.push({ id: `${parentLayout.node.id}->${node.id}`, source: `reverse:${parentLayout.node.id}`, target: id, sourceHandle: side === -1 ? "left" : "right", type: "default", data: { chainId: edgeChainId }, style: { stroke: edgeColor, strokeWidth: 1, strokeOpacity: 0.5 } });
+      }
     }
   });
   return { nodes, edges };

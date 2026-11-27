@@ -2,7 +2,7 @@ import { hierarchy, tree } from "d3-hierarchy";
 
 export interface TreeGraphNode { id: number; name: string; comment?: string; children: TreeGraphNode[] }
 export type ReverseTreeNodeKind = "target" | "ancestor" | "match" | "descendant";
-export interface ReverseTreeNode extends TreeGraphNode { sourcePath: string; sourceLine: number; kind: ReverseTreeNodeKind; children: ReverseTreeNode[] }
+export interface ReverseTreeNode extends TreeGraphNode { sourcePath: string; sourceLine: number; kind: ReverseTreeNodeKind; chainId?: number; children: ReverseTreeNode[] }
 
 // Source line IDs distinguish nodes with identical names.
 export function changeTreeNode(content: string, line: number, action: "edit" | "add" | "delete" | "comment" | "paste", value = ""): string {
@@ -69,10 +69,12 @@ export function countTreeGraphNames(trees: { path: string; content: string }[]):
 
 export function buildReverseTree(name: string, trees: { path: string; content: string }[]): ReverseTreeNode {
   const root: ReverseTreeNode = { id: -1, name, kind: "target", children: [], sourcePath: "", sourceLine: 0 };
-  const copySubtree = (node: TreeGraphNode, path: string, kind: "descendant"): ReverseTreeNode => ({
+  let nextChainId = 0;
+  const copySubtree = (node: TreeGraphNode, path: string, kind: "descendant", chainId: number): ReverseTreeNode => ({
     ...node,
     kind,
-    children: node.children.map(child => copySubtree(child, path, kind)),
+    chainId,
+    children: node.children.map(child => copySubtree(child, path, kind, chainId)),
     sourcePath: path,
     sourceLine: node.id + 1,
   });
@@ -81,16 +83,14 @@ export function buildReverseTree(name: string, trees: { path: string; content: s
       for (const node of nodes) {
         if (node.name === name) {
           if (!root.sourcePath) { root.sourcePath = path; root.sourceLine = node.id + 1; }
+          const chainId = nextChainId++;
           let parent = root;
           for (const ancestor of [...ancestors].reverse()) {
-            let child = parent.children.find(item => item.name === ancestor.name && item.sourcePath === path && item.sourceLine === ancestor.id + 1);
-            if (!child) {
-              child = { ...ancestor, kind: "ancestor", children: [], sourcePath: path, sourceLine: ancestor.id + 1 };
-              parent.children.push(child);
-            }
+            const child: ReverseTreeNode = { ...ancestor, kind: "ancestor", chainId, children: [], sourcePath: path, sourceLine: ancestor.id + 1 };
+            parent.children.push(child);
             parent = child;
           }
-          root.children.push(...node.children.map(child => copySubtree(child, path, "descendant")));
+          root.children.push(...node.children.map(child => copySubtree(child, path, "descendant", chainId)));
         }
         visit(node.children, [...ancestors, node]);
       }
@@ -174,7 +174,7 @@ function estimateLabelSize(node: TreeGraphNode, depth: number, count: number) {
   return { width: width + badgeWidth, height: Math.max(1, Math.ceil(textWidth / (width - padding))) * lineHeight + (depth === 0 ? 20 : 8), wrap: textWidth > width - padding };
 }
 
-export function layoutTreeMindMap(roots: TreeGraphNode[], counts: ReadonlyMap<string, number> = new Map()): MindMapNode[] {
+export function layoutTreeMindMap(roots: TreeGraphNode[], counts: ReadonlyMap<string, number> = new Map(), sideForChild?: (child: TreeGraphNode, index: number) => -1 | 0 | 1): MindMapNode[] {
   const result: MindMapNode[] = [];
   let forestTop = 0;
   const measurer = createLabelMeasurer();
@@ -192,8 +192,9 @@ export function layoutTreeMindMap(roots: TreeGraphNode[], counts: ReadonlyMap<st
       measure(root, 0);
       const groups: [TreeGraphNode[], TreeGraphNode[]] = [[], []];
       const totals = [0, 0];
-      root.children.forEach(child => {
-        const index = totals[0] <= totals[1] ? 0 : 1;
+      root.children.forEach((child, childIndex) => {
+        const forced = sideForChild?.(child, childIndex) ?? 0;
+        const index = forced === -1 ? 1 : forced === 1 ? 0 : totals[0] <= totals[1] ? 0 : 1;
         groups[index].push(child);
         totals[index] += weights.get(child.id)!;
       });

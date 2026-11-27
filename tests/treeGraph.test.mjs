@@ -38,18 +38,22 @@ test('counts shared names by distinct tree file and builds reverse ancestor path
   ];
   assert.equal(countTreeGraphNames(trees).get('shared'), 2);
   const reverse = buildReverseTree('shared', trees);
-  assert.equal(reverse.children.length, 3);
-  assert.deepEqual(reverse.children.filter(parent => parent.kind === 'ancestor').map(parent => parent.name).sort(), ['other', 'root']);
+  assert.equal(reverse.children.length, 4);
+  assert.deepEqual(reverse.children.filter(parent => parent.kind === 'ancestor').map(parent => parent.name).sort(), ['other', 'root', 'root']);
+  assert.deepEqual(reverse.children.map(parent => parent.chainId), [0, 1, 2, 2]);
   const leafBranch = reverse.children.find(parent => parent.kind === 'descendant');
   assert.equal(leafBranch.name, 'leaf');
   assert.equal(leafBranch.sourcePath, 'two.tree');
   assert.equal(leafBranch.sourceLine, 3);
+  assert.equal(leafBranch.chainId, 2);
   const rootPath = reverse.children.find(parent => parent.name === 'root');
   assert.equal(rootPath.kind, 'ancestor');
   assert.equal(rootPath.sourceLine, 1);
+  assert.equal(rootPath.chainId, 0);
   const otherPath = reverse.children.find(parent => parent.name === 'other');
   assert.equal(otherPath.kind, 'ancestor');
   assert.equal(otherPath.sourceLine, 1);
+  assert.equal(otherPath.chainId, 2);
 });
 
 test('reverse tree keeps the target centered, reaches source roots, and connects descendants to the target', () => {
@@ -76,6 +80,17 @@ test('mind map distributes branches on both sides and keeps descendants on their
   const parent = nodes.find(item => item.node.id === child.parent);
   assert.equal(child.side, parent.side);
   assert.ok(Math.abs(child.x) > Math.abs(parent.x));
+});
+
+test('mind map honors forced sides for reverse-tree ancestor and subtree branches', () => {
+  const roots = parseTreeGraph('root\n  left path\n  right subtree\n  balance');
+  const nodes = layoutTreeMindMap(roots, new Map(), child => child.name.startsWith('left') ? -1 : child.name.startsWith('right') ? 1 : 0);
+  const left = nodes.find(item => item.node.name === 'left path');
+  const right = nodes.find(item => item.node.name === 'right subtree');
+  assert.equal(left.side, -1);
+  assert.equal(right.side, 1);
+  assert.ok(left.x < 0);
+  assert.ok(right.x > 0);
 });
 
 test('mind map reserves nonoverlapping space for long labels and multiple roots', () => {
