@@ -102,6 +102,8 @@ fn trace_browser_result<T, E: std::fmt::Display>(
 const BROWSER_BASE_ARGS: &str = concat!(
     // Chrome DevTools MCP 通过 WebView2 profile 中的 DevToolsActivePort 连接。
     "--remote-debugging-port=0 ",
+    // 所有网站均允许有声自动播放，无需媒体参与度或用户手势。
+    "--autoplay-policy=no-user-gesture-required ",
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
     // Tauri restores tabs itself; do not also restore Chromium's previous
     // browser session (which may have ended in an authentication transition).
