@@ -5,6 +5,7 @@ use git2::{
 };
 use serde::Serialize;
 use std::path::{Component, Path};
+pub mod diff_model;
 mod revert_history;
 pub use revert_history::{revert_files, undo_revert};
 
@@ -1107,7 +1108,7 @@ pub fn diff(repo_path: &str, path: &str, staged: bool) -> Result<String, String>
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .show_untracked_content(true)
-        .context_lines(10000);
+        .context_lines(3);
     opts.ignore_whitespace_eol(true);
     opts.ignore_whitespace_change(true);
     let tree = head_tree(&repo)?;
@@ -2139,7 +2140,7 @@ pub fn revision_diff(repo_path: &str, commit_id: &str, path: &str) -> Result<Str
     let mut opts = DiffOptions::new();
     opts.pathspec(path)
         .disable_pathspec_match(true)
-        .context_lines(10000);
+        .context_lines(3);
     opts.ignore_whitespace_eol(true);
     opts.ignore_whitespace_change(true);
     let diff = repo

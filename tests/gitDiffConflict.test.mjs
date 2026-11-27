@@ -43,6 +43,7 @@ async function initialize(props, disk) {
   const reads = [];
   const dependencies = {
     ...props, contents: undefined, disposed: false, originalFromPatch,
+    loadSnapshot: async () => { reads.push([props.path, props.initialContent !== undefined]); return { ...disk, left: originalFromPatch(props.patch, disk.content) }; },
     fsApi: { async readFileSnapshot(...args) { reads.push(args); return disk; } },
   };
   const code = ts.transpile(`return (async () => { ${initialization}\nreturn { left, right }; })();`, {

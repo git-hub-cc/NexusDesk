@@ -166,25 +166,23 @@ function saveFile(path: string) {
         return;
       }
       try {
-        if (staged) {
-          const [, version] = await gitApi.indexText(staged.root, staged.path);
-          if (version !== staged.version) throw new Error("FILE_CONFLICT: 暂存区已发生变化，请重新打开对比");
-        }
         let logicalChanged: boolean;
-        if (isRemotePath(path)) {
+        if (staged) {
+          entry.version ??= await fsApi.textVersion(entry.saved ?? "");
+          const result = await gitApi.saveWorktreeAndIndex(staged.root, staged.path, content, entry.version, staged.version);
+          entry.version = result.version;
+          staged.version = result.indexVersion;
+          logicalChanged = result.logicalChanged;
+          const updateIndexVersion = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && tab.diffStaged
+            ? { ...tab, diffIndexVersion: result.indexVersion } : tab);
+          useWorkspaceStore.setState(state => ({ leftTabs: updateIndexVersion(state.leftTabs), rightTabs: updateIndexVersion(state.rightTabs) }));
+        } else if (isRemotePath(path)) {
           logicalChanged = await fsApi.writeFile(path, content);
         } else {
           entry.version ??= await fsApi.textVersion(entry.saved ?? "");
           const result = await fsApi.writeFileSnapshot(path, content, entry.version);
           entry.version = result.version;
           logicalChanged = result.logicalChanged;
-        }
-        if (staged) {
-          const version = await gitApi.saveIndexText(staged.root, staged.path, content, staged.version);
-          staged.version = version;
-          const updateIndexVersion = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && tab.diffStaged
-            ? { ...tab, diffIndexVersion: version } : tab);
-          useWorkspaceStore.setState(state => ({ leftTabs: updateIndexVersion(state.leftTabs), rightTabs: updateIndexVersion(state.rightTabs) }));
         }
         entry.saved = content;
         entry.error = undefined;

@@ -16,6 +16,13 @@ let indexVersion = "index:initial";
 const indexWrites = [];
 const gitApi = {
   indexText: async () => [indexContent, indexVersion],
+  saveWorktreeAndIndex: async (root, path, content, expectedVersion, expectedIndex) => {
+    assert.equal(expectedIndex, indexVersion);
+    const tab = [...store.getState().leftTabs, ...store.getState().rightTabs].find(tab => tab.diffContext?.root === root && tab.diffContext?.path === path);
+    const result = await globalThis.__saveTest.fsApi.writeFileSnapshot(tab.path, content, expectedVersion);
+    const version = await gitApi.saveIndexText(root, path, content, expectedIndex);
+    return { ...result, indexVersion: version };
+  },
   saveIndexText: async (root, path, content, expected) => {
     assert.equal(expected, indexVersion);
     indexWrites.push([root, path, content]);

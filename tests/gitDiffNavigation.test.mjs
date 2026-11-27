@@ -30,6 +30,13 @@ async function navigate({ direction = 1, staged = false, revision, current = 'a.
     async diff(root, path, staged) { calls.push(['diff', path, staged]); return path === 'b.md' ? '' : patch; },
     async revisionDiff(root, commit, path) { calls.push(['revisionDiff', commit, path]); return patch; },
   };
+  api.findTextDiff = async (root, paths, staged, revision) => {
+    for (const path of paths) {
+      const patch = revision ? await api.revisionDiff(root, revision, path) : await api.diff(root, path, staged);
+      if (diffChanges(parseGitDiff(patch)).length) return [path, patch];
+    }
+    return null;
+  };
   const store = { rootPath: '/repo', activeLeftTabId: inactive ? 'other' : 'current', setFocusedPane() {}, openTab(tab) { opened.push(tab); } };
   const factory = new Function('tab', 'navigating', 'setBusy', 'setNotice', 'flushPendingWrites', 'gitApi', 'canCompareAsText', 'diffChanges', 'parseGitDiff', 'useWorkspaceStore', 'pane', 'navigationToken', compiled);
   const run = factory(tab, { current: false }, () => {}, value => notices.push(value), async () => {

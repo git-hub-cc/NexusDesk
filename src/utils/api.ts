@@ -1,3 +1,4 @@
+import type { DiffRow, DiffChange } from "./gitDiff";
 import { invokePathCommand as invoke, isRemotePath } from "./remote";
 import { canReadAsText } from "./assets";
 import { isSnapshot } from "./snapshot";
@@ -236,7 +237,14 @@ async function mutateGit<T>(command: string, args: Record<string, unknown>): Pro
     finally { invalidateGitStatus(repoPath); }
 }
 
+export interface DiffModel { rows: DiffRow[]; changes: DiffChange[]; binary: boolean }
+export interface GitComparisonSnapshot extends TextSnapshot { left: string; indexVersion?: string; path: string }
 export const gitApi = {
+    analyzePatch: (patch: string): Promise<DiffModel> => invoke("analyze_git_patch", { patch }),
+    compareText: (left: string, right: string): Promise<DiffModel> => invoke("compare_text_model", { left, right }),
+    comparisonSnapshot: (repoPath: string, path: string, staged: boolean): Promise<GitComparisonSnapshot> => invoke("get_git_comparison_snapshot", { repoPath, path, staged }),
+    findTextDiff: (repoPath: string, paths: string[], staged: boolean, commitId?: string): Promise<[string, string] | null> => invoke("find_git_text_diff", { repoPath, paths, staged, commitId }),
+    saveWorktreeAndIndex: (repoPath: string, path: string, content: string, expectedVersion: string, expectedIndex: string): Promise<{ version: string; indexVersion: string; logicalChanged: boolean }> => mutateGit("save_git_worktree_and_index", { repoPath, path, content, expectedVersion, expectedIndex }),
     indexText: (repoPath: string, path: string): Promise<[string, string]> => invoke("get_git_index_text", { repoPath, path }),
     saveIndexText: (repoPath: string, path: string, content: string, expected: string): Promise<string> => mutateGit("save_git_index_text", { repoPath, path, content, expected }),
     invalidateStatus: invalidateGitStatus,

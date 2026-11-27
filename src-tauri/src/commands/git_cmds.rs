@@ -174,18 +174,27 @@ pub struct GitSettingsInput {
     pub token: String,
 }
 #[tauri::command]
-pub fn get_git_settings(repo_path: String) -> Result<git::GitSettings, String> {
-    git::get_settings(&repo_path)
+pub async fn get_git_settings(repo_path: String) -> Result<git::GitSettings, String> {
+    tauri::async_runtime::spawn_blocking(move || git::get_settings(&repo_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn save_git_settings(repo_path: String, settings: GitSettingsInput) -> Result<(), String> {
-    git::save_settings(
-        &repo_path,
-        &settings.remote,
-        &settings.proxy,
-        "oauth2",
-        &settings.token,
-    )
+pub async fn save_git_settings(
+    repo_path: String,
+    settings: GitSettingsInput,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::save_settings(
+            &repo_path,
+            &settings.remote,
+            &settings.proxy,
+            "oauth2",
+            &settings.token,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn clone_git_repository(
@@ -276,18 +285,24 @@ impl Drop for CloneRequestGuard {
 }
 
 #[tauri::command]
-pub fn init_git_repository(repo_path: String) -> Result<(), String> {
-    git::init_repository(&repo_path)
+pub async fn init_git_repository(repo_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || git::init_repository(&repo_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn is_git_repository(repo_path: String) -> Result<bool, String> {
-    git::is_repository(&repo_path)
+pub async fn is_git_repository(repo_path: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || git::is_repository(&repo_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn get_git_directory(repo_path: String) -> Result<String, String> {
-    git::repository_git_dir(&repo_path)
+pub async fn get_git_directory(repo_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::repository_git_dir(&repo_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -338,13 +353,17 @@ pub async fn get_git_tree_status(repo_path: String) -> Result<Vec<git::TreeStatu
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn get_git_image_diff(
+pub async fn get_git_image_diff(
     repo_path: String,
     path: String,
     staged: bool,
     commit_id: Option<String>,
 ) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), String> {
-    git::image_diff(&repo_path, &path, staged, commit_id.as_deref())
+    tauri::async_runtime::spawn_blocking(move || {
+        git::image_diff(&repo_path, &path, staged, commit_id.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn get_git_status(repo_path: String) -> Result<Vec<git::FileStatus>, String> {
@@ -367,8 +386,10 @@ pub async fn stage_git_files(
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn commit_git(repo_path: String, message: String) -> Result<String, String> {
-    git::commit(&repo_path, &message)
+pub async fn commit_git(repo_path: String, message: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::commit(&repo_path, &message))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn get_git_log(repo_path: String, limit: usize) -> Result<Vec<git::LogEntry>, String> {
@@ -389,48 +410,67 @@ pub async fn get_git_diff(repo_path: String, path: String, staged: bool) -> Resu
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn get_git_index_text(repo_path: String, path: String) -> Result<(String, String), String> {
-    git::index_text(&repo_path, &path)
+pub async fn get_git_index_text(
+    repo_path: String,
+    path: String,
+) -> Result<(String, String), String> {
+    tauri::async_runtime::spawn_blocking(move || git::index_text(&repo_path, &path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn save_git_index_text(
+pub async fn save_git_index_text(
     repo_path: String,
     path: String,
     content: String,
     expected: String,
 ) -> Result<String, String> {
-    git::save_index_text(&repo_path, &path, &content, &expected)
+    tauri::async_runtime::spawn_blocking(move || {
+        git::save_index_text(&repo_path, &path, &content, &expected)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn get_git_revision_files(
+pub async fn get_git_revision_files(
     repo_path: String,
     commit_id: String,
 ) -> Result<Vec<git::RevisionFile>, String> {
-    git::revision_files(&repo_path, &commit_id)
+    tauri::async_runtime::spawn_blocking(move || git::revision_files(&repo_path, &commit_id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn get_git_revision_content(
+pub async fn get_git_revision_content(
     repo_path: String,
     commit_id: String,
     path: String,
 ) -> Result<String, String> {
-    git::revision_content(&repo_path, &commit_id, &path)
+    tauri::async_runtime::spawn_blocking(move || {
+        git::revision_content(&repo_path, &commit_id, &path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn get_git_revision_changes(
+pub async fn get_git_revision_changes(
     repo_path: String,
     commit_id: String,
 ) -> Result<Vec<git::RevisionChange>, String> {
-    git::revision_changes(&repo_path, &commit_id)
+    tauri::async_runtime::spawn_blocking(move || git::revision_changes(&repo_path, &commit_id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn get_git_revision_diff(
+pub async fn get_git_revision_diff(
     repo_path: String,
     commit_id: String,
     path: String,
 ) -> Result<String, String> {
-    git::revision_diff(&repo_path, &commit_id, &path)
+    tauri::async_runtime::spawn_blocking(move || git::revision_diff(&repo_path, &commit_id, &path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn revert_git_file(repo_path: String, path: String) -> Result<(), String> {
@@ -451,8 +491,10 @@ pub async fn undo_git_revert(repo_path: String) -> Result<Vec<String>, String> {
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn ignore_git_file(repo_path: String, path: String) -> Result<(), String> {
-    git::ignore_file(&repo_path, &path)
+pub async fn ignore_git_file(repo_path: String, path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || git::ignore_file(&repo_path, &path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -534,4 +576,55 @@ mod clone_tests {
         assert_eq!(repository.clone_url, "https://gitee.com/me/project.git");
         assert!(!repository.private);
     }
+}
+
+#[tauri::command]
+pub async fn analyze_git_patch(patch: String) -> Result<git::diff_model::Model, String> {
+    tauri::async_runtime::spawn_blocking(move || git::diff_model::analyze(&patch))
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub async fn compare_text_model(
+    left: String,
+    right: String,
+) -> Result<git::diff_model::Model, String> {
+    tauri::async_runtime::spawn_blocking(move || git::diff_model::compare(&left, &right))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn get_git_comparison_snapshot(
+    repo_path: String,
+    path: String,
+    staged: bool,
+) -> Result<git::diff_model::ComparisonSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::diff_model::comparison_snapshot(&repo_path, &path, staged)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn find_git_text_diff(
+    repo_path: String,
+    paths: Vec<String>,
+    staged: bool,
+    commit_id: Option<String>,
+) -> Result<Option<(String, String)>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        for path in paths {
+            let patch = match &commit_id {
+                Some(id) => git::revision_diff(&repo_path, id, &path)?,
+                None => git::diff(&repo_path, &path, staged)?,
+            };
+            let model = git::diff_model::analyze(&patch);
+            if !model.binary && !model.changes.is_empty() {
+                return Ok(Some((path, patch)));
+            }
+        }
+        Ok(None)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

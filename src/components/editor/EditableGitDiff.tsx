@@ -3,15 +3,15 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { Decoration, EditorView, drawSelection, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
-import { fsApi, type TextSnapshot } from "@/utils/api";
-import { diffChanges, originalFromPatch, parseGitDiff, type DiffChange } from "@/utils/gitDiff";
+import { fsApi, gitApi, type TextSnapshot } from "@/utils/api";
+import { type DiffChange } from "@/utils/gitDiff";
 import { DiffOverview } from "./DiffOverview";
 import { useDiffSplit } from "./useDiffSplit";
 
-export function EditableGitDiff({ path, patch, contents, initialContent, title, labels, onChange, onLoad, loadSnapshot, saveStatus, saveError, initialEdge, onBoundary, navigationBusy }: {
+export function EditableGitDiff({ path, contents, initialContent, title, labels, onChange, onLoad, loadSnapshot, saveStatus, saveError, initialEdge, onBoundary, navigationBusy }: {
   path: string; patch: string; contents?: [string, string]; initialContent?: string; title: string;
   labels?: [string, string]; onChange: (text: string) => void;
-  onLoad?: (snapshot: TextSnapshot) => void; loadSnapshot?: () => Promise<TextSnapshot>;
+  onLoad?: (snapshot: TextSnapshot) => void; loadSnapshot?: () => Promise<TextSnapshot & { left?: string }>;
   saveStatus?: string; saveError?: string;
   initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean;
 }) {
@@ -52,19 +52,19 @@ export function EditableGitDiff({ path, patch, contents, initialContent, title, 
     setReady(false); setError("");
     const init = async () => {
       const snapshot = contents ? { content: contents[1] } : (loadSnapshot ? await loadSnapshot() : await fsApi.readFileSnapshot(path, initialContent !== undefined));
-      // 补丁对应磁盘版本；保留的编辑只用于右侧，不能替换保存校验基线。
+      // 保留的编辑只用于右侧，不能替换后端读取的原文与保存校验基线。
       const right = initialContent ?? snapshot.content;
-      const left = contents?.[0] ?? originalFromPatch(patch, snapshot.content);
+      const left = contents?.[0] ?? ("left" in snapshot ? snapshot.left : undefined);
+      if (typeof left !== "string") throw new Error("无法读取对比原文，请重新打开对比。");
       if (disposed) return;
       onLoad?.(snapshot);
       const refresh = async () => {
         const token = ++generation;
         const text = views[1].state.doc.toString();
         try {
-          const diff = await fsApi.compareText(left, text);
+          const model = await gitApi.compareText(left, text);
           if (disposed || token !== generation) return;
-          const rows = parseGitDiff(diff);
-          const blocks = diffChanges(rows);
+          const { rows, changes: blocks } = model;
           changesRef.current = blocks; setChanges(blocks);
           setLineCounts(views.map(view => view.state.doc.lines));
           views.forEach((view, index) => {

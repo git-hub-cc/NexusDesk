@@ -1,8 +1,7 @@
 import { useRef, useState } from "react";
-import { fsApi, gitApi } from "@/utils/api";
+import { gitApi } from "@/utils/api";
 import { canCompareAsText } from "@/utils/assets";
 import { isSnapshot } from "@/utils/snapshot";
-import { diffChanges, parseGitDiff } from "@/utils/gitDiff";
 import { flushPendingWrites, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { EditableGitDiff } from "./EditableGitDiff";
 import { GitDiffEditor } from "./GitDiffEditor";
@@ -27,10 +26,10 @@ export function GitComparison({ tab, pane, onChange }: { tab: Tab; pane: "left" 
       // Continue in the same comparison scope, without wrapping back to the first file.
       const candidates = current >= 0 ? (direction > 0 ? ordered.slice(current + 1) : ordered.slice(0, current).reverse())
         : ordered.filter(file => direction > 0 ? file.path.localeCompare(context.path) > 0 : file.path.localeCompare(context.path) < 0).sort((a, b) => direction * a.path.localeCompare(b.path));
-      for (const file of candidates) {
-        const patch = tab.revision ? await gitApi.revisionDiff(context.root, tab.revision, file.path)
-          : await gitApi.diff(context.root, file.path, staged);
-        if (!diffChanges(parseGitDiff(patch)).length) continue;
+      const match = await gitApi.findTextDiff(context.root, candidates.map(file => file.path), staged, tab.revision);
+      if (match) {
+        const [path, patch] = match;
+        const file = candidates.find(file => file.path === path)!;
         const store = useWorkspaceStore.getState();
         if ((pane === "left" ? store.activeLeftTabId : store.activeRightTabId) !== tab.id || store.rootPath !== context.root) return;
         store.setFocusedPane(pane);
@@ -55,16 +54,11 @@ export function GitComparison({ tab, pane, onChange }: { tab: Tab; pane: "left" 
     {editable ? <EditableGitDiff key={tab.reloadToken ?? 0} {...props} path={tab.path}
       saveStatus={tab.isDirty ? "正在自动保存…" : tab.diffStaged ? "已自动保存 · 本地文件和暂存区同步" : "已自动保存"}
       saveError={tab.saveError}
-      loadSnapshot={tab.diffStaged && tab.diffContext ? async () => {
+      loadSnapshot={tab.diffContext ? async () => {
         const context = tab.diffContext!;
-        const path = await gitApi.worktreeFilePath(context.root, context.path);
-        const snapshot = await fsApi.readFileSnapshot(path);
-        const [content, version] = await gitApi.indexText(context.root, context.path);
-        if (snapshot.content.replace(/\r\n/g, "\n") !== content) {
-          throw new Error("暂存区与本地文件不一致，请先在工作区编辑并暂存后重新打开对比。");
-        }
+        const snapshot = await gitApi.comparisonSnapshot(context.root, context.path, !!tab.diffStaged);
         const update = (tabs: Tab[]) => tabs.map(item => item.id === tab.id
-          ? { ...item, path, diffIndexVersion: version } : item);
+          ? { ...item, path: snapshot.path, diffIndexVersion: tab.diffStaged ? snapshot.indexVersion : undefined } : item);
         useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
         return snapshot;
       } : undefined}

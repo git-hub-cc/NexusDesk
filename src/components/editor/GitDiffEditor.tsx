@@ -1,26 +1,47 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { diffChanges, fullTextDiffRows, parseGitDiff } from "@/utils/gitDiff";
+import { gitApi, type DiffModel } from "@/utils/api";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import { DiffOverview } from "./DiffOverview";
 import { useDiffSplit } from "./useDiffSplit";
 
 export function GitDiffEditor({ patch, title, staged, labels, contents, initialEdge, onBoundary, navigationBusy }: { patch: string; title: string; staged: boolean; labels?: [string, string]; contents?: [string, string]; initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean }) {
   const { splitStyle, splitHandle } = useDiffSplit();
-  const rows = useMemo(() => contents ? fullTextDiffRows(patch, ...contents) : parseGitDiff(patch), [patch, contents]);
+  const [model, setModel] = useState<DiffModel>({ rows: [], changes: [], binary: false });
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let disposed = false;
+    setLoading(true); setError(""); setSelected(-1);
+    const request = contents ? gitApi.compareText(...contents) : gitApi.analyzePatch(patch);
+    void request.then(result => { if (!disposed) setModel(result); })
+      .catch(error => { if (!disposed) setError(String(error)); })
+      .finally(() => { if (!disposed) setLoading(false); });
+    return () => { disposed = true; };
+  }, [patch, contents]);
+  const { rows, changes, binary } = model;
+  const [viewport, setViewport] = useState({ top: 0, height: 800 });
+  useEffect(() => {
+    if (!left.current) return;
+    const observer = new ResizeObserver(entries => setViewport(v => ({ ...v, height: entries[0].contentRect.height })));
+    observer.observe(left.current);
+    return () => observer.disconnect();
+  }, [loading, rows.length]);
+  const offsets = useMemo(() => {
+    const result = [0];
+    for (const row of rows) result.push(result[result.length - 1] + (row.heading ? 26 : 22));
+    return result;
+  }, [rows]);
+  const locate = (offset: number) => {
+    let low = 0, high = rows.length;
+    while (low < high) { const middle = (low + high) >>> 1; if (offsets[middle] < offset) low = middle + 1; else high = middle; }
+    return low;
+  };
+  const start = Math.max(0, locate(viewport.top) - 20);
+  const end = Math.min(rows.length, locate(viewport.top + viewport.height) + 20);
   const left = useRef<HTMLDivElement>(null);
   const right = useRef<HTMLDivElement>(null);
-  const binary = /^(?:Binary files |GIT binary patch)/m.test(patch);
-
-  const changes = useMemo(() => diffChanges(rows), [rows]);
   const [selected, setSelected] = useState(-1);
-
-  const getLeftOffset = (rowIndex: number) => {
-    let offset = 0;
-    for (let i = 0; i < rowIndex; i++) {
-      offset += rows[i].heading ? 26 : 22;
-    }
-    return offset;
-  };
+  const getLeftOffset = (rowIndex: number) => offsets[rowIndex] ?? 0;
 
   const selectChange = (index: number) => {
     const change = changes[index];
@@ -31,8 +52,8 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
     }
   };
   useEffect(() => {
-    if (initialEdge && changes.length) selectChange(initialEdge === "last" ? changes.length - 1 : 0);
-  }, [initialEdge, changes]);
+    if (!loading && initialEdge && changes.length) selectChange(initialEdge === "last" ? changes.length - 1 : 0);
+  }, [initialEdge, changes, loading]);
   const jumpToDiff = (direction: number) => {
     if (navigationBusy) return;
     const target = selected < 0 ? (direction > 0 ? 0 : changes.length - 1) : selected + direction;
@@ -57,13 +78,16 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
       </div>
     </div>
     <div className="git-diff-headings"><span>{labels?.[0] ?? (staged ? "HEAD · 提交前" : "暂存区 · 修改前")}</span><span>{labels?.[1] ?? (staged ? "暂存区 · 即将提交" : "工作区 · 修改后")}</span></div>
-    {!rows.length ? <div className="p-4 text-sm text-gray-400">{binary ? "二进制文件已更改，无法显示文本对比。" : patch ? "文件属性已更改，无文本差异。" : "没有文本差异。"}</div> :
+    {error ? <div role="alert" className="p-4 text-red-400">{error}</div> : loading ? <div role="status" className="p-4">正在加载差异…</div> : !rows.length ? <div className="p-4 text-sm text-gray-400">{binary ? "二进制文件已更改，无法显示文本对比。" : patch ? "文件属性已更改，无文本差异。" : "没有文本差异。"}</div> :
       <div className="git-diff-panes">
         {(["left", "right"] as const).map(side => <div key={side} className="git-diff-side"><div ref={side === "left" ? left : right} className="git-diff-pane outline-none" tabIndex={0} aria-label={side === "left" ? "原始内容" : "更改后内容"} onScroll={e => {
+          const top = e.currentTarget.scrollTop;
+          setViewport(v => ({ ...v, top }));
           const other = side === "left" ? right.current : left.current;
           if (other && other.scrollTop !== e.currentTarget.scrollTop) other.scrollTop = e.currentTarget.scrollTop;
         }}>
-          <div className="git-diff-lines">{rows.map((row, i) => {
+          <div className="git-diff-lines" style={{ paddingTop: offsets[start], paddingBottom: offsets[rows.length] - offsets[end] }}>{rows.slice(start, end).map((row, localIndex) => {
+            const i = start + localIndex;
             const cell = row[side];
             return row.heading ? <div key={i} className="git-diff-hunk" title={row.heading}>{row.heading}</div> :
               <div key={i} className={`git-diff-line ${selected >= 0 && i >= changes[selected]?.start && i <= changes[selected]?.end ? "git-diff-current " : ""}${!cell ? "git-diff-placeholder" : cell.changed ? side === "left" ? "git-diff-removed" : "git-diff-added" : ""}`}>

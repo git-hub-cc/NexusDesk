@@ -1731,7 +1731,7 @@ pub fn create_physical_dir(path: String) -> Result<(), String> {
 pub async fn compare_text(left: String, right: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut options = git2::DiffOptions::new();
-        options.context_lines(10000);
+        options.context_lines(3);
         options.force_text(true);
         options.ignore_whitespace_eol(true);
         options.ignore_whitespace_change(true);
@@ -2436,4 +2436,47 @@ mod index_performance_tests {
         );
         assert_eq!(scopes, vec![root.join("a"), root.join("a-other/note.md")]);
     }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitTextSaveResult {
+    version: String,
+    index_version: String,
+    logical_changed: bool,
+}
+#[tauri::command]
+pub async fn save_git_worktree_and_index(
+    repo_path: String,
+    path: String,
+    content: String,
+    expected_version: String,
+    expected_index: String,
+    state: State<'_, AppState>,
+) -> Result<GitTextSaveResult, String> {
+    let connection = state.db_conn.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (index_version, logical_changed) =
+            crate::core::git::diff_model::save_worktree_and_index(
+                &repo_path,
+                &path,
+                &content,
+                &expected_index,
+                |disk, text, rollback_version| {
+                    write_file_checked(
+                        disk,
+                        text,
+                        &connection,
+                        Some(rollback_version.unwrap_or(&expected_version)),
+                    )
+                },
+            )?;
+        Ok(GitTextSaveResult {
+            version: crate::core::text_file::version(&content),
+            index_version,
+            logical_changed,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
