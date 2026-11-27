@@ -722,3 +722,28 @@ test("reopening a restaged diff refreshes the autosave baseline and writes the a
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("directory refresh bursts share one follow-up and unchanged listings preserve tree identity", async () => {
+  const api = globalThis.__saveTest.fsApi;
+  const originalRead = api.readDirectory;
+  const root = "/refresh-burst";
+  const child = { id: `${root}/note.md`, name: "note.md", isLeaf: true };
+  store.setState({ rootPath: root, fileTreeData: [child] });
+  let reads = 0;
+  let release;
+  api.readDirectory = async () => {
+    reads++;
+    if (reads === 1) await new Promise(resolve => { release = resolve; });
+    return [{ ...child }];
+  };
+  try {
+    const before = store.getState().fileTreeData;
+    const first = store.getState().loadDirectory(root, false, true);
+    const burst = Array.from({ length: 50 }, () => store.getState().loadDirectory(root, false, true));
+    release();
+    await Promise.all([first, ...burst]);
+    assert.equal(reads, 2);
+    assert.equal(store.getState().fileTreeData, before);
+  } finally { api.readDirectory = originalRead; }
+});

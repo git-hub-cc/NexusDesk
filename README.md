@@ -174,4 +174,19 @@ winget source remove --name msstore
 Set-Service -Name camsvc -StartupType Manual
 ```
 
+## 工作区监听与文档索引
+
+文件监听和文档索引默认跳过 Git 忽略路径，以及 `target`、`node_modules`、`dist` 目录。已被 Git 跟踪的文件继续处理；忽略目录仍可手动展开、刷新，已打开文件每两秒检查一次外部修改。
+
+可以在仓库根目录（非 Git 项目则为项目根目录）创建 `.nexus/watch.json` 覆盖默认策略，修改后自动生效：
+
+```json
+{
+  "excludeDirectories": ["target", "node_modules", "dist"],
+  "includeIgnored": false
+}
+```
+
+`excludeDirectories` 按目录名称匹配，配置的数组替换默认值；`includeIgnored` 控制是否纳入 Git 忽略路径。需要纳入某个构建目录时，应同时从排除列表移除它，并按需启用 `includeIgnored`。重新打开项目会应用新的索引范围，外部忽略规则变化也会触发索引校准。
+
 

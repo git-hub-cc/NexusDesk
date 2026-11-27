@@ -4,7 +4,7 @@ use gray_matter::engine::YAML;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct FileNode {
@@ -221,6 +221,97 @@ fn should_emit_workspace_path(root: &Path, path: &Path) -> bool {
     )
 }
 
+#[derive(Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct WorkspaceWatchConfig {
+    exclude_directories: Vec<String>,
+    include_ignored: bool,
+}
+
+impl Default for WorkspaceWatchConfig {
+    fn default() -> Self {
+        Self {
+            exclude_directories: vec!["target".into(), "node_modules".into(), "dist".into()],
+            include_ignored: false,
+        }
+    }
+}
+
+pub struct WorkspacePathPolicy {
+    root: PathBuf,
+    repository: Option<std::sync::Mutex<git2::Repository>>,
+    tracked: std::collections::HashSet<String>,
+    config: WorkspaceWatchConfig,
+}
+
+impl WorkspacePathPolicy {
+    pub fn new(root: &Path) -> Self {
+        let repository = git2::Repository::discover(root).ok();
+        let root = repository
+            .as_ref()
+            .and_then(|repo| repo.workdir())
+            .unwrap_or(root)
+            .to_path_buf();
+        let config = std::fs::read(root.join(".nexus/watch.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let tracked = repository
+            .as_ref()
+            .and_then(|repo| repo.index().ok())
+            .map(|index| {
+                let mut paths = std::collections::HashSet::new();
+                for entry in index.iter() {
+                    let path = root.join(String::from_utf8_lossy(&entry.path).as_ref());
+                    for parent in path.ancestors().take_while(|path| path.starts_with(&root)) {
+                        paths.insert(index_path_key(&parent.to_string_lossy()));
+                    }
+                }
+                paths
+            })
+            .unwrap_or_default();
+        Self {
+            root,
+            repository: repository.map(std::sync::Mutex::new),
+            tracked,
+            config,
+        }
+    }
+
+    pub fn allows(&self, path: &Path) -> bool {
+        let Ok(relative) = path.strip_prefix(&self.root) else {
+            return false;
+        };
+        if relative.as_os_str().is_empty() {
+            return true;
+        }
+        if relative == Path::new(".nexus/watch.json")
+            || path.file_name().is_some_and(|name| name == ".gitignore")
+        {
+            return true;
+        }
+        let key = index_path_key(&path.to_string_lossy());
+        // 已跟踪文件及其父目录不能被忽略规则遮蔽。
+        if self.tracked.contains(&key) {
+            return true;
+        }
+        if relative.components().any(|part| {
+            self.config
+                .exclude_directories
+                .iter()
+                .any(|name| part.as_os_str() == name.as_str())
+        }) {
+            return false;
+        }
+        self.config.include_ignored
+            || !self.repository.as_ref().is_some_and(|repo| {
+                repo.lock()
+                    .ok()
+                    .is_some_and(|repo| repo.status_should_ignore(relative).unwrap_or(false))
+            })
+    }
+}
+
 pub fn start_file_watcher(
     path: &str,
     app: tauri::AppHandle,
@@ -255,17 +346,25 @@ pub fn start_file_watcher(
                     break;
                 }
             }
+            // 每批重新载入规则，使忽略配置及 Git 索引变化及时生效。
+            let policy = WorkspacePathPolicy::new(&watched_root);
             let paths: std::collections::HashSet<_> = events
                 .into_iter()
                 .filter_map(Result::ok)
                 .filter(|e| !matches!(e.kind, notify::EventKind::Access(_)))
                 .flat_map(|e| e.paths)
-                .filter(|p| should_emit_workspace_path(&watched_root, p))
+                .filter(|p| should_emit_workspace_path(&watched_root, p) && policy.allows(p))
                 .collect();
             if !paths.is_empty() {
+                let overflow = paths.len() > 2048;
+                let paths: Vec<_> = if overflow {
+                    Vec::new()
+                } else {
+                    paths.into_iter().collect()
+                };
                 let _ = app.emit(
                     "workspace-changed",
-                    serde_json::json!({"root": watched_root, "paths": paths}),
+                    serde_json::json!({"root": watched_root, "paths": paths, "overflow": overflow}),
                 );
             }
         }
@@ -328,15 +427,30 @@ pub fn collect_workspace_metadata(path: &Path) -> Result<Vec<IndexedFile>, Strin
 }
 
 fn collect_directory_metadata(path: &Path, files: &mut Vec<IndexedFile>) -> Result<(), String> {
+    collect_directory_metadata_in(path, path, files)
+}
+
+pub fn collect_workspace_metadata_in(root: &Path, path: &Path) -> Result<Vec<IndexedFile>, String> {
+    let mut files = Vec::new();
+    collect_directory_metadata_in(root, path, &mut files)?;
+    Ok(files)
+}
+
+fn collect_directory_metadata_in(
+    root: &Path,
+    path: &Path,
+    files: &mut Vec<IndexedFile>,
+) -> Result<(), String> {
+    let policy = WorkspacePathPolicy::new(root);
+    if !policy.allows(path) {
+        return Ok(());
+    }
     let walker = ignore::WalkBuilder::new(path)
-        // Git 的忽略规则不决定文档分类，单文件与目录扫描使用同一策略。
         .standard_filters(false)
         .follow_links(false)
-        .filter_entry(|entry| {
-            !matches!(
-                entry.file_name().to_str(),
-                Some(".git" | ".nexus" | "node_modules")
-            )
+        .filter_entry(move |entry| {
+            !matches!(entry.file_name().to_str(), Some(".git" | ".nexus"))
+                && policy.allows(entry.path())
         })
         .build();
     for entry in walker.flatten() {
@@ -388,6 +502,23 @@ pub fn apply_workspace_metadata(files: &[IndexedFile], conn: &Connection) -> Res
     for file in files {
         // 保存完成后，旧的后台扫描结果不能覆盖新的分类和链接。
         if index_revision(&file.path) != file.revision {
+            continue;
+        }
+        // 元数据与链接都未变化时不写库，避免重复通知逻辑树。
+        let unchanged = conn.query_row(
+            "SELECT logical_type, last_modified FROM file_meta WHERE path=?1",
+            [&file.path],
+            |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?)),
+        ).ok().is_some_and(|(kind, modified)| {
+            if kind != file.logical_type || modified != file.modified { return false; }
+            let Ok(mut statement) = conn.prepare("SELECT target_path, anchor FROM links WHERE source_path=?1 ORDER BY target_path, anchor") else { return false; };
+            let Ok(rows) = statement.query_map([&file.path], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))) else { return false; };
+            let Ok(existing) = rows.collect::<Result<Vec<_>, _>>() else { return false; };
+            let mut links = file.links.clone();
+            links.sort();
+            existing == links
+        });
+        if unchanged {
             continue;
         }
         db::replace_links(conn, &file.path, &file.links)
@@ -563,6 +694,53 @@ fn transfer_paths(
 #[cfg(test)]
 mod workspace_watcher_tests {
     use super::*;
+
+    #[test]
+    fn policy_filters_build_noise_preserves_tracked_and_reloads_rules() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-watch-{}-{}",
+            std::process::id(),
+            chrono::Local::now().timestamp_nanos_opt().unwrap()
+        ));
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::create_dir_all(root.join(".nexus")).unwrap();
+        let repo = git2::Repository::init(&root).unwrap();
+        std::fs::write(root.join("target/tracked.md"), "tracked").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("target/tracked.md")).unwrap();
+        index.write().unwrap();
+        std::fs::write(root.join("target/noise.md"), "noise").unwrap();
+        std::fs::write(root.join("docs/hidden.md"), "hidden").unwrap();
+        std::fs::write(root.join(".gitignore"), "target/\ndocs/hidden.md\n").unwrap();
+        let policy = WorkspacePathPolicy::new(&root);
+        assert!(policy.allows(&root.join("target/tracked.md")));
+        assert!(policy.allows(&root.join("target")));
+        assert!(!policy.allows(&root.join("target/noise.md")));
+        assert!(!policy.allows(&root.join("docs/hidden.md")));
+        assert!(policy.allows(&root.join(".nexus/watch.json")));
+        let files = collect_workspace_metadata_in(&root, &root).unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].path.ends_with("tracked.md"));
+        assert!(
+            collect_workspace_metadata_in(&root, &root.join("target/noise.md"))
+                .unwrap()
+                .is_empty()
+        );
+        std::fs::write(
+            root.join(".nexus/watch.json"),
+            r#"{"excludeDirectories":[],"includeIgnored":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            collect_workspace_metadata_in(&root, &root).unwrap().len(),
+            3
+        );
+        drop(policy);
+        drop(index);
+        drop(repo);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn browsable_files_emit_events_but_index_database_writes_do_not() {

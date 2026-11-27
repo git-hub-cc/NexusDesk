@@ -106,3 +106,22 @@ test("events arriving during indexing merge into one subsequent batch", async ()
     ]);
   } finally { f.cleanup(); }
 });
+
+
+test("event bursts schedule one shared Git refresh and unchanged indexes skip logical reload", async () => {
+  const f = await fixture();
+  let invalidations = 0;
+  let statuses = 0;
+  globalThis.__watcherTest.gitApi.invalidateStatus = () => { invalidations++; };
+  f.state.refreshTreeStatuses = async () => { statuses++; };
+  globalThis.__watcherTest.fsApi.syncProjectIndex = async () => false;
+  try {
+    for (let i = 0; i < 100; i++) f.emit([`project/file${i}.ts`]);
+    assert.equal(invalidations, 0);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.equal(invalidations, 1);
+    assert.equal(statuses, 1);
+    assert.equal(f.calls.includes("logical"), false);
+    assert.equal(f.calls.filter(call => call[0] === "directory").length, 1);
+  } finally { f.cleanup(); }
+});

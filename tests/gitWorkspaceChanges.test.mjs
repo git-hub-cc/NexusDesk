@@ -8,7 +8,7 @@ const ast = ts.createSourceFile("GitPanel.tsx", source, ts.ScriptTarget.Latest, 
 let effectSource;
 function visit(node) {
   if (ts.isCallExpression(node) && node.expression.getText(ast) === "useEffect" &&
-      ts.isArrowFunction(node.arguments[0]) && node.arguments[0].getText(ast).includes('"workspace-changed"')) {
+      ts.isArrowFunction(node.arguments[0]) && node.arguments[0].getText(ast).includes('"workspace-status-refresh"')) {
     effectSource = node.arguments[0].getText(ast);
   }
   ts.forEachChild(node, visit);
@@ -26,10 +26,9 @@ function setup({ isRepository = true } = {}) {
   const errors = [];
   const values = {
     isRepository,
-    listen: async (name, callback) => {
-      assert.equal(name, "workspace-changed");
-      handler = callback;
-      return () => { unlistened = true; };
+    window: {
+      addEventListener: (name, callback) => { assert.equal(name, "workspace-status-refresh"); handler = callback; },
+      removeEventListener: () => { unlistened = true; },
     },
     root: "project",
     locked: { current: false },
@@ -46,8 +45,6 @@ function setup({ isRepository = true } = {}) {
 test("GitPanel refreshes Git status for external deletions in the active repository", async () => {
   const f = setup();
   await Promise.resolve();
-  f.handler({ payload: { root: "other-project", paths: ["deleted.md"] } });
-  f.handler({ payload: { root: "project", paths: [] } });
   f.values.locked.current = true;
   f.handler({ payload: { root: "project", paths: ["deleted.md"] } });
   f.values.locked.current = false;

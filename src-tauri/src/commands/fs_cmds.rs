@@ -783,10 +783,18 @@ pub async fn get_file_links(
 }
 
 #[tauri::command]
-pub async fn read_directory(path: String) -> Result<Vec<FileNode>, String> {
-    tauri::async_runtime::spawn_blocking(move || fs::read_dir_shallow(path))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn read_directory(
+    path: String,
+    automatic: Option<bool>,
+) -> Result<Vec<FileNode>, String> {
+    tauri::async_runtime::spawn_blocking(move || match fs::read_dir_shallow(&path) {
+        Err(_) if automatic.unwrap_or(false) && !std::path::Path::new(&path).exists() => {
+            Ok(Vec::new())
+        }
+        result => result,
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn index_scopes(root: &std::path::Path, paths: Option<Vec<String>>) -> Vec<PathBuf> {
@@ -798,12 +806,9 @@ fn index_scopes(root: &std::path::Path, paths: Option<Vec<String>>) -> Vec<PathB
         .filter(|path| {
             let key = fs::index_path_key(&path.to_string_lossy());
             (key == root_key || key.starts_with(&format!("{root_key}/")))
-                && !path.components().any(|part| {
-                    matches!(
-                        part.as_os_str().to_str(),
-                        Some(".." | ".git" | ".nexus" | "node_modules")
-                    )
-                })
+                && !path
+                    .components()
+                    .any(|part| matches!(part.as_os_str().to_str(), Some(".." | ".git" | ".nexus")))
         })
         .collect();
     scopes.sort_by_key(|path| fs::index_path_key(&path.to_string_lossy()));
@@ -828,7 +833,7 @@ pub async fn sync_project_index(
     path: String,
     paths: Option<Vec<String>>,
     state: State<'_, AppState>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let connection = state.db_conn.clone();
     tauri::async_runtime::spawn_blocking(move || {
         sync_project_index_blocking(path, paths, &connection)
@@ -841,7 +846,7 @@ fn sync_project_index_blocking(
     path: String,
     paths: Option<Vec<String>>,
     connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let root = std::path::Path::new(&path);
     let scopes = index_scopes(root, paths);
     let keys = scopes
@@ -850,9 +855,9 @@ fn sync_project_index_blocking(
         .collect::<Vec<_>>();
     loop {
         let scan = Scan::begin(keys.iter().map(PathBuf::as_path));
-        match try_sync_project_index(&scopes, connection, &scan) {
-            Ok(true) => return Ok(()),
-            Ok(false) => {}
+        match try_sync_project_index(root, &scopes, connection, &scan) {
+            Ok(Some(changed)) => return Ok(changed),
+            Ok(None) => {}
             Err(error) if scan.apply(|| ()).is_some() => return Err(error),
             Err(_) => {}
         }
@@ -860,14 +865,15 @@ fn sync_project_index_blocking(
 }
 
 fn try_sync_project_index(
+    root: &std::path::Path,
     scopes: &[PathBuf],
     connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
     scan: &Scan,
-) -> Result<bool, String> {
+) -> Result<Option<bool>, String> {
     let indexed_paths = {
         let guard = connection.lock().map_err(|e| e.to_string())?;
         let Some(conn) = guard.as_ref() else {
-            return Ok(true);
+            return Ok(Some(false));
         };
         let collation = if cfg!(windows) { " COLLATE NOCASE" } else { "" };
         let normalized = format!("REPLACE(path, '\\', '/'){collation}");
@@ -894,21 +900,24 @@ fn try_sync_project_index(
     let mut files = Vec::new();
     for scope in scopes {
         if scope.exists() {
-            files.extend(fs::collect_workspace_metadata(scope)?);
+            files.extend(fs::collect_workspace_metadata_in(root, scope)?);
         }
     }
+    let policy = fs::WorkspacePathPolicy::new(root);
     let missing: Vec<_> = indexed_paths
         .into_iter()
         .filter_map(|p| {
             let revision = fs::index_revision(&p);
-            (!std::path::Path::new(&p).exists()).then_some((p, revision))
+            let path = std::path::Path::new(&p);
+            (!path.exists() || !policy.allows(path)).then_some((p, revision))
         })
         .collect();
 
     let guard = connection.lock().map_err(|e| e.to_string())?;
     scan.apply(|| {
-        let Some(conn) = guard.as_ref() else { return Ok(true); };
+        let Some(conn) = guard.as_ref() else { return Ok(Some(false)); };
         let transaction = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        let before: i64 = conn.query_row("SELECT total_changes()", [], |row| row.get(0)).map_err(|e| e.to_string())?;
         fs::apply_workspace_metadata(&files, &transaction)?;
         for (p, revision) in missing {
             if fs::index_revision(&p) != revision {
@@ -923,8 +932,9 @@ fn try_sync_project_index(
                 .map_err(|e| e.to_string())?;
         }
         transaction.commit().map_err(|e| e.to_string())?;
-        Ok(true)
-    }).unwrap_or(Ok(false))
+        let after: i64 = conn.query_row("SELECT total_changes()", [], |row| row.get(0)).map_err(|e| e.to_string())?;
+        Ok(Some(after != before))
+    }).unwrap_or(Ok(None))
 }
 
 #[tauri::command]

@@ -156,9 +156,9 @@ export const fsApi = {
     },
     getFileLinks: (path: string, reverse: boolean): Promise<[string, string][]> => invoke("get_file_links", { path, reverse }),
 
-    syncProjectIndex: (path: string, paths?: string[]): Promise<void> => invoke("sync_project_index", { path, paths }),
+    syncProjectIndex: (path: string, paths?: string[]): Promise<boolean> => invoke("sync_project_index", { path, paths }),
 
-    readDirectory: (path: string): Promise<any[]> => invoke("read_directory", { path }),
+    readDirectory: (path: string, automatic = false): Promise<any[]> => invoke("read_directory", { path, automatic }),
 
     desktopDirectory: async (): Promise<string> => join(await homeDir(), "Desktop"),
     openFolderDialog: async (defaultPath?: string): Promise<string | null> => {
@@ -223,6 +223,7 @@ function gitStatusSnapshot(repoPath: string): Promise<GitStatusSnapshot> {
             const revision = current.revision;
             const result = await invoke<GitStatusSnapshot>("get_git_status_snapshot", { repoPath });
             if (revision === current.revision) return result;
+            await new Promise(resolve => setTimeout(resolve, 500));
         }
     })().finally(() => { gitStatusRequests.delete(repoPath); });
     return current.request;

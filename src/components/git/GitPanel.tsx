@@ -1,6 +1,5 @@
 import { storedNumber, useProjectUIState } from "@/hooks/usePersistentState";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import { Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
 import { gitApi, fsApi, type GitFileStatus, type GitLogEntry, type GitRevisionChange } from "@/utils/api";
@@ -176,20 +175,13 @@ function RepositoryPanel({ root }: { root: string }) {
 
     useEffect(() => {
         if (!isRepository) return;
-        let disposed = false;
-        let unlisten: (() => void) | undefined;
-        void listen<{ root: string; paths: string[] }>("workspace-changed", ({ payload }) => {
-            if (payload.root !== root || !payload.paths.length || locked.current || pendingRef.current.size) return;
+        const onRefresh = () => {
+            if (locked.current || pendingRef.current.size) return;
             void refreshStatus().catch(e => { if (mounted.current) setError(String(e)); });
-        }).then(stop => {
-            if (disposed) stop();
-            else unlisten = stop;
-        }).catch(e => { if (mounted.current) setError(String(e)); });
-        return () => {
-            disposed = true;
-            unlisten?.();
         };
-    }, [isRepository, refreshStatus, root]);
+        window.addEventListener("workspace-status-refresh", onRefresh);
+        return () => window.removeEventListener("workspace-status-refresh", onRefresh);
+    }, [isRepository, refreshStatus]);
 
     async function run(action: () => Promise<void>, mutate = false, label = "正在执行 Git 操作") {
         if (locked.current || pendingRef.current.size) return;

@@ -11,6 +11,14 @@ export function useWorkspaceWatcher() {
     let disposed = false;
     let running = false;
     const pending = new Map<string, Set<string>>();
+    const overflowRoots = new Set<string>();
+    const refreshStatus = debounce(() => {
+      const root = useWorkspaceStore.getState().rootPath;
+      if (disposed || !root) return;
+      gitApi.invalidateStatus(root);
+      void useWorkspaceStore.getState().refreshTreeStatuses();
+      window.dispatchEvent(new Event("workspace-status-refresh"));
+    }, 500, { maxWait: 2000 });
     const normalize = (path: string) => {
       const value = path.replace(/\\/g, "/").replace(/\/+$/, "");
       return /^(?:[a-z]:|\/\/)/i.test(value) ? value.toLowerCase() : value;
@@ -24,7 +32,8 @@ export function useWorkspaceWatcher() {
           pending.delete(root);
           const state = useWorkspaceStore.getState();
           if (state.rootPath !== root) continue;
-          const paths = [...changed];
+          const overflow = overflowRoots.delete(root);
+          const paths = overflow ? [root] : [...changed];
           try {
             const externalPaths = await refreshOpenFiles(paths);
             if (disposed || useWorkspaceStore.getState().rootPath !== root) continue;
@@ -47,20 +56,24 @@ export function useWorkspaceWatcher() {
               }
               return false;
             });
-            await Promise.all(directories.map(path => state.loadDirectory(path, false, true)));
+            for (let offset = 0; offset < directories.length; offset += 4) {
+              if (disposed || useWorkspaceStore.getState().rootPath !== root) break;
+              await Promise.all(directories.slice(offset, offset + 4).map(path => state.loadDirectory(path, false, true, true)));
+            }
             if (disposed || useWorkspaceStore.getState().rootPath !== root) continue;
-            await fsApi.syncProjectIndex(root, externalPaths.length ? externalPaths : undefined);
-            if (!disposed && useWorkspaceStore.getState().rootPath === root) await state.fetchLogicalTree();
+            const rulesChanged = externalPaths.some(path => /(?:^|[/\\])(?:\.gitignore|watch\.json)$/.test(path));
+            const changed = await fsApi.syncProjectIndex(root, overflow || rulesChanged ? undefined : externalPaths);
+            if (changed !== false && !disposed && useWorkspaceStore.getState().rootPath === root) await state.fetchLogicalTree();
           } catch (error) { console.error(error); }
         }
       } finally { running = false; }
     };
     const flush = debounce(() => { void drain(); }, 300, { maxWait: 1000 });
-    const subscription = listen<{ root: string; paths: string[] }>("workspace-changed", ({ payload }) => {
+    const subscription = listen<{ root: string; paths: string[]; overflow?: boolean }>("workspace-changed", ({ payload }) => {
       if (disposed || useWorkspaceStore.getState().rootPath !== payload.root) return;
       fsApi.invalidateTreeFiles(payload.paths);
-      gitApi.invalidateStatus(payload.root);
-      void useWorkspaceStore.getState().refreshTreeStatuses();
+      refreshStatus();
+      if (payload.overflow) overflowRoots.add(payload.root);
       const paths = pending.get(payload.root) ?? new Set<string>();
       payload.paths.forEach(path => paths.add(path));
       pending.set(payload.root, paths);
@@ -75,17 +88,31 @@ export function useWorkspaceWatcher() {
       if (!disposed) window.dispatchEvent(new Event("nexusdesk-graph-data-changed"));
     });
 
-    const onFocus = () => { 
-      void useWorkspaceStore.getState().refreshTreeStatuses(); 
+    let checkingOpenFiles = false;
+    const checkOpenFiles = async () => {
+      const root = useWorkspaceStore.getState().rootPath;
+      if (disposed || checkingOpenFiles || !root || root.startsWith("sftp:")) return;
+      checkingOpenFiles = true;
+      try { await refreshOpenFiles([root]); }
+      catch (error) { console.error(error); }
+      finally { checkingOpenFiles = false; }
+    };
+    const openFileTimer = setInterval(() => { void checkOpenFiles(); }, 2000);
+    const onFocus = () => {
+      void checkOpenFiles();
+      refreshStatus();
       void useWorkspaceStore.getState().fetchLogicalTree();
     };
     window.addEventListener("focus", onFocus);
-    return () => { 
-      disposed = true; 
+    return () => {
+      disposed = true;
       flush.cancel();
+      refreshStatus.cancel();
+      clearInterval(openFileTimer);
+      overflowRoots.clear();
       pending.clear();
-      window.removeEventListener("focus", onFocus); 
-      void subscription.then(unlisten => unlisten()); 
+      window.removeEventListener("focus", onFocus);
+      void subscription.then(unlisten => unlisten());
       void logicalTreeSub.then(unlisten => unlisten());
       void graphSub.then(unlisten => unlisten());
     };

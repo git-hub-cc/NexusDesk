@@ -327,14 +327,21 @@ let logicalTreeRequest = 0;
 const logicalTreeRefreshes = new Map<number, { pending: boolean; request: Promise<void> }>();
 const directoryRequests = new Map<string, Promise<TreeLocationEntry[] | undefined>>();
 const loadedDirectories = new Set<string>();
+const directoryFollowups = new Map<string, Promise<TreeLocationEntry[] | undefined>>();
 
 const preserveLoadedChildren = (previous: any[], incoming: any[]): any[] => {
   const existing = new Map(previous.map(node => [pathKey(node.id), node]));
-  return incoming.map(node => {
+  const next = incoming.map(node => {
     const old = existing.get(pathKey(node.id));
     return old?.children?.length && node.children?.length === 0
       ? { ...node, children: old.children } : node;
   });
+  return previous.length === next.length && next.every((node, i) => {
+    const old = previous[i];
+    return old.id === node.id && old.name === node.name && old.isLeaf === node.isLeaf
+      && old.missing === node.missing && (old.children === node.children
+        || (old.children?.length === 0 && node.children?.length === 0));
+  }) ? previous : next;
 };
 
 // Preserve unchanged branches so a refresh only replaces the affected directory.
@@ -342,8 +349,10 @@ const replaceChildren = (nodes: any[], path: string, children: any[]): any[] => 
   let changed = false;
   const next = nodes.map(node => {
     if (samePath(node.id, path)) {
+      const updated = preserveLoadedChildren(node.children ?? [], children);
+      if (updated === node.children) return node;
       changed = true;
-      return { ...node, children: preserveLoadedChildren(node.children ?? [], children) };
+      return { ...node, children: updated };
     }
     if (!node.children?.length) return node;
     const updated = replaceChildren(node.children, path, children);
@@ -397,7 +406,7 @@ interface WorkspaceState {
   pushNavLocation: (path: string, pos: number) => void;
   navigateHistory: (direction: "back" | "forward") => Promise<void>;
 
-  loadDirectory: (path: string, logical?: boolean, refresh?: boolean) => Promise<TreeLocationEntry[] | undefined>;
+  loadDirectory: (path: string, logical?: boolean, refresh?: boolean, automatic?: boolean) => Promise<TreeLocationEntry[] | undefined>;
   setProject: (path: string) => Promise<boolean>;
   closeProject: () => Promise<void>;
   setSidebarMode: (mode: SidebarMode) => void;
@@ -664,26 +673,34 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set({ editorJump: { path: tab.path, pane, line: 1, from: target.pos, to: target.pos } });
       },
 
-      loadDirectory: async (path, logical = false, refresh = false) => {
+      loadDirectory: async (path, logical = false, refresh = false, automatic = false) => {
         const version = projectVersion;
         const key = `${version}:${logical}:${pathKey(path)}`;
         const pending = directoryRequests.get(key);
         if (pending) {
           if (!refresh) return pending;
           // A mutation needs a listing taken after it, not an older in-flight result.
-          await pending;
-          if (version !== projectVersion) return;
-          return get().loadDirectory(path, logical, true);
+          let followup = directoryFollowups.get(key);
+          if (!followup) {
+            followup = pending.then(() => {
+              if (directoryFollowups.get(key) === followup) directoryFollowups.delete(key);
+              return version === projectVersion ? get().loadDirectory(path, logical, true, automatic) : undefined;
+            });
+            directoryFollowups.set(key, followup);
+          }
+          return followup;
         }
         if (!refresh && loadedDirectories.has(key)) return;
         const request = (async () => {
           try {
-            const children = await fsApi.readDirectory(path);
+            const children = await fsApi.readDirectory(path, automatic);
             if (version !== projectVersion) return;
-            set(state => logical
-              ? { logicalTreeData: replaceChildren(state.logicalTreeData, path, children) }
-              : { fileTreeData: samePath(path, state.rootPath ?? "")
-                  ? preserveLoadedChildren(state.fileTreeData, children) : replaceChildren(state.fileTreeData, path, children) });
+            set(state => {
+              const previous = logical ? state.logicalTreeData : state.fileTreeData;
+              const next = !logical && samePath(path, state.rootPath ?? "")
+                ? preserveLoadedChildren(previous, children) : replaceChildren(previous, path, children);
+              return next === previous ? state : logical ? { logicalTreeData: next } : { fileTreeData: next };
+            });
             loadedDirectories.add(key);
             return children;
           } catch (error) {
