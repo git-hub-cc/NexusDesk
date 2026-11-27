@@ -54,10 +54,12 @@ mod windows_impl {
                             let mut name = windows::core::PWSTR::null();
                             extension.Name(&mut name).map_err(|e| e.to_string())?;
                             let name = webview2_com::take_pwstr(name);
-                            // WebView2 exposes these runtime components in the extension list,
-                            // but does not support uninstalling them through Remove.
-                            let removable = !name.eq_ignore_ascii_case("Microsoft Edge PDF Viewer")
-                                && !name.eq_ignore_ascii_case("Microsoft Clipboard Extension");
+                            // 将 WebView2 运行时组件标记为内置扩展，同时阻止删除请求。
+                            let removable = !id.eq_ignore_ascii_case("kfbdpdaobnofkbopebjglnaadopfikhh")
+                                && !name.eq_ignore_ascii_case("Microsoft Edge PDF Viewer")
+                                && !name.eq_ignore_ascii_case("Microsoft Clipboard Extension")
+                                && !name.eq_ignore_ascii_case("MicrosoftEdge DevToolsEnhancements")
+                                && !name.eq_ignore_ascii_case("Microsoft Edge Unminification Extension");
                             if remove.as_deref() == Some(id.as_str()) {
                                 if !removable { return Err("这是 WebView2 内置扩展，不支持删除".into()); }
                                 let removed = completed.clone();
