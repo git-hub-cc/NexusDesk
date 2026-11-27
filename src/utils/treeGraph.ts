@@ -1,7 +1,8 @@
 import { hierarchy, tree } from "d3-hierarchy";
 
 export interface TreeGraphNode { id: number; name: string; comment?: string; children: TreeGraphNode[] }
-export interface ReverseTreeNode extends TreeGraphNode { sourcePath: string; sourceLine: number; children: ReverseTreeNode[] }
+export type ReverseTreeNodeKind = "target" | "ancestor" | "match" | "descendant";
+export interface ReverseTreeNode extends TreeGraphNode { sourcePath: string; sourceLine: number; kind: ReverseTreeNodeKind; children: ReverseTreeNode[] }
 
 // Source line IDs distinguish nodes with identical names.
 export function changeTreeNode(content: string, line: number, action: "edit" | "add" | "delete" | "comment" | "paste", value = ""): string {
@@ -67,7 +68,14 @@ export function countTreeGraphNames(trees: { path: string; content: string }[]):
 }
 
 export function buildReverseTree(name: string, trees: { path: string; content: string }[]): ReverseTreeNode {
-  const root: ReverseTreeNode = { id: -1, name, children: [], sourcePath: "", sourceLine: 0 };
+  const root: ReverseTreeNode = { id: -1, name, kind: "target", children: [], sourcePath: "", sourceLine: 0 };
+  const copySubtree = (node: TreeGraphNode, path: string, kind: "descendant"): ReverseTreeNode => ({
+    ...node,
+    kind,
+    children: node.children.map(child => copySubtree(child, path, kind)),
+    sourcePath: path,
+    sourceLine: node.id + 1,
+  });
   for (const { path, content } of trees) {
     const visit = (nodes: TreeGraphNode[], ancestors: TreeGraphNode[]): void => {
       for (const node of nodes) {
@@ -77,12 +85,18 @@ export function buildReverseTree(name: string, trees: { path: string; content: s
           for (const ancestor of [...ancestors].reverse()) {
             let child = parent.children.find(item => item.name === ancestor.name && item.sourcePath === path && item.sourceLine === ancestor.id + 1);
             if (!child) {
-              child = { ...ancestor, children: [], sourcePath: path, sourceLine: ancestor.id + 1 };
+              child = { ...ancestor, kind: "ancestor", children: [], sourcePath: path, sourceLine: ancestor.id + 1 };
               parent.children.push(child);
             }
             parent = child;
           }
-          parent.children.push({ ...node, children: [], sourcePath: path, sourceLine: node.id + 1 });
+          if (ancestors.length) {
+            if (node.children.length) {
+              parent.children.push({ ...node, name: "", kind: "match", children: node.children.map(child => copySubtree(child, path, "descendant")), sourcePath: path, sourceLine: node.id + 1 });
+            }
+          } else {
+            parent.children.push(...node.children.map(child => copySubtree(child, path, "descendant")));
+          }
         }
         visit(node.children, [...ancestors, node]);
       }

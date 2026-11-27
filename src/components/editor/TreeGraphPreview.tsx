@@ -137,6 +137,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
     if (!node && (!clipboard || reverseTree)) event.preventDefault();
   }}><div ref={containerRef} className="h-full min-h-0 relative" aria-label="Tree 网状图预览">
     {error && <p role="alert" className="absolute top-2 left-2 z-10 text-xs text-red-400">读取图谱数据失败：{error}</p>}
+    {reverseTree && <div className="absolute right-3 top-3 z-10 flex gap-3 rounded bg-black/50 px-2 py-1 text-[11px] text-gray-300" aria-label="反向树图例"><span className="flex items-center gap-1"><i className="reverse-tree-legend-ancestor" />祖先路径</span><span className="flex items-center gap-1"><i className="reverse-tree-legend-descendant" />命中节点子树</span></div>}
     {nodes.length ? <ReactFlow key={path} onInit={setFlow}
       onMove={event => {
         if (!event || !flow || previewOnly || !onScrollLine) return;
@@ -225,13 +226,17 @@ function buildReverseTreeNetwork(root: ReverseTreeNode, color: string, counts: M
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   const tree = layoutTreeMindMap([layoutRoot(root)], counts);
+  const layoutNodes = new Map(tree.map(item => [item.node.id, item]));
   tree.forEach(({ node, x, y, width, height, depth, side, parent, wrap }) => {
     const source = node as ReverseTreeNode;
+    if (source.kind === "match") return;
     const id = `reverse:${node.id}`;
-    nodes.push({ id, type: "mindMap", position: { x, y }, data: { label: node.name, count: counts.get(node.name) ?? 1, filePath: source.sourcePath, line: source.sourceLine, side, depth, wrap }, className: `mind-map-node ${depth === 0 ? "mind-map-root" : depth === 1 ? "mind-map-branch" : node.children.length ? "mind-map-topic" : "mind-map-leaf"}`, style: { width, height, "--mind-map-accent": color } as React.CSSProperties });
+    const roleClass = source.kind === "ancestor" ? "reverse-tree-ancestor" : source.kind === "descendant" ? "reverse-tree-descendant" : "";
+    nodes.push({ id, type: "mindMap", position: { x, y }, data: { label: node.name, comment: node.comment, count: counts.get(node.name) ?? 1, filePath: source.sourcePath, line: source.sourceLine, side, depth, wrap }, className: `mind-map-node ${depth === 0 ? "mind-map-root" : depth === 1 ? "mind-map-branch" : node.children.length ? "mind-map-topic" : "mind-map-leaf"} ${roleClass}`, style: { width, height, "--mind-map-accent": color } as React.CSSProperties });
     if (parent !== undefined) {
-      const parentNode = tree.find(item => item.node.id === parent)?.node as ReverseTreeNode | undefined;
-      if (parentNode) edges.push({ id: `${parent}->${node.id}`, source: `reverse:${parent}`, target: id, sourceHandle: side === -1 ? "left" : "right", type: "default", style: { stroke: color, strokeWidth: 1, strokeOpacity: 0.35 } });
+      let parentLayout = layoutNodes.get(parent);
+      while (parentLayout && (parentLayout.node as ReverseTreeNode).kind === "match") parentLayout = parentLayout.parent ? layoutNodes.get(parentLayout.parent) : undefined;
+      if (parentLayout) edges.push({ id: `${parentLayout.node.id}->${node.id}`, source: `reverse:${parentLayout.node.id}`, target: id, sourceHandle: side === -1 ? "left" : "right", type: "default", style: { stroke: color, strokeWidth: 1, strokeOpacity: 0.35 } });
     }
   });
   return { nodes, edges };

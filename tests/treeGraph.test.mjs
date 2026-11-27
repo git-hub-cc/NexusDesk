@@ -40,7 +40,35 @@ test('counts shared names by distinct tree file and builds reverse ancestor path
   const reverse = buildReverseTree('shared', trees);
   assert.equal(reverse.children.length, 2);
   assert.deepEqual(reverse.children.map(parent => parent.name).sort(), ['other', 'root']);
-  assert.equal(reverse.children.find(parent => parent.name === 'other').children[0].sourcePath, 'two.tree');
+  const rootPath = reverse.children.find(parent => parent.name === 'root');
+  assert.equal(rootPath.kind, 'ancestor');
+  assert.equal(rootPath.sourceLine, 1);
+  const otherPath = reverse.children.find(parent => parent.name === 'other');
+  const hiddenMatch = otherPath.children[0];
+  assert.equal(hiddenMatch.kind, 'match');
+  assert.equal(hiddenMatch.name, '');
+  assert.equal(hiddenMatch.sourcePath, 'two.tree');
+  assert.equal(hiddenMatch.children[0].name, 'leaf');
+  assert.equal(hiddenMatch.children[0].kind, 'descendant');
+  assert.equal(hiddenMatch.children[0].sourceLine, 3);
+});
+
+test('reverse tree keeps the target centered, reaches source roots, and includes matched-node descendants', () => {
+  const reverse = buildReverseTree('shared', [{
+    path: 'tree.tree',
+    content: 'shared\n  own child\n    grandchild\nparent\n  shared\n    nested child',
+  }]);
+  assert.equal(reverse.sourceLine, 1);
+  assert.deepEqual(reverse.children.map(node => [node.name, node.kind]), [
+    ['own child', 'descendant'], ['parent', 'ancestor'],
+  ]);
+  assert.equal(reverse.children[0].children[0].name, 'grandchild');
+  const hiddenMatch = reverse.children[1].children[0];
+  assert.equal(hiddenMatch.kind, 'match');
+  assert.equal(hiddenMatch.name, '');
+  assert.equal(hiddenMatch.sourceLine, 5);
+  assert.equal(hiddenMatch.children[0].name, 'nested child');
+  assert.equal(hiddenMatch.children[0].sourceLine, 6);
 });
 
 test('mind map distributes branches on both sides and keeps descendants on their branch side', () => {
