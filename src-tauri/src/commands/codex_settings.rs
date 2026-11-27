@@ -7,6 +7,12 @@ static SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexSettings {
+    profiles: Vec<ApiProfile>,
+    active_profile_id: String,
+    timeout_fallback: bool,
+    timeout_seconds: u64,
+    error_fallback: bool,
+    error_limit: u32,
     model: String,
     proxy_url: String,
     api_key_configured: bool,
@@ -18,12 +24,102 @@ pub struct CodexSettings {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexSettingsInput {
+    #[serde(flatten)]
+    routing: ApiRouting,
     model: String,
     proxy_url: String,
     api_key: Option<String>,
     trust_mode: bool,
     show_tooltips: bool,
     check_for_update_on_startup: bool,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ApiProfile {
+    pub id: String,
+    pub name: String,
+    pub model: String,
+    pub proxy_url: String,
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub api_key_configured: bool,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(super) struct ApiRouting {
+    pub profiles: Vec<ApiProfile>,
+    pub active_profile_id: String,
+    pub timeout_fallback: bool,
+    pub timeout_seconds: u64,
+    pub error_fallback: bool,
+    pub error_limit: u32,
+}
+
+impl Default for ApiRouting {
+    fn default() -> Self {
+        Self {
+            profiles: Vec::new(),
+            active_profile_id: String::new(),
+            timeout_fallback: false,
+            timeout_seconds: 60,
+            error_fallback: false,
+            error_limit: 3,
+        }
+    }
+}
+
+pub(super) fn api_routing() -> Result<ApiRouting, String> {
+    let saved = crate::core::db::read_global_value("nexusdesk.codex.saved")?;
+    saved
+        .map(|source| serde_json::from_str(&source).map_err(|error| error.to_string()))
+        .unwrap_or_else(|| Ok(ApiRouting::default()))
+}
+
+fn merge_routing(routing: &mut ApiRouting, previous: &ApiRouting) -> Result<(), String> {
+    if !(1..=3600).contains(&routing.timeout_seconds) {
+        return Err("超时时间必须为 1–3600 秒".into());
+    }
+    if !(1..=20).contains(&routing.error_limit) {
+        return Err("错误上限必须为 1–20 次".into());
+    }
+    let mut ids = std::collections::HashSet::new();
+    for profile in &mut routing.profiles {
+        if profile.id.is_empty() || !ids.insert(profile.id.clone()) {
+            return Err("配置组标识重复或为空".into());
+        }
+        profile.model = profile.model.trim().to_owned();
+        profile.proxy_url = profile.proxy_url.trim().trim_end_matches('/').to_owned();
+        if !profile.proxy_url.is_empty() {
+            let url = reqwest::Url::parse(&profile.proxy_url).map_err(|_| "API 地址无效")?;
+            if !matches!(url.scheme(), "http" | "https")
+                || url.host_str().is_none()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.query().is_some()
+                || url.fragment().is_some()
+            {
+                return Err("API 地址必须为不含凭据、查询或片段的 HTTP(S) 地址".into());
+            }
+        }
+        if profile
+            .api_key
+            .as_deref()
+            .is_none_or(|key| key.trim().is_empty())
+        {
+            profile.api_key = previous
+                .profiles
+                .iter()
+                .find(|old| old.id == profile.id)
+                .and_then(|old| old.api_key.clone());
+        }
+        profile.api_key_configured = profile.api_key.is_some();
+    }
+    if !routing.profiles.is_empty() && !ids.contains(&routing.active_profile_id) {
+        return Err("请选择有效的当前配置组".into());
+    }
+    Ok(())
 }
 
 fn codex_dir() -> Result<PathBuf, String> {
@@ -76,9 +172,14 @@ pub(super) fn api_config() -> Result<ApiConfig, String> {
         return Err("请先在 Codex 设置中配置模型".into());
     }
     let base_url = config
-        .get("model_providers")
-        .and_then(|providers| providers.get(provider))
-        .and_then(|item| item.get("base_url"))
+        .get("openai_base_url")
+        .filter(|_| provider == "openai" || provider.is_empty())
+        .or_else(|| {
+            config
+                .get("model_providers")
+                .and_then(|providers| providers.get(provider))
+                .and_then(|item| item.get("base_url"))
+        })
         .and_then(toml::Value::as_str)
         .filter(|value| !value.trim().is_empty())
         .unwrap_or("https://api.openai.com/v1")
@@ -153,6 +254,13 @@ fn update_base_url(config: &mut toml::Value, value: &str) -> Result<(), String> 
         .map(str::to_owned);
     let generated_provider = configured_provider.is_none() && !value.is_empty();
     let provider_id = configured_provider.unwrap_or_else(|| "openai".to_owned());
+    if provider_id == "openai" && !generated_provider {
+        if value.is_empty() {
+            table.remove("openai_base_url");
+        } else {
+            table.insert("openai_base_url".into(), toml::Value::String(value.into()));
+        }
+    }
     if generated_provider {
         table.insert(
             "model_provider".into(),
@@ -195,6 +303,7 @@ fn update_base_url(config: &mut toml::Value, value: &str) -> Result<(), String> 
                 provider.remove("base_url");
             }
         }
+        (None, false) if provider_id == "openai" => {}
         (None, false) => {
             return Err(format!(
                 "config.toml 中不存在 model_providers.{provider_id}，无法更新 base_url"
@@ -207,6 +316,11 @@ fn update_base_url(config: &mut toml::Value, value: &str) -> Result<(), String> 
 
 #[tauri::command]
 pub fn codex_settings_read() -> Result<CodexSettings, String> {
+    let mut routing = api_routing()?;
+    for profile in &mut routing.profiles {
+        profile.api_key_configured = profile.api_key.is_some();
+        profile.api_key = None;
+    }
     let dir = codex_dir()?;
     let config = read_config(&dir.join("config.toml"))?;
     let provider = config
@@ -214,9 +328,14 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
         .and_then(toml::Value::as_str)
         .unwrap_or("");
     let proxy_url = config
-        .get("model_providers")
-        .and_then(|providers| providers.get(provider))
-        .and_then(|item| item.get("base_url"))
+        .get("openai_base_url")
+        .filter(|_| provider == "openai" || provider.is_empty())
+        .or_else(|| {
+            config
+                .get("model_providers")
+                .and_then(|providers| providers.get(provider))
+                .and_then(|item| item.get("base_url"))
+        })
         .and_then(toml::Value::as_str)
         .unwrap_or("")
         .to_owned();
@@ -224,6 +343,12 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
     let (api_key, _) = auth_credentials(&auth);
     let api_key_configured = api_key.is_some();
     Ok(CodexSettings {
+        profiles: routing.profiles,
+        active_profile_id: routing.active_profile_id,
+        timeout_fallback: routing.timeout_fallback,
+        timeout_seconds: routing.timeout_seconds,
+        error_fallback: routing.error_fallback,
+        error_limit: routing.error_limit,
         model: config
             .get("model")
             .and_then(toml::Value::as_str)
@@ -246,11 +371,37 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
 }
 
 #[tauri::command]
-pub fn codex_settings_save(input: CodexSettingsInput) -> Result<(), String> {
+pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> {
     let _write_guard = SETTINGS_WRITE_LOCK
         .lock()
         .map_err(|error| format!("无法锁定 Codex 配置：{error}"))?;
     let dir = codex_dir()?;
+    let previous = api_routing()?;
+    merge_routing(&mut input.routing, &previous)?;
+    // 即使首次保存时已选中新组，也要先保留原配置的独立密钥。
+    if previous.profiles.is_empty() {
+        if let Some(legacy) = input
+            .routing
+            .profiles
+            .iter_mut()
+            .find(|profile| profile.id == "legacy")
+        {
+            if legacy.api_key.is_none() {
+                legacy.api_key =
+                    non_empty_string(read_json(&dir.join("auth.json"))?.get("OPENAI_API_KEY"));
+            }
+        }
+    }
+    if let Some(profile) = input
+        .routing
+        .profiles
+        .iter_mut()
+        .find(|profile| profile.id == input.routing.active_profile_id)
+    {
+        input.model = profile.model.clone();
+        input.proxy_url = profile.proxy_url.clone();
+        input.api_key = profile.api_key.clone();
+    }
     let key = input
         .api_key
         .as_deref()
@@ -262,6 +413,13 @@ pub fn codex_settings_save(input: CodexSettingsInput) -> Result<(), String> {
             .as_object_mut()
             .ok_or("auth.json 顶层必须是 JSON 对象")?;
         object.insert("OPENAI_API_KEY".into(), JsonValue::String(key.to_owned()));
+        Some(serde_json::to_vec_pretty(&auth).map_err(|error| error.to_string())?)
+    } else if !input.routing.profiles.is_empty() {
+        let mut auth = read_json(&dir.join("auth.json"))?;
+        let object = auth
+            .as_object_mut()
+            .ok_or("auth.json 顶层必须是 JSON 对象")?;
+        object.remove("OPENAI_API_KEY");
         Some(serde_json::to_vec_pretty(&auth).map_err(|error| error.to_string())?)
     } else {
         None
@@ -397,7 +555,56 @@ pub async fn codex_browser_mcp_enable(
 }
 #[cfg(test)]
 mod tests {
-    use super::{auth_credentials, update_base_url};
+    use super::*;
+
+    #[test]
+    fn routing_migrates_old_settings_and_keeps_keys_by_id() {
+        let old: CodexSettingsInput = serde_json::from_value(serde_json::json!({
+            "model": "old", "proxyUrl": "", "trustMode": false,
+            "showTooltips": true, "checkForUpdateOnStartup": true
+        }))
+        .unwrap();
+        assert_eq!(old.routing.timeout_seconds, 60);
+        assert!(!old.routing.timeout_fallback);
+        assert_eq!(old.routing.error_limit, 3);
+        assert!(!old.routing.error_fallback);
+        let previous = ApiRouting {
+            profiles: vec![ApiProfile {
+                id: "a".into(),
+                api_key: Some("secret-a".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut routing = ApiRouting {
+            profiles: vec![
+                ApiProfile {
+                    id: "b".into(),
+                    ..Default::default()
+                },
+                ApiProfile {
+                    id: "a".into(),
+                    api_key: Some(String::new()),
+                    ..Default::default()
+                },
+            ],
+            active_profile_id: "b".into(),
+            ..Default::default()
+        };
+        merge_routing(&mut routing, &previous).unwrap();
+        assert!(routing.profiles[0].api_key.is_none());
+        assert_eq!(routing.profiles[1].api_key.as_deref(), Some("secret-a"));
+        routing.timeout_seconds = 0;
+        assert!(merge_routing(&mut routing, &previous).is_err());
+        routing.timeout_seconds = 60;
+        routing.error_limit = 0;
+        assert!(merge_routing(&mut routing, &previous).is_err());
+        routing.error_limit = 21;
+        assert!(merge_routing(&mut routing, &previous).is_err());
+        routing.error_limit = 3;
+        routing.profiles[0].id = "a".into();
+        assert!(merge_routing(&mut routing, &previous).is_err());
+    }
 
     #[test]
     fn reads_oauth_access_token_and_account_id() {

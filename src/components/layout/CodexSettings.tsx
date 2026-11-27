@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { codexSettingsApi } from "@/utils/api";
+import { codexSettingsApi, type CodexApiProfile } from "@/utils/api";
 import { settingsStorage } from "@/utils/globalSettings";
 import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/codexReview";
 import { readSettingsDraft, useSettingsAutosave, waitForSettingsSave } from "@/utils/useSettingsAutosave";
@@ -9,10 +9,18 @@ const DRAFT_KEY = "nexusdesk.settingsDraft:codex";
 type SettingsInput = Parameters<typeof codexSettingsApi.save>[0];
 
 export function CodexSettings() {
-  const [model, setModel] = useState("");
-  const [proxyUrl, setProxyUrl] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
+  const [profiles, setProfiles] = useState<CodexApiProfile[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState("");
+  const [timeoutFallback, setTimeoutFallback] = useState(false);
+  const [timeoutSeconds, setTimeoutSeconds] = useState(60);
+  const [errorFallback, setErrorFallback] = useState(false);
+  const [errorLimit, setErrorLimit] = useState(3);
+  const selected = profiles.find(profile => profile.id === activeProfileId);
+  const model = selected?.model ?? "";
+  const proxyUrl = selected?.proxyUrl ?? "";
+  const apiKey = selected?.apiKey ?? "";
+  const apiKeyConfigured = selected?.apiKeyConfigured ?? false;
+  const updateProfile = (patch: Partial<CodexApiProfile>) => setProfiles(items => items.map(profile => profile.id === activeProfileId ? { ...profile, ...patch } : profile));
   const [trustMode, setTrustMode] = useState(false);
   const [showTooltips, setShowTooltips] = useState(true);
   const [checkForUpdateOnStartup, setCheckForUpdateOnStartup] = useState(true);
@@ -27,10 +35,13 @@ export function CodexSettings() {
     void waitForSettingsSave(DRAFT_KEY).then(() => codexSettingsApi.read()).then(settings => {
       if (!active) return;
       const restored = { ...settings, ...readSettingsDraft<SettingsInput>(DRAFT_KEY) };
-      setModel(restored.model);
-      setProxyUrl(restored.proxyUrl);
-      setApiKey(restored.apiKey || "");
-      setApiKeyConfigured(settings.apiKeyConfigured);
+      const groups = restored.profiles?.length ? restored.profiles : [{ id: "legacy", name: "默认配置", model: restored.model, proxyUrl: restored.proxyUrl, apiKey: restored.apiKey, apiKeyConfigured: settings.apiKeyConfigured }];
+      setProfiles(groups);
+      setActiveProfileId(groups.some(profile => profile.id === restored.activeProfileId) ? restored.activeProfileId : groups[0].id);
+      setTimeoutFallback(restored.timeoutFallback ?? false);
+      setTimeoutSeconds(restored.timeoutSeconds ?? 60);
+      setErrorFallback(restored.errorFallback ?? false);
+      setErrorLimit(restored.errorLimit ?? 3);
       setTrustMode(restored.trustMode);
       setShowTooltips(restored.showTooltips);
       setCheckForUpdateOnStartup(restored.checkForUpdateOnStartup);
@@ -39,7 +50,7 @@ export function CodexSettings() {
     return () => { active = false; };
   }, []);
 
-  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { model, proxyUrl, apiKey: apiKey || undefined, trustMode, showTooltips, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
+  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, trustMode, showTooltips, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
 
   useEffect(() => {
     settingsStorage.setItem("nexusdesk.codex.autoReview", String(autoReview));
@@ -49,9 +60,22 @@ export function CodexSettings() {
 
   return <SettingsPage title="Codex" description="配置 Codex CLI 使用的模型、兼容 API 地址和 API Key。" onKeyDown={event => event.stopPropagation()}>
     <fieldset disabled={!loaded} className="flex flex-col gap-4 text-sm">
-      <label className="grid gap-1">模型<input className={inputClass} value={model} onChange={event => setModel(event.target.value)} placeholder="例如 gpt-5-codex" spellCheck={false} /></label>
-      <label className="grid gap-1">代理 / API 基础地址<input className={inputClass} value={proxyUrl} onChange={event => setProxyUrl(event.target.value)} placeholder="https://api.openai.com/v1（留空使用默认提供方）" spellCheck={false} /></label>
-      <label className="grid gap-1">API Key<input className={inputClass} type="password" value={apiKey} onChange={event => setApiKey(event.target.value)} placeholder={apiKeyConfigured || apiKey.trim() ? "已配置；留空保留当前密钥" : "输入 API Key"} autoComplete="new-password" /></label>
+      <div className="grid gap-2">
+        <label className="grid gap-1">当前配置组<select className={inputClass} value={activeProfileId} onChange={event => setActiveProfileId(event.target.value)}>{profiles.map((profile, index) => <option key={profile.id} value={profile.id}>{index + 1}. {profile.name || "未命名配置"}</option>)}</select></label>
+        <div className="flex gap-3">
+          <button type="button" onClick={() => { const id = crypto.randomUUID(); setProfiles(items => [...items, { id, name: `配置 ${items.length + 1}`, model: "", proxyUrl: "" }]); setActiveProfileId(id); }}>新增配置</button>
+          <button type="button" disabled={profiles.length <= 1} className="disabled:opacity-40" onClick={() => { const remaining = profiles.filter(profile => profile.id !== activeProfileId); setProfiles(remaining); setActiveProfileId(remaining[0].id); }}>删除当前配置</button>
+          <button type="button" disabled={profiles.findIndex(profile => profile.id === activeProfileId) <= 0} className="disabled:opacity-40" onClick={() => setProfiles(items => { const next = [...items]; const index = next.findIndex(profile => profile.id === activeProfileId); if (index > 0) [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; })}>优先级上移</button>
+        </div>
+      </div>
+      <label className="grid gap-1">配置名称<input className={inputClass} value={selected?.name ?? ""} onChange={event => updateProfile({ name: event.target.value })} /></label>
+      <label className="grid gap-1">模型<input className={inputClass} value={model} onChange={event => updateProfile({ model: event.target.value })} placeholder="例如 gpt-5-codex" spellCheck={false} /></label>
+      <label className="grid gap-1">代理 / API 基础地址<input className={inputClass} value={proxyUrl} onChange={event => updateProfile({ proxyUrl: event.target.value })} placeholder="https://api.openai.com/v1（留空使用默认提供方）" spellCheck={false} /></label>
+      <label className="grid gap-1">API Key<input className={inputClass} type="password" value={apiKey} onChange={event => updateProfile({ apiKey: event.target.value })} placeholder={apiKeyConfigured || apiKey.trim() ? "sk-xxxx（已配置；留空保留当前密钥）" : "sk-xxxx"} autoComplete="new-password" /></label>
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={errorFallback} onChange={event => setErrorFallback(event.target.checked)} /><span>错误过多自动降级<span className="mt-0.5 block text-xs text-gray-400">同一请求在当前组发生网络错误或 HTTP 4xx/5xx 时重试，达到错误上限后按列表顺序尝试备用组，每组分别计数。已开始返回正文后不重试、不切换。</span></span></label>
+      {errorFallback && <label className="grid gap-1">错误上限（次）<input type="number" min={1} max={20} className={inputClass} value={errorLimit} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 20) setErrorLimit(value); }} /><span className="text-xs text-gray-400">默认 3 次，包含首次失败；设为 1 时首次错误即切换。到达最后一组后，失败直接返回。若同时开启超时降级，超时会直接切换，无需等待错误次数达到上限。</span></label>}
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={timeoutFallback} onChange={event => setTimeoutFallback(event.target.checked)} /><span>超时自动降级<span className="mt-0.5 block text-xs text-gray-400">仅对 NexusDesk 启动的 Codex CLI 生效。先使用当前组，超时后按列表顺序尝试其余已填写模型、地址和密钥的组，超时后直接切换到下一组。已开始返回正文后不切换。</span></span></label>
+      {(timeoutFallback || errorFallback) && <label className="grid gap-1">等待响应超时（秒）<input type="number" min={1} max={3600} className={inputClass} value={timeoutSeconds} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 3600) setTimeoutSeconds(value); }} /><span className="text-xs text-gray-400">默认 60 秒，包含连接、响应头和首块正文等待时间。切换当前组后请重新启动 Codex；备用组设置在下一次请求生效。</span></label>}
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={trustMode} onChange={event => setTrustMode(event.target.checked)} />
         <span><span className="block">信任模式</span><span className="mt-0.5 block text-xs text-gray-400">允许 Codex 不受沙箱限制地访问系统。</span></span>

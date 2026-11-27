@@ -319,6 +319,238 @@ fn upstream_target(upstream: &Url, uri: &axum::http::Uri) -> Url {
     target
 }
 
+fn fallback_body(body: &[u8], encoding: Option<&str>, model: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut reader: Box<dyn Read + '_> =
+        match encoding.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+            "" | "identity" => Box::new(body),
+            "gzip" => Box::new(flate2::read::GzDecoder::new(body)),
+            "deflate" => Box::new(flate2::read::ZlibDecoder::new(body)),
+            "zstd" => {
+                Box::new(zstd::stream::read::Decoder::new(body).map_err(|_| "无法解压降级请求")?)
+            }
+            _ => return Err("不支持此请求压缩格式的自动降级".into()),
+        };
+    let mut decoded = Vec::new();
+    reader
+        .by_ref()
+        .take((MAX_REQUEST_BYTES + 1) as u64)
+        .read_to_end(&mut decoded)
+        .map_err(|_| "无法解压降级请求")?;
+    if decoded.len() > MAX_REQUEST_BYTES {
+        return Err("降级请求解压后超过大小限制".into());
+    }
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&decoded).map_err(|_| "自动降级仅支持 JSON 请求")?;
+    let object = value.as_object_mut().ok_or("自动降级仅支持 JSON 对象")?;
+    object.insert("model".into(), serde_json::Value::String(model.into()));
+    // 不同提供方不能复用服务端响应标识，也不能丢弃它导致上下文缺失。
+    if object
+        .get("previous_response_id")
+        .is_some_and(|id| !id.is_null())
+    {
+        return Err("当前请求依赖上游保存的上下文，无法安全自动降级".into());
+    }
+    serde_json::to_vec(&value).map_err(|error| error.to_string())
+}
+
+struct ForwardedResponse {
+    response: reqwest::Response,
+    first_chunk: Option<bytes::Bytes>,
+    target: Url,
+    attempts: String,
+}
+
+async fn send_upstream(
+    runtime: &ProxyRuntime,
+    method: &axum::http::Method,
+    target: &Url,
+    uri: &axum::http::Uri,
+    headers: &HeaderMap,
+    body: bytes::Bytes,
+) -> Result<ForwardedResponse, String> {
+    let routing = tauri::async_runtime::spawn_blocking(super::codex_settings::api_routing)
+        .await
+        .map_err(|_| "无法读取降级设置")??;
+    send_routed(runtime, method, target, uri, headers, body, &routing).await
+}
+
+async fn send_routed(
+    runtime: &ProxyRuntime,
+    method: &axum::http::Method,
+    target: &Url,
+    uri: &axum::http::Uri,
+    headers: &HeaderMap,
+    body: bytes::Bytes,
+    routing: &super::codex_settings::ApiRouting,
+) -> Result<ForwardedResponse, String> {
+    let primary = routing
+        .profiles
+        .iter()
+        .find(|profile| profile.id == routing.active_profile_id);
+    let managed = primary.is_some_and(|profile| {
+        profile.proxy_url.trim_end_matches('/')
+            == runtime
+                .upstream
+                .as_ref()
+                .map_or("", |url| url.as_str().trim_end_matches('/'))
+    });
+    let eligible = (routing.timeout_fallback || routing.error_fallback)
+        && method == axum::http::Method::POST
+        && uri.path().trim_end_matches('/').ends_with("/responses")
+        && managed;
+    let backups: Vec<_> = routing
+        .profiles
+        .iter()
+        .filter(|profile| {
+            profile.id != routing.active_profile_id
+                && !profile.model.is_empty()
+                && !profile.proxy_url.is_empty()
+                && profile
+                    .api_key
+                    .as_deref()
+                    .is_some_and(|key| !key.trim().is_empty())
+        })
+        .collect();
+    let count = if eligible { backups.len() + 1 } else { 1 };
+    let mut attempts = String::new();
+    let mut index = 0;
+    let mut errors = 0;
+    while index < count {
+        let backup = if index > 0 {
+            Some(backups[index - 1])
+        } else {
+            None
+        };
+        let destination = match backup {
+            Some(profile) => upstream_target(&validate_upstream(&profile.proxy_url)?, uri),
+            None => target.clone(),
+        };
+        let credentials =
+            backup.or_else(|| primary.filter(|profile| managed && profile.id != "legacy"));
+        let payload = match backup {
+            Some(profile) => bytes::Bytes::from(fallback_body(
+                &body,
+                headers
+                    .get(header::CONTENT_ENCODING)
+                    .and_then(|value| value.to_str().ok()),
+                &profile.model,
+            )?),
+            None => body.clone(),
+        };
+        let mut outgoing = runtime
+            .client
+            .request(method.clone(), destination.clone())
+            .body(payload);
+        for (name, value) in headers {
+            if is_hop_header(name.as_str())
+                || name == header::CONTENT_LENGTH
+                || (credentials.is_some()
+                    && (is_secret_header(name.as_str())
+                        || matches!(
+                            name.as_str(),
+                            "chatgpt-account-id" | "openai-organization" | "openai-project"
+                        )))
+                || (backup.is_some() && name == header::CONTENT_ENCODING)
+            {
+                continue;
+            }
+            outgoing = outgoing.header(name, value);
+        }
+        if let Some(key) = credentials.and_then(|profile| profile.api_key.as_deref()) {
+            outgoing = outgoing.bearer_auth(key);
+        }
+        if backup.is_some() {
+            outgoing = outgoing.header(header::CONTENT_TYPE, "application/json");
+        }
+        let send = async {
+            let mut response = outgoing
+                .send()
+                .await
+                .map_err(|error| (error.is_timeout(), error.without_url().to_string()))?;
+            let first_chunk = if eligible && response.status().is_success() {
+                response
+                    .chunk()
+                    .await
+                    .map_err(|error| (error.is_timeout(), error.without_url().to_string()))?
+            } else {
+                None
+            };
+            Ok::<_, (bool, String)>((response, first_chunk))
+        };
+        let result = if eligible {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(routing.timeout_seconds),
+                send,
+            )
+            .await
+            .unwrap_or_else(|_| Err((true, "等待上游响应超时".into())))
+        } else {
+            send.await
+        };
+        match result {
+            Ok((response, first_chunk)) => {
+                if eligible
+                    && routing.error_fallback
+                    && index + 1 < count
+                    && (response.status().is_client_error() || response.status().is_server_error())
+                {
+                    errors += 1;
+                    attempts.push_str(&format!(
+                        "\n[{}：HTTP {}，错误 {}/{}]",
+                        safe_url(&destination),
+                        response.status().as_u16(),
+                        errors,
+                        routing.error_limit
+                    ));
+                    if errors >= routing.error_limit {
+                        index += 1;
+                        errors = 0;
+                    } else {
+                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    }
+                    continue;
+                }
+                if let Some(profile) = backup {
+                    attempts.push_str(&format!(
+                        "\n[已降级至 {}，模型：{}]",
+                        safe_url(&destination),
+                        profile.model
+                    ));
+                }
+                return Ok(ForwardedResponse {
+                    response,
+                    first_chunk,
+                    target: destination,
+                    attempts,
+                });
+            }
+            Err((timed_out, error)) => {
+                attempts.push_str(&format!("\n[{}：{}]", safe_url(&destination), error));
+                if !eligible || index + 1 == count {
+                    return Err(attempts);
+                }
+                if timed_out && routing.timeout_fallback {
+                    index += 1;
+                    errors = 0;
+                } else if routing.error_fallback {
+                    errors += 1;
+                    attempts.push_str(&format!("\n[错误 {}/{}]", errors, routing.error_limit));
+                    if errors >= routing.error_limit {
+                        index += 1;
+                        errors = 0;
+                    } else {
+                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    }
+                } else {
+                    return Err(attempts);
+                }
+            }
+        }
+    }
+    Err("没有可用的 API 配置".into())
+}
+
 async fn forward_request(
     State(runtime): State<ProxyRuntime>,
     request: Request<Body>,
@@ -345,7 +577,7 @@ async fn forward_request(
         Url::parse(url).expect("有效的 OpenAI API 地址")
     });
     let target = upstream_target(&upstream, &uri);
-    let shown_url = safe_url(&target);
+    let mut shown_url = safe_url(&target);
     let body = match to_bytes(request.into_body(), MAX_REQUEST_BYTES).await {
         Ok(body) => body,
         Err(_) => {
@@ -363,7 +595,7 @@ async fn forward_request(
             .get(header::CONTENT_ENCODING)
             .and_then(|value| value.to_str().ok()),
     );
-    let request_message = format!(
+    let mut request_message = format!(
         "{method_text} {shown_url}\r\n{}\r\n\r\n{request_body}",
         display_headers(&headers)
     );
@@ -388,17 +620,9 @@ async fn forward_request(
         },
     );
 
-    let mut outgoing = runtime.client.request(method, target.clone()).body(body);
-    for (name, value) in &headers {
-        if is_hop_header(name.as_str()) || name == header::CONTENT_LENGTH {
-            continue;
-        }
-        outgoing = outgoing.header(name, value);
-    }
-    let response = match outgoing.send().await {
+    let forwarded = match send_upstream(&runtime, &method, &target, &uri, &headers, body).await {
         Ok(response) => response,
         Err(error) => {
-            let error = error.without_url();
             let elapsed = started.elapsed().as_millis() as u64;
             let response_message = format!("502 Bad Gateway\r\n\r\n{error}");
             push_capture(
@@ -425,11 +649,17 @@ async fn forward_request(
         }
     };
 
+    shown_url = safe_url(&forwarded.target);
+    request_message.push_str(&forwarded.attempts);
+    let response = forwarded.response;
+
     let status = response.status();
     let response_headers = response.headers().clone();
     let response_header_text = display_headers(&response_headers);
     let response_stream: Pin<Box<dyn Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>> =
-        Box::pin(response.bytes_stream());
+        Box::pin(
+            stream::iter(forwarded.first_chunk.into_iter().map(Ok)).chain(response.bytes_stream()),
+        );
     let mut capture = ResponseCapture {
         id: request_id,
         stream: response_stream,
@@ -714,6 +944,235 @@ pub fn codex_proxy_requests(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn mock_upstream(
+        delay: bool,
+        calls: Arc<Mutex<Vec<(HeaderMap, Vec<u8>)>>>,
+    ) -> (Url, tokio::task::JoinHandle<()>) {
+        let app = Router::new().fallback(any(move |request: Request<Body>| {
+            let calls = calls.clone();
+            async move {
+                let (parts, body) = request.into_parts();
+                let bytes = to_bytes(body, MAX_REQUEST_BYTES).await.unwrap();
+                calls.lock().unwrap().push((parts.headers, bytes.to_vec()));
+                if delay {
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                }
+                Response::new(Body::from("success"))
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let task = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        (url, task)
+    }
+
+    #[tokio::test]
+    async fn timeout_fallback_replaces_model_and_credentials_and_disabled_sends_once() {
+        use super::super::codex_settings::{ApiProfile, ApiRouting};
+        let primary_calls = Arc::new(Mutex::new(Vec::new()));
+        let backup_calls = Arc::new(Mutex::new(Vec::new()));
+        let (primary, primary_task) = mock_upstream(true, primary_calls.clone()).await;
+        let (backup, backup_task) = mock_upstream(false, backup_calls.clone()).await;
+        let runtime = ProxyRuntime {
+            upstream: Some(primary.clone()),
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            captures: Arc::default(),
+        };
+        let mut routing = ApiRouting {
+            profiles: vec![
+                ApiProfile {
+                    id: "legacy".into(),
+                    proxy_url: primary.as_str().trim_end_matches('/').into(),
+                    ..Default::default()
+                },
+                ApiProfile {
+                    id: "backup".into(),
+                    proxy_url: backup.to_string(),
+                    model: "backup-model".into(),
+                    api_key: Some("backup-key".into()),
+                    ..Default::default()
+                },
+            ],
+            active_profile_id: "legacy".into(),
+            timeout_fallback: true,
+            timeout_seconds: 1,
+            ..Default::default()
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "authorization",
+            HeaderValue::from_static("Bearer primary-key"),
+        );
+        headers.insert(
+            "chatgpt-account-id",
+            HeaderValue::from_static("primary-account"),
+        );
+        headers.insert("x-api-key", HeaderValue::from_static("primary-secret"));
+        let uri = "/responses".parse().unwrap();
+        let target = upstream_target(&primary, &uri);
+        let body = bytes::Bytes::from_static(br#"{"model":"primary-model","input":"hello"}"#);
+        let result = send_routed(
+            &runtime,
+            &axum::http::Method::POST,
+            &target,
+            &uri,
+            &headers,
+            body.clone(),
+            &routing,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.first_chunk.unwrap(), "success");
+        assert!(result.attempts.contains("超时"));
+        {
+            let calls = backup_calls.lock().unwrap();
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].0["authorization"], "Bearer backup-key");
+            assert!(!calls[0].0.contains_key("chatgpt-account-id"));
+            assert!(!calls[0].0.contains_key("x-api-key"));
+            let value: serde_json::Value = serde_json::from_slice(&calls[0].1).unwrap();
+            assert_eq!(value["model"], "backup-model");
+            assert_eq!(value["input"], "hello");
+        }
+        routing.timeout_fallback = false;
+        let result = send_routed(
+            &runtime,
+            &axum::http::Method::POST,
+            &target,
+            &uri,
+            &headers,
+            body,
+            &routing,
+        )
+        .await
+        .unwrap();
+        assert!(result.first_chunk.is_none());
+        assert_eq!(result.response.text().await.unwrap(), "success");
+        assert_eq!(backup_calls.lock().unwrap().len(), 1);
+        assert_eq!(primary_calls.lock().unwrap().len(), 2);
+        primary_task.abort();
+        backup_task.abort();
+    }
+
+    #[test]
+    fn fallback_rewrites_compressed_json_and_rejects_server_context() {
+        let original = br#"{"model":"primary","input":"hello"}"#;
+        let compressed = zstd::stream::encode_all(&original[..], 1).unwrap();
+        let rewritten = fallback_body(&compressed, Some("zstd"), "backup").unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&rewritten).unwrap();
+        assert_eq!(value["model"], "backup");
+        assert_eq!(value["input"], "hello");
+        assert!(fallback_body(br#"{"previous_response_id":"resp_123"}"#, None, "backup").is_err());
+    }
+
+    #[tokio::test]
+    async fn error_limit_retries_then_falls_back_and_preserves_disabled_behavior() {
+        use super::super::codex_settings::{ApiProfile, ApiRouting};
+        use std::sync::atomic::AtomicUsize;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let app = Router::new().fallback(any(move || {
+            let counter = counter.clone();
+            async move {
+                let attempt = counter.fetch_add(1, Ordering::Relaxed);
+                let mut response = Response::new(Body::from("primary"));
+                if attempt < 2 {
+                    *response.status_mut() = StatusCode::BAD_GATEWAY;
+                }
+                response
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let primary = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let task = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let backup_calls = Arc::new(Mutex::new(Vec::new()));
+        let (backup, backup_task) = mock_upstream(false, backup_calls.clone()).await;
+        let runtime = ProxyRuntime {
+            upstream: Some(primary.clone()),
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            captures: Arc::default(),
+        };
+        let mut routing = ApiRouting {
+            profiles: vec![
+                ApiProfile {
+                    id: "legacy".into(),
+                    proxy_url: primary.to_string(),
+                    ..Default::default()
+                },
+                ApiProfile {
+                    id: "backup".into(),
+                    proxy_url: backup.to_string(),
+                    model: "backup".into(),
+                    api_key: Some("key".into()),
+                    ..Default::default()
+                },
+            ],
+            active_profile_id: "legacy".into(),
+            error_fallback: true,
+            error_limit: 2,
+            ..Default::default()
+        };
+        let uri = "/responses".parse().unwrap();
+        let target = upstream_target(&primary, &uri);
+        let body = bytes::Bytes::from_static(br#"{"model":"primary","input":"hello"}"#);
+        let headers = HeaderMap::new();
+        let result = send_routed(
+            &runtime,
+            &axum::http::Method::POST,
+            &target,
+            &uri,
+            &headers,
+            body.clone(),
+            &routing,
+        )
+        .await
+        .unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert_eq!(backup_calls.lock().unwrap().len(), 1);
+        assert!(result.attempts.contains("错误 2/2"));
+        assert_eq!(result.first_chunk.unwrap(), "success");
+
+        calls.store(0, Ordering::Relaxed);
+        routing.error_limit = 3;
+        let result = send_routed(
+            &runtime,
+            &axum::http::Method::POST,
+            &target,
+            &uri,
+            &headers,
+            body.clone(),
+            &routing,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.first_chunk.unwrap(), "primary");
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+        assert_eq!(backup_calls.lock().unwrap().len(), 1);
+
+        calls.store(0, Ordering::Relaxed);
+        routing.error_fallback = false;
+        let result = send_routed(
+            &runtime,
+            &axum::http::Method::POST,
+            &target,
+            &uri,
+            &headers,
+            body,
+            &routing,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.response.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert_eq!(backup_calls.lock().unwrap().len(), 1);
+        task.abort();
+        backup_task.abort();
+    }
 
     #[test]
     fn proxy_url_keeps_provider_prefix_and_query_for_forwarding() {

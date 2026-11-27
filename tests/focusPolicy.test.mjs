@@ -17,7 +17,7 @@ function setup() {
     matches(selector) {
       if (selector === ":disabled") return !!this.disabled;
       if (selector === '[data-allow-text-selection]') return !!this.textSelection;
-      if (selector === "select[data-allow-native-focus]") return !!this.nativeSelect;
+      if (selector === "select") return !!(this.select || this.nativeSelect);
       if (selector.includes("data-android-mirror-input")) return !!this.android;
       if (selector.includes('[role="tree"]')) return !!this.tree;
       return !!(this.tree || this.treeContainer);
@@ -130,6 +130,38 @@ test("the microphone menu opens with the mouse and can be reached with Tab", () 
 
   microphone.disabled = true;
   dispatch("keydown", input, { key: "Tab" });
+  assert.equal(document.activeElement, input);
+});
+
+test("unmarked native selects retain mouse and script focus and participate in keyboard navigation", () => {
+  const { Element, HTMLInputElement, document, dispatch } = setup();
+  const input = new HTMLInputElement({ type: "text" });
+  const codex = new Element({ select: true });
+  const language = new Element({ select: true });
+  const disabled = new Element({ select: true, disabled: true });
+  const hidden = new Element({ select: true, hidden: true });
+  document.fields = [input, codex, disabled, hidden, language];
+
+  for (const select of [codex, language]) {
+    input.focus();
+    assert.equal(dispatch("mousedown", select).defaultPrevented, undefined);
+    select.focus();
+    assert.equal(dispatch("focus", select).stopped, undefined);
+    assert.equal(document.activeElement, select);
+    assert.equal(select.blurred, undefined);
+    for (const key of ["ArrowDown", "ArrowUp", "Enter", " "]) {
+      assert.equal(dispatch("keydown", select, { key }).defaultPrevented, undefined);
+    }
+  }
+
+  input.focus();
+  dispatch("keydown", input, { key: "Tab" });
+  assert.equal(document.activeElement, codex);
+  dispatch("keydown", codex, { key: "Tab" });
+  assert.equal(document.activeElement, language, "disabled and hidden selects are skipped");
+  dispatch("keydown", language, { key: "Tab", shiftKey: true });
+  assert.equal(document.activeElement, codex);
+  dispatch("keydown", codex, { key: "Tab", shiftKey: true });
   assert.equal(document.activeElement, input);
 });
 
