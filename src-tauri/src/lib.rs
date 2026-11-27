@@ -367,6 +367,7 @@ pub fn run() {
             commands::git_cmds::get_git_worktree_file_path,
             commands::preview_cmds::start_html_preview,
             commands::preview_cmds::stop_html_preview,
+            commands::markdown_preview::render_markdown,
             commands::terminal_cmds::start_terminal,
             commands::terminal_output::acknowledge_terminal_output,
             commands::terminal_cmds::check_terminal_command,

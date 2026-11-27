@@ -18,7 +18,7 @@ import { openWorkspaceFile } from "@/utils/workspaceFile";
 import { fsApi } from "@/utils/api";
 import Plyr from "plyr";
 import "plyr/dist/plyr.css";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 // Keep progress outside the component: switching tabs unmounts the player.
 const videoProgress = new Map<string, number>();
@@ -227,77 +227,28 @@ function MarkdownPreviewPane({ pane, tabId, previewRef, className, children }: {
   }}>{children}</div>;
 }
 
-/*
-const MarkdownPreviewLegacy = memo(({ content, path }: { content: string; path: string }) => {
-  // 使用 useMemo 缓存 components，避免每次 content 变化时重新创建组件导致全量卸载重绘
-  const components = useMemo(() => ({
-    img: ({ src, alt }: any) => {
-      const isVid = /\.(mp4|webm|ogg|mov)$/i.test(src || "");
-      if (isVid) {
-        return <AssetVideo source={typeof src === "string" ? src : ""} note={path} alt={alt} />;
-      }
-      return <AssetImage source={typeof src === "string" ? src : ""} note={path} alt={alt} />;
-    },
-    a: ({ children, node: _node, ...props }: any) => <a {...props} target={props.href?.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer" onClick={event => {
-      if (props.href?.startsWith("#")) {
-        event.preventDefault();
-        let fragment = props.href.slice(1);
-        try { fragment = decodeURIComponent(fragment); } catch { }
-        const preview = event.currentTarget.closest(".markdown-preview");
-        // Sanitization prefixes ids/names to prevent DOM clobbering. Search within this pane.
-        const target = Array.from(preview?.querySelectorAll<HTMLElement>("[id], [name]") ?? [])
-          .find(element => element.id === `user-content-${fragment}` || element.getAttribute("name") === `user-content-${fragment}`);
-        target?.scrollIntoView({ block: "start" });
-        return;
-      }
-      if (props.href && !/^(https?:|mailto:|#)/i.test(props.href)) {
-        event.preventDefault();
-        try { void openPath(resolveAsset(path, props.href)).catch(error => showError(`打开附件失败：${String(error)}`)); }
-        catch (error) { showError(String(error)); }
-      }
-    }}>{children}</a>,
-  }), [path]);
-
-  return (
-      <article className="markdown-preview" aria-label="Markdown 预览">
-        {content ? <ReactMarkdown remarkPlugins={plugins} rehypePlugins={markdownRehypePlugins} urlTransform={markdownUrlTransform} components={components}>{content}</ReactMarkdown>
-            : <p className="markdown-empty">暂无内容，在源码模式下开始编写 Markdown。</p>}
-      </article>
-  );
-});
-
-});
-*/
-
 const MarkdownPreview = memo(({ content, path }: { content: string; path: string }) => {
   const [html, setHtml] = useState("");
   const articleRef = useRef<HTMLElement>(null);
-  const workerRef = useRef<Worker | null>(null);
-  const requestRef = useRef(0);
   useEffect(() => {
-    const worker = new Worker(new URL("../../workers/markdownPreview.worker.js", import.meta.url), { type: "module" });
-    workerRef.current = worker;
-    worker.onmessage = event => {
-      if (event.data?.id === requestRef.current && event.data.type === "rendered") {
-        const document = new DOMParser().parseFromString(event.data.html, "text/html");
-        document.querySelectorAll<HTMLImageElement | HTMLVideoElement>("img[src], video[src]").forEach(media => {
-          const source = media.getAttribute("src") || "";
-          if (/^(https?:|data:|blob:|tauri:|asset:)/i.test(source)) return;
-          try {
-            media.setAttribute("data-markdown-src", source);
-            media.setAttribute("src", media.tagName === "IMG" ? imageUrl(resolveAsset(path, source)) : convertFileSrc(resolveAsset(path, source)));
-          } catch { /* 无法解析的资源保留原始地址。 */ }
-        });
-        setHtml(document.body.innerHTML);
-      }
-    };
-    worker.onerror = () => setHtml(`<pre>${content.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>`);
-    return () => { worker.terminate(); workerRef.current = null; };
-  }, []);
-  useEffect(() => {
-    requestRef.current += 1;
-    workerRef.current?.postMessage({ type: "render", id: requestRef.current, markdown: content });
-  }, [content]);
+    let cancelled = false;
+    void invoke<string>("render_markdown", { markdown: content }).then(rendered => {
+      if (cancelled) return;
+      const document = new DOMParser().parseFromString(rendered, "text/html");
+      document.querySelectorAll<HTMLImageElement | HTMLVideoElement>("img[src], video[src]").forEach(media => {
+        const source = media.getAttribute("src") || "";
+        if (/^(https?:|data:|blob:|tauri:|asset:)/i.test(source)) return;
+        try {
+          media.setAttribute("data-markdown-src", source);
+          media.setAttribute("src", media.tagName === "IMG" ? imageUrl(resolveAsset(path, source)) : convertFileSrc(resolveAsset(path, source)));
+        } catch { /* 无法解析的资源保留原始地址。 */ }
+      });
+      setHtml(document.body.innerHTML);
+    }).catch(() => {
+      if (!cancelled) setHtml(`<pre>${content.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>`);
+    });
+    return () => { cancelled = true; };
+  }, [content, path]);
   useEffect(() => {
     const article = articleRef.current;
     if (!article) return;

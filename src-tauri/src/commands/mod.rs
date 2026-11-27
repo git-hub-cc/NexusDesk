@@ -24,6 +24,7 @@ pub mod codex_proxy;
 pub mod codex_settings;
 pub mod graph_cmds;
 pub mod http_cmds;
+pub mod markdown_preview;
 pub mod media_import;
 pub mod music_cmds;
 pub mod navigation_cmds;
