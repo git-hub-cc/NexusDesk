@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import * as ContextMenu from "@/utils/nativeMenu";
 import { ChevronRight, FileText, Folder } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { useGraphData } from "@/hooks/useGraphData";
-import { pathKey, samePath } from "@/utils/paths";
+import { useGraphData, queryReverseTree } from "@/hooks/useGraphData";
+import { samePath } from "@/utils/paths";
 import { findWorkspaceFile, openWorkspaceFile } from "@/utils/workspaceFile";
 import { fsApi, type GraphCategory } from "@/utils/api";
-import { buildReverseTree, changeTreeNode, parseTreeGraph, type TreeGraphNode } from "@/utils/treeGraph";
+import { changeTreeNode, parseTreeGraph, type TreeGraphNode } from "@/utils/treeGraph";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
 import { flushEditorContent, flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
 import { CreateNameDialog } from "@/components/explorer/CreateNameDialog";
@@ -101,8 +101,7 @@ export function GraphView({ active = true }: { active?: boolean }) {
   const focusedPane = useWorkspaceStore(state => state.focusedPane);
   const leftTabs = useWorkspaceStore(state => state.leftTabs);
   const rightTabs = useWorkspaceStore(state => state.rightTabs);
-  const { categories, trees, counts: nodeCounts, error: loadError, refresh } = useGraphData(active, true);
-  const treeContents = useMemo(() => new Map(trees.map(tree => [pathKey(tree.path), tree.content])), [trees]);
+  const { categories, counts: nodeCounts, error: loadError, refresh } = useGraphData(active, true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [hovered, setHovered] = useState<string | null>(null);
@@ -225,9 +224,11 @@ export function GraphView({ active = true }: { active?: boolean }) {
     void fsApi.setGraphCategoryColor(name, color).then(() => refresh()).catch(cause => setError(String(cause)));
   };
 
-  const openReverseTree = (name: string) => {
-    const reverseTree = buildReverseTree(name, trees);
-    useWorkspaceStore.getState().openTab({ id: `reverse-tree:${root}:${name}:${Date.now()}`, path: `reverse-tree:${name}`, title: `反向树 · ${name}`, content: "", reverseTree, markdownMode: "preview" });
+  const openReverseTree = async (name: string) => {
+    try {
+      const reverseTree = await queryReverseTree(name);
+      useWorkspaceStore.getState().openTab({ id: `reverse-tree:${root}:${name}:${Date.now()}`, path: `reverse-tree:${name}`, title: `反向树 · ${name}`, content: "", reverseTree, markdownMode: "preview" });
+    } catch (cause) { setError(String(cause)); }
   };
 
   const remove = async (category: GraphCategory, path: string | null) => {
@@ -253,7 +254,7 @@ export function GraphView({ active = true }: { active?: boolean }) {
     dialogFromMenu.current = true;
     setError("");
     try {
-      const nodePath = findNodePath(parseTreeGraph(treeContents.get(pathKey(target.path)) ?? ""), target.line);
+      const nodePath = findNodePath(parseTreeGraph(findWorkspaceFile([...useWorkspaceStore.getState().leftTabs, ...useWorkspaceStore.getState().rightTabs], target.path)?.content ?? await fsApi.readTreeFile(target.path)), target.line);
       const location = nodePath?.join(" > ") ?? name;
       const confirmed = await confirmDelete({ title: "删除节点及子节点", description: `将删除节点“${name}”及其全部子节点。\n所在层级：${location}`, paths: [], confirmLabel: "删除节点" });
       if (!confirmed || useWorkspaceStore.getState().rootPath !== root) return;

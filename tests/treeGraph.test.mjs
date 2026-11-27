@@ -6,7 +6,7 @@ import ts from 'typescript';
 const code = ts.transpileModule(fs.readFileSync(new URL('../src/utils/treeGraph.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.ESNext },
 }).outputText.replace('"d3-hierarchy"', JSON.stringify(import.meta.resolve('d3-hierarchy')));
-const { parseTreeGraph, layoutTreeMindMap, countTreeGraphNames, buildReverseTree, changeTreeNode, getTreeSubtree } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+const { parseTreeGraph, layoutTreeMindMap, changeTreeNode, getTreeSubtree } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 
 test('cut and paste moves the entire subtree with comments and adapts indentation', () => {
   const source = 'root\n  same // note\n    leaf\n  same';
@@ -28,46 +28,6 @@ test('node mutations target source lines, preserve comments and line endings, an
   assert.equal(changeTreeNode(source, 2, 'comment', 'a\nb'), source.replace('// note', '// a b'));
   assert.equal(changeTreeNode(source, 2, 'edit', 'bad//name'), source);
   assert.equal(changeTreeNode(source, 99, 'delete'), source);
-});
-
-test('counts shared names by distinct tree file and builds reverse ancestor paths', () => {
-  const trees = [
-    { path: 'one.tree', content: 'root\n  shared\n  shared' },
-    { path: 'two.tree', content: 'other\n  shared\n    leaf' },
-    { path: 'three.tree', content: 'alone' },
-  ];
-  assert.equal(countTreeGraphNames(trees).get('shared'), 2);
-  const reverse = buildReverseTree('shared', trees);
-  assert.equal(reverse.children.length, 4);
-  assert.deepEqual(reverse.children.filter(parent => parent.kind === 'ancestor').map(parent => parent.name).sort(), ['other', 'root', 'root']);
-  assert.deepEqual(reverse.children.map(parent => parent.chainId), [0, 1, 2, 2]);
-  const leafBranch = reverse.children.find(parent => parent.kind === 'descendant');
-  assert.equal(leafBranch.name, 'leaf');
-  assert.equal(leafBranch.sourcePath, 'two.tree');
-  assert.equal(leafBranch.sourceLine, 3);
-  assert.equal(leafBranch.chainId, 2);
-  const rootPath = reverse.children.find(parent => parent.name === 'root');
-  assert.equal(rootPath.kind, 'ancestor');
-  assert.equal(rootPath.sourceLine, 1);
-  assert.equal(rootPath.chainId, 0);
-  const otherPath = reverse.children.find(parent => parent.name === 'other');
-  assert.equal(otherPath.kind, 'ancestor');
-  assert.equal(otherPath.sourceLine, 1);
-  assert.equal(otherPath.chainId, 2);
-});
-
-test('reverse tree keeps the target centered, reaches source roots, and connects descendants to the target', () => {
-  const reverse = buildReverseTree('shared', [{
-    path: 'tree.tree',
-    content: 'shared\n  own child\n    grandchild\nparent\n  shared\n    nested child',
-  }]);
-  assert.equal(reverse.sourceLine, 1);
-  assert.deepEqual(reverse.children.map(node => [node.name, node.kind]), [
-    ['own child', 'descendant'], ['parent', 'ancestor'], ['nested child', 'descendant'],
-  ]);
-  assert.equal(reverse.children[0].children[0].name, 'grandchild');
-  assert.equal(reverse.children[1].children.length, 0);
-  assert.equal(reverse.children[2].sourceLine, 6);
 });
 
 test('mind map distributes branches on both sides and keeps descendants on their branch side', () => {

@@ -6,8 +6,8 @@ import { DialogShell } from "@/components/DialogShell";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { ReactFlow, Background, Controls, MiniMap, Handle, Position, useNodesState, type Node, type Edge, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { parseTreeGraph, layoutTreeMindMap, buildReverseTree, changeTreeNode, getTreeSubtree, type ReverseTreeNode, type TreeGraphNode } from "@/utils/treeGraph";
-import { useGraphData } from "@/hooks/useGraphData";
+import { parseTreeGraph, layoutTreeMindMap, changeTreeNode, getTreeSubtree, type ReverseTreeNode, type TreeGraphNode } from "@/utils/treeGraph";
+import { useGraphData, queryReverseTree } from "@/hooks/useGraphData";
 import { samePath } from "@/utils/paths";
 import { findWorkspaceFile } from "@/utils/workspaceFile";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -61,7 +61,8 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
     }
   }, [jump, path, pane, previewOnly]);
   const root = useWorkspaceStore(state => state.rootPath);
-  const { categories, counts, trees: treeSources, error } = useGraphData();
+  const { categories, counts, error } = useGraphData();
+  const [queryError, setQueryError] = useState("");
   const [contextNode, setContextNode] = useState<string | null>(null);
   const [nodeDialog, setNodeDialog] = useState<{ node: Node; mode: "edit" | "add"; value: string } | null>(null);
   const [commentDialog, setCommentDialog] = useState<{ node: Node; value: string } | null>(null);
@@ -157,7 +158,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
     setContextNode(node?.id ?? null);
     if (!node && (!clipboard || reverseTree)) event.preventDefault();
   }}><div ref={containerRef} className="h-full min-h-0 relative" aria-label="Tree 网状图预览">
-    {error && <p role="alert" className="absolute top-2 left-2 z-10 text-xs text-red-400">读取图谱数据失败：{error}</p>}
+    {(error || queryError) && <p role="alert" className="absolute top-2 left-2 z-10 text-xs text-red-400">读取图谱数据失败：{error}</p>}
     {reverseTree && <div className="absolute left-3 top-3 z-10 flex flex-col gap-1 rounded bg-black/50 px-2 py-1 text-[11px] text-gray-300" aria-label="反向树图例"><span className="flex items-center gap-1"><ArrowLeft size={12} className="text-gray-400" />左侧 · 祖先路径</span><span className="flex items-center gap-1"><ArrowRight size={12} className="text-gray-400" />右侧 · 子树节点</span></div>}
     {nodes.length ? <ReactFlow key={path} onInit={setFlow}
       onMove={event => {
@@ -180,10 +181,12 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
       <Background /><Controls /><MiniMap nodeColor={color} pannable zoomable />
     </ReactFlow> : <p className="p-4 text-sm text-gray-500">暂无节点，请在源码中使用缩进编写图谱。</p>}
   </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-xs" collisionPadding={8} aria-label="图谱节点操作">
-    <ContextMenu.Item className="ide-menu-item" disabled={!contextNode || (counts.get(contextName) ?? 0) < 2} onSelect={() => {
+    <ContextMenu.Item className="ide-menu-item" disabled={!contextNode || (counts.get(contextName) ?? 0) < 2} onSelect={async () => {
       if (!contextNode) return;
-      const reverseTree = buildReverseTree(contextName, treeSources);
-      useWorkspaceStore.getState().openTab({ id: `reverse-tree:${root}:${contextName}:${Date.now()}`, path: `reverse-tree:${contextName}`, title: `反向树 · ${contextName}`, content: "", reverseTree, markdownMode: "preview" });
+      try {
+        const reverseTree = await queryReverseTree(contextName);
+        useWorkspaceStore.getState().openTab({ id: `reverse-tree:${root}:${contextName}:${Date.now()}`, path: `reverse-tree:${contextName}`, title: `反向树 · ${contextName}`, content: "", reverseTree, markdownMode: "preview" });
+      } catch (cause) { setQueryError(String(cause)); }
     }}>查看反向生成树</ContextMenu.Item>
     <ContextMenu.Item className="ide-menu-item" disabled={!contextNode || !!reverseTree} onSelect={editComment}>编辑备注</ContextMenu.Item>
     {!reverseTree && <>

@@ -24,9 +24,9 @@ pub struct GraphSyncData {
 #[derive(serde::Serialize)]
 pub struct GraphCategory {
     name: String,
-    files: Vec<String>,
+    pub(crate) files: Vec<String>,
     #[serde(rename = "missingFiles")]
-    missing_files: Vec<String>,
+    pub(crate) missing_files: Vec<String>,
     color: Option<String>,
 }
 

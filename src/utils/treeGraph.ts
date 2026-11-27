@@ -56,50 +56,6 @@ export function getTreeSubtree(content: string, line: number): string {
   return node ? serialize(node) : "";
 }
 
-export function countTreeGraphNames(trees: { path: string; content: string }[]): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const { content } of trees) {
-    const seen = new Set<string>();
-    const visit = (nodes: TreeGraphNode[]) => nodes.forEach(node => { seen.add(node.name); visit(node.children); });
-    visit(parseTreeGraph(content));
-    seen.forEach(name => counts.set(name, (counts.get(name) ?? 0) + 1));
-  }
-  return counts;
-}
-
-export function buildReverseTree(name: string, trees: { path: string; content: string }[]): ReverseTreeNode {
-  const root: ReverseTreeNode = { id: -1, name, kind: "target", children: [], sourcePath: "", sourceLine: 0 };
-  let nextChainId = 0;
-  const copySubtree = (node: TreeGraphNode, path: string, kind: "descendant", chainId: number): ReverseTreeNode => ({
-    ...node,
-    kind,
-    chainId,
-    children: node.children.map(child => copySubtree(child, path, kind, chainId)),
-    sourcePath: path,
-    sourceLine: node.id + 1,
-  });
-  for (const { path, content } of trees) {
-    const visit = (nodes: TreeGraphNode[], ancestors: TreeGraphNode[]): void => {
-      for (const node of nodes) {
-        if (node.name === name) {
-          if (!root.sourcePath) { root.sourcePath = path; root.sourceLine = node.id + 1; }
-          const chainId = nextChainId++;
-          let parent = root;
-          for (const ancestor of [...ancestors].reverse()) {
-            const child: ReverseTreeNode = { ...ancestor, kind: "ancestor", chainId, children: [], sourcePath: path, sourceLine: ancestor.id + 1 };
-            parent.children.push(child);
-            parent = child;
-          }
-          root.children.push(...node.children.map(child => copySubtree(child, path, "descendant", chainId)));
-        }
-        visit(node.children, [...ancestors, node]);
-      }
-    };
-    visit(parseTreeGraph(content), []);
-  }
-  return root;
-}
-
 export interface MindMapNode {
   node: TreeGraphNode;
   x: number;

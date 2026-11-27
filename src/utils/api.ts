@@ -109,6 +109,7 @@ export const fsApi = {
     editGraphCategory: async (name: string, newName: string | null): Promise<void> => { await invoke("edit_graph_category", { name, newName }); notifyGraphChanged(); },
     removeGraphFile: async (category: string, path: string): Promise<void> => { await invoke("remove_graph_file", { category, path }); notifyGraphChanged(); },
     setGraphCategoryColor: async (category: string, color: string | null): Promise<void> => { await invoke("set_graph_category_color", { category, color }); notifyGraphChanged(); },
+    queryGraphIndex: (root: string | null, overlays: Record<string, string>, name?: string): Promise<{ categories: GraphCategory[]; counts: Record<string, number>; reverseTree: import("./treeGraph").ReverseTreeNode | null; error: string }> => invoke("query_graph_index", { root, overlays, name: name ?? null }),
     getGraphCategories: (): Promise<GraphCategory[]> => invoke("get_graph_categories"),
     createGraphCategory: async (name: string): Promise<void> => { await invoke("create_graph_category", { name }); notifyGraphChanged(); },
     linkGraphFiles: async (category: string, paths: string[]): Promise<void> => { await invoke("link_graph_files", { category, paths }); notifyGraphChanged(); },

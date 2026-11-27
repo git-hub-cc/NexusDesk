@@ -43,3 +43,5 @@ pub mod snapshot_cmds;
 pub mod android_mirror;
 mod mirror_display_power;
 pub mod software_manager;
+
+pub mod graph_index;

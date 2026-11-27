@@ -343,6 +343,7 @@ pub fn run() {
             commands::remote_cmds::close_remote_terminal,
             commands::remote_cmds::close_remote,
             commands::graph_cmds::get_graph_categories,
+            commands::graph_index::query_graph_index,
             commands::graph_cmds::get_graph_sync_data,
             commands::graph_cmds::apply_graph_sync_data,
             commands::graph_cmds::set_graph_category_color,

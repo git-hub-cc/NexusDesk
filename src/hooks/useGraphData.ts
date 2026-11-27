@@ -4,16 +4,31 @@ import { createGraphDataResource } from "@/utils/graphData";
 import { findWorkspaceFile } from "@/utils/workspaceFile";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
+let queryQueue: Promise<unknown> = Promise.resolve();
+function enqueueQuery(root: string | null, overlays: Record<string, string>, name?: string) {
+  const request = queryQueue.catch(() => {}).then(() => fsApi.queryGraphIndex(root, overlays, name));
+  queryQueue = request;
+  return request;
+}
+function query(name?: string) {
+  const state = useWorkspaceStore.getState();
+  const overlays = Object.fromEntries([...state.leftTabs, ...state.rightTabs]
+    .filter(tab => /\.tree$/i.test(tab.path) && tab.content !== undefined)
+    .map(tab => [tab.path, tab.content!]));
+  return enqueueQuery(state.rootPath, overlays, name);
+}
+export async function queryReverseTree(name: string) {
+  const root = useWorkspaceStore.getState().rootPath;
+  const result = await query(name);
+  if (useWorkspaceStore.getState().rootPath !== root) throw new Error("工作区已切换");
+  if (result.error) throw new Error(result.error);
+  return result.reverseTree!;
+}
 const resource = createGraphDataResource({
   root: () => useWorkspaceStore.getState().rootPath,
-  categories: fsApi.getGraphCategories,
-  content: path => {
-    const state = useWorkspaceStore.getState();
-    return findWorkspaceFile([...state.leftTabs, ...state.rightTabs], path)?.content;
-  },
-  read: fsApi.readTreeFile,
+  query,
 });
-const empty = { root: null, categories: [], trees: [], counts: new Map<string, number>(), error: "" };
+const empty = { root: null, categories: [], counts: new Map<string, number>(), error: "" };
 let consumers = 0;
 let disconnect: (() => void) | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -62,3 +77,9 @@ export function useGraphData(enabled = true, retainWhenDisabled = false) {
   useEffect(() => { if (enabled) return connect(); }, [enabled]);
   return { ...((enabled || retainWhenDisabled) && data.root === root ? data : empty), refresh };
 }
+
+useWorkspaceStore.subscribe((state, previous) => {
+  if (state.rootPath !== previous.rootPath) {
+    void enqueueQuery(null, {}).catch(() => {});
+  }
+});
