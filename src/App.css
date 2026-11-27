@@ -691,6 +691,7 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
   transition: background-color 120ms ease;
 }
 .mind-map-node .mind-map-label {
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
   display: flex;
@@ -703,6 +704,8 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
   font-size: 13px;
   line-height: 20px;
 }
+.mind-map-name { min-width: 0; }
+.mind-map-count { flex: 0 0 auto; margin-left: 4px; white-space: nowrap; font-size: 10px; color: #fcd34d; }
 .cm-shared-node-count { color: #fbbf24; font-size: 0.75em; padding-left: 0.25em; }
 .react-flow__node.mind-map-node:hover,
 .react-flow__node.mind-map-node.selected {

@@ -104,7 +104,49 @@ test('depth columns clear long cousins on both sides, including shared-name badg
     }
   }
   const plain = layoutTreeMindMap(roots);
-  assert.equal(nodes[0].width, plain[0].width + 32);
+  assert.ok(nodes[0].width > plain[0].width);
+  assert.equal(nodes[0].height, plain[0].height);
+});
+
+test('mixed labels keep their text area when count digits increase', () => {
+  for (const name of ['CRON表达式编辑器', 'CRON 表达式编辑器', '长名称'.repeat(40)]) {
+    const roots = parseTreeGraph(`${name}\n  ${name}\n    ${name}`);
+    const plain = layoutTreeMindMap(roots);
+    const shared = layoutTreeMindMap(roots, new Map([[name, 2]]));
+    const many = layoutTreeMindMap(roots, new Map([[name, 123]]));
+    plain.forEach((node, index) => {
+      assert.equal(shared[index].height, node.height);
+      assert.equal(many[index].height, node.height);
+      assert.ok(shared[index].width > node.width);
+      assert.ok(many[index].width > shared[index].width);
+    });
+  }
+});
+
+test('mixed labels use font-relative width limits before wrapping', () => {
+  for (const name of ['CRON表达式编辑器与时间调度', 'JavaScript开发工具与编辑器']) {
+    const roots = parseTreeGraph(`${name}\n  ${name}\n    ${name}`);
+    for (const count of [1, 2, 123]) {
+      const nodes = layoutTreeMindMap(roots, new Map([[name, count]]));
+      assert.deepEqual(nodes.map(node => node.height), [50, 32, 28]);
+      assert.ok(nodes[0].width > 240);
+    }
+  }
+  const long = layoutTreeMindMap(parseTreeGraph('CRON表达式编辑器'.repeat(20)))[0];
+  assert.ok(long.height > 50);
+  assert.equal(long.width, 20 * 22 + 32);
+});
+
+test('short mixed labels explicitly disable wrapping at every depth', () => {
+  for (const name of ['CRON表达式编辑器', 'Web3与金融场景']) {
+    const roots = parseTreeGraph(`${name}\n  ${name}\n    ${name}`);
+    for (const count of [1, 2, 12, 123]) {
+      const nodes = layoutTreeMindMap(roots, new Map([[name, count]]));
+      assert.deepEqual(nodes.map(node => node.wrap), [false, false, false]);
+      assert.deepEqual(nodes.map(node => node.height), [50, 32, 28]);
+    }
+  }
+  assert.equal(layoutTreeMindMap(parseTreeGraph('CRON表达式编辑器'.repeat(20)))[0].wrap, true);
 });
 
 test('indentation defines parents and siblings across blank lines and multiple roots', () => {

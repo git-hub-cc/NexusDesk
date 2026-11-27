@@ -18,7 +18,7 @@ function MindMapNode({ data }: NodeProps) {
     <Handle type="target" position={data.side === -1 ? Position.Right : Position.Left} style={{ opacity: 0, pointerEvents: "none" }} />
     <Handle id="left" type="source" position={Position.Left} style={{ opacity: 0, pointerEvents: "none" }} />
     <Handle id="right" type="source" position={Position.Right} style={{ opacity: 0, pointerEvents: "none" }} />
-    <div className="mind-map-label">{String(data.label)}{Number(data.count) > 1 && <span className="ml-1 text-[10px] text-amber-300">×{String(data.count)}</span>}</div>
+    <div className="mind-map-label"><span className="mind-map-name" style={{ whiteSpace: data.wrap ? "normal" : "nowrap" }}>{String(data.label)}</span>{Number(data.count) > 1 && <span className="mind-map-count">×{String(data.count)}</span>}</div>
     {comment}
   </>;
 }
@@ -30,10 +30,10 @@ const useTreeClipboard = create<{ content: string }>(() => ({ content: "" }));
 export function buildTreeNetwork(content: string, path: string, color: string, counts = new Map<string, number>()) {
   const nodes: Node[] = [];
   const edges: Edge[] = [];
-  layoutTreeMindMap(parseTreeGraph(content), counts).forEach(({ node, x, y, width, height, depth, side, parent }) => {
+  layoutTreeMindMap(parseTreeGraph(content), counts).forEach(({ node, x, y, width, height, depth, side, parent, wrap }) => {
     const id = `${path}#${node.id + 1}`;
     nodes.push({ id, type: "mindMap", position: { x, y },
-      data: { label: node.name, comment: node.comment, count: counts.get(node.name) ?? 1, filePath: path, line: node.id + 1, side, depth },
+      data: { label: node.name, comment: node.comment, count: counts.get(node.name) ?? 1, filePath: path, line: node.id + 1, side, depth, wrap },
       className: `mind-map-node ${depth === 0 ? "mind-map-root" : depth === 1 ? "mind-map-branch" : node.children.length ? "mind-map-topic" : "mind-map-leaf"}`,
       style: { width, height, "--mind-map-accent": color } as React.CSSProperties });
     if (parent !== undefined) {
@@ -225,10 +225,10 @@ function buildReverseTreeNetwork(root: ReverseTreeNode, color: string, counts: M
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   const tree = layoutTreeMindMap([layoutRoot(root)], counts);
-  tree.forEach(({ node, x, y, width, height, depth, side, parent }) => {
+  tree.forEach(({ node, x, y, width, height, depth, side, parent, wrap }) => {
     const source = node as ReverseTreeNode;
     const id = `reverse:${node.id}`;
-    nodes.push({ id, type: "mindMap", position: { x, y }, data: { label: node.name, count: counts.get(node.name) ?? 1, filePath: source.sourcePath, line: source.sourceLine, side, depth }, className: `mind-map-node ${depth === 0 ? "mind-map-root" : depth === 1 ? "mind-map-branch" : node.children.length ? "mind-map-topic" : "mind-map-leaf"}`, style: { width, height, "--mind-map-accent": color } as React.CSSProperties });
+    nodes.push({ id, type: "mindMap", position: { x, y }, data: { label: node.name, count: counts.get(node.name) ?? 1, filePath: source.sourcePath, line: source.sourceLine, side, depth, wrap }, className: `mind-map-node ${depth === 0 ? "mind-map-root" : depth === 1 ? "mind-map-branch" : node.children.length ? "mind-map-topic" : "mind-map-leaf"}`, style: { width, height, "--mind-map-accent": color } as React.CSSProperties });
     if (parent !== undefined) {
       const parentNode = tree.find(item => item.node.id === parent)?.node as ReverseTreeNode | undefined;
       if (parentNode) edges.push({ id: `${parent}->${node.id}`, source: `reverse:${parent}`, target: id, sourceHandle: side === -1 ? "left" : "right", type: "default", style: { stroke: color, strokeWidth: 1, strokeOpacity: 0.35 } });
