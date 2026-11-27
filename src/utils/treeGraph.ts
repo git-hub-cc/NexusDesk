@@ -90,13 +90,7 @@ export function buildReverseTree(name: string, trees: { path: string; content: s
             }
             parent = child;
           }
-          if (ancestors.length) {
-            if (node.children.length) {
-              parent.children.push({ ...node, name: "", kind: "match", children: node.children.map(child => copySubtree(child, path, "descendant")), sourcePath: path, sourceLine: node.id + 1 });
-            }
-          } else {
-            parent.children.push(...node.children.map(child => copySubtree(child, path, "descendant")));
-          }
+          root.children.push(...node.children.map(child => copySubtree(child, path, "descendant")));
         }
         visit(node.children, [...ancestors, node]);
       }
