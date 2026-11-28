@@ -551,14 +551,6 @@ fn push_https_credentials(
     Cred::credential_helper(config, url, username).map_err(|_| git2::Error::from_str("未找到可用的 Git 凭据，请在当前项目的版本控制设置中填写并保存访问 Token；GitHub Token 推送请使用 HTTPS 远程地址"))
 }
 
-#[cfg(test)]
-mod push_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/core/git/push_tests.rs"
-    ));
-}
-
 pub fn undo_commit(repo_path: &str, commit_id: &str) -> Result<(), String> {
     let repo = open(repo_path)?;
     if repo.state() != git2::RepositoryState::Clean {

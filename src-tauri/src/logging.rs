@@ -141,11 +141,3 @@ pub fn write_console_logs(entries: Vec<ConsoleEntry>) -> Result<(), String> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/logging/tests.rs"
-    ));
-}

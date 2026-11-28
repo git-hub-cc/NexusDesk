@@ -396,11 +396,3 @@ pub fn password_navigation(view: Option<tauri::Webview>, url: &tauri::Url) -> bo
     }
     true
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/browser_passwords/tests.rs"
-    ));
-}

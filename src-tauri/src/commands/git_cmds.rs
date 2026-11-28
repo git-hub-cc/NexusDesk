@@ -497,14 +497,6 @@ pub async fn ignore_git_file(repo_path: String, path: String) -> Result<(), Stri
         .map_err(|e| e.to_string())?
 }
 
-#[cfg(test)]
-mod clone_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/git_cmds/clone_tests.rs"
-    ));
-}
-
 #[tauri::command]
 pub async fn analyze_git_patch(patch: String) -> Result<git::diff_model::Model, String> {
     tauri::async_runtime::spawn_blocking(move || git::diff_model::analyze(&patch))

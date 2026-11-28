@@ -201,11 +201,3 @@ pub async fn import_media_files(paths: Vec<String>, kind: String) -> Result<Impo
         .await
         .map_err(|e| e.to_string())?
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/media_import/tests.rs"
-    ));
-}

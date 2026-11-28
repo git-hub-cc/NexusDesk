@@ -2,8 +2,6 @@ use crate::core::db::with_global_db;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, path::PathBuf};
-#[cfg(test)]
-use std::{fs::OpenOptions, path::Path};
 
 type Settings = BTreeMap<String, String>;
 
@@ -83,41 +81,6 @@ fn allowed(key: &str) -> bool {
 }
 
 // 锁定独立文件，防止 JSON 的原子替换绕过锁。
-#[cfg(test)]
-fn transaction<T>(
-    path: &Path,
-    operation: impl FnOnce(&mut Settings) -> Result<T, String>,
-    write: bool,
-) -> Result<T, String> {
-    std::fs::create_dir_all(path.parent().ok_or("Missing settings directory")?)
-        .map_err(|e| e.to_string())?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path.with_extension("lock"))
-        .map_err(|e| e.to_string())?;
-    lock.lock().map_err(|e| e.to_string())?;
-    let mut values = match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice::<Settings>(&bytes)
-            .map_err(|e| format!("Invalid global settings: {e}"))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings::new(),
-        Err(error) => return Err(error.to_string()),
-    };
-    let result = operation(&mut values)?;
-    if write {
-        use std::io::Write;
-        let temporary = path.with_extension("json.tmp");
-        let mut file = std::fs::File::create(&temporary).map_err(|e| e.to_string())?;
-        file.write_all(&serde_json::to_vec_pretty(&values).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
-        drop(file);
-        std::fs::rename(&temporary, path).map_err(|e| e.to_string())?;
-    }
-    Ok(result)
-}
 
 fn identity(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned).or_else(|| {
@@ -230,15 +193,6 @@ pub fn needs_migration() -> Result<bool, String> {
     Ok(with_global_db(|conn| database_settings(conn))?.is_empty() && !settings_path()?.exists())
 }
 
-#[cfg(test)]
-fn import_entries(values: &mut Settings, entries: Settings) {
-    for (key, value) in entries {
-        if allowed(&key) {
-            values.entry(key).or_insert(value);
-        }
-    }
-}
-
 pub fn start_migration(app: &tauri::AppHandle) -> tauri::Result<()> {
     // 仅此短生命周期 WebView 使用旧默认 UDF；
     // 在其导入设置并关闭之前，不创建项目 UI。
@@ -324,12 +278,4 @@ pub async fn write_global_setting(
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/settings_cmds/tests.rs"
-    ));
 }

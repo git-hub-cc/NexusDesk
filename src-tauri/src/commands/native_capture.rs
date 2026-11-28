@@ -161,13 +161,6 @@ fn pin_position(
     )
 }
 
-#[cfg(test)]
-mod pin_position_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/native_capture/pin_position_tests.rs"
-    ));
-}
 impl Pin {
     fn paint(&mut self) -> Result<(), String> {
         let size = self.window.inner_size();

@@ -168,11 +168,3 @@ pub fn acknowledge_terminal_output(
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/terminal_output/tests.rs"
-    ));
-}

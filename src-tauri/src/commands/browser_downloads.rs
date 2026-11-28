@@ -727,11 +727,3 @@ pub fn observe(
 
 #[cfg(windows)]
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/browser_downloads/tests.rs"
-    ));
-}

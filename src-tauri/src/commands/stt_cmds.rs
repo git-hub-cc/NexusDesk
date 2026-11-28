@@ -365,11 +365,3 @@ fn filter_transcription(text: &str, filter_noise: bool) -> String {
         .trim()
         .to_string()
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/stt_cmds/tests.rs"
-    ));
-}

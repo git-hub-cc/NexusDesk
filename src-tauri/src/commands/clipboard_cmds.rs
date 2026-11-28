@@ -447,11 +447,3 @@ pub fn write_file_clipboard(
         Err("System file clipboard is currently supported on Windows only".into())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/clipboard_cmds/tests.rs"
-    ));
-}

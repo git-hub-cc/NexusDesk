@@ -940,11 +940,3 @@ pub fn codex_proxy_requests(
         requests,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/codex_proxy/tests.rs"
-    ));
-}

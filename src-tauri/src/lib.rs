@@ -72,14 +72,6 @@ fn is_project_window(label: &str) -> bool {
         })
 }
 
-#[cfg(test)]
-mod lifecycle_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/lib/lifecycle_tests.rs"
-    ));
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     configure_bundled_software();

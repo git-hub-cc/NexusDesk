@@ -71,7 +71,7 @@ fn find_libreoffice() -> Result<PathBuf, String> {
         .ok_or_else(|| "未找到 LibreOffice。请在软件管理中安装；支持普通安装和 Scoop 安装。如使用自定义 Scoop 目录，请设置 SCOOP / SCOOP_GLOBAL 环境变量，或将 LibreOffice 的 program 目录加入 PATH 后重启应用，再重试转换。".into())
 }
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn scoop_libreoffice_paths(root: &std::path::Path) -> [PathBuf; 4] {
     let current = root.join("apps/libreoffice/current");
     [
@@ -314,12 +314,4 @@ pub async fn prepare_document_preview(
         .await
         .map_err(|e| e.to_string())?;
     Ok(bytes)
-}
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/document_cmds/tests.rs"
-    ));
 }

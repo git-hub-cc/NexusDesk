@@ -262,11 +262,3 @@ pub async fn chat_images(
     let payload = response.json().await.map_err(|_| "图片接口响应格式无效")?;
     parse_images(payload)
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/chat_images/tests.rs"
-    ));
-}

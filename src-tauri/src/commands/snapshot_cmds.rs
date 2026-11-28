@@ -166,19 +166,3 @@ pub async fn open_git_snapshot(
         }
     }
 }
-
-#[cfg(test)]
-mod permission_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/snapshot_cmds/permission_tests.rs"
-    ));
-}
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/snapshot_cmds/tests.rs"
-    ));
-}

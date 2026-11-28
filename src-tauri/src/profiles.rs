@@ -389,11 +389,3 @@ pub fn create_main(app: &tauri::AppHandle) -> tauri::Result<()> {
         .build()?;
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/profiles/tests.rs"
-    ));
-}

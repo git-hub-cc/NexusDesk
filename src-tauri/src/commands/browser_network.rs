@@ -479,11 +479,3 @@ pub fn start_capture(view: &tauri::Webview, window: tauri::Window) -> Result<(),
 pub fn start_capture(_view: &tauri::Webview, _window: tauri::Window) -> Result<(), String> {
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/browser_network/tests.rs"
-    ));
-}

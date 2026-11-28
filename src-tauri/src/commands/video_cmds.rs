@@ -488,17 +488,6 @@ async fn ffmpeg_gpu_args(ffmpeg: &Path) -> (Vec<&'static str>, Option<&'static s
     (Vec::new(), None)
 }
 
-#[cfg(test)]
-fn ytdlp_download_command(
-    program: &Path,
-    destination: &Path,
-    url: &reqwest::Url,
-    ffmpeg: Option<&Path>,
-    cookies: Option<&str>,
-) -> Command {
-    ytdlp_download_command_with_format(program, destination, url, ffmpeg, cookies, None, None)
-}
-
 fn ytdlp_download_command_with_format(
     program: &Path,
     destination: &Path,
@@ -1290,12 +1279,4 @@ async fn download_video_inner(
         generate_video_cover(&app, &path, &ffmpeg, request_id, cancel).await;
     }
     Ok(format!("已保存到 {}", path.display()))
-}
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/video_cmds/tests.rs"
-    ));
 }

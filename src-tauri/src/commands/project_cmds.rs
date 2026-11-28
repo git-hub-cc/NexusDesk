@@ -144,11 +144,3 @@ pub fn close_project_instance(
     }
     crate::profiles::register_launcher_instance(&window)
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/project_cmds/tests.rs"
-    ));
-}

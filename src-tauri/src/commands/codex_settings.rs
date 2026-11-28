@@ -553,10 +553,3 @@ pub async fn codex_browser_mcp_enable(
     }
     Err("等待绑定网页超时，请重新点击按钮；未连接到其他网页".into())
 }
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/codex_settings/tests.rs"
-    ));
-}

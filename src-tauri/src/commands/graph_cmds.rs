@@ -373,11 +373,3 @@ pub fn remove_graph_file(
     .map_err(|e| e.to_string())?;
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/graph_cmds/tests.rs"
-    ));
-}

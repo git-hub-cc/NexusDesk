@@ -482,14 +482,6 @@ mod windows_impl {
         .map_err(|e| format!("扩展已安装，但保存配置页索引失败：{e}"))?;
         Ok(id)
     }
-
-    #[cfg(test)]
-    mod tests {
-        include!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/unit/commands/browser_extensions/tests.rs"
-        ));
-    }
 }
 
 #[tauri::command]

@@ -276,11 +276,3 @@ pub async fn search_everywhere(
         .remove(&request_id);
     result?
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/core/search/tests.rs"
-    ));
-}

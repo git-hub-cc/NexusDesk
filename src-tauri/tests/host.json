@@ -1,0 +1,394 @@
+[
+  {
+    "source": "capture_service.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/capture_service/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "clone_service.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/clone_service/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/android_mirror.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/android_mirror/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/browser_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/browser_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/browser_downloads.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/browser_downloads/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/browser_extensions.rs",
+    "scope": "windows_impl",
+    "module": "tests",
+    "test": "tests/unit/commands/browser_extensions/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/browser_native.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/browser_native/tests.rs",
+    "windows": true,
+    "integration": "tests/browser_native.rs"
+  },
+  {
+    "source": "commands/browser_network.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/browser_network/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/browser_passwords.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/browser_passwords/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/chat_images.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/chat_images/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/chat.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/chat/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/clipboard_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/clipboard_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/cloud_sync.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/cloud_sync/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/codex_proxy.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/codex_proxy/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/codex_settings.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/codex_settings/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/document_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/document_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/document_conversion.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/document_conversion/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/fs_cmds.rs",
+    "scope": null,
+    "module": "asset_tests",
+    "test": "tests/unit/commands/fs_cmds/asset_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/fs_cmds.rs",
+    "scope": null,
+    "module": "text_save_tests",
+    "test": "tests/unit/commands/fs_cmds/text_save_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/fs_cmds.rs",
+    "scope": null,
+    "module": "logical_sync_tests",
+    "test": "tests/unit/commands/fs_cmds/logical_sync_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/fs_cmds.rs",
+    "helper": "tests/support/commands/fs_cmds.rs"
+  },
+  {
+    "source": "commands/fs_cmds.rs",
+    "scope": null,
+    "module": "logical_folder_tests",
+    "test": "tests/unit/commands/fs_cmds/logical_folder_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/fs_cmds.rs",
+    "scope": null,
+    "module": "path_remap_tests",
+    "test": "tests/unit/commands/fs_cmds/path_remap_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/fs_cmds.rs",
+    "scope": null,
+    "module": "index_performance_tests",
+    "test": "tests/unit/commands/fs_cmds/index_performance_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/git_cmds.rs",
+    "scope": null,
+    "module": "clone_tests",
+    "test": "tests/unit/commands/git_cmds/clone_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/graph_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/graph_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/graph_index.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/graph_index/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/http_cmds.rs",
+    "scope": null,
+    "module": "attachment_tests",
+    "test": "tests/unit/commands/http_cmds/attachment_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/markdown_preview.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/markdown_preview/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/media_import.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/media_import/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/mirror_video_socket.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/mirror_video_socket/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/music_cmds.rs",
+    "helper": "tests/support/commands/music_cmds.rs"
+  },
+  {
+    "source": "commands/music_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/music_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/native_capture.rs",
+    "scope": null,
+    "module": "pin_position_tests",
+    "test": "tests/unit/commands/native_capture/pin_position_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/pdf_markdown.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/pdf_markdown/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/project_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/project_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/remote_cmds.rs",
+    "scope": null,
+    "module": "save_tests",
+    "test": "tests/unit/commands/remote_cmds/save_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/settings_cmds.rs",
+    "helper": "tests/support/commands/settings_cmds.rs"
+  },
+  {
+    "source": "commands/settings_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/settings_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/snapshot_cmds.rs",
+    "scope": null,
+    "module": "permission_tests",
+    "test": "tests/unit/commands/snapshot_cmds/permission_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/snapshot_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/snapshot_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/stt_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/stt_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/terminal_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/terminal_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/terminal_output.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/terminal_output/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/video_cmds.rs",
+    "helper": "tests/support/commands/video_cmds.rs"
+  },
+  {
+    "source": "commands/video_cmds.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/video_cmds/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "core/delete_guard.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/core/delete_guard/tests.rs",
+    "windows": true
+  },
+  {
+    "source": "core/fs.rs",
+    "helper": "tests/support/core/fs.rs"
+  },
+  {
+    "source": "core/fs.rs",
+    "scope": null,
+    "module": "workspace_watcher_tests",
+    "test": "tests/unit/core/fs/workspace_watcher_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "core/fs.rs",
+    "scope": null,
+    "module": "transfer_tests",
+    "test": "tests/unit/core/fs/transfer_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "core/git.rs",
+    "scope": null,
+    "module": "push_tests",
+    "test": "tests/unit/core/git/push_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "core/local_history.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/core/local_history/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "core/ocr.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/core/ocr/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "core/search.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/core/search/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "core/text_file.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/core/text_file/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "lib.rs",
+    "scope": null,
+    "module": "lifecycle_tests",
+    "test": "tests/unit/lib/lifecycle_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "logging.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/logging/tests.rs",
+    "windows": false
+  },
+  {
+    "source": "profiles.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/profiles/tests.rs",
+    "windows": false
+  }
+]

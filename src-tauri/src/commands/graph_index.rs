@@ -258,11 +258,3 @@ fn refresh_index(
         error: errors.join("\n"),
     })
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/graph_index/tests.rs"
-    ));
-}

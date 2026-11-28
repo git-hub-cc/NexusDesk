@@ -133,11 +133,3 @@ fn wait_for_child(child: &mut CloneChild, cancelled: &AtomicBool) -> Result<Exit
         std::thread::sleep(Duration::from_millis(25));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/clone_service/tests.rs"
-    ));
-}

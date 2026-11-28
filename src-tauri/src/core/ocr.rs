@@ -231,10 +231,3 @@ impl Ocr {
         Ok(lines.join("\n"))
     }
 }
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/core/ocr/tests.rs"
-    ));
-}

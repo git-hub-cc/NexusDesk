@@ -542,11 +542,6 @@ pub fn apply_workspace_metadata(files: &[IndexedFile], conn: &Connection) -> Res
     Ok(())
 }
 
-#[cfg(test)]
-pub fn sync_workspace_to_db<P: AsRef<Path>>(path: P, conn: &Connection) -> Result<(), String> {
-    apply_workspace_metadata(&collect_workspace_metadata(path.as_ref())?, conn)
-}
-
 // 返回新的目标位置，绝不覆盖已有项目条目。
 pub fn transfer_entry(
     source: &Path,
@@ -691,14 +686,6 @@ fn transfer_paths(
     Ok((source, target))
 }
 
-#[cfg(test)]
-mod workspace_watcher_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/core/fs/workspace_watcher_tests.rs"
-    ));
-}
-
 fn transfer_recursive(
     source: &Path,
     target: &Path,
@@ -817,12 +804,4 @@ fn copy_then_remove(source: &Path, target: &Path, overwrite: bool) -> Result<(),
     }
     .map_err(|error| error.to_string())?;
     fs::remove_file(source).map_err(|error| error.to_string())
-}
-
-#[cfg(test)]
-mod transfer_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/core/fs/transfer_tests.rs"
-    ));
 }

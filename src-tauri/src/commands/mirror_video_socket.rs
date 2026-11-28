@@ -234,11 +234,3 @@ async fn send(socket: &mut WebSocketStream<tokio::net::TcpStream>, packet: bytes
         Ok(Ok(Some(Ok(Message::Text(ack))))) if ack.as_str() == "ack"
     )
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/mirror_video_socket/tests.rs"
-    ));
-}

@@ -1606,11 +1606,3 @@ pub async fn mirror_control(
     .await
     .map_err(|e| e.to_string())?
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/android_mirror/tests.rs"
-    ));
-}

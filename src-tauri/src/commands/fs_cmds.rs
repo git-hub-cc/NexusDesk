@@ -193,14 +193,6 @@ pub async fn import_asset(
     .map_err(|e| e.to_string())?
 }
 
-#[cfg(test)]
-mod asset_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/fs_cmds/asset_tests.rs"
-    ));
-}
-
 #[tauri::command]
 pub async fn project_directory_exists(path: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || match std::fs::metadata(&path) {
@@ -454,14 +446,6 @@ fn write_file_checked(
     }
     fs::invalidate_index_snapshot(path);
     Ok(logical_changed && content_changed)
-}
-
-#[cfg(test)]
-mod text_save_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/fs_cmds/text_save_tests.rs"
-    ));
 }
 
 #[tauri::command]
@@ -791,14 +775,6 @@ pub(super) fn logical_workspace_id(root: &std::path::Path) -> String {
                     .to_lowercase()
             )
         })
-}
-
-#[cfg(test)]
-mod logical_sync_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/fs_cmds/logical_sync_tests.rs"
-    ));
 }
 
 #[tauri::command]
@@ -1223,24 +1199,6 @@ fn commit_move_index(
     result
 }
 
-#[cfg(test)]
-fn remap_entry_paths(
-    conn: &rusqlite::Connection,
-    source_path: &str,
-    target: &str,
-) -> Result<(), String> {
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    update_moved_paths(
-        &tx,
-        &[fs::MovedPath {
-            source: source_path.into(),
-            target: target.into(),
-            subtree: true,
-        }],
-    )?;
-    tx.commit().map_err(|e| e.to_string())
-}
-
 fn update_moved_paths(conn: &rusqlite::Connection, moved: &[fs::MovedPath]) -> Result<(), String> {
     for table in [
         "file_meta",
@@ -1521,30 +1479,6 @@ fn edit_logical_folder_in_db(
             .map_err(|e| e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())
-}
-
-#[cfg(test)]
-mod logical_folder_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/fs_cmds/logical_folder_tests.rs"
-    ));
-}
-
-#[cfg(test)]
-mod path_remap_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/fs_cmds/path_remap_tests.rs"
-    ));
-}
-
-#[cfg(test)]
-mod index_performance_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/fs_cmds/index_performance_tests.rs"
-    ));
 }
 
 #[derive(serde::Serialize)]

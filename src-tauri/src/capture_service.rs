@@ -503,11 +503,3 @@ pub fn run() {
         log::error!("Capture service failed: {error}");
     }
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/capture_service/tests.rs"
-    ));
-}

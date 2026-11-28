@@ -191,11 +191,3 @@ pub async fn chat_completion(
     let _ = app.emit(event.as_str(), ());
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/chat/tests.rs"
-    ));
-}

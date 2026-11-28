@@ -164,10 +164,3 @@ pub fn content(conn: &Connection, path: &str, id: i64) -> Result<String, String>
     }
     Err("History version expired or missing".into())
 }
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/core/local_history/tests.rs"
-    ));
-}

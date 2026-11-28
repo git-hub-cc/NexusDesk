@@ -276,14 +276,6 @@ fn needs_native_popup(url: &tauri::Url, explicit_window: bool) -> bool {
             }))
 }
 
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/browser_cmds/tests.rs"
-    ));
-}
-
 fn child(window: &tauri::Window, label: &str) -> Result<tauri::Webview, String> {
     validate_label(window.label(), label)?;
     window

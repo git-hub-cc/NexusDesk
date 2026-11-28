@@ -716,11 +716,3 @@ fn write_existing_file(sftp: &ssh2::Sftp, path: &str, content: &str) -> Result<(
     file.close()
         .map_err(|e| format!("Cannot close remote saved file: {e}"))
 }
-
-#[cfg(test)]
-mod save_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/remote_cmds/save_tests.rs"
-    ));
-}

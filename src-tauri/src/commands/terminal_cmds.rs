@@ -1024,11 +1024,3 @@ pub async fn close_terminal(
     log::info!(target: "terminal", "session detached id={id} owner={} elapsed_ms={}", window.label(), started_at.elapsed().as_millis());
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/terminal_cmds/tests.rs"
-    ));
-}

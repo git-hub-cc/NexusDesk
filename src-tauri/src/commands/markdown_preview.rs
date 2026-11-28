@@ -653,11 +653,3 @@ fn add_external_link_attributes(html: &str) -> String {
         )
         .into_owned()
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/unit/commands/markdown_preview/tests.rs"
-    ));
-}
