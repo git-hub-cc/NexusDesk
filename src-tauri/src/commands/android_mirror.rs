@@ -418,11 +418,11 @@ pub async fn mirror_create_folder(
     tauri::async_runtime::spawn_blocking(move || {
         remote_path(&parent)?;
         if name.is_empty() || matches!(name.as_str(), "." | "..") || name.contains(['/', '\\', '\0']) {
-            return Err("鏂囦欢澶瑰悕绉颁笉鑳藉寘鍚矾寰勫垎闅旂".into());
+            return Err("文件夹名称不能包含路径分隔符".into());
         }
         let destination = format!("{}/{}", parent.trim_end_matches('/'), name);
         let script = format!(
-            "[ -d {parent} ] || {{ echo '鐖剁洰褰曚笉瀛樺湪鎴栨棤娉曡闂? >&2; exit 1; }}; [ ! -e {destination} ] && [ ! -L {destination} ] || {{ echo '宸插瓨鍦ㄥ悓鍚嶉」鐩? >&2; exit 1; }}; mkdir -- {destination}",
+            "[ -d {parent} ] || {{ echo '父目录不存在或无法访问' >&2; exit 1; }}; [ ! -e {destination} ] && [ ! -L {destination} ] || {{ echo '已存在同名项目' >&2; exit 1; }}; mkdir -- {destination}",
             parent = shell_quote(&parent),
             destination = shell_quote(&destination),
         );
