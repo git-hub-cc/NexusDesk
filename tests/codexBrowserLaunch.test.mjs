@@ -17,6 +17,7 @@ for (const configureFails of [false, true]) {
     const existing = { id: 'ordinary', browser: { url: 'https://example.com' } };
     let uuid = 0;
     await vm.runInNewContext(code, {
+      codexBrowserProfile: { id: 'codex-browser', name: 'Codex · 网页', command: 'codex', icon: 'codex-browser' },
       crypto: { randomUUID: () => String(++uuid) },
       useWorkspaceStore: { getState: () => ({
         rootPath: 'project', focusedPane: 'right', rightTabs: [existing],
@@ -41,7 +42,12 @@ for (const configureFails of [false, true]) {
       assert.equal(opened[0].options.pane, 'right');
       assert.equal(opened[0].tab.browser.monitorNetwork, true);
       assert.match(opened[0].tab.browser.url, /^about:blank#codex-/);
-      assert.ok(launched[0].profile.command.includes(opened[0].tab.browser.url));
+      assert.equal(launched[0].root, 'project');
+      assert.equal(launched[0].profile.id, 'codex-browser');
+      assert.equal(launched[0].profile.name, 'Codex · 网页');
+      assert.equal(launched[0].profile.icon, 'codex-browser');
+      assert.match(launched[0].profile.command, /^codex /);
+      assert.ok(launched[0].profile.command.includes(`-c 'mcp_servers.nexusdesk-browser.initial_url="${opened[0].tab.browser.url}"'`));
     }
   });
 }
