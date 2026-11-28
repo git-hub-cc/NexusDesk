@@ -14,6 +14,7 @@ const written = [];
 globalThis.__browserTest = {
   isSnapshot: false, isRemotePath: () => false, useTerminalStore: { getState: () => terminal },
   isTauri: () => true,
+  databaseEditors: { left: new Map(), right: new Map() },
   tauriInvoke: async () => true,
   restoreProjectLayout: () => null,
   useLayoutStore: { setState: () => {} }, showError: () => {},
@@ -22,7 +23,7 @@ globalThis.__browserTest = {
   fsApi: { readDirectory: async () => [], readFileSnapshot: async () => ({ content: "restored content", version: "restored-version" }), initProjectDb: async () => {}, syncProjectIndex: async () => {}, touchFile: async path => touched.push(path), writeFile: async path => written.push(path) },
 };
 const source = pathDeclarations + readFileSync(new URL("../src/stores/workspaceStore.ts", import.meta.url), "utf8").replace(/^import .*;$/gm, "");
-const compiled = ts.transpileModule("const { create, debounce, persist, fsApi, isSnapshot, isRemotePath, isTauri, tauriInvoke, restoreProjectLayout, useTerminalStore, useLayoutStore, showError, gitApi, globalJsonStorage } = globalThis.__browserTest;\n" + source,
+const compiled = ts.transpileModule("const { create, debounce, persist, fsApi, isSnapshot, isRemotePath, isTauri, tauriInvoke, restoreProjectLayout, useTerminalStore, useLayoutStore, showError, gitApi, globalJsonStorage, databaseEditors } = globalThis.__browserTest;\n" + source,
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const { useWorkspaceStore: store, flushPendingWrites } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const browserSource = readFileSync(new URL("../src/components/editor/BrowserEditor.tsx", import.meta.url), "utf8").replace(/^import .*;\r?$/gm, "");

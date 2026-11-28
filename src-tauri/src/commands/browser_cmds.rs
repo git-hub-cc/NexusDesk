@@ -188,7 +188,8 @@ fn browser_environment_options() -> (&'static str, &'static str) {
 }
 
 fn browser_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let directory = crate::profiles::data_directory(app).join("browser");
+    let directory =
+        crate::profiles::browser_webview_directory(&crate::profiles::data_directory(app));
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     Ok(directory)
 }

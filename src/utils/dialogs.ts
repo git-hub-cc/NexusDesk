@@ -5,6 +5,7 @@ interface DialogRequest {
   description: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  alternative?: { label: string; choose: () => void };
   resolve: (confirmed: boolean) => void;
 }
 
@@ -22,4 +23,19 @@ export function showMessage(description: string, title: string) {
 
 export function showError(description: string) {
   showMessage(description, "操作失败");
+}
+
+export function chooseSaveAction(description: string) {
+  return new Promise<"save" | "discard" | "cancel">(resolve => {
+    useDialogStore.setState(state => ({
+      queue: [...state.queue, {
+        title: "数据库有未保存的修改",
+        description,
+        confirmLabel: "保存",
+        cancelLabel: "取消",
+        alternative: { label: "放弃修改", choose: () => resolve("discard") },
+        resolve: confirmed => resolve(confirmed ? "save" : "cancel"),
+      }],
+    }));
+  });
 }

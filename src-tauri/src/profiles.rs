@@ -274,10 +274,15 @@ pub struct ProjectProfile {
 }
 
 pub fn allocate(root: &Path, project: Option<&Path>) -> Result<ProjectProfile, String> {
-    let directory = root.join(profile_key(project)?);
-    if let Some(project) = project {
-        migrate_legacy_profile(root, project, &directory)?;
-    }
+    let directory = match project {
+        Some(project) => {
+            let path = std::fs::canonicalize(project).map_err(|error| error.to_string())?;
+            let hash = project_path_hash(&path);
+            let directory = root.join(project_profile_name(&path, &hash));
+            directory
+        }
+        None => root.join("launcher"),
+    };
     let acquire = |directory: PathBuf, wait: bool| -> Result<ProjectProfile, String> {
         std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
         let file = std::fs::OpenOptions::new()
@@ -308,71 +313,44 @@ pub fn allocate(root: &Path, project: Option<&Path>) -> Result<ProjectProfile, S
     }
 }
 
+pub fn app_webview_directory(root: &Path) -> PathBuf {
+    root.join("browser/app")
+}
+
+pub fn browser_webview_directory(root: &Path) -> PathBuf {
+    root.join("browser/web")
+}
+
 pub fn profile_key(project: Option<&Path>) -> Result<String, String> {
     let Some(project) = project else {
         return Ok("launcher".into());
     };
     let path = std::fs::canonicalize(project).map_err(|error| error.to_string())?;
-    profile_name(&path.to_string_lossy())
+    Ok(project_path_hash(&path))
 }
 
-fn profile_name(identity: &str) -> Result<String, String> {
-    let name: String = identity
+fn project_path_hash(path: &Path) -> String {
+    blake3::hash(path.as_os_str().as_encoded_bytes())
+        .to_hex()
+        .to_string()
+}
+
+fn project_profile_name(path: &Path, hash: &str) -> String {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name: String = name
         .chars()
-        .filter(char::is_ascii_alphabetic)
-        .map(|letter| letter.to_ascii_lowercase())
+        .take(40)
+        .map(|character| {
+            if character.is_control() || r#"<>:"/\|?*"#.contains(character) {
+                '_'
+            } else {
+                character
+            }
+        })
         .collect();
-    if name.is_empty() || name == "launcher" {
-        return Err("Project path must contain letters and cannot resolve to launcher".into());
-    }
-    Ok(name)
-}
-
-fn migrate_legacy_profile(root: &Path, project: &Path, directory: &Path) -> Result<(), String> {
-    if directory.try_exists().map_err(|error| error.to_string())? {
-        return Ok(());
-    }
-    let path = std::fs::canonicalize(project).map_err(|error| error.to_string())?;
-    let legacy = root.join(legacy_profile_key(&path));
-    if !legacy.try_exists().map_err(|error| error.to_string())? {
-        return Ok(());
-    }
-    // 旧目录仍被使用时停止迁移，避免浏览器继续写入已改名的数据目录。
-    let lease = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(legacy.join(".instance.lock"))
-        .map_err(|error| format!("Cannot open legacy profile {}: {error}", legacy.display()))?;
-    lease
-        .try_lock()
-        .map_err(|error| format!("Cannot lock legacy profile {}: {error}", legacy.display()))?;
-    // Windows 不允许持有子文件锁时重命名父目录，检查空闲后先释放句柄。
-    drop(lease);
-    std::fs::rename(&legacy, directory).map_err(|error| {
-        format!(
-            "Cannot migrate legacy profile {}: {error}",
-            legacy.display()
-        )
-    })?;
-    log::info!(
-        "Migrated project profile: {} -> {}",
-        legacy.display(),
-        directory.display()
-    );
-    Ok(())
-}
-
-fn legacy_profile_key(path: &Path) -> String {
-    let identity = path.to_string_lossy();
-    #[cfg(windows)]
-    let identity = identity.replace('/', "\\").to_lowercase();
-    // 仅用于查找旧版本的目录，保留原有 FNV-1a 128 算法。
-    let mut hash = 0x6c62272e07bb014262b821756295c58du128;
-    for byte in identity.as_bytes() {
-        hash ^= u128::from(*byte);
-        hash = hash.wrapping_mul(0x0000000001000000000000000000013b);
-    }
-    format!("{hash:032x}")
+    let name = name.trim_end_matches([' ', '.']);
+    let name = if name.is_empty() { "project" } else { name };
+    format!("{name}-{}", &hash[..32])
 }
 
 pub fn data_directory(app: &tauri::AppHandle) -> PathBuf {
@@ -385,7 +363,7 @@ pub fn create_main(app: &tauri::AppHandle) -> tauri::Result<()> {
     }
     let config = app.config().app.windows[0].clone();
     tauri::WebviewWindowBuilder::from_config(app, &config)?
-        .data_directory(data_directory(app))
+        .data_directory(app_webview_directory(&data_directory(app)))
         .build()?;
     Ok(())
 }

@@ -55,7 +55,9 @@ Office 转换需要安装 LibreOffice，可通过应用的软件管理安装，�
 
 ## 开发
 
-需要提前安装 Node.js（22.13+ 的 22.x 版本或 24+）、Rust（通过 rustup 管理）和 Tauri 的系统依赖。在项目根目录安装依赖：
+需要提前安装 Node.js（22.13+ 的 22.x 版本或 24+）、Rust（通过 rustup 管理）和 Tauri 的系统依赖。SQLCipher 随应用编译，构建环境需要完整的 Perl 发行版。在 Windows 上可使用 Strawberry Perl，并将其 `perl/bin` 加入 PATH。
+
+在项目根目录安装依赖：
 
 ```powershell
 npm install

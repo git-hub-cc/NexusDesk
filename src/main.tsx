@@ -91,7 +91,8 @@ async function boot() {
       let savingFiles = true;
       try {
         snapshotUI();
-        const { flushPendingWrites } = await import("./stores/workspaceStore");
+        const { confirmOpenDatabaseChanges, flushPendingWrites } = await import("./stores/workspaceStore");
+        if (!await confirmOpenDatabaseChanges()) return;
         await flushPendingWrites();
         savingFiles = false;
         await flushSettingsAutosaves();

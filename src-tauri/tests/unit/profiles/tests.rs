@@ -12,43 +12,22 @@ fn stable_paths_are_isolated_and_aliases_resolve() {
         profile_key(Some(&root)).unwrap()
     );
     assert_ne!(profile_key(Some(&cwd)).unwrap(), profile_key(None).unwrap());
-    assert!(
-        profile_key(Some(&cwd))
-            .unwrap()
-            .bytes()
-            .all(|letter| letter.is_ascii_lowercase())
-    );
 }
 
 #[test]
-fn profile_names_keep_only_lowercase_ascii_letters() {
-    assert_eq!(
-        profile_name(r"\\?\C:\Users\User\Desktop\NexusDesk-123_项目").unwrap(),
-        "cusersuserdesktopnexusdesk"
-    );
-    assert!(profile_name("/项目/123-_").is_err());
-    assert!(profile_name("/Launcher").is_err());
-}
-
-#[test]
-fn legacy_profile_data_survives_directory_migration() {
+fn project_profile_directories_preserve_names_and_isolate_same_named_projects() {
     let root = tempfile::tempdir().unwrap();
-    let project = tempfile::tempdir().unwrap();
-    let path = std::fs::canonicalize(project.path()).unwrap();
-    let legacy = root.path().join(legacy_profile_key(&path));
-    std::fs::create_dir_all(legacy.join("browser")).unwrap();
-    std::fs::write(legacy.join(".instance.lock"), "").unwrap();
-    std::fs::write(legacy.join("browser/data"), "saved browser data").unwrap();
-    let profile = allocate(root.path(), Some(project.path())).unwrap();
-    assert_eq!(
-        profile.directory,
-        root.path().join(profile_key(Some(project.path())).unwrap())
-    );
-    assert!(!legacy.exists());
-    assert_eq!(
-        std::fs::read_to_string(profile.directory.join("browser/data")).unwrap(),
-        "saved browser data"
-    );
+    let profiles = root.path().join("profiles");
+    let mut directories = std::collections::HashSet::new();
+    for (parent, name) in [("a", "app1"), ("a", "app2"), ("a", "项目"), ("b", "项目")] {
+        let path = root.path().join(parent).join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        let profile = allocate(&profiles, Some(&path)).unwrap();
+        let directory = profile.directory.file_name().unwrap().to_str().unwrap();
+        let hash = profile_key(Some(&path)).unwrap();
+        assert_eq!(directory, format!("{name}-{}", &hash[..32]));
+        assert!(directories.insert(profile.directory.clone()));
+    }
 }
 
 #[test]

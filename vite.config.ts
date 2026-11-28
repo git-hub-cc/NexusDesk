@@ -15,7 +15,6 @@ export default defineConfig(() => ({
       input: {
         main: path.resolve(import.meta.dirname, "index.html"),
         nativeMenu: path.resolve(import.meta.dirname, "src/native-menu.html"),
-        settingsMigration: path.resolve(import.meta.dirname, "src/settings-migration.html"),
       },
     },
     // 桌面应用将资源打包在本地。

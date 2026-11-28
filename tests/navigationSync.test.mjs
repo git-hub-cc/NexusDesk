@@ -68,17 +68,18 @@ test('startup reuses backend credentials and sends no saved secret through JS', 
   assert.equal(h.calls.find(call => call.command === 'cloud_connect').args.token, '');
 });
 
-test('legacy token is removed only after successful backend migration', async () => {
-  const values = new Map([['navhub-github-token', 'legacy']]);
-  const h = harness(async command => { if (command === 'cloud_connect') throw Error('offline'); }, values);
-  assert.equal(await h.api.initializeNavigationSync(), null);
-  assert.equal(values.get('navhub-github-token'), 'legacy');
-  const working = harness(undefined, values);
-  await working.api.initializeNavigationSync();
-  assert.equal(values.has('navhub-github-token'), false);
+test('startup ignores old frontend credentials and repository settings', async () => {
+  const h = harness(undefined, new Map([
+    ['navhub-github-token', 'old-secret'],
+    ['navhub-github-repo', 'old/repo'],
+  ]));
+  await h.api.initializeNavigationSync();
+  const connection = h.calls.find(call => call.command === 'cloud_connect');
+  assert.equal(connection.args.token, '');
+  assert.notEqual(connection.args.repo, 'old/repo');
 });
 
-test('partition requests delegate merge, migration and persistence to backend', async () => {
+test('partition requests delegate merge and persistence to backend', async () => {
   const h = harness(undefined, new Map([['nexusdesk.cloudSync.logicalPartitions', 'true']]));
   await h.api.connectNavigationSync('', 'owner/repo', 'github');
   const call = h.calls.find(call => call.command === 'cloud_sync_partitions');

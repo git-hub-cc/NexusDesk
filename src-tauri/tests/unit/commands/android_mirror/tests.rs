@@ -53,7 +53,7 @@ fn deletion_rejects_root_and_traversal_and_quotes_special_names() {
 #[test]
 #[cfg(windows)]
 fn binary_command_output_preserves_non_utf8_and_whitespace() {
-    let mut command = hidden_command("powershell.exe".into());
+    let mut command = hidden_command("powershell.exe");
     command.args([
         "-NoProfile",
         "-Command",

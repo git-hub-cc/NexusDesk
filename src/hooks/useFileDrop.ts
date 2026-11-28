@@ -3,6 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { isRemotePath, uploadLocal } from "@/utils/remote";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
+import { openProject } from "@/utils/openProject";
 import { fsApi } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { terminalDropEvent, type TerminalDropDetail } from "@/utils/terminalDrop";
@@ -30,32 +31,42 @@ export function useFileDrop() {
 
     const openPaths = async (paths: string[]) => {
       const failures: string[] = [];
-      let openedDirectory = false;
+      const root = useWorkspaceStore.getState().rootPath;
+      let directory: string | undefined;
+      const files: string[] = [];
       for (const path of new Set(paths)) {
         if (disposed) return;
         try {
-          const root = useWorkspaceStore.getState().rootPath;
           if (isRemotePath(root)) {
             await uploadLocal(path, root);
             await useWorkspaceStore.getState().loadDirectory(root, false, true);
             continue;
           }
           if (await fsApi.isDirectory(path)) {
-            if (openedDirectory) {
+            if (directory) {
               failures.push(`${path}：一次只能打开一个目录`);
               continue;
             }
-            if (!await useWorkspaceStore.getState().setProject(path)) {
-              throw new Error("无法打开项目目录");
-            }
-            openedDirectory = true;
-            useWorkspaceStore.getState().setSidebarMode("physical");
+            directory = path;
           } else {
-            await openWorkspaceFile(path, { isCurrent: () => !disposed });
+            files.push(path);
           }
         } catch (cause) {
           failures.push(`${path}：${String(cause)}`);
         }
+      }
+      if (disposed) return;
+      if (directory) {
+        try {
+          if (await openProject(directory, { files })) return;
+          useWorkspaceStore.getState().setSidebarMode("physical");
+        } catch (cause) {
+          failures.push(`${directory}：${String(cause)}`);
+        }
+      }
+      for (const file of files) {
+        try { await openWorkspaceFile(file, { isCurrent: () => !disposed }); }
+        catch (cause) { failures.push(`${file}：${String(cause)}`); }
       }
       if (!disposed) setError(failures.length ? failures.join("\n") : null);
     };

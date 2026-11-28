@@ -1,55 +1,11 @@
 use crate::core::db::with_global_db;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{Map, Value};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::collections::BTreeMap;
 
 type Settings = BTreeMap<String, String>;
 
-fn settings_path() -> Result<PathBuf, String> {
-    Ok(dirs::home_dir()
-        .ok_or("Cannot find home directory")?
-        .join(".nexus/global_settings.json"))
-}
-
-fn import_sftp_connections(
-    conn: &rusqlite::Connection,
-    directory: &std::path::Path,
-) -> Result<(), String> {
-    if let Ok(entries) = std::fs::read_dir(directory) {
-        for entry in entries.flatten() {
-            let id = entry.file_name().to_string_lossy().into_owned();
-            if id.len() != 36 || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
-                continue;
-            }
-            let key = format!("sftp-connection:{id}");
-            let exists: bool = conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM global_settings WHERE key = ?1)",
-                    [&key],
-                    |row| row.get(0),
-                )
-                .map_err(|error| error.to_string())?;
-            if exists {
-                continue;
-            }
-            if let Ok(raw) = std::fs::read_to_string(entry.path())
-                && serde_json::from_str::<super::remote_cmds::Connection>(&raw).is_ok()
-            {
-                conn.execute(
-                    "INSERT OR IGNORE INTO global_settings(key,value) VALUES (?1,?2)",
-                    rusqlite::params![key, raw],
-                )
-                .map_err(|error| error.to_string())?;
-            }
-        }
-    }
-    Ok(())
-}
-
 fn database_settings(conn: &Connection) -> Result<Settings, String> {
-    if let Some(base) = dirs::config_dir() {
-        import_sftp_connections(conn, &base.join("NexusDesk").join("sftp-connections"))?;
-    }
     let mut statement = conn
         .prepare("SELECT key,value FROM global_settings WHERE key NOT IN ('nexusdesk.navigation.githubToken', 'nexusdesk.navigation.gitlabToken', 'nexusdesk.navigation.giteeToken')")
         .map_err(|error| error.to_string())?;
@@ -183,56 +139,6 @@ fn update(current: Option<&str>, key: &str, previous: Option<&str>, value: &str)
         Value::String(text) if serde_json::from_str::<Value>(value).is_err() => text,
         value => value.to_string(),
     }
-}
-
-pub fn needs_migration() -> Result<bool, String> {
-    Ok(with_global_db(|conn| database_settings(conn))?.is_empty() && !settings_path()?.exists())
-}
-
-pub fn start_migration(app: &tauri::AppHandle) -> tauri::Result<()> {
-    // 仅此短生命周期 WebView 使用旧默认 UDF；
-    // 在其导入设置并关闭之前，不创建项目 UI。
-    tauri::WebviewWindowBuilder::new(
-        app,
-        "settings-migration",
-        tauri::WebviewUrl::App("src/settings-migration.html".into()),
-    )
-    .visible(false)
-    .focused(false)
-    .skip_taskbar(true)
-    .build()?;
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn import_global_settings(
-    window: tauri::WebviewWindow,
-    entries: Settings,
-) -> Result<(), String> {
-    use tauri::Manager;
-    if window.label() != "settings-migration" {
-        return Err("Only the migration window can import settings".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        with_global_db(|conn| {
-            let tx = conn.transaction().map_err(|error| error.to_string())?;
-            for (key, value) in entries {
-                if allowed(&key) {
-                    tx.execute(
-                        "INSERT OR IGNORE INTO global_settings(key,value) VALUES (?1,?2)",
-                        rusqlite::params![key, value],
-                    )
-                    .map_err(|error| error.to_string())?;
-                }
-            }
-            tx.commit().map_err(|error| error.to_string())
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    let app = window.app_handle().clone();
-    window.destroy().map_err(|e| e.to_string())?;
-    crate::profiles::create_main(&app).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

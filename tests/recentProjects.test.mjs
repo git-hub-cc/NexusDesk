@@ -5,22 +5,23 @@ import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
 
-function titleBar({ rootPath = null, exists = async () => true, confirmed = false, launchError = null, cloneRepository = async () => {}, openProject = async () => true } = {}) {
+function titleBar({ rootPath = null, exists = async () => true, confirmed = false, launchError = null, cloneRepository = async () => {}, launchProject = async () => true } = {}) {
   const states = [];
   let cursor = 0;
   const prompts = [], errors = [], opened = [], checked = [], launched = [];
-  let state = { rootPath, recentProjects: ['C:/existing', 'C:/missing'], setProject: async path => { opened.push(path); return openProject(path); } };
+  let state = { rootPath, recentProjects: ['C:/existing', 'C:/missing'] };
   const store = Object.assign(() => state, { setState: update => { state = { ...state, ...update(state) }; } });
   const source = readFileSync(new URL('../src/components/layout/TitleBar.tsx', import.meta.url), 'utf8').replace(/^import .*;\r?$/gm, '');
   const exports = {};
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS } }).outputText, {
-    exports, React, snapshotCommit: null, flushGlobalSettings: async () => {}, gitApi: { cloneRepository },
+    exports, React, snapshotCommit: null, gitApi: { cloneRepository },
     useEffect() {},
     settingsStorage: { getItem: () => null },
-    invoke: async (command, args) => {
-      launched.push({ command, path: args.path });
+    openProject: async (path, options) => {
+      launched.push({ path, newWindow: !!options?.newWindow });
       if (launchError) throw launchError;
-      return 123;
+      opened.push(path);
+      return launchProject(path);
     },
     useState(initial) { const index = cursor++; if (!(index in states)) states[index] = initial; return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }]; },
     getCurrentWindow: () => ({}), useWorkspaceStore: store, useLayoutStore: () => ({}),
@@ -60,7 +61,7 @@ test('cloning signals completion before opening the project', async () => {
   const opening = new Promise(resolve => { finishOpening = resolve; });
   const bar = titleBar({
     cloneRepository: async (...args) => { events.push(['clone', ...args]); },
-    openProject: async path => { events.push(['open', path]); await opening; return true; },
+    launchProject: async path => { events.push(['open', path]); await opening; return true; },
   });
   bar.render().find(node => node.type === 'Menu.Item' && node.props.children === '克隆 Git 项目...').props.onSelect();
   const dialog = bar.render().find(node => node.type === 'CloneProjectDialog');
@@ -103,10 +104,10 @@ test('new project launches a process and leaves the current project intact', asy
   await bar.select('C:/existing');
   assert.equal(bar.render().find(node => node.type === 'Dialog.Root').props.open, true);
   await bar.render().find(node => node.type === 'button' && node.props.onClick?.name === 'openInNewWindow').props.onClick();
-  assert.deepEqual(bar.launched, [{ command: 'open_project_instance', path: 'C:/existing' }]);
+  assert.deepEqual(bar.launched, [{ path: 'C:/existing', newWindow: true }]);
   assert.equal(bar.render().find(node => node.type === 'Dialog.Root').props.open, false);
   assert.equal(bar.state().rootPath, 'C:/current');
-  assert.deepEqual(bar.opened, []);
+  assert.deepEqual(bar.opened, ['C:/existing']);
 });
 
 test('process launch failure keeps the project dialog open and displays the error', async () => {
@@ -151,6 +152,33 @@ test('existing project opens and directory check errors do not offer removal', a
   assert.match(failed.errors[0], /access denied/);
   assert.deepEqual(failed.opened, []);
   assert.equal(failed.state().recentProjects.length, 2);
+});
+
+test('opening the first local project switches process and forwards launcher page URLs', async () => {
+  const source = readFileSync(new URL('../src/utils/openProject.ts', import.meta.url), 'utf8').replace(/^import .*;\r?$/gm, '');
+  const exports = {};
+  const calls = [];
+  const state = {
+    rootPath: null,
+    leftTabs: [{ browser: { url: 'https://example.invalid/' } }],
+    rightTabs: [{ browser: { url: 'https://example.invalid/' } }, { path: 'notes.md' }],
+    setProject: () => assert.fail('local project must open in its own process'),
+  };
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, {
+    exports, isTauri: () => true, isRemotePath: () => false, isSnapshot: false,
+    useWorkspaceStore: { getState: () => state },
+    confirmOpenDatabaseChanges: async () => true,
+    flushPendingWrites: async () => calls.push('flush files'),
+    flushGlobalSettings: async () => calls.push('flush settings'),
+    invoke: async (command, args) => { calls.push([command, JSON.parse(JSON.stringify(args))]); return 123; },
+  });
+  assert.equal(await exports.openProject('C:/project', { files: ['C:/notes.md'] }), true);
+  assert.deepEqual(calls, [
+    'flush files', 'flush settings',
+    ['switch_project_instance', {
+      path: 'C:/project', handoff: { browserUrls: ['https://example.invalid/'], files: ['C:/notes.md'] },
+    }],
+  ]);
 });
 
 test('recent project rows expose an accessible remove button', () => {

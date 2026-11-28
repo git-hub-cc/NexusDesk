@@ -61,7 +61,7 @@ export const useTerminalStore = create<TerminalState>()(persist(
     launchError: "",
     clearLaunchError: () => set({ launchError: "" }),
     createSession: async (profile, cwd) => {
-      const sessionName = profile.id === "shell" && profile.name === "Terminal" ? "终端" : profile.name;
+      const sessionName = profile.name;
       const remote = isRemotePath(cwd) ? remotePath(cwd) : undefined;
       try {
         if (!remote) await invoke("check_terminal_command", { command: profile.command, cwd });
@@ -104,19 +104,6 @@ export const useTerminalStore = create<TerminalState>()(persist(
     name: "nexusdesk-terminal-profiles",
     storage: globalJsonStorage,
     version: 1,
-    migrate: (persistedState) => {
-      const state = persistedState as Pick<TerminalState, "profiles">;
-      const hasCodex = state.profiles.some(profile =>
-        profile.id === "codex" || /\bcodex\b/i.test(profile.command) || profile.name.toLowerCase() === "codex"
-      );
-      return {
-        ...state,
-        profiles: [
-          ...state.profiles.map(profile => profile.id === "shell" && profile.name === "Terminal" ? { ...profile, name: "终端" } : profile),
-          ...(hasCodex ? [] : [{ id: "codex", name: "Codex", command: "codex" }]),
-        ],
-      };
-    },
     partialize: (state) => ({ profiles: state.profiles, historyTransparency: state.historyTransparency, autoResizeTerminal: state.autoResizeTerminal }),
   }
 ));

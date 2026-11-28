@@ -426,8 +426,7 @@ async fn send_routed(
             Some(profile) => upstream_target(&validate_upstream(&profile.proxy_url)?, uri),
             None => target.clone(),
         };
-        let credentials =
-            backup.or_else(|| primary.filter(|profile| managed && profile.id != "legacy"));
+        let credentials = backup.or_else(|| primary.filter(|_| managed));
         let payload = match backup {
             Some(profile) => bytes::Bytes::from(fallback_body(
                 &body,

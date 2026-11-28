@@ -17,6 +17,7 @@ function setup() {
     matches(selector) {
       if (selector === ":disabled") return !!this.disabled;
       if (selector === '[data-allow-text-selection]') return !!this.textSelection;
+      if (selector === '[data-allow-keyboard-focus][tabindex="0"]') return !!this.keyboardFocus;
       if (selector === "select") return !!(this.select || this.nativeSelect);
       if (selector.includes("data-android-mirror-input")) return !!this.android;
       if (selector.includes('[role="tree"]')) return !!this.tree;
@@ -112,6 +113,19 @@ test("Tab cycles through visible enabled text fields and preserves editor Tab ha
   assert.equal(dispatch("keydown", new Element({ editor: true }), { key: "Tab" }).defaultPrevented, undefined);
   document.fields = [];
   assert.equal(dispatch("keydown", new Element(), { key: "Tab" }).defaultPrevented, true);
+});
+
+test("column resize handles can receive focus and participate in Tab navigation", () => {
+  const { Element, HTMLInputElement, document, dispatch } = setup();
+  const input = new HTMLInputElement({ type: "text" });
+  const handle = new Element({ keyboardFocus: true });
+  document.fields = [input, handle];
+  input.focus();
+  dispatch("keydown", input, { key: "Tab" });
+  assert.equal(document.activeElement, handle);
+  assert.equal(dispatch("focus", handle).stopped, undefined);
+  dispatch("keydown", handle, { key: "Tab" });
+  assert.equal(document.activeElement, input);
 });
 
 test("the microphone menu opens with the mouse and can be reached with Tab", () => {

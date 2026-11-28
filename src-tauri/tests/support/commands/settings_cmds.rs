@@ -36,12 +36,3 @@ fn transaction<T>(
     }
     Ok(result)
 }
-
-#[cfg(test)]
-fn import_entries(values: &mut Settings, entries: Settings) {
-    for (key, value) in entries {
-        if allowed(&key) {
-            values.entry(key).or_insert(value);
-        }
-    }
-}

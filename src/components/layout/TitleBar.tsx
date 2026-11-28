@@ -5,11 +5,11 @@ import * as DropdownMenu from "@/utils/nativeDropdownMenu";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
-import { flushGlobalSettings, settingsStorage } from "@/utils/globalSettings";
+import { settingsStorage } from "@/utils/globalSettings";
 import { Check, X, ChevronDown, Trash2 } from "lucide-react";
 import { fsApi, gitApi, type GitCloneAuth } from "@/utils/api";
-import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
+import { openProject } from "@/utils/openProject";
 import { CreateProjectDialog } from "./CreateProjectDialog";
 import { CloneProjectDialog } from "./CloneProjectDialog";
 import { SftpConnectDialog } from "./SftpConnectDialog";
@@ -17,7 +17,7 @@ import { confirmAction, showError } from "@/utils/dialogs";
 
 export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } = {}) => {
   const appWindow = getCurrentWindow();
-  const { setProject, closeProject, recentProjects, rootPath, remoteLabel, disconnectRemote } = useWorkspaceStore();
+  const { closeProject, recentProjects, rootPath, remoteLabel, disconnectRemote } = useWorkspaceStore();
   const projectName = snapshotCommit ? `项目快照 @${snapshotCommit.slice(0, 8)} · 只读` : remoteLabel ? `SFTP · ${remoteLabel}` : rootPath ? rootPath.split(/[/\\]/).filter(Boolean).pop() || rootPath : "NexusDesk";
   const badgeName = remoteLabel || (rootPath ? rootPath.split(/[/\\]/).filter(Boolean).pop() : null) || "NexusDesk";
   const firstCharacter = Array.from(badgeName)[0];
@@ -38,26 +38,26 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
       const selectedPath = await fsApi.openFolderDialog();
       if (selectedPath) {
         if (!rootPath) {
-          await setProject(selectedPath);
+          await openProject(selectedPath);
         } else {
           setSelectedProject(selectedPath);
           setDialogOpen(true);
         }
       }
     } catch (error) {
-      console.error("Failed to open folder:", error);
+      showError(`打开文件夹失败：${String(error)}`);
     }
   };
 
   const createProject = async (path: string) => {
     await fsApi.createPhysicalDir(path);
-    if (!await setProject(path)) throw new Error("无法打开新项目目录");
+    await openProject(path);
   };
 
   const cloneProject = async (requestId: string, url: string, targetPath: string, auth?: GitCloneAuth, onCloned?: () => void) => {
     await gitApi.cloneRepository(requestId, url, targetPath, auth);
     onCloned?.();
-    if (!await setProject(targetPath)) throw new Error("无法打开克隆的项目目录");
+    await openProject(targetPath);
   };
 
   const [missingProjects, setMissingProjects] = useState<Record<string, boolean>>({});
@@ -108,7 +108,8 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
     if (!await checkRecentProject(path)) return;
     if (path === rootPath) return;
     if (!rootPath) {
-      setProject(path).catch(console.error);
+      try { await openProject(path); }
+      catch (error) { showError(`打开项目失败：${String(error)}`); }
     } else {
       setSelectedProject(path);
       setDialogOpen(true);
@@ -119,9 +120,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
     if (selectedProject) {
       if (!await checkRecentProject(selectedProject)) { setDialogOpen(false); return; }
       try {
-        await flushPendingWrites();
-        await flushGlobalSettings();
-        await invoke<number>("switch_project_instance", { path: selectedProject });
+        await openProject(selectedProject);
       } catch (error) {
         showError(`切换项目失败：${String(error)}`);
         return;
@@ -135,8 +134,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
     try {
       if (selectedProject) {
         if (!await checkRecentProject(selectedProject)) { setDialogOpen(false); return; }
-        await flushGlobalSettings();
-        await invoke<number>("open_project_instance", { path: selectedProject });
+        await openProject(selectedProject, { newWindow: true });
         setDialogOpen(false);
       }
     } catch (error) {

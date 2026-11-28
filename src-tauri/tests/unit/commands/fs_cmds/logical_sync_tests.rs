@@ -78,7 +78,6 @@ fn logical_sync_snapshot_shares_absolute_paths_across_projects() {
         root.to_str().unwrap(),
         super::LogicalSyncData {
             workspace: snapshot.workspace,
-            legacy_workspace: None,
             folders: vec!["empty".into()],
             entries: vec![],
             deleted_folders: vec!["notes".into()],

@@ -6,7 +6,8 @@ import { MarkdownEditor, VideoTabPreview } from "./MarkdownEditor";
 import { ImageEditor } from "./ImageEditor";
 import { HttpEditor } from "./HttpEditor";
 import { DocumentPreview } from "./DocumentPreview";
-import { isImage, isVideo, isPreviewDocument } from "@/utils/assets";
+import { DatabaseEditor } from "./DatabaseEditor";
+import { isDatabase, isImage, isVideo, isPreviewDocument } from "@/utils/assets";
 import { MIRROR_HOME, isFileConflict, resolveFileConflict, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { confirmAction, showError } from "@/utils/dialogs";
 
@@ -52,7 +53,9 @@ function TextTabPanel({ tab, pane, active }: { tab: Tab; pane: "left" | "right";
     aria-hidden={!active} inert={!active}>
     <FileConflictNotice tab={tab} />
     <div className="relative min-h-0 flex-1">
-      {isPreviewDocument(tab.path) && tab.diff === undefined && !tab.revision
+      {isDatabase(tab.path) && tab.diff === undefined && !tab.revision
+        ? <DatabaseEditor key={tab.path} tab={tab} pane={pane} active={active} />
+        : isPreviewDocument(tab.path) && tab.diff === undefined && !tab.revision
         ? <DocumentPreview path={tab.path} active={active} />
         : /\.(http|rest)$/i.test(tab.path) && tab.diff === undefined && !tab.revision
         ? <HttpEditor tab={tab} pane={pane} active={active} />

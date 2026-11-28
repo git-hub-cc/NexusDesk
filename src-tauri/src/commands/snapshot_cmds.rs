@@ -20,6 +20,10 @@ pub fn allowed_command(command: &str) -> bool {
     matches!(
         command,
         "read_file"
+            | "database_open"
+            | "database_tables"
+            | "database_page"
+            | "database_close"
             | "read_binary_file"
             | "read_directory"
             | "is_directory"
@@ -140,7 +144,9 @@ pub async fn open_git_snapshot(
         tauri::WebviewUrl::App(format!("index.html?{}", url.query().unwrap_or_default()).into()),
     )
     .title(format!("NexusDesk @{} (read-only)", &oid[..8]))
-    .data_directory(crate::profiles::data_directory(&app))
+    .data_directory(crate::profiles::app_webview_directory(
+        &crate::profiles::data_directory(&app),
+    ))
     .visible(false)
     .inner_size(1100.0, 760.0)
     .decorations(false)

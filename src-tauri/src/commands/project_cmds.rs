@@ -1,8 +1,39 @@
-use std::{ffi::OsString, path::PathBuf, process::Command};
+use std::{
+    ffi::OsString,
+    path::PathBuf,
+    process::{Command, Stdio},
+};
 
 pub struct StartupProject(pub Option<PathBuf>);
 pub struct StartupUrl(pub Option<String>);
 pub struct StartupFile(pub Option<PathBuf>);
+
+#[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectHandoff {
+    browser_urls: Vec<String>,
+    files: Vec<PathBuf>,
+}
+
+impl ProjectHandoff {
+    pub fn from_startup() -> Self {
+        if !std::env::args_os().any(|arg| arg == "--project-handoff") {
+            return Self::default();
+        }
+        match serde_json::from_reader(std::io::stdin().lock()) {
+            Ok(handoff) => handoff,
+            Err(error) => {
+                log::warn!("Cannot read project handoff: {error}");
+                Self::default()
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub fn startup_project_handoff(state: tauri::State<'_, ProjectHandoff>) -> ProjectHandoff {
+    state.inner().clone()
+}
 
 pub fn project_argument(args: impl IntoIterator<Item = OsString>) -> Option<PathBuf> {
     let mut args = args.into_iter();
@@ -99,6 +130,10 @@ pub(crate) fn independent_command(executable: PathBuf) -> Command {
 
 #[tauri::command]
 pub fn open_project_instance(path: String) -> Result<u32, String> {
+    spawn_project(path, ProjectHandoff::default())
+}
+
+fn spawn_project(path: String, handoff: ProjectHandoff) -> Result<u32, String> {
     // 保留前端路径比较所用的普通 Windows 路径格式，
     // canonicalize 会引入逐字路径前缀 \\?\。
     let project = std::path::absolute(&path).map_err(|error| error.to_string())?;
@@ -108,9 +143,19 @@ pub fn open_project_instance(path: String) -> Result<u32, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     // 独立宿主进程拥有自己的 UI 线程和 TSF 线程管理器。
     // 不将其加入终端作业，也不在启动窗口退出时终止它。
-    let mut child = project_command(executable, project)
-        .spawn()
-        .map_err(|error| error.to_string())?;
+    let mut command = project_command(executable, project);
+    let has_handoff = !handoff.browser_urls.is_empty() || !handoff.files.is_empty();
+    if has_handoff {
+        command.arg("--project-handoff").stdin(Stdio::piped());
+    }
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    if let Some(stdin) = child.stdin.take()
+        && let Err(error) = serde_json::to_writer(stdin, &handoff)
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("Cannot send project handoff: {error}"));
+    }
     let pid = child.id();
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -119,10 +164,23 @@ pub fn open_project_instance(path: String) -> Result<u32, String> {
 }
 
 #[tauri::command]
-pub fn switch_project_instance(app: tauri::AppHandle, path: String) -> Result<u32, String> {
-    let pid = open_project_instance(path)?;
+pub fn switch_project_instance(
+    app: tauri::AppHandle,
+    startup: tauri::State<'_, StartupProject>,
+    path: String,
+    handoff: Option<ProjectHandoff>,
+) -> Result<Option<u32>, String> {
+    if let Some(current) = startup.0.as_deref()
+        && crate::profiles::profile_key(Some(current)).ok()
+            == Some(crate::profiles::profile_key(Some(std::path::Path::new(
+                &path,
+            )))?)
+    {
+        return Ok(None);
+    }
+    let pid = spawn_project(path, handoff.unwrap_or_default())?;
     app.exit(0);
-    Ok(pid)
+    Ok(Some(pid))
 }
 
 #[tauri::command]

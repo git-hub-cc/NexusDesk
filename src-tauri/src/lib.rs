@@ -88,6 +88,7 @@ pub fn run() {
         return;
     }
     let project = commands::project_cmds::project_argument(std::env::args_os());
+    let project_handoff = commands::project_cmds::ProjectHandoff::from_startup();
     let startup_url = commands::project_cmds::startup_url_argument(std::env::args_os());
     let startup_file = commands::project_cmds::startup_file_argument(std::env::args_os());
     let project = project.or_else(|| {
@@ -113,6 +114,7 @@ pub fn run() {
         .manage(commands::project_cmds::StartupProject(project))
         .manage(commands::project_cmds::StartupUrl(startup_url))
         .manage(commands::project_cmds::StartupFile(startup_file))
+        .manage(project_handoff)
         .manage(profile)
         // 让 WebView2 管理 TSF 焦点和输入法组字；激活时解除宿主的
         // IMM 上下文可能让输入法回退到 IMM32。
@@ -182,6 +184,7 @@ pub fn run() {
                 app.state::<commands::android_mirror::MirrorState>().close_window(window.label());
                 app.state::<commands::terminal_output::TerminalOutputState>().close_window(window.label());
                 app.state::<commands::terminal_cmds::TerminalState>().close_window(window.label());
+                app.state::<commands::database_cmds::DatabaseState>().close_window(window.label());
                 // 工具窗口和快照不应阻止应用退出。
                 // Destroyed 也能尊重前端对 CloseRequested 的取消。
                 if is_project_window(window.label())
@@ -195,11 +198,7 @@ pub fn run() {
         })
         .setup(|app| {
             memory_diagnostics::start(app.handle().clone());
-            if commands::settings_cmds::needs_migration()? {
-                commands::settings_cmds::start_migration(app.handle())?;
-            } else {
-                profiles::create_main(app.handle())?;
-            }
+            profiles::create_main(app.handle())?;
             commands::menu_cmds::warmup(app.handle())?;
             capture_service::connect(app.handle().clone());
             Ok(())
@@ -210,6 +209,7 @@ pub fn run() {
         .manage(commands::terminal_output::TerminalOutputState::default())
         .manage(commands::remote_cmds::RemoteState::default())
         .manage(commands::preview_cmds::PreviewState::default())
+        .manage(commands::database_cmds::DatabaseState::default())
         .manage(commands::http_cmds::HttpState::default())
         .manage(AppState {
             db_conn: core::db::global_db().clone(),
@@ -244,13 +244,13 @@ pub fn run() {
             commands::project_cmds::startup_project,
             commands::project_cmds::startup_url,
             commands::project_cmds::startup_file,
+            commands::project_cmds::startup_project_handoff,
             commands::project_cmds::open_project_instance,
             commands::project_cmds::switch_project_instance,
             commands::project_cmds::close_project_instance,
             profiles::register_project_instance,
             commands::settings_cmds::read_global_settings,
             commands::settings_cmds::write_global_setting,
-            commands::settings_cmds::import_global_settings,
             commands::capture_cmds::capture_start,
             commands::capture_cmds::document_ocr,
             commands::capture_cmds::capture_cancel,
@@ -363,6 +363,12 @@ pub fn run() {
             core::search::search_everywhere,
             core::search::cancel_search,
             commands::fs_cmds::touch_file,
+            commands::database_cmds::database_open,
+            commands::database_cmds::database_tables,
+            commands::database_cmds::database_page,
+            commands::database_cmds::database_save,
+            commands::database_cmds::database_query,
+            commands::database_cmds::database_close,
             commands::fs_cmds::recent_files,
             commands::fs_cmds::compare_text,
             commands::fs_cmds::is_directory,

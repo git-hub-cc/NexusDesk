@@ -1,6 +1,6 @@
 [package]
 name = "nexusdesk"
-version = "0.1.7"
+version = "0.1.8"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"
@@ -28,7 +28,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-window-state = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "multipart", "system-proxy"] }
 axum = "0.8"
 bytes = "1"
 blake3 = "1"
@@ -37,7 +37,7 @@ flate2 = "1"
 zstd = "0.13"
 futures-util = "0.3"
 toml = "0.8"
-rusqlite = { version = "0.31.0", features = ["bundled"] }
+rusqlite = { version = "0.31.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 git2 = "0.18.3"
 notify = "6.1.1"
 tokio = { version = "1.37.0", features = ["full"] }

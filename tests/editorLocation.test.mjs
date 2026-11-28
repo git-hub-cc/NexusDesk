@@ -129,6 +129,7 @@ function textTabHarness() {
     useWorkspaceStore: selector => selector(state),
     isImage: path => /\.(png|svg)$/.test(path), isVideo: path => path.endsWith(".mp4"),
     isPreviewDocument: path => /\.(pdf|docx?|pptx?|xlsx?)$/i.test(path),
+    isDatabase: path => /\.(db|sqlite|sqlite3)$/i.test(path),
   };
   vm.runInNewContext(ts.transpile(source + "\nglobalThis.group = EditorGroupPanel; globalThis.panel = TextTabPanel;", { jsx: ts.JsxEmit.React }), context);
   const flatten = node => Array.isArray(node) ? node.flatMap(flatten)

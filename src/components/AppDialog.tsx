@@ -12,7 +12,7 @@ export function AppDialog() {
   };
   return <Dialog.Root open onOpenChange={open => { if (!open) finish(false); }}>
     <DialogShell purpose="confirmation" onKeyDown={event => {
-      if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+      if (event.key === "Enter" && !event.nativeEvent.isComposing && !request.alternative) {
         event.preventDefault();
         finish(true);
       }
@@ -24,7 +24,11 @@ export function AppDialog() {
       <Dialog.Description className="max-h-64 overflow-auto whitespace-pre-wrap break-words p-4 text-gray-300">{request.description}</Dialog.Description>
       <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-4 py-3">
         {request.cancelLabel && <button className="ide-button ide-button-secondary rounded px-4 py-1.5" onClick={() => finish(false)}>{request.cancelLabel}</button>}
-        <button className={request.cancelLabel ? "delete-confirm-action" : "rounded ide-button ide-button-primary px-4 py-1.5"} onClick={() => finish(true)}>{request.confirmLabel ?? "知道了"}</button>
+        {request.alternative && <button className="delete-confirm-action" onClick={() => {
+          useDialogStore.setState(state => ({ queue: state.queue.slice(1) }));
+          request.alternative?.choose();
+        }}>{request.alternative.label}</button>}
+        <button className={request.cancelLabel && !request.alternative ? "delete-confirm-action" : "rounded ide-button ide-button-primary px-4 py-1.5"} onClick={() => finish(true)}>{request.confirmLabel ?? "知道了"}</button>
       </footer>
     </DialogShell>
   </Dialog.Root>;

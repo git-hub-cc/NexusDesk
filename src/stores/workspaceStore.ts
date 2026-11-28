@@ -3,6 +3,8 @@ import { isWithinPath, normalizePath, pathKey, pathName, pathTitles, samePath } 
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory } from "@/utils/fileOperationHistory";
 import { showError } from "@/utils/dialogs";
+import { confirmDatabaseChanges, databaseEditors, type DatabaseEditorActions } from "@/utils/databaseEditor";
+import { isDatabase } from "@/utils/assets";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { globalJsonStorage, settingsStorage } from "@/utils/globalSettings";
@@ -42,6 +44,13 @@ export interface Tab {
   isExternal?: boolean;
   readOnly?: boolean;
   reverseTree?: ReverseTreeNode;
+}
+
+export async function confirmOpenDatabaseChanges() {
+  for (const editor of [...databaseEditors.left.values(), ...databaseEditors.right.values()]) {
+    if (!await confirmDatabaseChanges(editor, "离开工作区前，是否保存当前数据库的修改？")) return false;
+  }
+  return true;
 }
 
 export const MUSIC_HOME = "nexusdesk:music";
@@ -489,7 +498,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         flushEditorContent();
         set(update);
       };
-      const closeTabs = (update: (state: WorkspaceState) => Partial<WorkspaceState>) => {
+      let confirmingDatabaseClose = false;
+      const closeTabs = (update: (state: WorkspaceState) => Partial<WorkspaceState>, approved = new Set<DatabaseEditorActions>()) => {
         flushEditorContent();
         const state = get();
         const next = update(state);
@@ -498,6 +508,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           && !remaining.some(item => samePath(item.path, tab.path) && isEditableFile(item)));
         if (orphaned) {
           showError(`请先处理「${orphaned.title}」的保存冲突，再关闭标签页。`);
+          return;
+        }
+        const database = (["left", "right"] as const).flatMap(pane => {
+          const key = pane === "left" ? "leftTabs" : "rightTabs";
+          const kept = new Set((next[key] ?? state[key]).map(tab => tab.id));
+          return [...databaseEditors[pane]].filter(([id, editor]) => !kept.has(id)
+            && !approved.has(editor) && (editor.dirty() || editor.busy()));
+        })[0]?.[1];
+        if (database) {
+          if (confirmingDatabaseClose) return;
+          confirmingDatabaseClose = true;
+          void confirmDatabaseChanges(database, "关闭或移动标签页前，是否保存当前修改？").then(confirmed => {
+            confirmingDatabaseClose = false;
+            if (confirmed) {
+              approved.add(database);
+              closeTabs(update, approved);
+            }
+          });
           return;
         }
         set(next);
@@ -714,6 +742,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       closeProject: async () => {
         if (!get().rootPath) return;
+        if (!await confirmOpenDatabaseChanges()) return;
         await flushPendingWrites();
         set(state => ({ projectPinnedTabs: pinnedTabsByProject(state), projectSessions: sessionsByProject(state) }));
         if (isRemotePath(get().rootPath)) await get().disconnectRemote();
@@ -735,6 +764,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       setProject: async (path) => {
+        if (get().rootPath !== path && !await confirmOpenDatabaseChanges()) return false;
         if (isRemotePath(path) && (!isRemotePath(get().rootPath) || remotePath(get().rootPath!).id !== remotePath(path).id)) {
           try {
             const result = await tauriInvoke<{ trusted: boolean }>("reconnect_remote", { id: remotePath(path).id });
@@ -1225,7 +1255,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           };
         }),
 
-      closeSplit: () => setTabs(state => {
+      closeSplit: () => closeTabs(state => {
         const resolved = resolveTabTitles(state.leftTabs, [], state.rootPath);
         return { ...resolved, isSplitMode: false, activeRightTabId: null, focusedPane: "left" };
       }),
@@ -1242,7 +1272,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }),
 
       moveTabAcrossPanes: (tabId, sourcePane, targetPane, newIndex) =>
-        setTabs((state) => {
+        closeTabs((state) => {
           const sourceTabs = sourcePane === "left" ? [...state.leftTabs] : [...state.rightTabs];
           const targetTabs = targetPane === "left" ? [...state.leftTabs] : [...state.rightTabs];
 
@@ -1317,7 +1347,7 @@ export async function refreshOpenFiles(paths: string[]) {
   const unchangedPaths = new Set<string>();
   const root = useWorkspaceStore.getState().rootPath;
   const tabs = [...useWorkspaceStore.getState().leftTabs, ...useWorkspaceStore.getState().rightTabs];
-  await Promise.all([...new Set(tabs.filter(t => !t.revision && t.diff === undefined && paths.some(p => isWithinPath(t.path, p))).map(t => t.path))].map(async path => {
+  await Promise.all([...new Set(tabs.filter(t => !t.revision && t.diff === undefined && !isDatabase(t.path) && paths.some(p => isWithinPath(t.path, p))).map(t => t.path))].map(async path => {
     const before = tabs.find(t => samePath(t.path, path))!;
     const pendingBeforeRead = pendingWrites.get(pathKey(path));
     const versionBeforeRead = saves.get(pathKey(path))?.version;

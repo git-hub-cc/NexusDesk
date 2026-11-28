@@ -638,12 +638,6 @@ pub struct LogicalSyncEntry {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct LogicalSyncData {
     pub workspace: String,
-    #[serde(
-        default,
-        rename = "legacyWorkspace",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub legacy_workspace: Option<String>,
     pub folders: Vec<String>,
     pub entries: Vec<LogicalSyncEntry>,
     #[serde(
@@ -681,10 +675,7 @@ fn sync_absolute_path(path: &str) -> String {
         .replace('\\', "/")
 }
 
-fn logical_sync_data(conn: &rusqlite::Connection, root: &str) -> Result<LogicalSyncData, String> {
-    let legacy_workspace = std::fs::canonicalize(root)
-        .ok()
-        .map(|path| logical_workspace_id(&path));
+fn logical_sync_data(conn: &rusqlite::Connection, _root: &str) -> Result<LogicalSyncData, String> {
     let workspace = "global".to_string();
     let mut entries = Vec::new();
     for (table, kind) in [
@@ -742,7 +733,6 @@ fn logical_sync_data(conn: &rusqlite::Connection, root: &str) -> Result<LogicalS
     }
     Ok(LogicalSyncData {
         workspace,
-        legacy_workspace,
         folders: folders.into_iter().collect(),
         entries,
         deleted_folders: Vec::new(),

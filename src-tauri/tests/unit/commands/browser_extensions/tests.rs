@@ -63,7 +63,7 @@ fn discovers_pages_for_new_and_existing_installations() {
         Some(format!("chrome-extension://{id}/options.html").as_str())
     );
     std::fs::remove_file(directory.parent().unwrap().join("extension-id")).unwrap();
-    let profile = root.join("browser/EBWebView/Default");
+    let profile = root.join("browser/web/EBWebView/Default");
     std::fs::create_dir_all(&profile).unwrap();
     let preferences = serde_json::json!({ "extensions": { "settings": { (id.clone()): { "path": directory } } } });
     std::fs::write(profile.join("Secure Preferences"), preferences.to_string()).unwrap();

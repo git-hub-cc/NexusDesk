@@ -4,7 +4,8 @@ const fileExtensions = {
   image: new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "bmp", "avif"]),
   video: new Set(["mp4", "m4v", "webm", "ogg", "mov", "mkv", "avi", "ogv"]),
   document: new Set(["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx"]),
-  binary: new Set(["mp3", "wav", "flac", "zip", "7z", "rar", "exe", "dll", "iso", "img", "bin", "dat", "class", "wasm", "sqlite", "db"]),
+  database: new Set(["db", "sqlite", "sqlite3"]),
+  binary: new Set(["mp3", "wav", "flac", "zip", "7z", "rar", "exe", "dll", "iso", "img", "bin", "dat", "class", "wasm"]),
 };
 
 function extension(path: string): string {
@@ -23,12 +24,16 @@ export function isPreviewDocument(path: string) {
   return fileExtensions.document.has(extension(path));
 }
 
+export function isDatabase(path: string) {
+  return fileExtensions.database.has(extension(path));
+}
+
 export function isTextFile(path: string) {
   return /\.(txt|md|markdown|mdx|json|js|jsx|ts|tsx|css|scss|less|html?|xml|svg|yaml|yml|toml|csv|log|ini|conf|env|rs|py|java|c|cc|cpp|h|hpp|go|php|rb|sh|bat|cmd|ps1|sql|vue|svelte)$/i.test(path);
 }
 
 export function isBinaryAsset(path: string) {
-  return fileExtensions.binary.has(extension(path)) || isVideo(path) || isPreviewDocument(path);
+  return fileExtensions.binary.has(extension(path)) || isVideo(path) || isPreviewDocument(path) || isDatabase(path);
 }
 
 export function canReadAsText(path: string) {
@@ -36,7 +41,7 @@ export function canReadAsText(path: string) {
 }
 
 export function canPreview(path: string) {
-  return isImage(path) || isVideo(path) || isPreviewDocument(path);
+  return isImage(path) || isVideo(path) || isPreviewDocument(path) || isDatabase(path);
 }
 
 export function canCompareAsText(path: string) {

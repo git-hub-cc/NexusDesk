@@ -378,17 +378,6 @@ pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> 
     let dir = codex_dir()?;
     let previous = api_routing()?;
     merge_routing(&mut input.routing, &previous)?;
-    // 即使首次保存时已选中新组，也要先保留原配置的独立密钥。
-    if previous.profiles.is_empty()
-        && let Some(legacy) = input
-            .routing
-            .profiles
-            .iter_mut()
-            .find(|profile| profile.id == "legacy")
-        && legacy.api_key.is_none()
-    {
-        legacy.api_key = non_empty_string(read_json(&dir.join("auth.json"))?.get("OPENAI_API_KEY"));
-    }
     if let Some(profile) = input
         .routing
         .profiles
@@ -492,9 +481,9 @@ pub async fn codex_browser_mcp_enable(
         .strip_prefix("about:blank#codex-")
         .ok_or("无效的网页标识")?;
     uuid::Uuid::parse_str(marker).map_err(|_| "无效的网页标识")?;
-    let profile = crate::profiles::data_directory(&app)
-        .join("browser")
-        .join("EBWebView");
+    let profile =
+        crate::profiles::browser_webview_directory(&crate::profiles::data_directory(&app))
+            .join("EBWebView");
     let script = crate::profiles::data_directory(&app).join("codex-bound-browser.mjs");
     {
         let _write_guard = SETTINGS_WRITE_LOCK

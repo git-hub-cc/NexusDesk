@@ -96,6 +96,33 @@ test('store interception follows SPA detail route changes', () => {
   assert.equal(new URL(view.location.href).searchParams.get('source'), source);
 });
 
+test('Edge search and home installs use the clicked extension ID', () => {
+  const handlers = {};
+  const window = { addEventListener: (type, handler) => { handlers[type] = handler; } };
+  window.top = window;
+  const location = { protocol: 'https:', hostname: 'microsoftedge.microsoft.com', pathname: '/addons/search/translate', href: 'https://microsoftedge.microsoft.com/addons/search/translate' };
+  vm.runInNewContext(script, { window, location, navigator: {}, encodeURIComponent });
+  const install = (id, disabled = false) => {
+    let prevented = false;
+    let stopped = false;
+    const button = { id, matches: () => true, disabled, textContent: '获取', getAttribute: () => null };
+    handlers.click({ composedPath: () => [button], preventDefault: () => prevented = true, stopImmediatePropagation: () => stopped = true });
+    return { prevented, stopped };
+  };
+  for (const pathname of ['/addons/search/translate', '/addons/Microsoft-Edge-Extensions-Home']) {
+    location.pathname = pathname;
+    for (const id of ['a'.repeat(32), 'b'.repeat(32)]) {
+      assert.deepEqual(install('installButton-' + id), { prevented: true, stopped: true });
+      assert.equal(new URL(location.href).searchParams.get('source'), 'https://microsoftedge.microsoft.com/addons/detail/' + id);
+    }
+  }
+  assert.equal(install('installButton-' + 'a'.repeat(32), true).prevented, false);
+  assert.equal(install('installButton-invalid').prevented, false);
+  assert.equal(install('').prevented, false);
+  location.pathname = '/other';
+  assert.equal(install('installButton-' + 'a'.repeat(32)).prevented, false);
+});
+
 
 test('Edge compatibility adapter enables original Get button', async () => {
   const handlers = {};

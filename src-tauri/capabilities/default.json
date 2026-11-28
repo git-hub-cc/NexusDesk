@@ -5,7 +5,6 @@
   "windows": [
     "main",
     "nexusdesk-speech",
-    "settings-migration",
     "window-*"
   ],
   "permissions": [

@@ -142,8 +142,8 @@ mod windows_impl {
         // 早期安装没有 ID 辅助文件；Chromium 在配置偏好中保留其
         // 解压路径，不要为了发现 ID 而重新加载这些扩展。
         for profile in [
-            root.join("browser/EBWebView/Default"),
-            root.join("browser/Default"),
+            crate::profiles::browser_webview_directory(root).join("EBWebView/Default"),
+            crate::profiles::browser_webview_directory(root).join("Default"),
         ] {
             for file in ["Preferences", "Secure Preferences"] {
                 let preferences = std::fs::read(profile.join(file))
@@ -386,16 +386,37 @@ mod windows_impl {
         Ok(target)
     }
 
+    fn download_error(stage: &str, host: &str, error: reqwest::Error) -> String {
+        let category = if error.is_timeout() {
+            "请求超时"
+        } else if error.is_connect() {
+            "连接失败，请检查网络和代理设置"
+        } else {
+            "网络请求失败"
+        };
+        // 不输出下载 URL 的签名参数，同时保留 DNS、TLS 等底层错误。
+        let error = error.without_url();
+        let mut details = vec![error.to_string()];
+        let mut cause = std::error::Error::source(&error);
+        while let Some(current) = cause {
+            details.push(current.to_string());
+            cause = current.source();
+        }
+        format!("{stage}（{host}）：{category}；{}", details.join("；"))
+    }
+
     async fn download_response(
         client: &reqwest::Client,
         mut url: reqwest::Url,
     ) -> Result<reqwest::Response, String> {
         for redirects in 0..=10 {
-            let response = client
-                .get(url.clone())
-                .send()
-                .await
-                .map_err(|e| e.to_string())?;
+            let response = client.get(url.clone()).send().await.map_err(|e| {
+                download_error(
+                    "连接扩展下载服务失败",
+                    url.host_str().unwrap_or_default(),
+                    e,
+                )
+            })?;
             if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
                 if redirects == 10 {
                     return Err("扩展下载重定向次数过多".into());
@@ -407,8 +428,15 @@ mod windows_impl {
                     .to_str()
                     .map_err(|e| e.to_string())?;
                 url = redirect_url(&url, location)?;
+                log::debug!(target: "browser", "extension download redirect={} host={}", redirects + 1, url.host_str().unwrap_or_default());
             } else {
-                return response.error_for_status().map_err(|e| e.to_string());
+                return response.error_for_status().map_err(|e| {
+                    download_error(
+                        "扩展下载服务返回错误",
+                        url.host_str().unwrap_or_default(),
+                        e,
+                    )
+                });
             }
         }
         unreachable!()
@@ -438,7 +466,12 @@ mod windows_impl {
             return Err("CRX 文件超过 100 MB".into());
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        let host = response.url().host_str().unwrap_or_default().to_owned();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| download_error("读取扩展安装包失败", &host, e))?
+        {
             if bytes.len() + chunk.len() > MAX_DOWNLOAD {
                 return Err("CRX 文件超过 100 MB".into());
             }

@@ -12,8 +12,6 @@ const SYNC_ENABLED_KEY = "nexusdesk.navigation.syncEnabled";
 const SYNC_NAVIGATION_KEY = "nexusdesk.cloudSync.myNavigation";
 const SYNC_LOGICAL_KEY = "nexusdesk.cloudSync.logicalPartitions";
 const SYNC_GRAPH_KEY = "nexusdesk.cloudSync.graphPartitions";
-const LEGACY_TOKEN_KEY = "navhub-github-token";
-const LEGACY_REPO_KEY = "navhub-github-repo";
 const DATA_FILE = "navhub.json";
 const LOGICAL_FILE = "logical-partitions.json";
 const GRAPH_FILE = "graph-partitions.json";
@@ -230,19 +228,14 @@ export function initializeNavigationSync(): Promise<NavigationData | null> {
   if (initialized) return initialized;
   initialized = (async () => {
     const storedProvider = settingsStorage.getItem(PROVIDER_KEY);
-    let provider: NavigationSyncProvider = storedProvider === "gitlab" || storedProvider === "gitee" ? storedProvider : "github";
+    const provider: NavigationSyncProvider = storedProvider === "gitlab" || storedProvider === "gitee" ? storedProvider : "github";
     update({ provider });
     if (settingsStorage.getItem(SYNC_ENABLED_KEY) === "false") return null;
-    const savedToken = localStorage.getItem(LEGACY_TOKEN_KEY) || "";
-    if (savedToken) provider = "github";
-    const savedRepo = settingsStorage.getItem(REPO_KEYS[provider]) || localStorage.getItem(LEGACY_REPO_KEY) || "";
+    const savedRepo = settingsStorage.getItem(REPO_KEYS[provider]) || "";
     const credentials = await invoke<Record<NavigationSyncProvider, boolean>>("cloud_credentials");
-    if (!savedToken && !credentials[provider]) return null;
+    if (!credentials[provider]) return null;
     try {
-      const data = await connect(savedToken, savedRepo, false, provider);
-      localStorage.removeItem(LEGACY_TOKEN_KEY);
-      localStorage.removeItem(LEGACY_REPO_KEY);
-      return data;
+      return await connect("", savedRepo, false, provider);
     }
     catch (error) {
       update({ status: "error", error: String(error) });

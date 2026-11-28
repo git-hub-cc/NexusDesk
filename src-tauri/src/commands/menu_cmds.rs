@@ -172,7 +172,9 @@ fn create_menu_window(app: &tauri::AppHandle, session: MenuSessionState) -> taur
         tauri::WebviewUrl::App("src/native-menu.html".into()),
     )
     .title("NexusDesk menu")
-    .data_directory(crate::profiles::data_directory(app))
+    .data_directory(crate::profiles::app_webview_directory(
+        &crate::profiles::data_directory(app),
+    ))
     .decorations(false)
     .always_on_top(true)
     .skip_taskbar(true)

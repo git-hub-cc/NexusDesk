@@ -35,11 +35,15 @@ const closedConnections = [];
 const removedSessions = [];
 const layoutUpdates = [];
 let sessions = [];
+const databaseEditors = { left: new Map(), right: new Map() };
+let confirmDatabaseChanges = async () => true;
 globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, clear() {}, record() {} }, create, debounce, ...loadRemote(), tauriInvoke: async (command, args) => {
   if (command === 'reconnect_remote') return { trusted: true };
   closedConnections.push([command, args]);
 },
-  restoreProjectLayout: () => true,
+  restoreProjectLayout: () => true, databaseEditors,
+  isDatabase: path => /\.(db|sqlite|sqlite3)$/i.test(path),
+  confirmDatabaseChanges: (...args) => confirmDatabaseChanges(...args),
   useLayoutStore: { setState(update) { layoutUpdates.push(update); } }, showError: error => { throw new Error(error); },
   useTerminalStore: { getState: () => ({ sessions, removeSession: id => { removedSessions.push(id); sessions = sessions.filter(session => session.id !== id); } }) },
   persist: (creator, options) => { globalThis.__saveTest.persistOptions = options; return creator; }, fsApi: {
@@ -53,12 +57,40 @@ globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, cl
 } };
 const source = pathDeclarations + readFileSync(new URL("../src/stores/workspaceStore.ts", import.meta.url), "utf8")
   .replace(/^import .*;$/gm, "");
-const compiled = ts.transpileModule("const isSnapshot = false; const isTauri = () => false; const window = { dispatchEvent() {} }; const globalJsonStorage = undefined; const settingsStorage = { getItem: () => null }; const { fileOperationHistory, create, debounce, fsApi, gitApi, persist, isRemotePath, remotePath, tauriInvoke, useTerminalStore, useLayoutStore, restoreProjectLayout, showError } = globalThis.__saveTest;\n" + source,
+const compiled = ts.transpileModule("const isSnapshot = false; const isTauri = () => false; const window = { dispatchEvent() {} }; const globalJsonStorage = undefined; const settingsStorage = { getItem: () => null }; const { fileOperationHistory, create, debounce, fsApi, gitApi, persist, isRemotePath, remotePath, tauriInvoke, useTerminalStore, useLayoutStore, restoreProjectLayout, showError, databaseEditors, confirmDatabaseChanges, isDatabase } = globalThis.__saveTest;\n" + source,
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const { useWorkspaceStore: store, flushPendingWrites, retryFileSave, queueEditorContent, refreshOpenFiles, resolveFileConflict, restoreLocalVersion } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const edit = content => store.getState().updateTabContent("a", content, "left");
 const current = () => store.getState().leftTabs[0];
 store.setState({ leftTabs: [{ id: "a", path: "a.md", title: "a", content: "initial" }], rightTabs: [{ id: "a", path: "a.md", title: "a", content: "initial" }] });
+
+test("closing a database tab waits for confirmation and respects cancellation", async () => {
+  const previous = store.getState();
+  const tab = { id: "database", path: "project/test.db", title: "test.db", isDirty: true };
+  const editor = { dirty: () => true, busy: () => false };
+  let respond;
+  try {
+    store.setState({ leftTabs: [tab], activeLeftTabId: tab.id });
+    databaseEditors.left.set(tab.id, editor);
+    confirmDatabaseChanges = candidate => {
+      assert.equal(candidate, editor);
+      return new Promise(resolve => { respond = resolve; });
+    };
+    store.getState().closeTab(tab.id, "left");
+    assert.equal(store.getState().activeLeftTabId, tab.id);
+    respond(false);
+    await Promise.resolve();
+    assert.equal(store.getState().activeLeftTabId, tab.id);
+    store.getState().closeTab(tab.id, "left");
+    respond(true);
+    await Promise.resolve();
+    assert.equal(store.getState().leftTabs.some(item => item.id === tab.id), false);
+  } finally {
+    confirmDatabaseChanges = async () => true;
+    databaseEditors.left.delete(tab.id);
+    store.setState(previous, true);
+  }
+});
 
 test("store deduplicates Windows aliases and resolves split titles by file identity", () => {
   const path = "C:/project/notes/a.md";

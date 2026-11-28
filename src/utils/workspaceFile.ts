@@ -1,5 +1,5 @@
 import { fsApi } from "./api";
-import { canPreview, canReadAsText, isPreviewDocument } from "./assets";
+import { canPreview, canReadAsText, isDatabase, isPreviewDocument } from "./assets";
 import { normalizePath, pathName, samePath } from "./paths";
 import { isRemotePath } from "./remote";
 import { flushEditorContent, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
@@ -15,6 +15,9 @@ export async function openWorkspaceFile(path: string, options: { title?: string;
   const root = initial.rootPath;
   const pane = options.pane ?? initial.focusedPane;
   if (options.isCurrent && !options.isCurrent()) return false;
+  if (isDatabase(path) && (path.startsWith("android://") || isRemotePath(path))) {
+    throw new Error("请先将数据库保存到本地，再进行预览。");
+  }
   if (isRemotePath(path) && canPreview(path)) {
     throw new Error(isPreviewDocument(path) ? "请先将文档保存到本地，再进行预览。" : "暂不支持远程媒体预览");
   }

@@ -1,4 +1,5 @@
 pub mod cloud_sync;
+pub mod database_cmds;
 pub mod document_cmds;
 pub mod document_conversion;
 pub mod fs_cmds;

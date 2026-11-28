@@ -35,9 +35,9 @@ export function CodexSettings() {
     void waitForSettingsSave(DRAFT_KEY).then(() => codexSettingsApi.read()).then(settings => {
       if (!active) return;
       const restored = { ...settings, ...readSettingsDraft<SettingsInput>(DRAFT_KEY) };
-      const groups = restored.profiles?.length ? restored.profiles : [{ id: "legacy", name: "默认配置", model: restored.model, proxyUrl: restored.proxyUrl, apiKey: restored.apiKey, apiKeyConfigured: settings.apiKeyConfigured }];
+      const groups = restored.profiles;
       setProfiles(groups);
-      setActiveProfileId(groups.some(profile => profile.id === restored.activeProfileId) ? restored.activeProfileId : groups[0].id);
+      setActiveProfileId(groups.some(profile => profile.id === restored.activeProfileId) ? restored.activeProfileId : groups[0]?.id ?? "");
       setTimeoutFallback(restored.timeoutFallback ?? false);
       setTimeoutSeconds(restored.timeoutSeconds ?? 60);
       setErrorFallback(restored.errorFallback ?? false);

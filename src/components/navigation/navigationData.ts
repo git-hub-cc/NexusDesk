@@ -16,7 +16,6 @@ export type NavigationCategory = { categoryId: string; categoryName: string; sit
 export type NavigationData = { categories: NavigationCategory[] };
 
 const STORAGE_KEY = "nexusdesk-navigation-data-v1";
-const LEGACY_KEYS = ["my-awesome-nav-data", "nav-custom-user-sites-data", "nav-custom-data-sources"];
 const sourceFiles = [resourceDataUrl, serviceDataUrl];
 export const CUSTOM_CATEGORY_ID = "custom-user-sites";
 
@@ -92,8 +91,8 @@ async function loadBundledData(): Promise<NavigationData> {
 
 export async function loadNavigationData(): Promise<NavigationData> {
   let stored: NavigationData | null = null;
-  try { stored = parseData(JSON.parse(settingsStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(STORAGE_KEY) ?? "null")); }
-  catch { if (!settingsStorage.getItem(STORAGE_KEY)) localStorage.removeItem(STORAGE_KEY); }
+  try { stored = parseData(JSON.parse(settingsStorage.getItem(STORAGE_KEY) ?? "null")); }
+  catch { /* 损坏的配置使用内置数据。 */ }
   if (stored) {
     const custom = stored.categories.find(category => category.categoryId === CUSTOM_CATEGORY_ID)
       ?? { categoryId: CUSTOM_CATEGORY_ID, categoryName: "我的导航", sites: [] };
@@ -106,29 +105,9 @@ export async function loadNavigationData(): Promise<NavigationData> {
   }
 
   const base = await loadBundledData();
-  const legacy: NavigationCategory[][] = [];
-  let cachedBase: NavigationCategory[] | null = null;
-  for (const key of LEGACY_KEYS) {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(key) || "null");
-      if (key === "nav-custom-data-sources" && Array.isArray(parsed)) {
-        legacy.push(...parsed.map(source => parseData(source?.data)?.categories ?? []));
-      } else if (key === "nav-custom-user-sites-data") {
-        if (parsed && Array.isArray(parsed.sites)) legacy.push([{ ...parsed, categoryId: parsed.categoryId || "custom-user-sites", categoryName: parsed.categoryName || "我的导航" }]);
-      } else if (key === "my-awesome-nav-data" && parseData(parsed)) cachedBase = parsed.categories;
-      else if (parseData(parsed)) legacy.push(parsed.categories);
-    } catch { /* 忽略无效的旧缓存，保持内置数据可用。 */ }
-  }
-  const merged = mergeCategories(...(cachedBase ? [cachedBase, base.categories] : [base.categories]), ...legacy);
-  if (!merged.some(category => category.categoryId === "custom-user-sites")) {
-    merged.unshift({ categoryId: "custom-user-sites", categoryName: "我的导航", sites: [] });
-  }
-  const migrated = { categories: [
-    ...merged.filter(category => category.categoryId === CUSTOM_CATEGORY_ID),
-    ...merged.filter(category => category.categoryId !== CUSTOM_CATEGORY_ID),
-  ] };
-  saveNavigationData(migrated);
-  return migrated;
+  const data = { categories: [{ categoryId: CUSTOM_CATEGORY_ID, categoryName: "我的导航", sites: [] }, ...base.categories] };
+  saveNavigationData(data);
+  return data;
 }
 
 export function saveNavigationData(data: NavigationData) {

@@ -429,82 +429,12 @@ pub async fn cloud_sync_partitions(
             Value::Null,
         )?;
     }
-    let legacy_file = if !graph {
-        cloud_read(
-            provider.clone(),
-            repo.clone(),
-            branch.clone(),
-            "navhub.json".into(),
-        )
-        .await?
-    } else {
-        Value::Null
-    };
-    let legacy = &legacy_file["value"]["logicalPartitions"];
-    if !legacy.is_null() {
-        cloud_merge(channel.clone(), empty.clone(), legacy.clone(), Value::Null)?;
-        let workspace = legacy["workspace"]
-            .as_str()
-            .ok_or("旧版逻辑分区数据格式无效，已保留原文件")?;
-        if document["workspaces"].get(workspace).is_none() {
-            document["workspaces"][workspace] = legacy.clone();
-        }
-    }
     let workspace = if graph {
         text(&local, "workspace")
     } else {
         "global"
     };
-    let mut remote = document["workspaces"][workspace].clone();
-    if !graph
-        && !root.is_empty()
-        && !root.starts_with("sftp:")
-        && let Some(old) = local["legacyWorkspace"]
-            .as_str()
-            .filter(|old| *old != "global")
-        && let Some(mut previous) = document["workspaces"].get(old).cloned()
-    {
-        let absolute = |path: &str| {
-            if PathLike::absolute(path) {
-                path.into()
-            } else {
-                format!("{}/{path}", root.trim_end_matches(['/', '\\']))
-            }
-        };
-        for entry in previous["entries"]
-            .as_array_mut()
-            .ok_or("旧版逻辑分区数据格式无效")?
-        {
-            entry["path"] = json!(absolute(text(entry, "path")));
-        }
-        let tombstones = array(&previous, "deletedEntries")
-            .iter()
-            .map(|key| {
-                let mut parts: Value =
-                    serde_json::from_str(key.as_str().unwrap_or("")).unwrap_or(Value::Null);
-                if parts.is_array() && parts[1].is_string() {
-                    parts[1] = json!(absolute(parts[1].as_str().unwrap()));
-                    entry_key(&json!({"kind":parts[0],"path":parts[1],"category":parts[2]}))
-                } else {
-                    key.as_str().unwrap_or("").into()
-                }
-            })
-            .collect::<Vec<_>>();
-        if remote.is_null() {
-            remote = empty.clone();
-        }
-        for key in ["deletedFolders", "deletedEntries"] {
-            let mut values = array(&remote, key).to_vec();
-            values.extend(if key == "deletedEntries" {
-                tombstones.iter().map(|s| json!(s)).collect()
-            } else {
-                array(&previous, key).to_vec()
-            });
-            remote[key] = json!(values);
-        }
-        remote = cloud_merge(channel.clone(), previous, remote, Value::Null)?;
-        document["workspaces"].as_object_mut().unwrap().remove(old);
-    }
+    let remote = document["workspaces"][workspace].clone();
     let baseline_key = if graph {
         format!("nexusdesk.cloudSync.baseline:{provider}:{repo}:{root}:{workspace}:graph")
     } else {
@@ -571,40 +501,7 @@ pub async fn cloud_sync_partitions(
         )?;
     }
     setting(&baseline_key, Some(&applied.to_string()))?;
-    if !legacy.is_null() {
-        let latest = cloud_read(
-            provider.clone(),
-            repo.clone(),
-            branch.clone(),
-            "navhub.json".into(),
-        )
-        .await?;
-        if latest["value"]["logicalPartitions"] == *legacy {
-            let mut content = latest["value"].clone();
-            content
-                .as_object_mut()
-                .ok_or("导航数据无效")?
-                .remove("logicalPartitions");
-            cloud_write(
-                provider,
-                repo,
-                branch,
-                "navhub.json".into(),
-                content,
-                "迁移逻辑分区至独立文件".into(),
-                latest,
-            )
-            .await?;
-        }
-    }
     Ok(json!({"changedDuringSync":false,"data":applied}))
-}
-
-struct PathLike;
-impl PathLike {
-    fn absolute(path: &str) -> bool {
-        path.starts_with(['/', '\\']) || path.as_bytes().get(1) == Some(&b':')
-    }
 }
 
 fn setting(key: &str, value: Option<&str>) -> Result<String, String> {

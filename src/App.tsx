@@ -13,6 +13,7 @@ import { flushEditorContent, useWorkspaceStore } from "@/stores/workspaceStore";
 import { isSnapshot } from "@/utils/snapshot";
 import { isImage, isTextFile, isVideo, isPreviewDocument } from "@/utils/assets";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
+import { showError } from "@/utils/dialogs";
 
 function App() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -45,9 +46,31 @@ function App() {
       // 在 StrictMode 重放副作用时复用初始化结果。
       startup.current = (async () => {
         const path = projectPath ?? (isTauri() ? await invoke<string | null>("startup_project") : null);
-        if (path && await setProject(path) && isSnapshot) {
+        if (!path || !await setProject(path)) return;
+        if (isSnapshot) {
           const file = params.get("focusFile");
           if (file) useWorkspaceStore.getState().triggerLocate(undefined, { root: path, path: file });
+        } else if (isTauri()) {
+          const { browserUrls, files } = await invoke<{ browserUrls: string[]; files: string[] }>("startup_project_handoff");
+          const state = useWorkspaceStore.getState();
+          const projectRoot = state.rootPath ?? path;
+          const openUrls = new Set([...state.leftTabs, ...state.rightTabs].map(tab => tab.browser?.url));
+          for (const value of browserUrls) {
+            const url = URL.parse(value);
+            if (!url || !["http:", "https:"].includes(url.protocol) || openUrls.has(url.href)) continue;
+            const id = `browser:${crypto.randomUUID()}`;
+            state.openTab({
+              id, path: id, title: url.hostname, browser: { root: projectRoot, url: url.href },
+              suppressInitialDownloads: true,
+            });
+            openUrls.add(url.href);
+          }
+          const failures: string[] = [];
+          for (const file of files) {
+            try { await openWorkspaceFile(file); }
+            catch (error) { failures.push(`${file}：${String(error)}`); }
+          }
+          if (failures.length) showError(failures.join("\n"));
         }
       })()
         .catch(console.error);
