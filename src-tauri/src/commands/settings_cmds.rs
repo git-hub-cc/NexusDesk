@@ -53,7 +53,7 @@ fn database_settings(conn: &Connection) -> Result<Settings, String> {
         import_sftp_connections(conn, &base.join("NexusDesk").join("sftp-connections"))?;
     }
     let mut statement = conn
-        .prepare("SELECT key,value FROM global_settings")
+        .prepare("SELECT key,value FROM global_settings WHERE key NOT IN ('nexusdesk.navigation.githubToken', 'nexusdesk.navigation.gitlabToken', 'nexusdesk.navigation.giteeToken')")
         .map_err(|error| error.to_string())?;
     statement
         .query_map([], |row| {
@@ -298,7 +298,7 @@ pub async fn write_global_setting(
     previous: Option<String>,
     value: String,
 ) -> Result<String, String> {
-    if !allowed(&key) {
+    if !allowed(&key) || super::cloud_sync::is_credential(&key) {
         return Err(format!("Unknown global setting: {key}"));
     }
     tauri::async_runtime::spawn_blocking(move || {

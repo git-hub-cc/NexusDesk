@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, type FormEvent } from "react";
 import { Cloud, LoaderCircle, Unplug } from "lucide-react";
 import { settingsStorage } from "@/utils/globalSettings";
@@ -24,7 +25,9 @@ export function NavigationSyncSettings() {
   const [repo, setRepo] = useState(() => settingsStorage.getItem(repoKey) || "");
   const [busy, setBusy] = useState(false);
   const [selection, setSelection] = useState(getCloudSyncSelection());
-  const hasSavedToken = !!settingsStorage.getItem(`nexusdesk.navigation.${provider}Token`)?.trim();
+  const [credentials, setCredentials] = useState<Record<string, boolean>>({});
+  const hasSavedToken = credentials[provider] === true;
+  useEffect(() => { void invoke<Record<string, boolean>>("cloud_credentials").then(setCredentials).catch(console.error); }, [state.status]);
 
   useEffect(() => {
     setRepo(settingsStorage.getItem(`nexusdesk.navigation.${provider}Repo`) || "");

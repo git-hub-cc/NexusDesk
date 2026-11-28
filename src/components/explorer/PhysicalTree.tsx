@@ -282,24 +282,21 @@ export const PhysicalTree: React.FC = React.memo(() => {
         setConverting(true);
         try {
             const extension = documentExtension(sourcePath);
-            const { convertDocumentToMarkdown } = await import("@/utils/documentConverter");
-            const bytes = await fsApi.readBinaryFile(sourcePath);
-            const name = sourcePath.split(/[/\\]/).pop()!.replace(/\.[^.]+$/, ocr ? ".ocr.md" : ".md");
             const directory = parent(sourcePath);
-            const saveAsset = async (assetBytes: Uint8Array, assetName: string) => {
-                const asset = await fsApi.importAsset(`${directory}/${name}`, { name: assetName, bytes: Array.from(assetBytes) });
-                return `.asset/${encodeURIComponent(asset.split(/[/\\]/).pop()!)}`;
-            };
-            const content = controller ? await (await import("@/utils/documentOcr")).convertDocumentWithOcr(new Uint8Array(bytes), extension, {
-                signal: controller.signal,
-                onProgress: (page, total) => setOcrProgress(`正在识别，第 ${page} / ${total} 页`),
-            }) : await convertDocumentToMarkdown(new Uint8Array(bytes).buffer, extension, {
-                saveImage: saveAsset,
-                saveAsset,
-            });
-            if (controller?.signal.aborted) throw new Error("CANCELLED");
-            // importFile 使用独占创建，名称已存在时自动添加后缀。
-            const path = await fsApi.importFile(directory, name, Array.from(new TextEncoder().encode(content)));
+            let path: string;
+            let content: string;
+            if (controller) {
+                const bytes = await fsApi.readBinaryFile(sourcePath);
+                content = await (await import("@/utils/documentOcr")).convertDocumentWithOcr(new Uint8Array(bytes), extension, {
+                    signal: controller.signal,
+                    onProgress: (page, total) => setOcrProgress(`正在识别，第 ${page} / ${total} 页`),
+                });
+                if (controller.signal.aborted) throw new Error("CANCELLED");
+                const name = sourcePath.split(/[/\\]/).pop()!.replace(/\.[^.]+$/, ".ocr.md");
+                path = await fsApi.importFile(directory, name, Array.from(new TextEncoder().encode(content)));
+            } else {
+                ({ path, content } = await invoke<{ path: string; content: string }>("convert_document_to_markdown", { path: sourcePath }));
+            }
             if (useWorkspaceStore.getState().rootPath !== project) return;
             await loadDirectory(directory, false, true);
             if (useWorkspaceStore.getState().rootPath !== project) return;

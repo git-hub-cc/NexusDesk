@@ -1,6 +1,9 @@
+pub mod cloud_sync;
 pub mod document_cmds;
+pub mod document_conversion;
 pub mod fs_cmds;
 pub mod git_cmds;
+mod pdf_markdown;
 pub mod project_cmds;
 pub mod remote_cmds;
 pub mod settings_cmds;

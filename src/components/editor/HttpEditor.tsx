@@ -10,7 +10,6 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { compactResponseBase64 } from "@/utils/httpResponsePreview";
 import { extractResponseBase64 } from "@/utils/httpBase64Extraction";
-import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 
 const ResponseText = memo(({ content, className }: { content: string; className: string }) => {
   const preview = useMemo(() => compactResponseBase64(content), [content]);
@@ -155,7 +154,6 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
   const [responses, setResponses] = useState<Record<string, HttpResponse>>({});
   const [loading, setLoading] = useState<Record<string, { startedAt: number } | undefined>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const readAborters = useRef(new Map<string, () => void>());
 
   useEffect(() => {
     if (requests.length > 0 && !activeReqId) {
@@ -187,80 +185,18 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
 
   const sendRequest = async (req: HttpRequest) => {
     const startedAt = performance.now();
-    let requestBodyBytes: number[] | undefined;
     setLoading(prev => ({ ...prev, [req.id]: { startedAt } }));
     setErrors(prev => ({ ...prev, [req.id]: "" }));
     try {
-      const fileParts = [...req.body.matchAll(/(Content-Disposition:\s*form-data;[^\r\n]*filename="[^"]+"[^\r\n]*\r?\nContent-Type:\s*[^\r\n]+\r?\n\r?\n)<\s*([^\r\n]+)/gi)];
-      if (fileParts.length) {
-        if (fileParts.length > maxImageCount) {
-          throw new Error(`图片数量超过限制（最多 ${maxImageCount} 张）`);
-        }
-        const maxImageSizeBytes = maxImageSizeMb * 1024 * 1024;
-        let abortRead!: () => void;
-        let timeoutId: ReturnType<typeof setTimeout> | undefined;
-        const abortPromise = new Promise<never>((_, reject) => {
-          abortRead = () => reject(new Error("已取消图片读取"));
-        });
-        readAborters.current.set(req.id, abortRead);
-        try {
-          const encoder = new TextEncoder();
-          const chunks: Uint8Array[] = [];
-          let cursor = 0;
-          for (const filePart of fileParts) {
-            const start = filePart.index!;
-            chunks.push(encoder.encode(req.body.slice(cursor, start) + filePart[1]));
-            let imagePath = filePart[2].trim().replace(/^['"]|['"]$/g, "");
-            const remoteInput = isRemotePath(imagePath);
-            const localInput = /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(imagePath);
-            if (!remoteInput && !localInput) {
-              if (filePath.startsWith("sftp://")) {
-                const remote = remotePath(filePath);
-                const directory = remote.path.slice(0, remote.path.lastIndexOf("/"));
-                imagePath = remoteUri(remote.id, `${directory}/${imagePath}`);
-              } else {
-                const separator = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
-                const directory = separator < 0 ? "." : filePath.slice(0, separator);
-                imagePath = `${directory}/${imagePath}`.replace(/\\/g, "/");
-              }
-            }
-            const remote = isRemotePath(imagePath);
-            if (!remote && /^[a-z][a-z\d+.-]*:/i.test(imagePath) && !/^[a-z]:[\\/]/i.test(imagePath)) {
-              throw new Error(`不支持的图片路径协议: ${imagePath.split(":", 1)[0]}`);
-            }
-            let read: Promise<number[]>;
-            if (remote) {
-              const target = remotePath(imagePath);
-              read = invoke<number[]>("remote_files", { id: target.id, operation: "read_binary", path: target.path, content: String(maxImageSizeBytes) });
-            } else {
-              read = invoke<number[]>("read_binary_file_limited", { path: imagePath, maxSizeBytes: maxImageSizeBytes });
-            }
-            const timeoutMs = remote ? 30_000 : 5_000;
-            const timeoutPromise = new Promise<never>((_, reject) => {
-              timeoutId = setTimeout(() => reject(new Error(`图片读取超时（${remote ? 30 : 5} 秒）`)), timeoutMs);
-            });
-            const imageBytes = await Promise.race([read, timeoutPromise, abortPromise]);
-            clearTimeout(timeoutId!);
-            chunks.push(new Uint8Array(imageBytes));
-            cursor = start + filePart[0].length;
-          }
-          chunks.push(encoder.encode(req.body.slice(cursor)));
-          const combined = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
-          let offset = 0;
-          for (const chunk of chunks) { combined.set(chunk, offset); offset += chunk.length; }
-          requestBodyBytes = Array.from(combined);
-        } finally {
-          clearTimeout(timeoutId!);
-          readAborters.current.delete(req.id);
-        }
-      }
       const res = await invoke<HttpResponse>("send_http_request", {
         requestId: req.id,
         method: req.method,
         url: req.url,
         headers: req.headers,
-        body: requestBodyBytes ? "" : req.body,
-        bodyBytes: requestBodyBytes,
+        body: req.body,
+        sourcePath: filePath,
+        maxImageCount,
+        maxImageSizeBytes: Math.floor(maxImageSizeMb * 1024 * 1024),
         timeout: timeoutSeconds,
         maxSizeBytes: Math.floor(maxSizeMb * 1024 * 1024),
       });
@@ -273,7 +209,6 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
   };
 
   const cancelRequest = async (reqId: string) => {
-    readAborters.current.get(reqId)?.();
     try {
       await invoke("cancel_http_request", { requestId: reqId });
     } catch (e) {
