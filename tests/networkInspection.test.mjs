@@ -21,24 +21,7 @@ vm.runInContext(
 const { inspectMessage, readableItems, responseItems } = context.exports;
 const { operationDetails } = context.exports;
 const { findOperationDetails } = context.exports;
-const { extractShellCommands } = context.exports;
-
-test("extracts executable shell text from Codex JavaScript without executing it", () => {
-  const script = String.raw`const r = await tools.exec_command({cmd:"(Get-ChildItem -LiteralPath 'C:\\Users\\user\\Desktop\\ReadGap' -File -Force | Measure-Object).Count",workdir:"C:\\Users\\user\\Desktop\\ReadGap",max_output_tokens:1000}); text(r.output);`;
-  assert.equal(extractShellCommands(script)[0], String.raw`(Get-ChildItem -LiteralPath 'C:\Users\user\Desktop\ReadGap' -File -Force | Measure-Object).Count`);
-  assert.equal(extractShellCommands(`await Promise.all([tools.exec_command({cmd: 'npm run build'}), tools.shell_command({"command": "echo a\\necho b"})]);`).join("|"), "npm run build|echo a\necho b");
-  for (const code of [
-    `// tools.exec_command({cmd: "fake"})`,
-    `text('tools.exec_command({cmd: "fake"})')`,
-    'tools.exec_command({cmd: `echo ${secret}`})',
-    'tools.exec_command({cmd: "echo " + variable})',
-    'tools.exec_command({cmd: command})',
-    'tools.exec_command({cmd: "echo ok", ...options})',
-  ]) assert.equal(extractShellCommands(code).length, 0);
-  assert.equal(extractShellCommands(String.raw`tools.exec_command({cmd: 'echo \'ok\'\\path'})`)[0], "echo 'ok'\\path");
-});
-
-test("operation summary preserves dispatcher for display and extracts shell text for copying", () => {
+test("operation summary preserves original dispatcher commands", () => {
   const previous = {
     id: 1, url: "/responses", startedAt: 1000, timeMs: 200,
     requestMessage: JSON.stringify({ input: [] }),
@@ -56,7 +39,6 @@ test("operation summary preserves dispatcher for display and extracts shell text
   assert.equal(details.calls.length, 1);
   assert.equal(details.calls[0].command, JSON.parse(previous.responseMessage).output[0].input);
   assert.equal(details.calls[0].name, "functions.exec");
-  assert.equal(details.calls[0].copyText, "npm run build\ngit status");
 });
 
 test("operation summary matches calls across interleaved sessions and excludes historical tools", () => {
