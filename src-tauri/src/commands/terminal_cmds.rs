@@ -672,6 +672,10 @@ fn direct_terminal_command(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "保留 Tauri 命令参数协议，避免改变前端调用及注入状态"
+)]
 pub async fn start_terminal(
     window: tauri::Window,
     id: String,

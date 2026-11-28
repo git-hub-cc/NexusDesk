@@ -123,6 +123,8 @@ fn markdown(mut items: Vec<Item>) -> String {
         }
         start = end;
     }
+    let python =
+        regex::Regex::new(r"(?m)^(?:from\s+\S+\s+import|(?:async\s+)?def\s+|@\w)").unwrap();
     let mut output = Vec::new();
     let mut index = 0;
     while index < lines.len() {
@@ -232,14 +234,7 @@ fn markdown(mut items: Vec<Item>) -> String {
                 .saturating_add(1)
                 .max(3),
         );
-        let inferred = if regex::Regex::new(r"(?m)^(?:from\s+\S+\s+import|(?:async\s+)?def\s+|@\w)")
-            .unwrap()
-            .is_match(&body)
-        {
-            "python"
-        } else {
-            ""
-        };
+        let inferred = if python.is_match(&body) { "python" } else { "" };
         output.extend([
             String::new(),
             format!("{fence}{}\n{body}\n{fence}", language.unwrap_or(inferred)),
@@ -316,14 +311,14 @@ impl OutputDev for Collector {
             _ => (trm.m31 - media.llx, media.ury - trm.m32),
         };
         let width = width * height;
-        if !self.new_run {
-            if let Some(item) = self.items.last_mut().filter(|item| {
+        if !self.new_run
+            && let Some(item) = self.items.last_mut().filter(|item| {
                 (item.y - y).abs() < 0.1 && (item.x + item.width - x).abs() < height * 0.1
-            }) {
-                item.text.push_str(text);
-                item.width = x + width - item.x;
-                return Ok(());
-            }
+            })
+        {
+            item.text.push_str(text);
+            item.width = x + width - item.x;
+            return Ok(());
         }
         self.items.push(Item {
             text: text.into(),

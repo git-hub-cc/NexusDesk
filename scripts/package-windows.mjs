@@ -4,11 +4,13 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { pipeline } from "node:stream/promises";
+import { rustEnvironment } from "./rust-toolchain.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
 const tauriCli = require.resolve("@tauri-apps/cli/tauri.js");
 const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+const rustEnv = rustEnvironment();
 const noSttModel = process.argv.includes("--no-stt-model");
 const full = process.argv.includes("--full");
 const softwareDirectory = join(root, "src-tauri", "resources", "software");
@@ -60,14 +62,14 @@ async function ensureModel() {
 
 function runTauri(args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [tauriCli, ...args], { cwd: root, stdio: "inherit", windowsHide: true });
+    const child = spawn(process.execPath, [tauriCli, ...args], { cwd: root, env: rustEnv, stdio: "inherit", windowsHide: true });
     child.on("error", reject);
     child.on("exit", code => code === 0 ? resolve() : reject(new Error(`tauri ${args.join(" ")} 退出，代码 ${code}`)));
   });
 }
 
 function copyInstaller(label) {
-  const bundleDirectory = join(root, "src-tauri", "target", "release", "bundle", "nsis");
+  const bundleDirectory = join(rustEnv.CARGO_TARGET_DIR, "release", "bundle", "nsis");
   const installer = readdirSync(bundleDirectory)
     .filter(name => name.endsWith("-setup.exe"))
     .sort((left, right) => statSync(join(bundleDirectory, right)).mtimeMs - statSync(join(bundleDirectory, left)).mtimeMs)[0];

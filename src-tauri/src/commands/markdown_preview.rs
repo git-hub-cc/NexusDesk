@@ -156,7 +156,7 @@ fn render(markdown: &str) -> String {
             let current = list.get_or_insert_with(|| (list_type.to_string(), Vec::new()));
             let body = &item[2];
             let list_item = if let Some(task) = patterns().task_item.captures(body) {
-                let checked = task[1].to_ascii_lowercase() == "x";
+                let checked = task[1].eq_ignore_ascii_case("x");
                 format!(
                     "<li><input type=\"checkbox\" disabled{}> {}</li>",
                     if checked { " checked" } else { "" },
@@ -282,7 +282,7 @@ fn inline(value: &str) -> String {
         .replace_all(&text, |captures: &Captures<'_>| {
             let alt = captures[1].to_string();
             let src = safe_url(&captures[2], true);
-            let title = capture_title(&captures);
+            let title = capture_title(captures);
             let Some(src) = src else {
                 return String::new();
             };
@@ -315,7 +315,7 @@ fn inline(value: &str) -> String {
         .replace_all(&text, |captures: &Captures<'_>| {
             let label = captures[1].to_string();
             let href = safe_url(&captures[2], false);
-            let title = capture_title(&captures);
+            let title = capture_title(captures);
             let Some(href) = href else {
                 return label;
             };

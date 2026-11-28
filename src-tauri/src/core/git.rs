@@ -147,10 +147,10 @@ pub fn save_settings(
     if !remote_url.is_empty() && !remote_url.contains("://") && !remote_url.contains('@') {
         return Err("远程地址格式无效".into());
     }
-    if !proxy.trim().is_empty()
-        && !(proxy.starts_with("http://")
-            || proxy.starts_with("https://")
-            || proxy.starts_with("socks5://"))
+    if !(proxy.trim().is_empty()
+        || proxy.starts_with("http://")
+        || proxy.starts_with("https://")
+        || proxy.starts_with("socks5://"))
     {
         return Err("代理地址需以 http://、https:// 或 socks5:// 开头".into());
     }
@@ -563,16 +563,14 @@ pub fn undo_commit(repo_path: &str, commit_id: &str) -> Result<(), String> {
     }
     for reference in repo.references().map_err(|e| e.to_string())? {
         let reference = reference.map_err(|e| e.to_string())?;
-        if reference.name().unwrap_or("").starts_with("refs/remotes/") {
-            if let Ok(remote_commit) = reference.peel_to_commit() {
-                if remote_commit.id() == oid
-                    || repo
-                        .graph_descendant_of(remote_commit.id(), oid)
-                        .map_err(|e| e.to_string())?
-                {
-                    return Err("此提交已推送到远程，不能撤销".into());
-                }
-            }
+        if reference.name().unwrap_or("").starts_with("refs/remotes/")
+            && let Ok(remote_commit) = reference.peel_to_commit()
+            && (remote_commit.id() == oid
+                || repo
+                    .graph_descendant_of(remote_commit.id(), oid)
+                    .map_err(|e| e.to_string())?)
+        {
+            return Err("此提交已推送到远程，不能撤销".into());
         }
     }
     let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
@@ -912,12 +910,12 @@ pub fn save_index_text(
     valid_path(path)?;
     let repo = open(repo_path)?;
     let mut index = repo.index().map_err(|e| e.to_string())?;
-    let mut entry = index.get_path(Path::new(path), 0).ok_or("暂存文件不存在")?;
+    let entry = index.get_path(Path::new(path), 0).ok_or("暂存文件不存在")?;
     if index.has_conflicts() || entry.id.to_string() != expected {
         return Err("FILE_CONFLICT: 暂存区已发生变化，请重新打开对比".into());
     }
     index
-        .add_frombuffer(&mut entry, content.as_bytes())
+        .add_frombuffer(&entry, content.as_bytes())
         .map_err(|e| e.to_string())?;
     index.write().map_err(|e| e.to_string())?;
     Ok(
@@ -972,12 +970,12 @@ pub fn revision_files(repo_path: &str, commit_id: &str) -> Result<Vec<RevisionFi
     let tree = commit.tree().map_err(|e| e.to_string())?;
     let mut files = Vec::new();
     tree.walk(git2::TreeWalkMode::PreOrder, |dir, entry| {
-        if entry.kind() == Some(git2::ObjectType::Blob) {
-            if let Some(name) = entry.name() {
-                files.push(RevisionFile {
-                    path: format!("{}{}", dir, name),
-                });
-            }
+        if entry.kind() == Some(git2::ObjectType::Blob)
+            && let Some(name) = entry.name()
+        {
+            files.push(RevisionFile {
+                path: format!("{}{}", dir, name),
+            });
         }
         git2::TreeWalkResult::Ok
     })
@@ -1011,12 +1009,14 @@ pub struct RevisionChange {
     pub status: String,
 }
 
+pub type ImageDiffContents = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 pub fn image_diff(
     repo_path: &str,
     path: &str,
     staged: bool,
     commit_id: Option<&str>,
-) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), String> {
+) -> Result<ImageDiffContents, String> {
     valid_path(path)?;
     let repo = open(repo_path)?;
     let from_tree = |tree: Option<&git2::Tree<'_>>| -> Result<Option<Vec<u8>>, String> {

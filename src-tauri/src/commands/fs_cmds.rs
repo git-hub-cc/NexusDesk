@@ -1153,11 +1153,11 @@ fn execute_local_move(
 ) -> Result<(fs::MoveOutcome, Option<Write>), String> {
     let operation = Write::begin([plan.source.as_path(), plan.target.as_path()])?;
     let outcome = execute();
-    if !outcome.moved.is_empty() {
-        if let Err(error) = commit_move_index(connection, &outcome.moved) {
-            log::warn!("移动后的索引提交失败，将重试: {error}");
-            return Ok((outcome, Some(operation)));
-        }
+    if !outcome.moved.is_empty()
+        && let Err(error) = commit_move_index(connection, &outcome.moved)
+    {
+        log::warn!("移动后的索引提交失败，将重试: {error}");
+        return Ok((outcome, Some(operation)));
     }
     Ok((outcome, None))
 }

@@ -326,25 +326,25 @@ fn existing_track(
 fn restore_metadata(mut track: MusicTrack) -> MusicTrack {
     if let Some(path) = &track.path {
         let path = PathBuf::from(path);
-        if let Ok(bytes) = std::fs::read(path.with_extension("json")) {
-            if let Ok(saved) = serde_json::from_slice::<MusicTrack>(&bytes) {
-                let saved_path = PathBuf::from(&saved.id);
-                let is_import = saved.id == path.to_string_lossy()
-                    || (saved_path.is_absolute()
-                        && saved_path
-                            .canonicalize()
-                            .ok()
-                            .zip(path.canonicalize().ok())
-                            .is_some_and(|(left, right)| left == right));
-                if is_import {
-                    track.id = saved.id.clone();
-                    track.title = saved.title.clone();
-                    track.artist = saved.artist.clone();
-                }
-                if saved.id == track.id {
-                    track.album = saved.album;
-                    track.duration = saved.duration;
-                }
+        if let Ok(bytes) = std::fs::read(path.with_extension("json"))
+            && let Ok(saved) = serde_json::from_slice::<MusicTrack>(&bytes)
+        {
+            let saved_path = PathBuf::from(&saved.id);
+            let is_import = saved.id == path.to_string_lossy()
+                || (saved_path.is_absolute()
+                    && saved_path
+                        .canonicalize()
+                        .ok()
+                        .zip(path.canonicalize().ok())
+                        .is_some_and(|(left, right)| left == right));
+            if is_import {
+                track.id = saved.id.clone();
+                track.title = saved.title.clone();
+                track.artist = saved.artist.clone();
+            }
+            if saved.id == track.id {
+                track.album = saved.album;
+                track.duration = saved.duration;
             }
         }
         track.cover_path = super::media_import::matching_cover(&path)
@@ -397,12 +397,12 @@ async fn save_artwork(client: &reqwest::Client, track: MusicTrack) -> MusicTrack
                 .is_some_and(|v| v.starts_with("image/"))
             {
                 let bytes = response.bytes().await?;
-                if !bytes.is_empty() {
-                    if let Some(path) = &track.path {
-                        let cover = PathBuf::from(path).with_extension("jpg");
-                        if std::fs::write(&cover, bytes).is_ok() {
-                            track.cover_path = Some(cover.to_string_lossy().into_owned());
-                        }
+                if !bytes.is_empty()
+                    && let Some(path) = &track.path
+                {
+                    let cover = PathBuf::from(path).with_extension("jpg");
+                    if std::fs::write(&cover, bytes).is_ok() {
+                        track.cover_path = Some(cover.to_string_lossy().into_owned());
                     }
                 }
             }
@@ -414,10 +414,10 @@ async fn save_artwork(client: &reqwest::Client, track: MusicTrack) -> MusicTrack
     if let Err(error) = result {
         log::warn!("Music artwork download failed: {error}");
     }
-    if let Some(path) = &track.path {
-        if let Ok(bytes) = serde_json::to_vec(&track) {
-            let _ = std::fs::write(PathBuf::from(path).with_extension("json"), bytes);
-        }
+    if let Some(path) = &track.path
+        && let Ok(bytes) = serde_json::to_vec(&track)
+    {
+        let _ = std::fs::write(PathBuf::from(path).with_extension("json"), bytes);
     }
     track
 }
@@ -583,6 +583,6 @@ pub async fn list_local_music() -> Result<Vec<MusicTrack>, String> {
             cover_path: None,
         }));
     }
-    tracks.sort_by(|left, right| left.title.to_lowercase().cmp(&right.title.to_lowercase()));
+    tracks.sort_by_key(|left| left.title.to_lowercase());
     Ok(tracks)
 }

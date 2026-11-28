@@ -72,7 +72,7 @@ impl BrowserWindow {
             return LayoutChange::Stale;
         }
         pane.revision = revision;
-        let previous = std::mem::replace(&mut pane.owner, Some(label.into()));
+        let previous = pane.owner.replace(label.into());
         LayoutChange::Apply {
             hide_previous: previous.filter(|previous| previous != label),
         }

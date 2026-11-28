@@ -84,15 +84,15 @@ pub fn cookies_for_url(app: &tauri::AppHandle, url: &str) -> Result<String, Stri
         .collect::<Vec<_>>();
     views.sort_by(|(left, _), (right, _)| left.cmp(right));
     for (_, view) in views {
-        if let Ok(cookies) = view.cookies_for_url(target.clone()) {
-            if !cookies.is_empty() {
-                persist_youtube_cookies(&target, &cookies);
-                return Ok(cookies
-                    .iter()
-                    .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
-                    .collect::<Vec<_>>()
-                    .join("; "));
-            }
+        if let Ok(cookies) = view.cookies_for_url(target.clone())
+            && !cookies.is_empty()
+        {
+            persist_youtube_cookies(&target, &cookies);
+            return Ok(cookies
+                .iter()
+                .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
+                .collect::<Vec<_>>()
+                .join("; "));
         }
     }
     Ok(String::new())
@@ -131,8 +131,12 @@ pub fn browser_downloads(window: tauri::Window) -> Vec<Download> {
 }
 
 #[cfg(windows)]
+type DownloadCallbacks<E> =
+    std::cell::RefCell<HashMap<String, std::rc::Rc<dyn Fn() -> Result<(), E>>>>;
+
+#[cfg(windows)]
 thread_local! {
-    static CANCEL: std::cell::RefCell<HashMap<String, std::rc::Rc<dyn Fn() -> Result<(), String>>>> = Default::default();
+    static CANCEL: DownloadCallbacks<String> = Default::default();
 }
 
 #[tauri::command]
@@ -159,7 +163,7 @@ pub async fn browser_cancel_download(window: tauri::Window, id: String) -> Resul
                 });
             })
             .map_err(|e| e.to_string())?;
-        return receive.await.map_err(|e| e.to_string())?;
+        receive.await.map_err(|e| e.to_string())?
     }
     #[cfg(not(windows))]
     Err("当前平台不支持取消下载".into())
@@ -174,10 +178,10 @@ fn close_download_popup(window: &tauri::Window, view_label: &str, event_label: &
     let app = window.app_handle().clone();
     let label = view_label.to_owned();
     let _ = window.run_on_main_thread(move || {
-        if let Some(popup) = app.get_webview_window(&label) {
-            if let Err(error) = popup.close() {
-                log::warn!(target: "browser", "label={label} close download popup failed: {error}");
-            }
+        if let Some(popup) = app.get_webview_window(&label)
+            && let Err(error) = popup.close()
+        {
+            log::warn!(target: "browser", "label={label} close download popup failed: {error}");
         }
     });
 }
@@ -248,15 +252,14 @@ impl Progress {
         self.item.speed = self.item.received as f64 / self.started.elapsed().as_secs_f64().max(0.1);
         let mut records = records().lock().unwrap();
         // 保留活动传输和数量受限的近期历史，供重新挂载的标签页使用。
-        if records.len() >= 100 {
-            if let Some(key) = records
+        if records.len() >= 100
+            && let Some(key) = records
                 .iter()
                 .filter(|(_, (_, d))| d.state != "downloading")
                 .map(|(id, _)| id.clone())
                 .next()
-            {
-                records.remove(&key);
-            }
+        {
+            records.remove(&key);
         }
         if records
             .get(&self.item.id)
@@ -574,7 +577,7 @@ pub fn observe(
                 let managed = Arc::new(AtomicBool::new(false));
                 let p = progress.clone(); let w = window.clone(); let m = managed.clone();
                 operation.add_BytesReceivedChanged(&BytesReceivedChangedEventHandler::create(Box::new(move |op, _| {
-                    if !m.load(Ordering::Relaxed) { if let Some(op) = op {
+                    if !m.load(Ordering::Relaxed) && let Some(op) = op {
                         let mut received = 0; let mut total = 0; op.BytesReceived(&mut received)?; op.TotalBytesToReceive(&mut total)?;
                         let mut p = p.lock().unwrap();
                         if p.item.state != "downloading" { return Ok(()); }
@@ -582,7 +585,7 @@ pub fn observe(
                         p.item.total = (total > 0).then_some(total as u64); p.item.message = "正在下载".into();
                         let full = received_all(p.item.received, p.item.total);
                         p.publish(&w, full);
-                    }} Ok(())
+                    } Ok(())
                 })), &mut 0)?;
                 let cancel = Arc::new(tokio::sync::Notify::new());
                 let cancelled = Arc::new(AtomicBool::new(false));
@@ -636,9 +639,8 @@ pub fn observe(
                     }
                     // 调用 Cancel 期间抑制同步触发的原生中断回调。
                     let was_managed = m.swap(true, Ordering::Relaxed);
-                    if !was_managed {
-                        if let Err(error) = op.Cancel() { m.store(false, Ordering::Relaxed); return Err(error.to_string()); }
-                    }
+                    if !was_managed
+                        && let Err(error) = op.Cancel() { m.store(false, Ordering::Relaxed); return Err(error.to_string()); }
                     c.store(true, Ordering::Relaxed); signal.notify_one();
                     let mut p = p.lock().unwrap(); p.item.state = "cancelled".into(); p.item.message = "下载已取消".into(); p.publish(&w, true);
                     if !was_managed { close_download_popup(&w, &popup_label, &parent_label); }
@@ -648,7 +650,7 @@ pub fn observe(
                 refresh()?;
                 // COM 对象保留在 UI 线程中；轮询仅调度状态读取，
                 // 异步任务绝不捕获 COM 接口。
-                thread_local! { static CHECKS: RefCell<HashMap<String, std::rc::Rc<dyn Fn() -> windows::core::Result<()>>>> = Default::default(); }
+                thread_local! { static CHECKS: DownloadCallbacks<windows::core::Error> = Default::default(); }
                 CHECKS.with(|items| items.borrow_mut().insert(id.clone(), refresh));
                 let poll_id = id.clone(); let poll_window = window.clone();
                 tauri::async_runtime::spawn(async move {
@@ -659,9 +661,8 @@ pub fn observe(
                         if poll_window.run_on_main_thread(move || {
                             if active {
                                 let check = CHECKS.with(|items| items.borrow().get(&key).cloned());
-                                if let Some(check) = check {
-                                    if let Err(error) = check() { log::warn!(target: "browser", "download={key} state check failed: {error}"); }
-                                }
+                                if let Some(check) = check
+                                    && let Err(error) = check() { log::warn!(target: "browser", "download={key} state check failed: {error}"); }
                             } else { CHECKS.with(|items| items.borrow_mut().remove(&key)); }
                         }).is_err() || !active { break; }
                     }

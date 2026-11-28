@@ -225,10 +225,8 @@ pub fn read_logical_tree(conn: &Connection) -> Result<Vec<FileNode>> {
 
     let mut folder_stmt = conn.prepare("SELECT name FROM logical_folders")?;
     let folder_iter = folder_stmt.query_map([], |row| row.get::<_, String>(0))?;
-    for folder in folder_iter {
-        if let Ok(name) = folder {
-            type_map.entry(name).or_insert_with(Vec::new);
-        }
+    for name in folder_iter.flatten() {
+        type_map.entry(name).or_default();
     }
 
     let mut stmt = conn.prepare("SELECT path, logical_type FROM file_meta WHERE logical_type IS NOT NULL AND logical_type != '' AND path NOT IN (SELECT path FROM logical_refs)")?;
@@ -236,25 +234,20 @@ pub fn read_logical_tree(conn: &Connection) -> Result<Vec<FileNode>> {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
 
-    for file in file_iter {
-        if let Ok((path, logical_type)) = file {
-            let name = PathBuf::from(&path)
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            let node = FileNode {
-                missing: false,
-                id: path,
-                name,
-                children: None,
-                is_leaf: true,
-            };
-            type_map
-                .entry(logical_type)
-                .or_insert_with(Vec::new)
-                .push(node);
-        }
+    for (path, logical_type) in file_iter.flatten() {
+        let name = PathBuf::from(&path)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let node = FileNode {
+            missing: false,
+            id: path,
+            name,
+            children: None,
+            is_leaf: true,
+        };
+        type_map.entry(logical_type).or_default().push(node);
     }
 
     let mut refs = conn.prepare("SELECT path, category FROM logical_refs WHERE category != '' UNION SELECT path, category FROM logical_copies ORDER BY path")?;

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rustEnvironment } from './rust-toolchain.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const production = path.join(root, 'src-tauri');
@@ -100,10 +101,9 @@ write(document, fs.readFileSync(document, 'utf8').replace(
 
 const args = process.argv.slice(2);
 if (!args.includes('--generate-only')) {
-  const result = spawnSync('rustup', [
-    'run', '1.95.0', 'cargo', 'test', '--manifest-path', path.join(host, 'Cargo.toml'),
-    '--target-dir', path.join(production, 'target'), ...args,
-  ], { cwd: host, stdio: 'inherit' });
+  const result = spawnSync('cargo', [
+    'test', '--manifest-path', path.join(host, 'Cargo.toml'), ...args,
+  ], { cwd: host, env: rustEnvironment(), stdio: 'inherit', windowsHide: true });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 }

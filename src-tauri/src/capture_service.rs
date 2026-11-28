@@ -364,10 +364,8 @@ fn serve(app: tauri::AppHandle, listener: TcpListener, token: String) {
                                     }
                                 }
                                 "start" => start(&app, Some(id)),
-                                "cancel" => {
-                                    if host.0.lock().unwrap().owner == Some(id) {
-                                        capture_cmds::capture_cancel(app.clone());
-                                    }
+                                "cancel" if host.0.lock().unwrap().owner == Some(id) => {
+                                    capture_cmds::capture_cancel(app.clone());
                                 }
                                 _ => {}
                             }

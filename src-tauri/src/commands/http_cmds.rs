@@ -27,6 +27,10 @@ pub struct HttpResponse {
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "保留 Tauri 命令参数协议，避免改变前端请求调用及注入状态"
+)]
 pub async fn send_http_request(
     request_id: String,
     method: String,
@@ -193,7 +197,7 @@ async fn prepare_attachments(
     let mut cursor = 0;
     for part in parts {
         let matched = part.get(0).unwrap();
-        bytes.extend_from_slice(body[cursor..matched.start()].as_bytes());
+        bytes.extend_from_slice(&body.as_bytes()[cursor..matched.start()]);
         bytes.extend_from_slice(part[1].as_bytes());
         let path = resolve_attachment_path(source, part[2].trim().trim_matches(['\'', '"']))?;
         let data = if let Some(target) = path.strip_prefix("sftp://") {
@@ -220,7 +224,7 @@ async fn prepare_attachments(
         bytes.extend_from_slice(&data);
         cursor = matched.end();
     }
-    bytes.extend_from_slice(body[cursor..].as_bytes());
+    bytes.extend_from_slice(&body.as_bytes()[cursor..]);
     Ok(bytes)
 }
 

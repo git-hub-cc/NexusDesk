@@ -74,12 +74,11 @@ async fn winget_path() -> Result<PathBuf, String> {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     let output = command.output().await;
-    if let Ok(output) = output {
-        if output.status.success() {
-            if let Some(path) = String::from_utf8_lossy(&output.stdout).lines().next() {
-                return Ok(PathBuf::from(path.trim()));
-            }
-        }
+    if let Ok(output) = output
+        && output.status.success()
+        && let Some(path) = String::from_utf8_lossy(&output.stdout).lines().next()
+    {
+        return Ok(PathBuf::from(path.trim()));
     }
     let local_app_data = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
@@ -324,11 +323,11 @@ pub async fn managed_software_uninstall(id: String) -> Result<(), String> {
     if !SOFTWARE.iter().any(|software| software.id == id) {
         return Err("未知的软件包 ID".into());
     }
-    if let Some((directory, entry)) = bundled_software(&id) {
-        if entry.is_file() {
-            remove_bundled_software(&directory).await?;
-            return Ok(());
-        }
+    if let Some((directory, entry)) = bundled_software(&id)
+        && entry.is_file()
+    {
+        remove_bundled_software(&directory).await?;
+        return Ok(());
     }
     if !package_is_installed(&id).await? {
         return Ok(());

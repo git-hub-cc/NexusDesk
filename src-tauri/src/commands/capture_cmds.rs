@@ -234,10 +234,10 @@ pub(crate) fn complete(
         })();
         match result {
             Ok(text) => {
-                if action == "copy_pin" {
-                    if let Err(error) = toggle_pin(&app) {
-                        report_error(&app, error);
-                    }
+                if action == "copy_pin"
+                    && let Err(error) = toggle_pin(&app)
+                {
+                    report_error(&app, error);
                 }
                 crate::capture_service::emit(
                     &app,

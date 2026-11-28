@@ -165,11 +165,11 @@ pub async fn chat_completion(
                 }
                 Err(_) => continue,
             };
-            if let Some(delta) = stream_delta(&payload, wire_api) {
-                if !delta.is_empty() {
-                    let event = format!("chat-stream-{request_id}");
-                    let _ = app.emit(event.as_str(), delta);
-                }
+            if let Some(delta) = stream_delta(&payload, wire_api)
+                && !delta.is_empty()
+            {
+                let event = format!("chat-stream-{request_id}");
+                let _ = app.emit(event.as_str(), delta);
             }
         }
     }

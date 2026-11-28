@@ -172,10 +172,10 @@ async fn run(
                 }
             } => frame,
         };
-        if let Some(config) = frame.config {
-            if !send(&mut socket, config).await {
-                return "configuration acknowledgement failed";
-            }
+        if let Some(config) = frame.config
+            && !send(&mut socket, config).await
+        {
+            return "configuration acknowledgement failed";
         }
         // 只允许一个未确认的包进入系统缓冲区，从 Worker 收包处施加背压。
         if !send(&mut socket, frame.packet).await {
@@ -184,6 +184,10 @@ async fn run(
     }
 }
 
+#[expect(
+    clippy::result_large_err,
+    reason = "握手回调的错误类型由 tungstenite 接口指定，无法单独装箱"
+)]
 async fn accept(
     listener: &TcpListener,
     path: &str,

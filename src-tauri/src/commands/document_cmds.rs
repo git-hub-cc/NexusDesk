@@ -26,10 +26,9 @@ fn find_libreoffice() -> Result<PathBuf, String> {
             if directory
                 .file_name()
                 .is_some_and(|name| name.eq_ignore_ascii_case("shims"))
+                && let Some(root) = directory.parent()
             {
-                if let Some(root) = directory.parent() {
-                    paths.extend(scoop_libreoffice_paths(root));
-                }
+                paths.extend(scoop_libreoffice_paths(root));
             }
         }
     }
@@ -194,10 +193,10 @@ static PREVIEW_QUEUE: std::sync::LazyLock<
 
 #[tauri::command]
 pub fn cancel_document_preview(request_id: String) {
-    if let Ok(mut queue) = PREVIEW_QUEUE.lock() {
-        if let Some(cancel) = queue.remove(&request_id) {
-            let _ = cancel.send(());
-        }
+    if let Ok(mut queue) = PREVIEW_QUEUE.lock()
+        && let Some(cancel) = queue.remove(&request_id)
+    {
+        let _ = cancel.send(());
     }
 }
 
@@ -270,10 +269,10 @@ pub async fn prepare_document_preview(
         hash.finish(),
         if extension == "xls" { "xlsx" } else { "pdf" }
     ));
-    if let Ok(bytes) = tokio::fs::read(&output).await {
-        if !bytes.is_empty() {
-            return Ok(bytes);
-        }
+    if let Ok(bytes) = tokio::fs::read(&output).await
+        && !bytes.is_empty()
+    {
+        return Ok(bytes);
     }
     let mut bytes = tokio::fs::read(&source).await.map_err(|e| e.to_string())?;
     let modern = match extension.as_str() {
@@ -298,15 +297,14 @@ pub async fn prepare_document_preview(
     // 新增缓存时清理超过七天的旧结果，原文件始终保持不变。
     if let Ok(mut entries) = tokio::fs::read_dir(&cache).await {
         while let Ok(Some(entry)) = entries.next_entry().await {
-            if let Ok(metadata) = entry.metadata().await {
-                if metadata
+            if let Ok(metadata) = entry.metadata().await
+                && metadata
                     .modified()
                     .ok()
                     .and_then(|time| time.elapsed().ok())
                     .is_some_and(|age| age > Duration::from_secs(7 * 24 * 60 * 60))
-                {
-                    let _ = tokio::fs::remove_file(entry.path()).await;
-                }
+            {
+                let _ = tokio::fs::remove_file(entry.path()).await;
             }
         }
     }

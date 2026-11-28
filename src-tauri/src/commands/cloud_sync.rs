@@ -456,54 +456,54 @@ pub async fn cloud_sync_partitions(
         "global"
     };
     let mut remote = document["workspaces"][workspace].clone();
-    if !graph && !root.is_empty() && !root.starts_with("sftp:") {
-        if let Some(old) = local["legacyWorkspace"]
+    if !graph
+        && !root.is_empty()
+        && !root.starts_with("sftp:")
+        && let Some(old) = local["legacyWorkspace"]
             .as_str()
             .filter(|old| *old != "global")
-        {
-            if let Some(mut previous) = document["workspaces"].get(old).cloned() {
-                let absolute = |path: &str| {
-                    if PathLike::absolute(path) {
-                        path.into()
-                    } else {
-                        format!("{}/{path}", root.trim_end_matches(['/', '\\']))
-                    }
-                };
-                for entry in previous["entries"]
-                    .as_array_mut()
-                    .ok_or("旧版逻辑分区数据格式无效")?
-                {
-                    entry["path"] = json!(absolute(text(entry, "path")));
-                }
-                let tombstones = array(&previous, "deletedEntries")
-                    .iter()
-                    .map(|key| {
-                        let mut parts: Value =
-                            serde_json::from_str(key.as_str().unwrap_or("")).unwrap_or(Value::Null);
-                        if parts.is_array() && parts[1].is_string() {
-                            parts[1] = json!(absolute(parts[1].as_str().unwrap()));
-                            entry_key(&json!({"kind":parts[0],"path":parts[1],"category":parts[2]}))
-                        } else {
-                            key.as_str().unwrap_or("").into()
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                if remote.is_null() {
-                    remote = empty.clone();
-                }
-                for key in ["deletedFolders", "deletedEntries"] {
-                    let mut values = array(&remote, key).to_vec();
-                    values.extend(if key == "deletedEntries" {
-                        tombstones.iter().map(|s| json!(s)).collect()
-                    } else {
-                        array(&previous, key).to_vec()
-                    });
-                    remote[key] = json!(values);
-                }
-                remote = cloud_merge(channel.clone(), previous, remote, Value::Null)?;
-                document["workspaces"].as_object_mut().unwrap().remove(old);
+        && let Some(mut previous) = document["workspaces"].get(old).cloned()
+    {
+        let absolute = |path: &str| {
+            if PathLike::absolute(path) {
+                path.into()
+            } else {
+                format!("{}/{path}", root.trim_end_matches(['/', '\\']))
             }
+        };
+        for entry in previous["entries"]
+            .as_array_mut()
+            .ok_or("旧版逻辑分区数据格式无效")?
+        {
+            entry["path"] = json!(absolute(text(entry, "path")));
         }
+        let tombstones = array(&previous, "deletedEntries")
+            .iter()
+            .map(|key| {
+                let mut parts: Value =
+                    serde_json::from_str(key.as_str().unwrap_or("")).unwrap_or(Value::Null);
+                if parts.is_array() && parts[1].is_string() {
+                    parts[1] = json!(absolute(parts[1].as_str().unwrap()));
+                    entry_key(&json!({"kind":parts[0],"path":parts[1],"category":parts[2]}))
+                } else {
+                    key.as_str().unwrap_or("").into()
+                }
+            })
+            .collect::<Vec<_>>();
+        if remote.is_null() {
+            remote = empty.clone();
+        }
+        for key in ["deletedFolders", "deletedEntries"] {
+            let mut values = array(&remote, key).to_vec();
+            values.extend(if key == "deletedEntries" {
+                tombstones.iter().map(|s| json!(s)).collect()
+            } else {
+                array(&previous, key).to_vec()
+            });
+            remote[key] = json!(values);
+        }
+        remote = cloud_merge(channel.clone(), previous, remote, Value::Null)?;
+        document["workspaces"].as_object_mut().unwrap().remove(old);
     }
     let baseline_key = if graph {
         format!("nexusdesk.cloudSync.baseline:{provider}:{repo}:{root}:{workspace}:graph")

@@ -91,8 +91,7 @@ fn adb_runtime_files_exist(executable: &std::path::Path) -> bool {
         let Some(directory) = executable.parent() else {
             return false;
         };
-        return directory.join("AdbWinApi.dll").is_file()
-            && directory.join("AdbWinUsbApi.dll").is_file();
+        directory.join("AdbWinApi.dll").is_file() && directory.join("AdbWinUsbApi.dll").is_file()
     }
     #[cfg(not(windows))]
     {
@@ -875,24 +874,21 @@ fn tool_directories() -> Vec<PathBuf> {
     let mut directories = Vec::new();
     for path in paths {
         // Scoop 仅将启动器放入 PATH；服务端位于实际可执行文件旁。
-        if let Ok(shim) = std::fs::read_to_string(path.join("scrcpy.shim")) {
-            if let Some(executable) = shim
+        if let Ok(shim) = std::fs::read_to_string(path.join("scrcpy.shim"))
+            && let Some(executable) = shim
                 .lines()
                 .find_map(|line| line.trim().strip_prefix("path = "))
-            {
-                if let Some(parent) = PathBuf::from(executable.trim_matches('"')).parent() {
-                    directories.push(parent.to_owned());
-                }
-            }
+            && let Some(parent) = PathBuf::from(executable.trim_matches('"')).parent()
+        {
+            directories.push(parent.to_owned());
         }
         if let Ok(executable) = std::fs::canonicalize(path.join(if cfg!(windows) {
             "scrcpy.exe"
         } else {
             "scrcpy"
-        })) {
-            if let Some(directory) = executable.parent() {
-                directories.push(directory.to_owned());
-            }
+        })) && let Some(directory) = executable.parent()
+        {
+            directories.push(directory.to_owned());
         }
         directories.push(path);
     }
@@ -1277,11 +1273,10 @@ fn start(
                         }
                     } else {
                         hidden += 1;
-                        if was_visible {
-                            if let Some(socket) = &direct {
+                        if was_visible
+                            && let Some(socket) = &direct {
                                 socket.discard();
                             }
-                        }
                     }
                     if stats_started.elapsed() >= Duration::from_secs(1) {
                         let transport = if let Some(socket) = &direct {
@@ -1401,6 +1396,10 @@ fn read_packet_with_spare(reader: &mut impl Read, spare: usize) -> Result<Vec<u8
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "保留 Tauri 命令参数协议，避免改变前端通道及注入状态"
+)]
 pub async fn mirror_start(
     window: tauri::Window,
     webview: tauri::Webview,

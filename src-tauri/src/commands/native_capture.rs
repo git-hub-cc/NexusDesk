@@ -81,20 +81,20 @@ mod native {
         ) -> i32;
     }
     pub fn configure_overlay(window: &winit::window::Window) {
-        if let Ok(handle) = window.window_handle() {
-            if let RawWindowHandle::Win32(handle) = handle.as_raw() {
-                let hwnd = handle.hwnd.get() as *mut std::ffi::c_void;
-                // 显示截图覆盖层前，禁用 DWM 淡入淡出和缩放过渡。
-                const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
-                let disabled: i32 = 1;
-                unsafe {
-                    DwmSetWindowAttribute(
-                        hwnd,
-                        DWMWA_TRANSITIONS_FORCEDISABLED,
-                        &disabled as *const i32 as *const std::ffi::c_void,
-                        std::mem::size_of_val(&disabled) as u32,
-                    );
-                }
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(handle) = handle.as_raw()
+        {
+            let hwnd = handle.hwnd.get() as *mut std::ffi::c_void;
+            // 显示截图覆盖层前，禁用 DWM 淡入淡出和缩放过渡。
+            const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
+            let disabled: i32 = 1;
+            unsafe {
+                DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_TRANSITIONS_FORCEDISABLED,
+                    &disabled as *const i32 as *const std::ffi::c_void,
+                    std::mem::size_of_val(&disabled) as u32,
+                );
             }
         }
     }
@@ -834,14 +834,13 @@ impl ApplicationHandler<Message> for CaptureApp {
                 } else if o.rect.is_some()
                     && !o.dragging
                     && o.modifiers == winit::keyboard::ModifiersState::CONTROL
+                    && let Key::Character(key) = &event.logical_key
                 {
-                    if let Key::Character(key) = &event.logical_key {
-                        match key.to_lowercase().as_str() {
-                            "c" => self.finish(index, "copy"),
-                            "s" => self.finish(index, "save"),
-                            "t" => self.finish(index, "ocr"),
-                            _ => {}
-                        }
+                    match key.to_lowercase().as_str() {
+                        "c" => self.finish(index, "copy"),
+                        "s" => self.finish(index, "save"),
+                        "t" => self.finish(index, "ocr"),
+                        _ => {}
                     }
                 }
             }
@@ -850,28 +849,28 @@ impl ApplicationHandler<Message> for CaptureApp {
                     position.x.max(0.0).min(o.frame.image.width() as f64) as u32,
                     position.y.max(0.0).min(o.frame.image.height() as f64) as u32,
                 );
-                if o.dragging {
-                    if let Some((ax, ay)) = o.anchor {
-                        let (mut x, mut y) = o.cursor;
-                        let (mut ax, mut ay) = (ax, ay);
-                        if let Some((edge, [rx, ry, rw, rh])) = o.resize_edge {
-                            if edge == 1 || edge == 5 {
-                                ax = rx;
-                                x = rx + rw;
-                            }
-                            if edge == 3 || edge == 7 {
-                                ay = ry;
-                                y = ry + rh;
-                            }
+                if o.dragging
+                    && let Some((ax, ay)) = o.anchor
+                {
+                    let (mut x, mut y) = o.cursor;
+                    let (mut ax, mut ay) = (ax, ay);
+                    if let Some((edge, [rx, ry, rw, rh])) = o.resize_edge {
+                        if edge == 1 || edge == 5 {
+                            ax = rx;
+                            x = rx + rw;
                         }
-                        let w = x.abs_diff(ax);
-                        let h = y.abs_diff(ay);
-                        o.rect = if w > 0 && h > 0 {
-                            Some([x.min(ax), y.min(ay), w, h])
-                        } else {
-                            None
-                        };
+                        if edge == 3 || edge == 7 {
+                            ay = ry;
+                            y = ry + rh;
+                        }
                     }
+                    let w = x.abs_diff(ax);
+                    let h = y.abs_diff(ay);
+                    o.rect = if w > 0 && h > 0 {
+                        Some([x.min(ax), y.min(ay), w, h])
+                    } else {
+                        None
+                    };
                 }
                 o.window.request_redraw();
                 o.update_cursor();
@@ -917,16 +916,16 @@ impl ApplicationHandler<Message> for CaptureApp {
                         o.window.request_redraw();
                     }
                 } else {
-                    if let Some(button) = o.pressed.take() {
-                        if o.button_at_cursor() == Some(button) {
-                            match button {
-                                0 => self.finish(index, "ocr"),
-                                1 => self.finish(index, "copy"),
-                                2 => self.finish(index, "save"),
-                                _ => self.cancel(),
-                            }
-                            return;
+                    if let Some(button) = o.pressed.take()
+                        && o.button_at_cursor() == Some(button)
+                    {
+                        match button {
+                            0 => self.finish(index, "ocr"),
+                            1 => self.finish(index, "copy"),
+                            2 => self.finish(index, "save"),
+                            _ => self.cancel(),
                         }
+                        return;
                     }
                     o.dragging = false;
                     o.update_cursor();

@@ -379,18 +379,15 @@ pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> 
     let previous = api_routing()?;
     merge_routing(&mut input.routing, &previous)?;
     // 即使首次保存时已选中新组，也要先保留原配置的独立密钥。
-    if previous.profiles.is_empty() {
-        if let Some(legacy) = input
+    if previous.profiles.is_empty()
+        && let Some(legacy) = input
             .routing
             .profiles
             .iter_mut()
             .find(|profile| profile.id == "legacy")
-        {
-            if legacy.api_key.is_none() {
-                legacy.api_key =
-                    non_empty_string(read_json(&dir.join("auth.json"))?.get("OPENAI_API_KEY"));
-            }
-        }
+        && legacy.api_key.is_none()
+    {
+        legacy.api_key = non_empty_string(read_json(&dir.join("auth.json"))?.get("OPENAI_API_KEY"));
     }
     if let Some(profile) = input
         .routing

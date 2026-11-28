@@ -55,10 +55,11 @@ fn ctc(data: &[f32], classes: usize, keys: &[String]) -> String {
             .max_by(|a, b| a.1.total_cmp(b.1))
             .unwrap()
             .0;
-        if index != 0 && index != previous {
-            if let Some(key) = keys.get(index) {
-                text.push_str(key);
-            }
+        if index != 0
+            && index != previous
+            && let Some(key) = keys.get(index)
+        {
+            text.push_str(key);
         }
         previous = index;
     }

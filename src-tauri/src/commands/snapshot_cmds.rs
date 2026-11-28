@@ -64,26 +64,23 @@ fn remove(root: &Path, path: &Path) {
         if std::fs::read_dir(commit_dir)
             .map(|mut entries| entries.next().is_none())
             .unwrap_or(false)
+            && let Err(error) = std::fs::remove_dir(commit_dir)
         {
-            if let Err(error) = std::fs::remove_dir(commit_dir) {
-                log::error!(
-                    "Snapshot directory cleanup {}: {error}",
-                    commit_dir.display()
-                );
-            }
+            log::error!(
+                "Snapshot directory cleanup {}: {error}",
+                commit_dir.display()
+            );
         }
-        if let Some(worktrees_dir) = commit_dir.parent() {
-            if std::fs::read_dir(worktrees_dir)
+        if let Some(worktrees_dir) = commit_dir.parent()
+            && std::fs::read_dir(worktrees_dir)
                 .map(|mut entries| entries.next().is_none())
                 .unwrap_or(false)
-            {
-                if let Err(error) = std::fs::remove_dir(worktrees_dir) {
-                    log::error!(
-                        "Snapshot directory cleanup {}: {error}",
-                        worktrees_dir.display()
-                    );
-                }
-            }
+            && let Err(error) = std::fs::remove_dir(worktrees_dir)
+        {
+            log::error!(
+                "Snapshot directory cleanup {}: {error}",
+                worktrees_dir.display()
+            );
         }
     }
 }

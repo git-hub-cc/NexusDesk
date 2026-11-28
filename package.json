@@ -11,7 +11,7 @@
     "build": "tsc && vite build",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "lint:rust": "rustup run 1.95.0 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked",
+    "lint:rust": "node scripts/lint-rust.mjs",
     "test": "node --test",
     "test:rust": "node scripts/run-rust-tests.mjs",
     "preview": "vite preview",

@@ -206,10 +206,10 @@ pub(super) fn open_extension_page(
 fn close_browser_children(window: &tauri::Window, parent_label: &str) {
     let prefix = format!("{parent_label}-popup-");
     for (label, popup) in window.app_handle().webview_windows() {
-        if label.starts_with(&prefix) {
-            if let Err(error) = popup.destroy() {
-                log::warn!(target: "browser", "label={label} cascade-close failed: {error}");
-            }
+        if label.starts_with(&prefix)
+            && let Err(error) = popup.destroy()
+        {
+            log::warn!(target: "browser", "label={label} cascade-close failed: {error}");
         }
     }
 }
@@ -546,22 +546,20 @@ pub async fn create_browser(
         })
         .on_navigation(move |url| {
             if url.scheme() == "nexusdesk-tab" {
-                if let Some((_, target)) = url.query_pairs().find(|(key, _)| key == "url") {
-                    if let Ok(target) = tauri::Url::parse(&target) {
-                        if matches!(target.scheme(), "http" | "https") {
+                if let Some((_, target)) = url.query_pairs().find(|(key, _)| key == "url")
+                    && let Ok(target) = tauri::Url::parse(&target)
+                        && matches!(target.scheme(), "http" | "https") {
                             let _ = trace_browser_result(&navigation_label, "emit-background-tab", owner.emit_to(
                                 owner.label(), &format!("browser-new-tab-{navigation_label}"),
                                 serde_json::json!({ "url": target.as_str(), "background": true }),
                             ));
                         }
-                    }
-                }
                 return false;
             }
             if url.scheme() == "nexusdesk-extension" {
                 if owner.get_webview(&navigation_label)
-                    .and_then(|view| view.url().ok()).is_some_and(|current| current.scheme() == "https" && matches!(current.host_str(), Some("chromewebstore.google.com" | "microsoftedge.microsoft.com"))) {
-                    if let Some((_, source)) = url.query_pairs().find(|(key, _)| key == "source") {
+                    .and_then(|view| view.url().ok()).is_some_and(|current| current.scheme() == "https" && matches!(current.host_str(), Some("chromewebstore.google.com" | "microsoftedge.microsoft.com")))
+                    && let Some((_, source)) = url.query_pairs().find(|(key, _)| key == "source") {
                         // 仅允许商店详情链接通过此页面桥接。
                         if tauri::Url::parse(&source).is_ok_and(|source| source.scheme() == "https" && match source.host_str() {
                             Some("chromewebstore.google.com") => source.path().starts_with("/detail/"),
@@ -574,7 +572,6 @@ pub async fn create_browser(
                             });
                         }
                     }
-                }
                 return false;
             }
             if super::browser_passwords::password_navigation(owner.get_webview(&navigation_label), url) { return false; }
@@ -643,17 +640,16 @@ pub async fn create_browser(
             .on_page_load({
                 let label = popup_label.clone();
                 move |view, payload| {
-                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
-                        if let Some(webview) = view.app_handle().get_webview(view.label()) {
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                        && let Some(webview) = view.app_handle().get_webview(view.label()) {
                             super::browser_passwords::fill(&webview, payload.url());
                         }
-                    }
                     log::info!(target: "browser", "label={label} popup-page-load event={:?} url={}", payload.event(), diagnostic_url(payload.url()));
                 }
             })
             .title("网页授权");
             #[cfg(target_os = "windows")]
-            let builder = builder.additional_browser_args(&popup_browser_args).browser_extensions_enabled(true);
+            let builder = builder.additional_browser_args(popup_browser_args).browser_extensions_enabled(true);
             match builder.build() {
                 Ok(window) => {
                     #[cfg(windows)]
@@ -679,7 +675,7 @@ pub async fn create_browser(
         });
     #[cfg(target_os = "windows")]
     let builder = builder
-        .additional_browser_args(&browser_args)
+        .additional_browser_args(browser_args)
         .browser_extensions_enabled(true);
     // COM 创建期间可能处理窗口消息。第二次创建必须等第一次注册或回滚完成。
     static CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -743,23 +739,23 @@ fn install_browser_blackhole(view: &tauri::Webview) -> Result<(), String> {
                             let mut uri = windows::core::PWSTR::null();
                             request.Uri(&mut uri)?;
                             let uri = webview2_com::take_pwstr(uri);
-                            if let Ok(url) = tauri::Url::parse(&uri) {
-                                if matches!(
+                            if let Ok(url) = tauri::Url::parse(&uri)
+                                && matches!(
                                     url.host_str(),
                                     Some(
                                         "www.google-analytics.com"
                                             | "www.googletagmanager.com"
                                             | "hm.baidu.com"
                                     )
-                                ) {
-                                    let response = environment.CreateWebResourceResponse(
-                                        None::<&windows::Win32::System::Com::IStream>,
-                                        204,
-                                        windows::core::w!("No Content"),
-                                        windows::core::w!("Cache-Control: no-store\r\n"),
-                                    )?;
-                                    args.SetResponse(&response)?;
-                                }
+                                )
+                            {
+                                let response = environment.CreateWebResourceResponse(
+                                    None::<&windows::Win32::System::Com::IStream>,
+                                    204,
+                                    windows::core::w!("No Content"),
+                                    windows::core::w!("Cache-Control: no-store\r\n"),
+                                )?;
+                                args.SetResponse(&response)?;
                             }
                         }
                         Ok(())
@@ -813,6 +809,10 @@ fn hide_browser(window: &tauri::Window, view: &tauri::Webview) -> Result<(), Str
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "保留 Tauri 命令参数协议，避免改变前端布局调用"
+)]
 pub async fn browser_layout(
     window: tauri::Window,
     label: String,
@@ -841,14 +841,12 @@ pub async fn browser_layout(
         };
         if let Some(previous) = hide_previous
             && let Some(old) = window.get_webview(&previous)
-        {
-            if let Err(error) = hide_browser(&window, &old) {
+            && let Err(error) = hide_browser(&window, &old) {
                 // 原生隐藏失败时销毁旧视图，避免它继续截获鼠标。
                 trace_browser_result(&previous, "close-after-hide-failure", old.close())?;
                 clear_browser_state(&window, &previous);
                 log::warn!(target: "browser", "label={previous} closed after failed hide: {error}");
             }
-        }
         log::debug!(target: "browser", "label={label} layout revision={revision} x={x} y={y} width={width} height={height} visible={visible} reason={} document-hidden={document_hidden:?}", reason.as_deref().unwrap_or("unspecified"));
         if visible {
             let bounds = tauri::Rect {
@@ -961,16 +959,16 @@ pub async fn browser_action(
                     )
                     .map_err(|e| e.to_string())?;
             }
-            if let Ok(results) = load_results().lock() {
-                if let Some(message) = results.get(&label) {
-                    window
-                        .emit_to(
-                            window.label(),
-                            &format!("browser-load-result-{label}"),
-                            message,
-                        )
-                        .map_err(|e| e.to_string())?;
-                }
+            if let Ok(results) = load_results().lock()
+                && let Some(message) = results.get(&label)
+            {
+                window
+                    .emit_to(
+                        window.label(),
+                        &format!("browser-load-result-{label}"),
+                        message,
+                    )
+                    .map_err(|e| e.to_string())?;
             }
             Ok(())
         }

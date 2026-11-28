@@ -139,9 +139,9 @@ pub async fn start_html_preview(
 
 #[tauri::command]
 pub fn stop_html_preview(port: u16, state: tauri::State<'_, PreviewState>) {
-    if let Ok(mut servers) = state.0.lock() {
-        if let Some(stop) = servers.remove(&port) {
-            let _ = stop.send(());
-        }
+    if let Ok(mut servers) = state.0.lock()
+        && let Some(stop) = servers.remove(&port)
+    {
+        let _ = stop.send(());
     }
 }

@@ -741,7 +741,7 @@ async fn resolve_douyin(
                     let title = url.query_pairs().find(|(k, _)| k == "title").map(|(_, v)| v.into_owned()).unwrap_or_else(|| "抖音视频".into());
                     let video_url = reqwest::Url::parse(&video).map_err(|e| e.to_string())?;
                     if video_url.scheme() != "https" { return Err("抖音返回了无效的视频地址".into()); } Ok((video_url.to_string(), title)) })();
-                if let Ok(mut slot) = callback_tx.lock() { if let Some(sender) = slot.take() { let _ = sender.send(result); } }
+                if let Ok(mut slot) = callback_tx.lock() && let Some(sender) = slot.take() { let _ = sender.send(result); }
                 return false;
             }
             matches!(url.scheme(), "http" | "https")
@@ -825,7 +825,7 @@ async fn convert_mkv_to_mp4_inner(
             .args(["-n", "-hide_banner", "-loglevel", "error"])
             .args(input_args)
             .arg("-i")
-            .arg(&source)
+            .arg(source)
             .args(["-map", "0:v:0", "-map", "0:a?", "-map", "0:s?"]);
         if encoder == "h264_amf" {
             command.args(["-pix_fmt", "nv12"]);
@@ -1076,102 +1076,85 @@ async fn download_video_inner(
     } else {
         (parsed.to_string(), String::new())
     };
-    if !is_douyin {
-        if let Some(program) = find_ytdlp().await {
-            let ffmpeg = find_ffmpeg(Some(&program)).await;
-            let cookies = if host == "youtube.com"
-                || host.ends_with(".youtube.com")
-                || host == "youtu.be"
-                || host.ends_with(".youtu.be")
-            {
-                crate::commands::browser_downloads::cookies_for_url(
-                    &app,
-                    "https://www.youtube.com/",
-                )
+    if !is_douyin && let Some(program) = find_ytdlp().await {
+        let ffmpeg = find_ffmpeg(Some(&program)).await;
+        let cookies = if host == "youtube.com"
+            || host.ends_with(".youtube.com")
+            || host == "youtu.be"
+            || host.ends_with(".youtu.be")
+        {
+            crate::commands::browser_downloads::cookies_for_url(&app, "https://www.youtube.com/")
                 .ok()
-            } else {
-                None
-            };
-            let youtube = host == "youtube.com"
-                || host.ends_with(".youtube.com")
-                || host == "youtu.be"
-                || host.ends_with(".youtu.be");
-            let cookie_file = youtube
-                .then(crate::commands::browser_downloads::youtube_cookie_file)
-                .flatten()
-                .filter(|path| path.is_file());
-            let direct_hls = is_hls(&parsed, "");
-            let output = run_ytdlp_with_progress(
-                &app,
-                ytdlp_download_command_with_format(
-                    &program,
-                    dest,
-                    &parsed,
+        } else {
+            None
+        };
+        let youtube = host == "youtube.com"
+            || host.ends_with(".youtube.com")
+            || host == "youtu.be"
+            || host.ends_with(".youtu.be");
+        let cookie_file = youtube
+            .then(crate::commands::browser_downloads::youtube_cookie_file)
+            .flatten()
+            .filter(|path| path.is_file());
+        let direct_hls = is_hls(&parsed, "");
+        let output = run_ytdlp_with_progress(
+            &app,
+            ytdlp_download_command_with_format(
+                &program,
+                dest,
+                &parsed,
+                ffmpeg.as_deref(),
+                cookies.as_deref(),
+                direct_hls.then_some("0"),
+                cookie_file.as_deref(),
+            ),
+            request_id,
+            cancel,
+        )
+        .await?;
+        if output.status.success() {
+            if let (Some(ffmpeg), Some(path)) =
+                (ffmpeg.as_deref(), downloaded_video_path(&output.stdout))
+            {
+                generate_video_cover(&app, &path, ffmpeg, request_id, cancel).await;
+            }
+            return Ok("下载完成".into());
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("HTTP Error 403") {
+            let _ = app.emit(
+                &format!("video-download-progress-{request_id}"),
+                serde_json::json!({
+                    "stage": "retrying", "percent": null,
+                    "detail": "访问受限，正在切换格式重试…"
+                }),
+            );
+            // 部分视频拒绝分离音视频地址，退回带音频的单文件格式继续下载。
+            let retry = ytdlp_download_command_with_format(
+                &program,
+                dest,
+                &parsed,
+                ffmpeg.as_deref(),
+                cookies.as_deref(),
+                Some(if direct_hls {
+                    "0"
+                } else {
+                    "best[vcodec!=none][acodec!=none]"
+                }),
+                cookie_file.as_deref(),
+            );
+            let retry_output = run_ytdlp_with_progress(&app, retry, request_id, cancel).await?;
+            if retry_output.status.success() {
+                if let (Some(ffmpeg), Some(path)) = (
                     ffmpeg.as_deref(),
-                    cookies.as_deref(),
-                    direct_hls.then_some("0"),
-                    cookie_file.as_deref(),
-                ),
-                request_id,
-                cancel,
-            )
-            .await?;
-            if output.status.success() {
-                if let (Some(ffmpeg), Some(path)) =
-                    (ffmpeg.as_deref(), downloaded_video_path(&output.stdout))
-                {
+                    downloaded_video_path(&retry_output.stdout),
+                ) {
                     generate_video_cover(&app, &path, ffmpeg, request_id, cancel).await;
                 }
                 return Ok("下载完成".into());
             }
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            if stderr.contains("HTTP Error 403") {
-                let _ = app.emit(
-                    &format!("video-download-progress-{request_id}"),
-                    serde_json::json!({
-                        "stage": "retrying", "percent": null,
-                        "detail": "访问受限，正在切换格式重试…"
-                    }),
-                );
-                // 部分视频拒绝分离音视频地址，退回带音频的单文件格式继续下载。
-                let retry = ytdlp_download_command_with_format(
-                    &program,
-                    dest,
-                    &parsed,
-                    ffmpeg.as_deref(),
-                    cookies.as_deref(),
-                    Some(if direct_hls {
-                        "0"
-                    } else {
-                        "best[vcodec!=none][acodec!=none]"
-                    }),
-                    cookie_file.as_deref(),
-                );
-                let retry_output = run_ytdlp_with_progress(&app, retry, request_id, cancel).await?;
-                if retry_output.status.success() {
-                    if let (Some(ffmpeg), Some(path)) = (
-                        ffmpeg.as_deref(),
-                        downloaded_video_path(&retry_output.stdout),
-                    ) {
-                        generate_video_cover(&app, &path, ffmpeg, request_id, cancel).await;
-                    }
-                    return Ok("下载完成".into());
-                }
-                let retry_stderr = String::from_utf8_lossy(&retry_output.stderr);
-                let detail = retry_stderr
-                    .lines()
-                    .rev()
-                    .find(|line| !line.trim().is_empty())
-                    .unwrap_or("下载失败");
-                return Err(format!(
-                    "yt-dlp 下载失败：{}",
-                    detail.chars().take(240).collect::<String>()
-                ));
-            }
-            if ffmpeg.is_none() && stderr.contains("Requested format is not available") {
-                return Err("该链接未提供自带音频的视频格式，请安装 FFmpeg 后重试，以便分别下载音视频并合并。".into());
-            }
-            let detail = stderr
+            let retry_stderr = String::from_utf8_lossy(&retry_output.stderr);
+            let detail = retry_stderr
                 .lines()
                 .rev()
                 .find(|line| !line.trim().is_empty())
@@ -1181,6 +1164,21 @@ async fn download_video_inner(
                 detail.chars().take(240).collect::<String>()
             ));
         }
+        if ffmpeg.is_none() && stderr.contains("Requested format is not available") {
+            return Err(
+                "该链接未提供自带音频的视频格式，请安装 FFmpeg 后重试，以便分别下载音视频并合并。"
+                    .into(),
+            );
+        }
+        let detail = stderr
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("下载失败");
+        return Err(format!(
+            "yt-dlp 下载失败：{}",
+            detail.chars().take(240).collect::<String>()
+        ));
     }
     if !is_douyin && is_hls(&parsed, "") {
         return Err("下载 m3u8 视频需要安装 yt-dlp，安装后可重新尝试下载。".into());

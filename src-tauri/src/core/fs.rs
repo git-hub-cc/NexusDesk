@@ -36,39 +36,37 @@ pub fn read_dir_shallow<P: AsRef<Path>>(path: P) -> Result<Vec<FileNode>, String
     let mut nodes = Vec::new();
     let entries = fs::read_dir(path).map_err(|e| e.to_string())?;
 
-    for entry in entries {
-        if let Ok(entry) = entry {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().to_string();
-            let id = path.to_string_lossy().to_string();
-            let file_type = match entry.file_type() {
-                Ok(file_type) => file_type,
-                Err(_) => continue,
-            };
-            // 不跟随链接，包括 Windows 目录联接。
-            if file_type.is_symlink() {
-                continue;
-            }
-            let is_dir = file_type.is_dir();
-
-            if name == ".git" || name.starts_with(".nexusdesk-save-") {
-                continue;
-            }
-
-            let mut node = FileNode {
-                id,
-                name,
-                children: None,
-                is_leaf: !is_dir,
-                missing: false,
-            };
-
-            if is_dir {
-                node.children = Some(Vec::new());
-            }
-
-            nodes.push(node);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        let id = path.to_string_lossy().to_string();
+        let file_type = match entry.file_type() {
+            Ok(file_type) => file_type,
+            Err(_) => continue,
+        };
+        // 不跟随链接，包括 Windows 目录联接。
+        if file_type.is_symlink() {
+            continue;
         }
+        let is_dir = file_type.is_dir();
+
+        if name == ".git" || name.starts_with(".nexusdesk-save-") {
+            continue;
+        }
+
+        let mut node = FileNode {
+            id,
+            name,
+            children: None,
+            is_leaf: !is_dir,
+            missing: false,
+        };
+
+        if is_dir {
+            node.children = Some(Vec::new());
+        }
+
+        nodes.push(node);
     }
 
     nodes.sort_by(|a, b| {
@@ -614,15 +612,14 @@ fn transfer_paths(
     if !copy && new_name.is_none() && source.parent() == Some(target_dir.as_path()) {
         return Ok((source.clone(), source));
     }
-    if let Some(name) = new_name {
-        if name.is_empty()
+    if let Some(name) = new_name
+        && (name.is_empty()
             || name.trim() != name
             || name.ends_with('.')
             || name.contains(['/', '\\', '<', '>', ':', '"', '|', '?', '*'])
-            || name.chars().any(|c| c.is_control())
-        {
-            return Err("Invalid entry name".into());
-        }
+            || name.chars().any(|c| c.is_control()))
+    {
+        return Err("Invalid entry name".into());
     }
     let name = new_name
         .map(std::ffi::OsStr::new)

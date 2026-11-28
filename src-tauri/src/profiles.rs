@@ -155,15 +155,15 @@ pub fn register_launcher_instance(window: &tauri::Window) -> Result<(), String> 
         let launcher_mutex = *LAUNCHER_INSTANCE_MUTEX
             .get()
             .ok_or_else(|| "Launcher instance lock is not initialized".to_string())?;
-        if let Some((previous_key, previous_mutex)) = current.take() {
-            if previous_key != "launcher" {
-                if let Ok(hwnd) = window.hwnd() {
-                    let previous_property = project_property_name(&previous_key);
-                    unsafe { RemovePropW(hwnd.0 as _, previous_property.as_ptr()) };
-                }
-                unsafe {
-                    windows_sys::Win32::Foundation::CloseHandle(previous_mutex as _);
-                }
+        if let Some((previous_key, previous_mutex)) = current.take()
+            && previous_key != "launcher"
+        {
+            if let Ok(hwnd) = window.hwnd() {
+                let previous_property = project_property_name(&previous_key);
+                unsafe { RemovePropW(hwnd.0 as _, previous_property.as_ptr()) };
+            }
+            unsafe {
+                windows_sys::Win32::Foundation::CloseHandle(previous_mutex as _);
             }
         }
         let property_name = project_property_name("launcher");

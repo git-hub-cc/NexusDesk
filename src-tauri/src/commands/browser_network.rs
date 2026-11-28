@@ -122,10 +122,10 @@ fn emit_snapshot(app: Option<&AppHandle>, label: &str) {
         "lastUrl": session.entries.back().map(|entry| entry.url.chars().take(2048).collect::<String>()).unwrap_or_default(),
     });
     drop(all);
-    if let Some((window_label, _)) = label.split_once("-browser-") {
-        if let Some(app) = app {
-            let _ = app.emit_to(window_label, &format!("browser-network-{label}"), summary);
-        }
+    if let Some((window_label, _)) = label.split_once("-browser-")
+        && let Some(app) = app
+    {
+        let _ = app.emit_to(window_label, &format!("browser-network-{label}"), summary);
     }
 }
 
@@ -278,18 +278,17 @@ fn handle_event(app: Option<&AppHandle>, label: &str, event: &str, params: Value
             if let Some(previous_id) = session.active.get(&cdp_id).cloned() {
                 session.monotonic_starts.remove(&previous_id);
                 let redirect = &params["redirectResponse"];
-                if !redirect.is_null() {
-                    if let Some(previous) = session
+                if !redirect.is_null()
+                    && let Some(previous) = session
                         .entries
                         .iter_mut()
                         .find(|entry| entry.id == previous_id)
-                    {
-                        previous.status = redirect["status"].as_u64().map(|status| status as u16);
-                        previous.status_text = string(redirect, &["statusText"]);
-                        previous.mime_type = string(redirect, &["mimeType"]);
-                        previous.response_bytes =
-                            redirect["encodedDataLength"].as_u64().unwrap_or_default();
-                    }
+                {
+                    previous.status = redirect["status"].as_u64().map(|status| status as u16);
+                    previous.status_text = string(redirect, &["statusText"]);
+                    previous.mime_type = string(redirect, &["mimeType"]);
+                    previous.response_bytes =
+                        redirect["encodedDataLength"].as_u64().unwrap_or_default();
                 }
             }
             let hop = session.hops.entry(cdp_id.clone()).or_insert(0);

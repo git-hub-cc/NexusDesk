@@ -64,18 +64,18 @@ fn disable_window_transitions(window: &tauri::WebviewWindow) {
             size: u32,
         ) -> i32;
     }
-    if let Ok(handle) = window.window_handle() {
-        if let RawWindowHandle::Win32(handle) = handle.as_raw() {
-            const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
-            let disabled: i32 = 1;
-            unsafe {
-                DwmSetWindowAttribute(
-                    handle.hwnd.get() as *mut std::ffi::c_void,
-                    DWMWA_TRANSITIONS_FORCEDISABLED,
-                    &disabled as *const i32 as *const std::ffi::c_void,
-                    std::mem::size_of_val(&disabled) as u32,
-                );
-            }
+    if let Ok(handle) = window.window_handle()
+        && let RawWindowHandle::Win32(handle) = handle.as_raw()
+    {
+        const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
+        let disabled: i32 = 1;
+        unsafe {
+            DwmSetWindowAttribute(
+                handle.hwnd.get() as *mut std::ffi::c_void,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                &disabled as *const i32 as *const std::ffi::c_void,
+                std::mem::size_of_val(&disabled) as u32,
+            );
         }
     }
 }
@@ -200,46 +200,42 @@ fn create_menu_window(app: &tauri::AppHandle, session: MenuSessionState) -> taur
                 // 根据此 WebView 的内容调整尺寸会形成视口与观察器之间的
                 // 反馈循环，尤其在非整数显示缩放比例下。
                 if current.passive {
-                    if url.host_str() == Some("ready") {
-                        if let Some(popup) = app.get_webview_window(MENU_LABEL) {
-                            if !popup.is_visible().unwrap_or(false) {
-                                if let Err(error) = set_passive_menu_visible(&popup, true) {
-                                    log::error!("Cannot show browser suggestions: {error}");
-                                }
-                            }
-                        }
+                    if url.host_str() == Some("ready")
+                        && let Some(popup) = app.get_webview_window(MENU_LABEL)
+                        && !popup.is_visible().unwrap_or(false)
+                        && let Err(error) = set_passive_menu_visible(&popup, true)
+                    {
+                        log::error!("Cannot show browser suggestions: {error}");
                     }
                     return false;
                 }
-                if let Ok(height) = url.path().trim_start_matches('/').parse::<f64>() {
-                    if let Some(popup) = app.get_webview_window(MENU_LABEL) {
-                        let mut height = height.clamp(10.0, 600.0) * current.scale;
-                        if let (Ok(position), Ok(Some(monitor))) =
-                            (popup.outer_position(), popup.current_monitor())
-                        {
-                            let area = monitor.work_area();
-                            height = height.min(area.size.height as f64);
-                            let y = (position.y as f64)
-                                .min(area.position.y as f64 + area.size.height as f64 - height)
-                                .max(area.position.y as f64);
-                            if position.y != y as i32 {
-                                let _ = popup.set_position(tauri::PhysicalPosition::new(
-                                    position.x, y as i32,
-                                ));
-                            }
+                if let Ok(height) = url.path().trim_start_matches('/').parse::<f64>()
+                    && let Some(popup) = app.get_webview_window(MENU_LABEL)
+                {
+                    let mut height = height.clamp(10.0, 600.0) * current.scale;
+                    if let (Ok(position), Ok(Some(monitor))) =
+                        (popup.outer_position(), popup.current_monitor())
+                    {
+                        let area = monitor.work_area();
+                        height = height.min(area.size.height as f64);
+                        let y = (position.y as f64)
+                            .min(area.position.y as f64 + area.size.height as f64 - height)
+                            .max(area.position.y as f64);
+                        if position.y != y as i32 {
+                            let _ = popup
+                                .set_position(tauri::PhysicalPosition::new(position.x, y as i32));
                         }
-                        let size =
-                            tauri::PhysicalSize::new(current.width as u32, height.ceil() as u32);
-                        if popup.inner_size().ok() != Some(size) {
-                            let _ = popup.set_size(size);
+                    }
+                    let size = tauri::PhysicalSize::new(current.width as u32, height.ceil() as u32);
+                    if popup.inner_size().ok() != Some(size) {
+                        let _ = popup.set_size(size);
+                    }
+                    if url.host_str() == Some("ready") {
+                        if !popup.is_visible().unwrap_or(false) {
+                            let _ = popup.show();
                         }
-                        if url.host_str() == Some("ready") {
-                            if !popup.is_visible().unwrap_or(false) {
-                                let _ = popup.show();
-                            }
-                            if !current.passive {
-                                let _ = popup.set_focus();
-                            }
+                        if !current.passive {
+                            let _ = popup.set_focus();
                         }
                     }
                 }
@@ -282,7 +278,7 @@ fn create_menu_window(app: &tauri::AppHandle, session: MenuSessionState) -> taur
                 if let Ok(mut state) = focus_session.lock() {
                     *state = None;
                 }
-                let _ = hide_menu_window(&popup);
+                let _ = hide_menu_window(popup);
                 let _ = popup.emit_to(&current.owner, "native-menu-closed", &current.request);
             }
         }
@@ -317,6 +313,10 @@ pub fn warmup(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "保留 Tauri 命令参数协议，避免改变前端菜单调用"
+)]
 pub async fn native_menu_open(
     window: tauri::Window,
     request: String,
@@ -343,10 +343,10 @@ pub async fn native_menu_open(
         hide_menu_window(&popup)?;
         popup.set_focusable(!passive).map_err(|e| e.to_string())?;
     }
-    if let Some(previous) = session.lock().map_err(|e| e.to_string())?.take() {
-        if previous.request != request {
-            let _ = app.emit_to(&previous.owner, "native-menu-closed", &previous.request);
-        }
+    if let Some(previous) = session.lock().map_err(|e| e.to_string())?.take()
+        && previous.request != request
+    {
+        let _ = app.emit_to(&previous.owner, "native-menu-closed", &previous.request);
     }
     *session.lock().map_err(|e| e.to_string())? = Some(MenuSession {
         owner: window.label().into(),
@@ -379,7 +379,7 @@ pub async fn native_menu_open(
         popup.set_position(position).map_err(|e| e.to_string())?;
     }
     popup
-        .eval(&format!(
+        .eval(format!(
             "window.__setMenu({payload},{},{passive})",
             serde_json::to_string(&request).map_err(|e| e.to_string())?
         ))

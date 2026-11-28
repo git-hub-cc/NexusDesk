@@ -32,13 +32,12 @@ pub struct GraphCategory {
 
 #[tauri::command]
 pub fn set_graph_category_color(category: String, color: Option<String>) -> Result<(), String> {
-    if let Some(color) = &color {
-        if color.len() != 7
+    if let Some(color) = &color
+        && (color.len() != 7
             || !color.starts_with('#')
-            || !color[1..].bytes().all(|c| c.is_ascii_hexdigit())
-        {
-            return Err("Invalid color".into());
-        }
+            || !color[1..].bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err("Invalid color".into());
     }
     crate::core::db::with_global_db(|conn| set_category_color(conn, &category, color.as_deref()))
 }
@@ -77,13 +76,12 @@ fn validate_graph_sync_data(root: &std::path::Path, data: &GraphSyncData) -> Res
         if category.name.trim().is_empty() || !names.insert(category.name.to_lowercase()) {
             return Err("云端图谱分类包含无效或重复名称".into());
         }
-        if let Some(color) = &category.color {
-            if color.len() != 7
+        if let Some(color) = &category.color
+            && (color.len() != 7
                 || !color.starts_with('#')
-                || !color[1..].bytes().all(|c| c.is_ascii_hexdigit())
-            {
-                return Err("云端图谱分类颜色无效".into());
-            }
+                || !color[1..].bytes().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err("云端图谱分类颜色无效".into());
         }
     }
     for file in &data.files {
@@ -129,13 +127,12 @@ pub fn get_graph_sync_data(
         .map_err(|e| e.to_string())?;
     for row in rows {
         let (category, path) = row.map_err(|e| e.to_string())?;
-        if let Some(path) = crate::commands::fs_cmds::relative_workspace_path(&root, &path) {
-            if std::path::Path::new(&path)
+        if let Some(path) = crate::commands::fs_cmds::relative_workspace_path(&root, &path)
+            && std::path::Path::new(&path)
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("tree"))
-            {
-                files.push(GraphSyncFile { category, path });
-            }
+        {
+            files.push(GraphSyncFile { category, path });
         }
     }
     Ok(GraphSyncData {

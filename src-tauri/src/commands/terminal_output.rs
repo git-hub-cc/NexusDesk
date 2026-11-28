@@ -18,8 +18,10 @@ const BATCH_TARGET_BYTES: usize = 16 * 1024;
 const BATCH_DELAY: Duration = Duration::from_millis(8);
 const IN_FLIGHT_BATCHES: u64 = 4;
 
+type OutputAcknowledgements = HashMap<(String, String), watch::Sender<u64>>;
+
 #[derive(Default, Clone)]
-pub struct TerminalOutputState(Arc<Mutex<HashMap<(String, String), watch::Sender<u64>>>>);
+pub struct TerminalOutputState(Arc<Mutex<OutputAcknowledgements>>);
 
 impl TerminalOutputState {
     pub(super) fn open(
@@ -162,7 +164,7 @@ pub fn acknowledge_terminal_output(
             changed
         });
         if parsed_batches > previous
-            && (parsed_batches - previous >= 32 || parsed_batches % 32 == 0)
+            && (parsed_batches - previous >= 32 || parsed_batches.is_multiple_of(32))
         {
             log::debug!(target: "terminal", "session output acknowledged id={} previous={previous} parsed={parsed_batches} elapsed_us={}", key.1, now.elapsed().as_micros());
         }

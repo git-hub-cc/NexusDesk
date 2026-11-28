@@ -419,10 +419,10 @@ fn worker(ssh: ssh2::Session, sftp: ssh2::Sftp, rx: mpsc::Receiver<Request>) {
         }
         ssh.set_blocking(false);
         if last_keepalive.elapsed() >= Duration::from_secs(30) {
-            if let Err(error) = ssh.keepalive_send() {
-                if error.code() != ssh2::ErrorCode::Session(-37) {
-                    break;
-                }
+            if let Err(error) = ssh.keepalive_send()
+                && error.code() != ssh2::ErrorCode::Session(-37)
+            {
+                break;
             }
             last_keepalive = Instant::now();
         }
@@ -527,6 +527,10 @@ pub async fn remote_files(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "保留 Tauri 命令参数协议，避免改变前端调用及注入状态"
+)]
 pub async fn start_remote_terminal(
     window: Window,
     id: String,

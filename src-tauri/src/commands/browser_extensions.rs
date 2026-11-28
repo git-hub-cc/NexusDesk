@@ -88,9 +88,8 @@ mod windows_impl {
                     Ok(())
                 })))
             })();
-            if let Err(error) = result {
-                if let Some(sender) = sender.lock().unwrap().take() { let _ = sender.send(Err(error.to_string())); }
-            }
+            if let Err(error) = result
+                && let Some(sender) = sender.lock().unwrap().take() { let _ = sender.send(Err(error.to_string())); }
         }).map_err(|e| e.to_string())?;
         tokio::time::timeout(Duration::from_secs(60), receiver)
             .await
@@ -133,10 +132,10 @@ mod windows_impl {
         // 新安装保留运行时 ID，它可能与商店 ID 不同。
         if let Ok(entries) = std::fs::read_dir(&packages) {
             for entry in entries.flatten() {
-                if let Ok(id) = std::fs::read_to_string(entry.path().join("extension-id")) {
-                    if valid_id(id.trim()) {
-                        directories.insert(id.trim().to_owned(), entry.path().join("unpacked"));
-                    }
+                if let Ok(id) = std::fs::read_to_string(entry.path().join("extension-id"))
+                    && valid_id(id.trim())
+                {
+                    directories.insert(id.trim().to_owned(), entry.path().join("unpacked"));
                 }
             }
         }
@@ -202,7 +201,7 @@ mod windows_impl {
                 }
                 let id = url
                     .path_segments()
-                    .and_then(|parts| parts.filter(|part| !part.is_empty()).next_back())
+                    .and_then(|mut parts| parts.rfind(|part| !part.is_empty()))
                     .filter(|id| valid_id(id))
                     .ok_or("商店链接中缺少有效的扩展 ID")?;
                 let mut download =
@@ -222,7 +221,7 @@ mod windows_impl {
             ) {
                 Some(
                     url.path_segments()
-                        .and_then(|parts| parts.filter(|part| !part.is_empty()).next_back())
+                        .and_then(|mut parts| parts.rfind(|part| !part.is_empty()))
                         .filter(|id| valid_id(id))
                         .ok_or("商店链接中缺少有效的扩展 ID")?
                         .to_owned(),
@@ -352,12 +351,12 @@ mod windows_impl {
                     )),
                 )
             })();
-            if let Err(error) = result {
-                if let Some(sender) = sender.lock().unwrap().take() {
-                    let _ = sender.send(Err(format!(
-                        "无法加载扩展，请检查 WebView2 Runtime 是否支持扩展：{error}"
-                    )));
-                }
+            if let Err(error) = result
+                && let Some(sender) = sender.lock().unwrap().take()
+            {
+                let _ = sender.send(Err(format!(
+                    "无法加载扩展，请检查 WebView2 Runtime 是否支持扩展：{error}"
+                )));
             }
         })
         .map_err(|e| e.to_string())?;

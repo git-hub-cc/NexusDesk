@@ -42,6 +42,10 @@ pub fn paste_text(
             fn GetCurrentProcessId() -> u32;
         }
         #[repr(C)]
+        #[expect(
+            clippy::upper_case_acronyms,
+            reason = "保留 Windows FFI 的原始类型名称，便于核对系统定义"
+        )]
         struct INPUT {
             type_: u32,
             u: INPUT_UNION,
@@ -54,6 +58,10 @@ pub fn paste_text(
         }
         #[repr(C)]
         #[derive(Copy, Clone)]
+        #[expect(
+            clippy::upper_case_acronyms,
+            reason = "保留 Windows FFI 的原始类型名称，便于核对系统定义"
+        )]
         struct MOUSEINPUT {
             dx: i32,
             dy: i32,
@@ -64,6 +72,10 @@ pub fn paste_text(
         }
         #[repr(C)]
         #[derive(Copy, Clone)]
+        #[expect(
+            clippy::upper_case_acronyms,
+            reason = "保留 Windows FFI 的原始类型名称，便于核对系统定义"
+        )]
         struct KEYBDINPUT {
             w_vk: u16,
             w_scan: u16,
@@ -73,6 +85,10 @@ pub fn paste_text(
         }
         #[repr(C)]
         #[derive(Copy, Clone)]
+        #[expect(
+            clippy::upper_case_acronyms,
+            reason = "保留 Windows FFI 的原始类型名称，便于核对系统定义"
+        )]
         struct HARDWAREINPUT {
             u_msg: u32,
             w_param_l: u16,
@@ -399,7 +415,7 @@ pub fn write_file_clipboard(
             .collect::<Result<Vec<_>, String>>()?;
         let mut drop = allocate(&encode_file_drop(&paths)?)?;
         let mut effect = allocate(&(if cut { 2u32 } else { 1u32 }).to_le_bytes())?;
-        let owner = window.hwnd().map_err(|e| e.to_string())?.0 as *mut c_void;
+        let owner = window.hwnd().map_err(|e| e.to_string())?.0;
         struct Guard;
         impl Drop for Guard {
             fn drop(&mut self) {

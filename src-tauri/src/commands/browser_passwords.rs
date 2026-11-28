@@ -323,7 +323,7 @@ pub fn fill(view: &tauri::Webview, url: &tauri::Url) {
             return Ok(());
         }
         let data = serde_json::to_string(&(site, entries)).map_err(|e| e.to_string())?;
-        view.eval(&format!(
+        view.eval(format!(
             "(() => {{ const [site, entries] = {data}; {} }})();",
             include_str!("browser_autofill.js")
         ))

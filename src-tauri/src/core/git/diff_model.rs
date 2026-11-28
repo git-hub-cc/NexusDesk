@@ -343,12 +343,12 @@ pub fn save_worktree_and_index(
     std::fs::copy(&index_path, &lock_path).map_err(|e| e.to_string())?;
     let mut index = git2::Index::open(&lock_path).map_err(|e| e.to_string())?;
     repo.set_index(&mut index).map_err(|e| e.to_string())?;
-    let mut entry = index.get_path(Path::new(path), 0).ok_or("暂存文件不存在")?;
+    let entry = index.get_path(Path::new(path), 0).ok_or("暂存文件不存在")?;
     if index.has_conflicts() || entry.id.to_string() != expected_index {
         return Err("FILE_CONFLICT: 暂存区已发生变化，请重新打开对比".into());
     }
     index
-        .add_frombuffer(&mut entry, content.as_bytes())
+        .add_frombuffer(&entry, content.as_bytes())
         .map_err(|e| e.to_string())?;
     index.write().map_err(|e| e.to_string())?;
     drop(index);

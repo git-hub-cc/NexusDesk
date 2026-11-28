@@ -32,14 +32,14 @@ fn import_sftp_connections(
             if exists {
                 continue;
             }
-            if let Ok(raw) = std::fs::read_to_string(entry.path()) {
-                if serde_json::from_str::<super::remote_cmds::Connection>(&raw).is_ok() {
-                    conn.execute(
-                        "INSERT OR IGNORE INTO global_settings(key,value) VALUES (?1,?2)",
-                        rusqlite::params![key, raw],
-                    )
-                    .map_err(|error| error.to_string())?;
-                }
+            if let Ok(raw) = std::fs::read_to_string(entry.path())
+                && serde_json::from_str::<super::remote_cmds::Connection>(&raw).is_ok()
+            {
+                conn.execute(
+                    "INSERT OR IGNORE INTO global_settings(key,value) VALUES (?1,?2)",
+                    rusqlite::params![key, raw],
+                )
+                .map_err(|error| error.to_string())?;
             }
         }
     }
@@ -125,36 +125,34 @@ fn merge(current: &Value, before: &Value, after: &Value) -> Value {
     }
     if let (Some(current), Some(before), Some(after)) =
         (current.as_array(), before.as_array(), after.as_array())
-    {
-        if current
+        && current
             .iter()
             .chain(before)
             .chain(after)
             .all(|entry| identity(entry).is_some())
-        {
-            let mut result = Vec::new();
-            for entry in after {
-                let id = identity(entry);
-                let old = before.iter().find(|item| identity(item) == id);
-                let remote = current.iter().find(|item| identity(item) == id);
-                // 本地未更改的条目不能恢复远端已删除的条目。
-                if old == Some(entry) && remote.is_none() {
-                    continue;
-                }
-                result.push(merge(
-                    remote.unwrap_or(&Value::Null),
-                    old.unwrap_or(&Value::Null),
-                    entry,
-                ));
+    {
+        let mut result = Vec::new();
+        for entry in after {
+            let id = identity(entry);
+            let old = before.iter().find(|item| identity(item) == id);
+            let remote = current.iter().find(|item| identity(item) == id);
+            // 本地未更改的条目不能恢复远端已删除的条目。
+            if old == Some(entry) && remote.is_none() {
+                continue;
             }
-            for entry in current {
-                let id = identity(entry);
-                if !before.iter().chain(after).any(|item| identity(item) == id) {
-                    result.push(entry.clone());
-                }
-            }
-            return Value::Array(result);
+            result.push(merge(
+                remote.unwrap_or(&Value::Null),
+                old.unwrap_or(&Value::Null),
+                entry,
+            ));
         }
+        for entry in current {
+            let id = identity(entry);
+            if !before.iter().chain(after).any(|item| identity(item) == id) {
+                result.push(entry.clone());
+            }
+        }
+        return Value::Array(result);
     }
     after.clone()
 }
@@ -164,24 +162,22 @@ fn update(current: Option<&str>, key: &str, previous: Option<&str>, value: &str)
     let before = previous.map(decode).unwrap_or(Value::Object(Map::new()));
     let current = current.map(decode).unwrap_or_else(|| before.clone());
     let mut merged = merge(&current, &before, &decode(value));
-    if key == "nexusdesk-workspace-storage" {
-        if let Some(entries) = merged
+    if key == "nexusdesk-workspace-storage"
+        && let Some(entries) = merged
             .pointer_mut("/state/recentProjects")
             .and_then(Value::as_array_mut)
-        {
-            entries.truncate(10);
-        }
+    {
+        entries.truncate(10);
     }
-    if key == "nexusdesk-browser-history" {
-        if let Some(entries) = merged
+    if key == "nexusdesk-browser-history"
+        && let Some(entries) = merged
             .pointer_mut("/state/entries")
             .and_then(Value::as_array_mut)
-        {
-            entries.sort_by_key(|entry| {
-                std::cmp::Reverse(entry.get("visitedAt").and_then(Value::as_u64).unwrap_or(0))
-            });
-            entries.truncate(500);
-        }
+    {
+        entries.sort_by_key(|entry| {
+            std::cmp::Reverse(entry.get("visitedAt").and_then(Value::as_u64).unwrap_or(0))
+        });
+        entries.truncate(500);
     }
     match merged {
         Value::String(text) if serde_json::from_str::<Value>(value).is_err() => text,
