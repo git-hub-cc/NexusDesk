@@ -65,7 +65,7 @@ test('application boot restores recent projects before diagnostics and preserves
     vm.runInNewContext(ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React },
     }).outputText, {
-      exports: {}, console, URLSearchParams, Event,
+      exports: {}, console, URLSearchParams, Event, performance: require('node:perf_hooks').performance,
       window: Object.assign(env.window, { location: { search: '' } }),
       document: { addEventListener() {}, getElementById: () => ({}) },
       require(name) {

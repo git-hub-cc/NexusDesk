@@ -39,7 +39,7 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
     HTMLMediaElement: { HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2 },
   };
   const text = readFileSync(new URL("../src/components/editor/MarkdownEditor.tsx", import.meta.url), "utf8");
-  const component = text.slice(text.indexOf("function AssetVideo("), text.indexOf("\nconst modes ="));
+  const component = text.slice(text.indexOf("function AssetVideo("), text.indexOf("\nconst MarkdownPreview ="));
   const compiled = ts.transpileModule(
     `const { ${Object.keys(globalThis.__videoTest).join(", ")} } = globalThis.__videoTest; const videoProgress = new Map(); export ${component}`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React } },

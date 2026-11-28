@@ -22,14 +22,20 @@ for (const configureFails of [false, true]) {
         rootPath: 'project', focusedPane: 'right', rightTabs: [existing],
         openTab: (tab, options) => opened.push({ tab, options }),
       }) },
-      invoke: async () => { if (configureFails) throw new Error('configuration failed'); },
+      invoke: async (command, args) => {
+        assert.equal(command, 'codex_browser_mcp_enable');
+        assert.equal(args.initialUrl, opened[0].tab.browser.url);
+        if (configureFails) throw new Error('configuration failed');
+        return [`mcp_servers.nexusdesk-browser.initial_url="${args.initialUrl}"`];
+      },
       createSession: async (profile, root) => { launched.push({ profile, root }); return true; },
       useTerminalStore: { getState: () => ({ activeSessionId: 'terminal' }), setState: value => errors.push(value) },
       setExitedSessions: callback => callback({}), setBottomPanelTab: () => {},
     });
-    assert.equal(opened.length, configureFails ? 0 : 1);
+    assert.equal(opened.length, 1);
     assert.equal(launched.length, configureFails ? 0 : 1);
     assert.equal(errors.length, configureFails ? 1 : 0);
+    if (configureFails) assert.match(errors[0].launchError, /configuration failed/);
     assert.equal(existing.browser.monitorNetwork, undefined);
     if (!configureFails) {
       assert.equal(opened[0].options.pane, 'right');

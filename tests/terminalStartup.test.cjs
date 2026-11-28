@@ -87,6 +87,7 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
     '@xterm/addon-unicode11': { Unicode11Addon: class {} },
   };
   const context = {
+    performance: require('node:perf_hooks').performance,
     navigator: { userAgent: 'Windows' },
     exports: {}, require: name => mocks[name] ?? {},
     crypto: { randomUUID: () => 'test' },

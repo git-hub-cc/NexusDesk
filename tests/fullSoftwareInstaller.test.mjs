@@ -46,14 +46,23 @@ function Get-Command {
         return 'No installed package found'
     } }
 }
-function Start-Process { @{ ExitCode = 0 } }
-& ${quote(installer)} -InstallDirectory $target
+function Start-Process { Write-Host 'MSI invoked'; @{ ExitCode = 0 } }
+$installerSource = Get-Content -LiteralPath ${quote(installer)} -Encoding UTF8 -Raw
+$installerSource = $installerSource.Replace('$PSScriptRoot', ("'" + $root.Replace("'", "''") + "'"))
+& ([scriptblock]::Create($installerSource)) -InstallDirectory $target
 exit $LASTEXITCODE
 `;
       const wrapperPath = join(directory, "run.ps1");
-      writeFileSync(wrapperPath, `\uFEFF${wrapper}`, "utf8");
-      const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", wrapperPath], { encoding: "utf8", timeout: 30000 });
+      // 显式读取 UTF-8，避免 PowerShell 5.1 按系统代码页解析无 BOM 脚本。
+      writeFileSync(wrapperPath, wrapper, "utf8");
+      const command = `& ([scriptblock]::Create([IO.File]::ReadAllText(${quote(wrapperPath)}, [Text.Encoding]::UTF8)))`;
+      const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], { encoding: "utf8", timeout: 30000 });
       assert.equal(result.status, scenario === "msi-unrecognized" ? 1 : 0, result.stdout + result.stderr);
+      assert.doesNotMatch(result.stderr, /ParserError|UnexpectedToken/);
+      if (scenario === "msi-unrecognized") {
+        assert.match(result.stdout, /MSI invoked/);
+        assert.match(result.stdout, /MSI.*No installed package found/);
+      }
       if (scenario === "missing") assert.ok(existsSync(join(directory, "app/software/adb/adb.exe")));
       if (scenario === "system") assert.equal(existsSync(join(directory, "app/software/adb")), false);
     } finally {

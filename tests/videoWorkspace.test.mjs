@@ -40,7 +40,7 @@ test("workspace preserves media and browser component identity when opening and 
   };
   const bindings = {
     MIRROR_HOME: "nexusdesk:mirror", AndroidMirrorWorkspace: "AndroidMirrorWorkspace",
-    openAiIcon: "openai.svg",
+    OpenAIIcon: "OpenAIIcon",
     React: { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) },
     DialogShell: "DialogShell", TerminalSettings: "TerminalSettings",
     useEffect() {}, useLayoutEffect() {}, useRef: () => ({ current: null }), useState: () => [null, () => {}],

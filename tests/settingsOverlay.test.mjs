@@ -15,7 +15,7 @@ test("settings overlay preserves the workspace tree and browser component positi
   const components = Object.fromEntries(names.map(name => [name, component(name)]));
   const context = {
     ...components, React, forwardRef: React.forwardRef, AndroidMirrorWorkspace: component("AndroidMirrorWorkspace"),
-    openAiIcon: "openai.svg",
+    OpenAIIcon: component("OpenAIIcon"),
     Dialog: Object.fromEntries(["Root", "Portal", "Overlay", "Content", "Title", "Close", "Description"].map(name => [name, component(`Dialog.${name}`)])),
     useState: initial => [typeof initial === "boolean" ? settingsOpen : initial, () => {}],
     useEffect: () => {}, useLayoutEffect: () => {}, useRef: () => ({ current: null }),
