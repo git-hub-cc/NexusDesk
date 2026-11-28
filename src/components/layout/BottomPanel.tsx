@@ -15,7 +15,7 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { isRemotePath } from "@/utils/remote";
 import { settingsStorage } from "@/utils/globalSettings";
 import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/codexReview";
-import { useTerminalStore, type TerminalProfile } from "@/stores/terminalStore";
+import { getTerminalIcon, useTerminalStore, type TerminalProfile } from "@/stores/terminalStore";
 import { GitPanel } from "@/components/git/GitPanel";
 import { TerminalSession } from "./TerminalSession";
 import { invoke } from "@tauri-apps/api/core";
@@ -28,6 +28,7 @@ function SessionTab({ id, pinned, children }: { id: string; pinned: boolean; chi
 }
 
 function ToolIcon({ icon }: { icon?: string }) {
+  if (icon === "codex-browser") return <CodexBrowserIcon className="h-3.5 w-3.5 shrink-0" />;
   if (icon === "codex") return <OpenAIIcon className="h-3.5 w-3.5 shrink-0" />;
   if (icon === "claude") return <ClaudeIcon className="h-3.5 w-3.5 shrink-0" />;
   if (icon === "gemini") return <GeminiIcon className="h-3.5 w-3.5 shrink-0" />;
@@ -44,6 +45,8 @@ const sessionSortingStrategy: SortingStrategy = args => {
   const pinnedCount = useTerminalStore.getState().sessions.filter(session => session.isPinned).length;
   return args.index < pinnedCount ? null : horizontalListSortingStrategy(args);
 };
+
+const codexBrowserProfile = { id: "codex-browser", name: "Codex · 网页", command: "codex", icon: "codex-browser" };
 
 export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings: () => void }) {
   const { bottomPanelTab: activeTab, setBottomPanelTab } = useLayoutStore();
@@ -180,7 +183,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     }
     const prompt = `运行 winget list，查看本机已安装的软件和工具，优先使用已安装且可直接调用的工具完成任务。网页任务只使用 nexusdesk-browser MCP，它已绑定本次打开的网页。使用 navigate_page 在该网页打开地址，使用 evaluate_script 点击和输入；禁止访问其他网页、另开网页或使用其他浏览器工具。绑定网页关闭或连接断开时停止操作并提示重新创建会话。`;
     const configArgs = browserConfig.map(value => `-c '${value.replace(/'/g, "''")}'`).join(" ");
-    const profile = { id: "codex-browser", name: "Codex · 网页", command: `codex ${configArgs} --no-alt-screen '${prompt.replace(/'/g, "''")}'` };
+    const profile = { ...codexBrowserProfile, command: `codex ${configArgs} --no-alt-screen '${prompt.replace(/'/g, "''")}'` };
     if (await createSession(profile, workspace.rootPath)) {
       const id = useTerminalStore.getState().activeSessionId;
       setExitedSessions(prev => { const next = { ...prev }; delete next[id]; return next; });
@@ -206,14 +209,13 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           <SortableContext items={sessions.map(session => session.id)} strategy={sessionSortingStrategy}>
           {sessions.map(session => {
           const isReview = session.name.includes("自动审核");
-          const isCodex = session.command.toLowerCase().includes("codex") || session.name.toLowerCase().includes("codex");
           const isExited = exitedSessions[session.id];
 
           const sessionLabel = getSessionLabel(session.cwd, session.name);
           return <ContextMenu.Root key={session.id}><SessionTab id={session.id} pinned={!!session.isPinned}><ContextMenu.Trigger asChild>
             <div data-session-id={session.id} title={session.cwd || session.name} className={`group flex items-center shrink-0 h-full min-w-[120px] max-w-[200px] border-r border-ide-panel-border ${activeTab === "terminal" && activeSessionId === session.id ? "bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover"}`}>
             <button className={`${tabClass(activeTab === "terminal" && activeSessionId === session.id)} min-w-0 flex-1 hover:bg-transparent ${session.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`} onClick={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>
-              {isExited ? <CircleDot size={14} className="text-gray-500" /> : isReview ? <ClipboardCheck size={14} /> : isCodex ? <OpenAIIcon className="h-3.5 w-3.5 shrink-0 opacity-70 group-hover:opacity-100" /> : <Terminal size={14} className="transition-colors group-hover:text-white" />}
+              {isExited ? <CircleDot size={14} className="text-gray-500" /> : isReview ? <ClipboardCheck size={14} /> : <ToolIcon icon={getTerminalIcon(session)} />}
               <span className="truncate">{sessionLabel}</span>
               {session.isPinned && <Pin size={12} className="shrink-0 text-gray-400 rotate-45" />}
             </button>
@@ -252,11 +254,11 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           const name = profile.name.trim() || (isCodex ? "Codex" : "终端");
           const label = `启动 ${name}`;
           return <button key={isCodex ? "launch-codex" : `profile-${profile.id}`} type="button" title={label} aria-label={label} onClick={() => void addSession(profile)} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
-            <ToolIcon icon={profile.icon ?? (isCodex ? "codex" : undefined)} />
+            <ToolIcon icon={getTerminalIcon(profile)} />
           </button>;
         })}
         <button type="button" title="打开 Codex 并打开新网页" aria-label="打开 Codex 并打开新网页" onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-gray-400 hover:bg-ide-tab-hover hover:text-white">
-          <CodexBrowserIcon width={14} height={14} />
+          <ToolIcon icon={getTerminalIcon(codexBrowserProfile)} />
         </button>
         {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-gray-400 hover:bg-ide-tab-hover hover:text-white disabled:cursor-wait disabled:opacity-50">
           <ClipboardCheck size={14} />

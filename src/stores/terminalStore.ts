@@ -13,7 +13,12 @@ export interface TerminalProfile {
   icon?: string;
 }
 
+export function getTerminalIcon(profile: Pick<TerminalProfile, "name" | "command" | "icon">): string {
+  return profile.icon ?? (/codex/i.test(profile.command) || /codex/i.test(profile.name) ? "codex" : "terminal");
+}
+
 export interface SessionInfo {
+  icon?: string;
   remoteId?: string;
   id: string;
   name: string;
@@ -64,7 +69,7 @@ export const useTerminalStore = create<TerminalState>()(persist(
         set({ launchError: `无法启动 ${sessionName}：${String(error)}` });
         return false;
       }
-      const session = { id: crypto.randomUUID(), name: remote ? `SSH · ${sessionName}` : sessionName, command: profile.command, cwd, remoteId: remote?.id };
+      const session = { id: crypto.randomUUID(), name: remote ? `SSH · ${sessionName}` : sessionName, command: profile.command, icon: getTerminalIcon(profile), cwd, remoteId: remote?.id };
       set(state => ({
         launchError: "",
         sessions: [...state.sessions, session],
