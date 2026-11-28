@@ -69,16 +69,22 @@ fn http_push(rejected: bool) {
                         );
                         std::thread::sleep(std::time::Duration::from_millis(10));
                     }
-                    Err(error) => panic!("{error}"),
+                    Err(error) => panic!("{kind}: failed to accept connection: {error}"),
                 }
             };
+            // Windows 接收的连接可能继承监听器的非阻塞模式，读取前显式恢复阻塞。
+            stream
+                .set_nonblocking(false)
+                .unwrap_or_else(|error| panic!("{kind}: failed to enable blocking reads: {error}"));
             stream
                 .set_read_timeout(Some(std::time::Duration::from_secs(10)))
-                .unwrap();
+                .unwrap_or_else(|error| panic!("{kind}: failed to set read timeout: {error}"));
             let mut header = Vec::new();
             while !header.ends_with(b"\r\n\r\n") {
                 let mut byte = [0];
-                stream.read_exact(&mut byte).unwrap();
+                stream.read_exact(&mut byte).unwrap_or_else(|error| {
+                    panic!("{kind}: failed to read request header: {error}")
+                });
                 header.push(byte[0]);
             }
             let header = String::from_utf8(header).unwrap();
@@ -90,7 +96,9 @@ fn http_push(rejected: bool) {
                         .then(|| value.trim().parse::<usize>().unwrap())
                 })
                 .unwrap_or(0);
-            stream.read_exact(&mut vec![0; length]).unwrap();
+            stream
+                .read_exact(&mut vec![0; length])
+                .unwrap_or_else(|error| panic!("{kind}: failed to read request body: {error}"));
             if header
                 .to_ascii_lowercase()
                 .contains("transfer-encoding: chunked")
@@ -99,18 +107,25 @@ fn http_push(rejected: bool) {
                     let mut line = Vec::new();
                     while !line.ends_with(b"\r\n") {
                         let mut byte = [0];
-                        stream.read_exact(&mut byte).unwrap();
+                        stream.read_exact(&mut byte).unwrap_or_else(|error| {
+                            panic!("{kind}: failed to read chunk size: {error}")
+                        });
                         line.push(byte[0]);
                     }
                     let size =
                         usize::from_str_radix(String::from_utf8(line).unwrap().trim(), 16).unwrap();
-                    stream.read_exact(&mut vec![0; size + 2]).unwrap();
+                    stream
+                        .read_exact(&mut vec![0; size + 2])
+                        .unwrap_or_else(|error| {
+                            panic!("{kind}: failed to read chunk body: {error}")
+                        });
                     if size == 0 {
                         break;
                     }
                 }
             }
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/x-git-receive-pack-{kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/x-git-receive-pack-{kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                .unwrap_or_else(|error| panic!("{kind}: failed to write response: {error}"));
         }
     });
     let directory = std::env::temp_dir().join(format!(
