@@ -1945,54 +1945,6 @@ pub fn revision_content(repo_path: &str, commit_id: &str, path: &str) -> Result<
     String::from_utf8(blob.content().to_vec()).map_err(|_| "文件不是 UTF-8 文本，无法预览".into())
 }
 
-/*
-pub fn restore_revision_file(repo_path: &str, commit_id: &str, path: &str) -> Result<(), String> {
-    valid_path(path)?;
-    let repo = open(repo_path)?;
-    if repo.state() != git2::RepositoryState::Clean { return Err("请先完成当前合并或变基操作".into()); }
-    let target = safe_work_path(&repo, path)?;
-    let commit = repo.find_commit(git2::Oid::from_str(commit_id).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let tree = commit.tree().map_err(|e| e.to_string())?;
-    let Some(entry) = tree.get_path(Path::new(path)).ok() else {
-        match target.symlink_metadata() {
-            Ok(metadata) if metadata.file_type().is_dir() => return Err("目标路径是目录，无法用已删除文件覆盖".into()),
-            Ok(_) => std::fs::remove_file(target).map_err(|e| e.to_string())?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
-            Err(e) => return Err(e.to_string()),
-        }
-        return Ok(());
-    };
-    if entry.kind() != Some(git2::ObjectType::Blob) { return Err("提交中的目标不是普通文件".into()); }
-    let blob = repo.find_blob(entry.id()).map_err(|e| e.to_string())?;
-    if let Some(parent) = target.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
-    std::fs::write(target, blob.content()).map_err(|e| e.to_string())
-}
-*/
-
-/*
-pub fn restore_revision_directory(repo_path: &str, commit_id: &str, path: &str) -> Result<(), String> {
-    valid_path(path)?;
-    let repo = open(repo_path)?;
-    if repo.state() != git2::RepositoryState::Clean { return Err("请先完成当前合并或变基操作".into()); }
-    let target = safe_work_path(&repo, path)?;
-    let commit = repo.find_commit(git2::Oid::from_str(commit_id).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let tree = commit.tree().map_err(|e| e.to_string())?;
-    let entry = tree.get_path(Path::new(path)).map_err(|e| e.to_string())?;
-    if entry.kind() != Some(git2::ObjectType::Tree) { return Err("提交中的目标不是目录".into()); }
-    let directory = repo.find_tree(entry.id()).map_err(|e| e.to_string())?;
-    match std::fs::symlink_metadata(&target) {
-        Ok(metadata) if !metadata.file_type().is_dir() => return Err("目标路径不是目录".into()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
-        Err(error) => return Err(error.to_string()),
-        _ => {},
-    }
-    std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-    let _ = remove_directory_contents(&target)?;
-    write_revision_tree(&repo, &directory, &target)?;
-    Ok(())
-}
-*/
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RevisionChange {

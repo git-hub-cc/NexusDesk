@@ -15,9 +15,6 @@ function visit(node) {
 visit(ast);
 assert.ok(boundary);
 const compiled = ts.transpileModule(`return ${boundary};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const diffSource = fs.readFileSync(new URL('../src/utils/gitDiff.ts', import.meta.url), 'utf8');
-const diffCompiled = ts.transpileModule(diffSource, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-const { diffChanges, parseGitDiff } = await import(`data:text/javascript;base64,${Buffer.from(diffCompiled).toString('base64')}`);
 const patch = '@@ -1 +1 @@\n-old\n+new\n';
 
 async function navigate({ direction = 1, staged = false, revision, current = 'a.md', failSave = false, inactive = false } = {}) {
@@ -33,15 +30,15 @@ async function navigate({ direction = 1, staged = false, revision, current = 'a.
   api.findTextDiff = async (root, paths, staged, revision) => {
     for (const path of paths) {
       const patch = revision ? await api.revisionDiff(root, revision, path) : await api.diff(root, path, staged);
-      if (diffChanges(parseGitDiff(patch)).length) return [path, patch];
+      if (patch) return [path, patch];
     }
     return null;
   };
   const store = { rootPath: '/repo', activeLeftTabId: inactive ? 'other' : 'current', setFocusedPane() {}, openTab(tab) { opened.push(tab); } };
-  const factory = new Function('tab', 'navigating', 'setBusy', 'setNotice', 'flushPendingWrites', 'gitApi', 'canCompareAsText', 'diffChanges', 'parseGitDiff', 'useWorkspaceStore', 'pane', 'navigationToken', compiled);
+  const factory = new Function('tab', 'navigating', 'setBusy', 'setNotice', 'flushPendingWrites', 'gitApi', 'canCompareAsText', 'useWorkspaceStore', 'pane', 'navigationToken', compiled);
   const run = factory(tab, { current: false }, () => {}, value => notices.push(value), async () => {
     calls.push('save'); if (failSave) throw new Error('save failed');
-  }, api, canCompareAsText, diffChanges, parseGitDiff, { getState: () => store }, 'left', 0);
+  }, api, canCompareAsText, { getState: () => store }, 'left', 0);
   await run(direction);
   return { calls, opened, notices };
 }

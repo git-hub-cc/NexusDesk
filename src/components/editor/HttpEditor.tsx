@@ -9,7 +9,6 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { compactResponseBase64 } from "@/utils/httpResponsePreview";
 import { extractResponseBase64 } from "@/utils/httpBase64Extraction";
-import { formatHttpMessage, recordNetworkRequest } from "@/utils/networkMonitor";
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 
 const ResponseText = memo(({ content, className }: { content: string; className: string }) => {
@@ -187,10 +186,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
 
   const sendRequest = async (req: HttpRequest) => {
     const startedAt = performance.now();
-    const requestStartedAt = Date.now();
     let requestBodyBytes: number[] | undefined;
-    let requestBody = req.body;
-    let requestMessage = formatHttpMessage(`${req.method} ${req.url}`, req.headers, requestBody);
     setLoading(prev => ({ ...prev, [req.id]: { startedAt } }));
     setErrors(prev => ({ ...prev, [req.id]: "" }));
     try {
@@ -252,13 +248,11 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
           let offset = 0;
           for (const chunk of chunks) { combined.set(chunk, offset); offset += chunk.length; }
           requestBodyBytes = Array.from(combined);
-          requestBody = "[multipart 二进制请求体]";
         } finally {
           clearTimeout(timeoutId!);
           readAborters.current.delete(req.id);
         }
       }
-      requestMessage = formatHttpMessage(`${req.method} ${req.url}`, req.headers, requestBody);
       const res = await invoke<HttpResponse>("send_http_request", {
         requestId: req.id,
         method: req.method,
@@ -269,13 +263,8 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
         timeout: timeoutSeconds,
         maxSizeBytes: Math.floor(maxSizeMb * 1024 * 1024),
       });
-      recordNetworkRequest({ url: req.url, method: req.method, status: res.status, timeMs: res.timeMs, requestBytes: requestBodyBytes?.length ?? new TextEncoder().encode(req.body).byteLength, responseBytes: res.sizeBytes,
-        startedAt: requestStartedAt, requestMessage,
-        responseMessage: formatHttpMessage(`${res.status} ${res.statusText}`, res.headers, (res.isBinary ? "[二进制内容，Base64]\r\n" : "") + res.body + (res.truncated ? "\r\n[响应已按 HTTP 编辑器的大小限制截断，请调大截断大小后重新请求]" : "")) });
       setResponses(prev => ({ ...prev, [req.id]: res }));
     } catch (err) {
-      recordNetworkRequest({ url: req.url, method: req.method, status: null, timeMs: Math.round(performance.now() - startedAt), requestBytes: new TextEncoder().encode(req.body).byteLength, responseBytes: 0, failed: true,
-        startedAt: requestStartedAt, requestMessage, responseMessage: `请求失败: ${String(err)}` });
       setErrors(prev => ({ ...prev, [req.id]: String(err) }));
     } finally {
       setLoading(prev => ({ ...prev, [req.id]: undefined }));

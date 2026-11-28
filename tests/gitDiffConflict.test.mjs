@@ -2,9 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { moduleUrl } from "./helpers/loadSource.mjs";
 
-const { originalFromPatch } = await import(moduleUrl("utils/gitDiff.ts"));
 const comparisonSource = readFileSync(new URL("../src/components/editor/GitComparison.tsx", import.meta.url), "utf8");
 const comparisonCode = ts.transpileModule(comparisonSource.replace(/^import .*;$/gm, "").replace("export function", "function"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
@@ -42,8 +40,8 @@ function render(tab) {
 async function initialize(props, disk) {
   const reads = [];
   const dependencies = {
-    ...props, contents: undefined, disposed: false, originalFromPatch,
-    loadSnapshot: async () => { reads.push([props.path, props.initialContent !== undefined]); return { ...disk, left: originalFromPatch(props.patch, disk.content) }; },
+    ...props, contents: undefined, disposed: false,
+    loadSnapshot: async () => { reads.push([props.path, props.initialContent !== undefined]); return { ...disk, left: disk.left ?? disk.content }; },
     fsApi: { async readFileSnapshot(...args) { reads.push(args); return disk; } },
   };
   const code = ts.transpile(`return (async () => { ${initialization}\nreturn { left, right }; })();`, {
@@ -58,7 +56,7 @@ test("opening a conflict diff preserves edits, including an empty document, and 
     const tab = { id: "diff", path: "note.md", title: "note", diff: "@@ -1 +1 @@\n-base\n+disk\n",
       content, isDirty: true, saveError: "FILE_CONFLICT: external edit", diskVersion: "original-version" };
     const { props, state, updates } = render(tab);
-    const loaded = await initialize(props, { content: "disk\n", version: "external-version" });
+    const loaded = await initialize(props, { content: "disk\n", left: "base\n", version: "external-version" });
     assert.equal(loaded.right, content);
     assert.equal(loaded.left, "base\n");
     assert.equal(state.leftTabs[0].diskVersion, "original-version");

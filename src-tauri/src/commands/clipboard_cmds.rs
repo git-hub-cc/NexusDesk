@@ -1,41 +1,3 @@
-use std::sync::{Mutex, OnceLock};
-
-static PASTE_TARGET: OnceLock<Mutex<Option<isize>>> = OnceLock::new();
-
-pub fn remember_foreground_window() -> bool {
-    #[cfg(windows)]
-    {
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn GetForegroundWindow() -> *mut std::ffi::c_void;
-            fn GetWindowThreadProcessId(window: *mut std::ffi::c_void, process_id: *mut u32)
-            -> u32;
-        }
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            fn GetCurrentProcessId() -> u32;
-        }
-        let hwnd = unsafe { GetForegroundWindow() };
-        if hwnd.is_null() {
-            return false;
-        }
-        let mut process_id = 0;
-        unsafe {
-            GetWindowThreadProcessId(hwnd, &mut process_id);
-        }
-        if process_id == unsafe { GetCurrentProcessId() } {
-            return false;
-        }
-        let hwnd = hwnd as isize;
-        if let Ok(mut target) = PASTE_TARGET.get_or_init(|| Mutex::new(None)).lock() {
-            *target = (hwnd != 0).then_some(hwnd);
-        }
-        return true;
-    }
-    #[cfg(not(windows))]
-    false
-}
-
 #[tauri::command]
 pub fn write_text_clipboard(text: String) -> Result<(), String> {
     arboard::Clipboard::new()
@@ -122,11 +84,6 @@ pub fn paste_text(
         const VK_CONTROL: u16 = 0x11;
         const VK_V: u16 = 0x56;
 
-        let remembered_target = PASTE_TARGET
-            .get_or_init(|| Mutex::new(None))
-            .lock()
-            .map_err(|_| "无法读取外部应用窗口")?
-            .to_owned();
         let foreground = unsafe { GetForegroundWindow() };
         let target = if !foreground.is_null() {
             let mut process_id = 0;
@@ -136,12 +93,12 @@ pub fn paste_text(
             if process_id != unsafe { GetCurrentProcessId() } {
                 Some(foreground as isize)
             } else if window.label() == "nexusdesk-speech" {
-                remembered_target
+                None
             } else {
                 Some(foreground as isize)
             }
         } else {
-            remembered_target
+            None
         };
         let target = target.ok_or("未找到外部应用窗口，请先切换到目标软件或按 Ctrl+Alt+空格")?;
         unsafe {
