@@ -1,3 +1,4 @@
+import { observeElementSize } from "@/utils/elementSize";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { gitApi, type DiffModel } from "@/utils/api";
 import { ChevronUp, ChevronDown } from "lucide-react";
@@ -22,9 +23,7 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
   const [viewport, setViewport] = useState({ top: 0, height: 800 });
   useEffect(() => {
     if (!left.current) return;
-    const observer = new ResizeObserver(entries => setViewport(v => ({ ...v, height: entries[0].contentRect.height })));
-    observer.observe(left.current);
-    return () => observer.disconnect();
+    return observeElementSize(left.current, size => setViewport(v => ({ ...v, height: size.height })));
   }, [loading, rows.length]);
   const offsets = useMemo(() => {
     const result = [0];

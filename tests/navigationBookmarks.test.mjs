@@ -18,7 +18,7 @@ function createNavigation(stored) {
       setItem: (key, value) => values.set(key, value),
       removeItem: key => values.delete(key),
     },
-    require: name => name === '@/utils/globalSettings'
+    require: name => name === './navigationEvents' ? { NAVIGATION_DATA_CHANGED: 'nexusdesk-navigation-data-changed' } : name === '@/utils/globalSettings'
       ? { settingsStorage: {
         getItem: key => values.get(key) ?? null,
         setItem: (key, value) => values.set(key, value),

@@ -1,3 +1,4 @@
+import { subscribeNavigationData } from "./navigationEvents";
 import { invoke } from "@tauri-apps/api/core";
 import { settingsStorage } from "@/utils/globalSettings";
 import { fsApi, type GraphSyncData, type LogicalSyncData } from "@/utils/api";
@@ -164,7 +165,7 @@ function queuePush(channel: SyncChannel, mergeRemote = false) {
   }, 1800);
 }
 
-window.addEventListener("nexusdesk-navigation-data-changed", () => {
+subscribeNavigationData(() => {
   if (!suppressSave) queuePush("navigation");
 });
 window.addEventListener("nexusdesk-navigation-preferences-changed", () => {

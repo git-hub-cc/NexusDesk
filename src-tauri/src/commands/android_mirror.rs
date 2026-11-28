@@ -1,5 +1,6 @@
 //! scrcpy 5.0.0+ 协议，统一转换为前端数据包格式。
 use super::mirror_display_power::DisplayWakeLock;
+use crate::core::process::hidden_command;
 #[path = "mirror_video_socket.rs"]
 mod video_socket;
 use std::{
@@ -116,16 +117,6 @@ fn android_sdk_directories() -> Vec<PathBuf> {
         }
     }
     directories
-}
-
-fn hidden_command(executable: PathBuf) -> Command {
-    let mut command = Command::new(executable);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    command
 }
 
 fn output(command: Command) -> Result<String, String> {

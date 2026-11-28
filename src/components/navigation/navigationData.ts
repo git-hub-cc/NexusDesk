@@ -1,3 +1,4 @@
+import { NAVIGATION_DATA_CHANGED } from "./navigationEvents";
 import resourceDataUrl from "@/assets/navigation/data/01资源.json?url";
 import serviceDataUrl from "@/assets/navigation/data/02服务.json?url";
 import { settingsStorage } from "@/utils/globalSettings";
@@ -132,5 +133,5 @@ export async function loadNavigationData(): Promise<NavigationData> {
 
 export function saveNavigationData(data: NavigationData) {
   settingsStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  window.dispatchEvent(new CustomEvent("nexusdesk-navigation-data-changed", { detail: data }));
+  window.dispatchEvent(new CustomEvent(NAVIGATION_DATA_CHANGED, { detail: data }));
 }

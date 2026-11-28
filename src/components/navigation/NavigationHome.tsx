@@ -1,3 +1,4 @@
+import { navigationDataRequest, subscribeNavigationData } from "./navigationEvents";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ExternalLink, Globe, Plus, Search, Trash2 } from "lucide-react";
 import { confirmAction, showMessage } from "@/utils/dialogs";
@@ -26,26 +27,24 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
   const [loadAttempt, setLoadAttempt] = useState(0);
   const editedDuringLoad = useRef(false);
   const dataRef = useRef(data);
-  const dataRevision = useRef(0);
+  const [dataRequest] = useState(navigationDataRequest);
   dataRef.current = data;
 
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const revision = dataRevision.current;
-      const [navigation, config] = await Promise.all([
-        loadNavigationData(),
+      const [, config] = await Promise.all([
+        dataRequest.load(loadNavigationData, next => { dataRef.current = next; setData(next); }),
         fetch(engineConfigUrl, { signal: AbortSignal.timeout(10000) }).then(response => {
           if (!response.ok) throw new Error(`读取搜索配置失败 (${response.status})`);
           return response.json() as Promise<SearchConfig>;
         }),
       ]);
       if (!alive) return;
-      if (revision === dataRevision.current) setData(navigation);
       setSearchConfig(config);
       setSearchType(config.categories[0]?.value || "");
       setSelectedEngines(config.engines[config.categories[0]?.value || ""]?.[0] ? [config.engines[config.categories[0]?.value || ""][0].name] : []);
-      setActiveCategory(navigation.categories[0]?.categoryId || "");
+      setActiveCategory(dataRef.current.categories[0]?.categoryId || "");
       setReady(true);
       setLoadError("");
     })().catch(error => {
@@ -70,20 +69,16 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
     window.addEventListener("nexusdesk-navigation-preferences-changed", updatePreferences);
     return () => {
       alive = false;
+      dataRequest.changed();
       window.removeEventListener("nexusdesk-navigation-preferences-changed", updatePreferences);
     };
-  }, [loadAttempt]);
+  }, [loadAttempt, dataRequest]);
 
-  useEffect(() => {
-    const update = (event: Event) => {
-      const next = (event as CustomEvent<NavigationData>).detail;
-      dataRevision.current += 1;
-      dataRef.current = next;
-      setData(next);
-    };
-    window.addEventListener("nexusdesk-navigation-data-changed", update);
-    return () => window.removeEventListener("nexusdesk-navigation-data-changed", update);
-  }, []);
+  useEffect(() => subscribeNavigationData(next => {
+    dataRequest.changed();
+    dataRef.current = next;
+    setData(next);
+  }), [dataRequest]);
 
   const commit = (next: NavigationData) => { editedDuringLoad.current = true; dataRef.current = next; setData(next); saveNavigationData(next); };
   const engines = useMemo(() => (searchConfig.engines[searchType] || []).filter(engine => proxyMode || !engine.proxy), [proxyMode, searchConfig, searchType]);

@@ -1,3 +1,4 @@
+import { observeElementSize } from "@/utils/elementSize";
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder } from "lucide-react";
 import { Tree, type NodeRendererProps, type RowRendererProps } from "react-arborist";
@@ -80,10 +81,7 @@ export function GitFileTree<T extends { path: string }>({ files, rootName, rootP
   useLayoutEffect(() => {
     const element = container.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => setHeight(element.clientHeight));
-    observer.observe(element);
-    setHeight(element.clientHeight);
-    return () => observer.disconnect();
+    return observeElementSize(element, size => setHeight(size.height), { box: "client", measureImmediately: true });
   }, []);
   // 暂存状态变化时保留树结构，避免重复构建和排序。
   const pathsKey = JSON.stringify(files.map(file => file.path));

@@ -1,3 +1,4 @@
+import { navigationDataRequest, subscribeNavigationData } from "@/components/navigation/navigationEvents";
 import { useEffect, useRef, useState } from "react";
 import { Star } from "lucide-react";
 import { CUSTOM_CATEGORY_ID, findNavigationBookmark, loadNavigationData, navigationFaviconUrl, saveNavigationData, upsertNavigationSite, type NavigationData, type NavigationSite } from "@/components/navigation/navigationData";
@@ -14,15 +15,11 @@ export function BrowserBookmarks({ currentUrl, pageTitle }: { currentUrl: string
 
   useEffect(() => {
     let alive = true;
-    let changed = false;
-    const update = (event: Event) => {
-      changed = true;
-      setData((event as CustomEvent<NavigationData>).detail);
-    };
-    window.addEventListener("nexusdesk-navigation-data-changed", update);
-    void loadNavigationData().then(next => { if (alive && !changed) setData(next); }).catch(reason => { if (alive) setError(String(reason)); });
+    const request = navigationDataRequest();
+    const unsubscribe = subscribeNavigationData(next => { request.changed(); setData(next); });
+    void request.load(loadNavigationData, setData).catch(reason => { if (alive) setError(String(reason)); });
     void initializeNavigationSync().catch(reason => { if (alive) setError(String(reason)); });
-    return () => { alive = false; window.removeEventListener("nexusdesk-navigation-data-changed", update); };
+    return () => { alive = false; request.dispose(); unsubscribe(); };
   }, []);
 
   useEffect(() => {

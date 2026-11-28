@@ -1,5 +1,5 @@
+use crate::core::process::hidden_async_command;
 use std::{path::PathBuf, process::Stdio, time::Duration};
-use tokio::process::Command;
 
 fn target_format(extension: &str) -> Result<(&'static str, &'static str), String> {
     match extension {
@@ -140,7 +140,7 @@ async fn convert_office(
 <item oor:path="/org.openoffice.Office.Common/Load"><prop oor:name="UpdateLinks" oor:op="fuse"><value>0</value></prop></item>
 <item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop></item>
 </oor:items>"#).await.map_err(|e| e.to_string())?;
-    let mut command = Command::new(executable);
+    let mut command = hidden_async_command(executable);
     command
         .arg(format!("-env:UserInstallation={profile}"))
         .args([
@@ -158,8 +158,6 @@ async fn convert_office(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000); // CREATE_NO_WINDOW：不创建控制台窗口。
     let mut child = command
         .spawn()
         .map_err(|e| format!("无法启动 LibreOffice：{e}"))?;

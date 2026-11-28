@@ -1,3 +1,4 @@
+import { useHorizontalOverflow } from "@/hooks/useHorizontalOverflow";
 import { displayPath } from "@/utils/paths";
 import { isImage } from "@/utils/assets";
 import { shallow } from "zustand/vanilla/shallow";
@@ -309,18 +310,10 @@ export function EditorTabList({ pane }: EditorTabsProps) {
   const tabs = useTabMetadata(pane);
   const activeTabId = useWorkspaceStore(state => pane === "left" ? state.activeLeftTabId : state.activeRightTabId);
   const { setActiveTab, reorderTabs } = useWorkspaceStore(useShallow(state => ({ setActiveTab: state.setActiveTab, reorderTabs: state.reorderTabs })));
-  const [hasOverflow, setHasOverflow] = React.useState(false);
-
-  useEffect(() => {
-    const container = document.querySelector(`[data-tabs-container="${pane}"]`);
-    if (!(container instanceof HTMLElement)) return;
-
-    const updateOverflow = () => setHasOverflow(container.scrollWidth > container.clientWidth + 1);
-    const observer = new ResizeObserver(updateOverflow);
-    observer.observe(container);
-    if (container.parentElement) observer.observe(container.parentElement);
-    updateOverflow();
-    return () => observer.disconnect();
+  const [container, setContainer] = useState<HTMLElement | null>(null);
+  const hasOverflow = useHorizontalOverflow(container);
+  useLayoutEffect(() => {
+    setContainer(document.querySelector<HTMLElement>(`[data-tabs-container="${pane}"]`));
   }, [pane, tabs]);
 
   if (!hasOverflow) return null;

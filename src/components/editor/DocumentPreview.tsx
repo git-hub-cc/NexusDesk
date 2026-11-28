@@ -1,3 +1,4 @@
+import { observeElementSize } from "@/utils/elementSize";
 import { storedNumber, useProjectUIState } from "@/hooks/usePersistentState";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { pathKey } from "@/utils/paths";
@@ -136,11 +137,9 @@ function SpreadsheetPreview({ workbook, root, path }: { workbook: WorkBook; root
   useEffect(() => { void import("@e965/xlsx").then(module => setUtils(module.utils)); }, []);
   useEffect(() => {
     if (!container.current) return;
-    const observer = new ResizeObserver(entries => {
-      if (entries[0].contentRect.height > 0) setHeight(entries[0].contentRect.height);
+    return observeElementSize(container.current, size => {
+      if (size.height > 0) setHeight(size.height);
     });
-    observer.observe(container.current);
-    return () => observer.disconnect();
   }, []);
   const data = useMemo(() => {
     return utils ? prepareSpreadsheetPreview(workbook.Sheets[sheet], utils) : { rows: [], columns: 0, truncated: false };

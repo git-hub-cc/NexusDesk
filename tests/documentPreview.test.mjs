@@ -41,6 +41,7 @@ function setup() {
     "lucide-react": {},
     "@/utils/api": { fsApi: { readBinaryFile: async () => { reads++; return [37, 80, 68, 70]; } } },
     "@/utils/remote": { isRemotePath: path => path.startsWith("sftp://") },
+    "@/utils/elementSize": {},
     "@/utils/pdfPreview": {},
     "@/utils/spreadsheetPreview": {},
     "@/hooks/usePersistentState": {},

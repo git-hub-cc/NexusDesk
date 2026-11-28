@@ -37,6 +37,7 @@ function harness(handler = async () => undefined, values = new Map()) {
       setTimeout: callback => { timers.set(++nextTimer, callback); return nextTimer; },
     },
     require(name) {
+      if (name === './navigationEvents') return { subscribeNavigationData: callback => { listeners.set('nexusdesk-navigation-data-changed', event => callback(event.detail)); return () => listeners.delete('nexusdesk-navigation-data-changed'); } };
       if (name === '@tauri-apps/api/core') return { invoke };
       if (name === '@/utils/globalSettings') return { settingsStorage: storage };
       if (name === '@/utils/api') return { fsApi: { getLogicalSyncData: async () => logical } };

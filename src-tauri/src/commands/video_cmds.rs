@@ -1,3 +1,4 @@
+use crate::core::process::hidden_async_command;
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -343,13 +344,11 @@ fn candidates() -> Vec<PathBuf> {
     paths
 }
 fn video_tool_command(program: &Path) -> Command {
-    let mut command = Command::new(program);
+    let mut command = hidden_async_command(program);
     command.stdin(Stdio::null()).kill_on_drop(true);
     command
         .env("PYTHONUTF8", "1")
         .env("PYTHONIOENCODING", "utf-8");
-    #[cfg(windows)]
-    command.creation_flags(0x08000000); // CREATE_NO_WINDOW：不创建控制台窗口。
     command
 }
 

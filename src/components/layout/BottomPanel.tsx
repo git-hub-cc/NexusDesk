@@ -1,7 +1,8 @@
+import { useHorizontalOverflow } from "@/hooks/useHorizontalOverflow";
 // src/components/layout/BottomPanel.tsx
 import { PanelMinimizeButton } from "./PanelMinimizeButton";
 import { isSnapshot } from "@/utils/snapshot";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { gitApi } from "@/utils/api";
 import { ClipboardCheck, GitBranch, Terminal, X, CircleDot, ChevronDown, Pin } from "lucide-react";
 import { ClaudeIcon, CodexBrowserIcon, CopilotIcon, GeminiIcon, OpenAIIcon } from "@/components/icons/CliIcons";
@@ -57,20 +58,15 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
   const [reviewing, setReviewing] = useState(false);
   const autoReviewing = useRef(false);
   const tabsRef = useRef<HTMLDivElement>(null);
-  const [hasTabOverflow, setHasTabOverflow] = useState(false);
+  const [tabsElement, setTabsElement] = useState<HTMLDivElement | null>(null);
+  const hasTabOverflow = useHorizontalOverflow(tabsElement);
+  const setTabsRef = useCallback((node: HTMLDivElement | null) => {
+    tabsRef.current = node;
+    setTabsElement(node);
+  }, []);
   const [resizeRequest, setResizeRequest] = useState({ sessionId: "", version: 0 });
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
-  useEffect(() => {
-    const container = tabsRef.current;
-    if (!container) return;
-    const updateOverflow = () => setHasTabOverflow(container.scrollWidth > container.clientWidth + 1);
-    const observer = new ResizeObserver(updateOverflow);
-    observer.observe(container);
-    if (container.parentElement) observer.observe(container.parentElement);
-    updateOverflow();
-    return () => observer.disconnect();
-  }, [sessions, gitInstalled, activeTab, autoReviewEnabled]);
 
   useEffect(() => {
     const container = tabsRef.current;
@@ -204,7 +200,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     <div className="flex items-center justify-between pl-0 pr-2 h-8 shrink-0 border-b border-ide-panel-border bg-ide-panel-bg text-xs">
       <div className="bottom-panel-tabs flex h-full min-w-0 flex-1 items-stretch" onKeyDownCapture={handleTabKeyDown}>
         {gitInstalled && <button className={`${tabClass(activeTab === "git")} min-w-[120px] max-w-[200px] border-r border-ide-panel-border`} onClick={() => setBottomPanelTab("git")}><GitBranch size={14} />版本控制</button>}
-        <div ref={tabsRef} className="flex h-full w-max min-w-0 flex-[0_1_auto] items-stretch overflow-hidden">
+        <div ref={setTabsRef} className="flex h-full w-max min-w-0 flex-[0_1_auto] items-stretch overflow-hidden">
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleSessionDragEnd}>
           <SortableContext items={sessions.map(session => session.id)} strategy={sessionSortingStrategy}>
           {sessions.map(session => {

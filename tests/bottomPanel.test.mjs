@@ -23,13 +23,15 @@ function harness(installed) {
         if (!(slot in states)) states[slot] = initial;
         return [states[slot], value => { states[slot] = value; }];
       },
+      useCallback: callback => callback,
       useRef: initial => ({ current: initial }),
       useEffect: effect => effects.push(effect),
     },
     'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+    '@/hooks/useHorizontalOverflow': { useHorizontalOverflow: () => false },
     '@/utils/api': { gitApi: { isInstalled: async () => installed } },
     '@/stores/layoutStore': { useLayoutStore: () => layout },
-    '@/stores/terminalStore': { useTerminalStore: Object.assign(() => terminal, { getState: () => terminal, setState: () => {} }) },
+    '@/stores/terminalStore': { getTerminalIcon: profile => profile.icon ?? 'terminal', useTerminalStore: Object.assign(() => terminal, { getState: () => terminal, setState: () => {} }) },
     '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: 'C:/workspace' }) } },
     '@/components/git/GitPanel': { GitPanel },
     '@dnd-kit/core': { DndContext: 'DndContext', PointerSensor: 'PointerSensor', closestCenter: () => {}, useSensor: () => ({}), useSensors: () => [] },
