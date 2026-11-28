@@ -61,7 +61,7 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
       const pane = state.leftTabs.includes(tab) ? "left" : "right";
       state.updateTabContent(tab.id, newContent, pane);
     } else {
-      // Serialize writes so an older edit cannot overwrite a newer one.
+      // 串行写入，避免较早的编辑覆盖较新的编辑。
       writes.current = writes.current.then(async () => {
         if (!diskVersion.current) throw new Error("请重新加载当前文件后再编辑");
         const result = await fsApi.writeFileSnapshot(path, newContent, diskVersion.current);

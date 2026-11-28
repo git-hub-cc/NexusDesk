@@ -32,7 +32,7 @@ fn load_results() -> &'static std::sync::Mutex<std::collections::HashMap<String,
     RESULTS.get_or_init(Default::default)
 }
 
-// Keep titles for speculative/retained views whose editor listener is not attached.
+// 为尚未绑定编辑器监听器的预加载或保留视图保存标题。
 fn document_titles() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
     static TITLES: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<String, String>>,
@@ -47,7 +47,7 @@ pub(super) fn clear_download_error(window: &tauri::Window, label: &str) {
     let _ = window.emit_to(window.label(), &format!("browser-load-result-{label}"), "");
 }
 
-// OAuth query strings/fragments can contain credentials. Only record the route.
+// OAuth 查询参数和片段可能包含凭据，仅记录路由。
 fn diagnostic_url(url: &tauri::Url) -> String {
     format!(
         "{}://{}{}",
@@ -95,9 +95,9 @@ fn trace_browser_result<T, E: std::fmt::Display>(
     })
 }
 
-// All tabs in a project must use the same directory AND environment options.
-// WebView2 otherwise drops session cookies when its last browser process exits.
-// Keep Wry's default arguments when overriding its browser arguments.
+// 项目内所有标签页必须使用相同的目录及环境选项。
+// 否则 WebView2 会在最后一个浏览器进程退出时丢弃会话 Cookie。
+// 覆盖浏览器参数时保留 Wry 的默认参数。
 #[cfg(target_os = "windows")]
 const BROWSER_BASE_ARGS: &str = concat!(
     // Chrome DevTools MCP 通过 WebView2 profile 中的 DevToolsActivePort 连接。
@@ -105,8 +105,8 @@ const BROWSER_BASE_ARGS: &str = concat!(
     // 所有网站均允许有声自动播放，无需媒体参与度或用户手势。
     "--autoplay-policy=no-user-gesture-required ",
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
-    // Tauri restores tabs itself; do not also restore Chromium's previous
-    // browser session (which may have ended in an authentication transition).
+    // Tauri 会自行恢复标签页，不再恢复 Chromium 上一次的
+    // 浏览器会话，该会话可能在身份验证跳转中结束。
     "--persist-session-cookies ",
     "--disable-quic ",
     "--enable-gpu-rasterization --ignore-gpu-blocklist ",
@@ -249,8 +249,8 @@ fn allowed_browser_url(url: &tauri::Url) -> bool {
         || is_extension_url(url)
 }
 
-// Preserve an opener for authentication flows and explicitly sized popups.
-// Blank windows may be navigated by their opener after an asynchronous request.
+// 为身份验证流程和显式指定尺寸的弹窗保留打开者。
+// 打开者可能在异步请求完成后让空白窗口导航。
 fn needs_native_popup(url: &tauri::Url, explicit_window: bool) -> bool {
     !is_extension_url(url)
         && (explicit_window
@@ -377,9 +377,9 @@ fn clear_browser_state(window: &tauri::Window, label: &str) {
     close_browser_children(window, label);
 }
 
-// WebView2 reports DOM fullscreen but leaves host fullscreen to the application.
-// Switch the owner explicitly and forward the state so the child covers its UI
-// (including fullscreen requests from cross-origin video frames).
+// WebView2 会报告 DOM 全屏，但将宿主全屏交由应用处理。
+// 显式切换所属窗口并转发状态，让子视图覆盖其界面，
+// 同时支持跨域视频框架发起的全屏请求。
 #[cfg(target_os = "windows")]
 fn observe_browser_fullscreen(view: &tauri::Webview, window: tauri::Window) -> Result<(), String> {
     let label = view.label().to_string();
@@ -460,8 +460,8 @@ fn leave_fullscreen(window: &tauri::Window, label: &str) -> Result<bool, String>
     Ok(previous.is_some())
 }
 
-// Wry reports Finished even for failed navigations. Surface the native result
-// instead of leaving the browser's dark background as the only feedback.
+// 导航失败时 Wry 也会报告 Finished；应呈现原生结果，
+// 避免浏览器仅以深色背景作为反馈。
 #[cfg(target_os = "windows")]
 fn observe_browser_navigation(view: &tauri::Webview, window: tauri::Window) -> Result<(), String> {
     let label = view.label().to_string();
@@ -494,8 +494,8 @@ fn observe_browser_navigation(view: &tauri::Webview, window: tauri::Window) -> R
                     Ok(())
                 })), &mut token,
             )?;
-            // Same-document routes (pushState/replaceState/hash and history)
-            // do not trigger navigation or page-load callbacks.
+            // 同文档路由变化（pushState、replaceState、片段和历史记录）
+            // 不会触发导航或页面加载回调。
             let source_window = window.clone();
             let source_label = label.clone();
             core.add_SourceChanged(
@@ -532,8 +532,8 @@ fn observe_browser_navigation(view: &tauri::Webview, window: tauri::Window) -> R
                         let status = status.0;
                         let label = label.clone(); let window = window.clone();
                         let latest = latest_navigation.clone();
-                        // DownloadStarting can arrive just after NavigationCompleted.
-                        // Match the navigation ID so real redirect errors still surface.
+                        // DownloadStarting 可能紧接着 NavigationCompleted 到达。
+                        // 匹配导航 ID，确保真正的重定向错误仍能显示。
                         tauri::async_runtime::spawn(async move {
                             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
                             let download = super::browser_downloads::is_download(&label, navigation);
@@ -602,10 +602,10 @@ pub async fn create_browser(
         .initialization_script(include_str!("browser_gemini.js"))
         .initialization_script(include_str!("browser_video_progress.js"))
         .initialization_script(include_str!("browser_extensions.js"))
-        // Match --ide-bg (#2b2d30) before the page paints to avoid a white flash.
+        // 在页面绘制前匹配 --ide-bg（#2b2d30），避免白屏闪烁。
         .background_color(tauri::webview::Color(43, 45, 48, 255))
-        // Reuse the on-disk profile across tabs and application restarts. Let the
-        // engine cache HTTP resources according to their normal cache headers.
+        // 在标签页和应用重启之间复用磁盘配置目录，让浏览器
+        // 按照常规缓存响应头缓存 HTTP 资源。
         .data_directory(directory)
         .incognito(false)
         .on_document_title_changed(move |view, title| {
@@ -637,7 +637,7 @@ pub async fn create_browser(
                 if owner.get_webview(&navigation_label)
                     .and_then(|view| view.url().ok()).is_some_and(|current| current.scheme() == "https" && matches!(current.host_str(), Some("chromewebstore.google.com" | "microsoftedge.microsoft.com"))) {
                     if let Some((_, source)) = url.query_pairs().find(|(key, _)| key == "source") {
-                        // Only store detail links can cross this page bridge.
+                        // 仅允许商店详情链接通过此页面桥接。
                         if tauri::Url::parse(&source).is_ok_and(|source| source.scheme() == "https" && match source.host_str() {
                             Some("chromewebstore.google.com") => source.path().starts_with("/detail/"),
                             Some("microsoftedge.microsoft.com") => source.path().starts_with("/addons/detail/"),
@@ -668,7 +668,7 @@ pub async fn create_browser(
                 page_load_started.lock().ok().and_then(|mut started| started.take()).map(|started| started.elapsed().as_millis())
             } else { None };
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
-                // Google can replace its route without another navigation callback.
+                // Google 可能替换路由，而不再触发导航回调。
                 let _ = view.emit_to(view.window().label(), &format!("browser-url-{load_label}"), payload.url().as_str());
                 let _ = view.emit_to(view.window().label(), &format!("browser-document-ready-{load_label}"), ());
                 super::browser_passwords::fill(&view, payload.url());
@@ -697,9 +697,9 @@ pub async fn create_browser(
             let builder = tauri::WebviewWindowBuilder::new(
                 &app_handle,
                 popup_label.clone(),
-                // WebView2 supplies the requested URL when NewWindowResponse is
-                // returned. Navigating here starts a competing download before
-                // its observer exists, especially for small/cacheable files.
+                // 返回 NewWindowResponse 时，WebView2 会提供请求的 URL。
+                // 此处导航会在观察器建立之前触发竞争下载，
+                // 对于小文件或可缓存文件尤其如此。
                 tauri::WebviewUrl::External(tauri::Url::parse("about:blank").unwrap()),
             )
             .window_features(features)
@@ -795,8 +795,8 @@ pub async fn create_browser(
     }).await
 }
 
-// Narrow native filters avoid a COM roundtrip for every image/script. Do not
-// block documents, authentication, generic CDN hosts or application APIs.
+// 缩小原生过滤范围，避免每张图片或脚本都触发 COM 往返调用；不要
+// 阻止文档、身份验证、通用 CDN 主机或应用 API。
 #[cfg(target_os = "windows")]
 fn install_browser_blackhole(view: &tauri::Webview) -> Result<(), String> {
     view.with_webview(|platform| unsafe {
@@ -1003,7 +1003,7 @@ pub async fn browser_action(
     let view = trace_browser_result(&label, "action-lookup", child(&window, &label))?;
     #[cfg(target_os = "windows")]
     if matches!(action.as_str(), "navigate" | "reload") {
-        // Stop pending logout/redirect requests before starting another load.
+        // 开始另一次加载前，停止待处理的退出登录或重定向请求。
         view.with_webview(|platform| unsafe {
             if let Ok(core) = platform.controller().CoreWebView2() {
                 let _ = core.Stop();

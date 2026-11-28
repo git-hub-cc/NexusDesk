@@ -21,7 +21,7 @@ const queueResize=()=>{
   if(!passiveMenu&&resizeTimer===null)resizeTimer=setTimeout(notifyResize,50);
 };
 const observer=new ResizeObserver(queueResize);
-// Retain the scroll container and surviving rows across suggestion updates.
+// 更新建议时保留滚动容器和仍然存在的行。
 const updateSuggestions=(previous,content)=>{
   const menu=previous.querySelector('.native-menu');
   const list=menu.querySelector('[role=listbox]');
@@ -36,21 +36,21 @@ const updateSuggestions=(previous,content)=>{
     row.className=next.className;
     row.id=next.id;
     row.setAttribute('aria-selected',next.getAttribute('aria-selected'));
-    // Titles can change while history is being updated.
+    // 更新历史记录期间，标题可能发生变化。
     const title=row.querySelector('span>span');
     if(title)title.textContent=next.querySelector('span>span').textContent;
     return row;
   });
   list.replaceChildren(...nextRows);
   const nextMenu=content.querySelector('.native-menu');
-  // Refresh the heading and empty-state message without replacing the list.
+  // 刷新标题和空状态提示，不替换列表。
   [...menu.children].filter(node=>node!==list).forEach(node=>node.remove());
   for(const node of [...nextMenu.children]){
     if(node===nextList)continue;
     if(node.compareDocumentPosition(nextList)&Node.DOCUMENT_POSITION_FOLLOWING)menu.insertBefore(node,list);
     else menu.append(node);
   }
-  menu.scrollTop=scrollTop; // Browser clamps only when the remaining list is shorter.
+  menu.scrollTop=scrollTop; // 仅在剩余列表变短时由浏览器限制滚动位置。
   for(const row of nextRows){
     const before=positions.get(row.dataset.action);
     row.getAnimations().forEach(animation=>animation.cancel());
@@ -89,8 +89,8 @@ window.__setMenu=(html,nextRequest,passive=false)=>{
   }
 };
 if(window.__pendingMenu){window.__setMenu(...window.__pendingMenu);delete window.__pendingMenu;}
-// Suggestions are serialized HTML: React's mouse handlers do not survive here.
-// Dispatch before a focus change can blur the address field and close the session.
+// 建议内容为序列化 HTML，React 鼠标处理器在此处不再存在。
+// 在焦点变化导致地址框失焦并关闭会话之前派发事件。
 document.addEventListener('pointerdown',event=>{if(!passiveMenu||event.button!==0)return;const target=event.target;const button=target.closest('button[data-action]');if(button&&!button.disabled){event.preventDefault();event.stopPropagation();send(button.dataset.action,button.dataset.value);return}const option=target.closest('[role=option][data-action]');if(option&&!option.disabled){event.preventDefault();send(option.dataset.action,option.dataset.value)}});
 document.addEventListener('mousedown',event=>{if(passiveMenu)event.preventDefault()});
 document.addEventListener('click',event=>{if(passiveMenu&&event.detail!==0)return;const sub=event.target.closest('.submenu-trigger');if(sub){sub.parentElement.classList.toggle('open');return}const button=event.target.closest('[data-action]');if(button&&!button.disabled)send(button.dataset.action,button.dataset.value)});

@@ -44,7 +44,7 @@ pub struct ImportResult {
     errors: Vec<String>,
 }
 
-// Reserve the destination first so a concurrent import cannot overwrite a file.
+// 先预留目标位置，避免并发导入覆盖文件。
 fn copy_new(source: &Path, destination: &Path) -> io::Result<()> {
     let mut input = fs::File::open(source)?;
     let mut output = fs::OpenOptions::new()
@@ -90,7 +90,7 @@ fn import_one(source: &Path, destination: &Path, music: bool) -> Result<Option<b
             format!("{stem} ({index})")
         };
         let target = destination.join(format!("{name}.{extension}"));
-        // Sidecars belong to a stem; reserve a new stem even across audio formats.
+        // 辅助文件归属于文件主名，即使音频格式不同也要预留新的主名。
         if music
             && fs::read_dir(destination)
                 .map_err(|e| e.to_string())?
@@ -117,8 +117,8 @@ fn import_one(source: &Path, destination: &Path, music: bool) -> Result<Option<b
             }
         }
         if music {
-            // A local path ID keeps imports distinct from online tracks, including
-            // files whose names happen to start with an online song number.
+            // 使用本地路径作为 ID，区分导入文件与在线曲目，
+            // 同时兼容名称恰好以在线歌曲编号开头的文件。
             let (artist, title) = stem.split_once(" - ").unwrap_or(("本地音乐", &stem));
             let metadata = serde_json::json!({ "id": target.to_string_lossy(), "title": title,
                 "artist": artist, "album": "本地音乐", "duration": 0,

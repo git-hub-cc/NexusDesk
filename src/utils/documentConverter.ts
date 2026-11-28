@@ -26,7 +26,7 @@ async function documentAsset(bytes: Uint8Array, name: string, options: DocumentC
     return `data:${mime};base64,${btoa(binary)}`;
 }
 
-/** Recover the file inside an OLE package, retaining unknown objects as OLE files. */
+/** 提取 OLE 包内的文件，未知对象仍保留为 OLE 文件。 */
 async function unpackOfficeAttachment(bytes: Uint8Array, fallback: string): Promise<{ bytes: Uint8Array; name: string }> {
     if (bytes[0] !== 0xd0 || bytes[1] !== 0xcf) return { bytes, name: fallback };
     const CFB = await import("cfb");
@@ -35,19 +35,19 @@ async function unpackOfficeAttachment(bytes: Uint8Array, fallback: string): Prom
     if (native) {
         const data = new Uint8Array(native.content);
         const view = new DataView(data.buffer);
-        // Ole10Native can contain a size-prefixed native bitmap instead of a
-        // Package header. Its "BM" signature is not a pair of package flags.
+        // Ole10Native 可能包含带长度前缀的原生位图，
+        // 而非 Package 头部；其 BM 签名并非一对包标志。
         if (data.length >= 6 && data[4] === 0x42 && data[5] === 0x4d) {
             const length = view.getUint32(0, true);
             if (length > data.length - 4) throw new Error("附件内容不完整。");
             return { bytes: data.slice(4, 4 + length), name: fallback.replace(/\.[^.]+$/, ".bmp") };
         }
-        // Only Package objects have the filename/path fields below. Preserve
-        // other native OLE formats in their original container.
+        // 仅 Package 对象包含下方的文件名和路径字段，
+        // 其他原生 OLE 格式保留在原始容器中。
         if (data.length < 6 || view.getUint16(4, true) !== 2) {
             return { bytes, name: fallback.replace(/\.[^.]+$/, ".ole") };
         }
-        let offset = 6; // total size and flags
+        let offset = 6; // 总大小和标志
         const readString = () => {
             const end = data.indexOf(0, offset);
             if (end < 0) throw new Error("附件文件名数据不完整。");
@@ -57,8 +57,8 @@ async function unpackOfficeAttachment(bytes: Uint8Array, fallback: string): Prom
             catch { return new TextDecoder("gb18030").decode(value); }
         };
         const name = readString().split(/[/\\]/).pop() || fallback;
-        readString(); // original path
-        offset += 4; // reserved flags
+        readString(); // 原始路径
+        offset += 4; // 保留标志
         if (offset + 4 > data.length) throw new Error("附件数据不完整。");
         const pathLength = view.getUint32(offset, true);
         offset += 4 + pathLength;
@@ -84,7 +84,7 @@ async function unpackOfficeAttachment(bytes: Uint8Array, fallback: string): Prom
     return { bytes, name: fallback.replace(/\.[^.]+$/, `.${extension}`) };
 }
 
-/** PPT stores compressed OLE objects in ExOleObjStg records; LibreOffice can discard them. */
+/** PPT 将压缩的 OLE 对象保存在 ExOleObjStg 记录中，LibreOffice 可能丢弃它们。 */
 async function legacyPptAttachments(arrayBuffer: ArrayBuffer, options: DocumentConversionOptions): Promise<string> {
     const input = new Uint8Array(arrayBuffer);
     if (input[0] !== 0xd0 || input[1] !== 0xcf) return "";
@@ -144,7 +144,7 @@ export async function convertDocxToMd(arrayBuffer: ArrayBuffer, options: Documen
                 const bytes = await image.readAsArrayBuffer();
                 return { src: await options.saveImage!(new Uint8Array(bytes), `image-${index}.${extensions[image.contentType] ?? "bin"}`) };
             } catch (error) {
-                // Mammoth normally logs image errors and continues with missing pictures.
+                // Mammoth 通常仅记录图片错误，然后在缺少图片的情况下继续处理。
                 imageFailure = error;
                 throw error;
             }
@@ -165,8 +165,8 @@ export async function convertDocxToMd(arrayBuffer: ArrayBuffer, options: Documen
         filter: node => node.nodeName === "A" && !node.getAttribute("href"),
         replacement: (content, node) => bookmark(node as HTMLElement) + content,
     });
-    // Word tables commonly have only td cells. Convert every table rather than
-    // relying on GFM's heading-row detection, which otherwise keeps raw HTML.
+    // Word 表格通常只有 td 单元格，应转换每个表格，
+    // 避免依赖 GFM 的表头行检测，否则会保留原始 HTML。
     service.addRule("wordTables", {
         filter: "table",
         replacement: (_content, node) => {
@@ -212,7 +212,7 @@ export function markdownTable(rows: unknown[][]): string {
 
 export async function convertExcelToMd(arrayBuffer: ArrayBuffer, csv = false): Promise<string> {
     const { read, utils } = await import("@e965/xlsx");
-    // Decode CSV explicitly so UTF-8 Chinese text is not interpreted as a legacy code page.
+    // 显式解码 CSV，避免 UTF-8 中文被按旧代码页解释。
     const workbook = csv
         ? read(new TextDecoder().decode(arrayBuffer), { type: "string" })
         : read(arrayBuffer, { type: "array" });
@@ -256,8 +256,8 @@ function median(values: number[]): number {
 }
 
 function pdfLineText(line: PdfLine, characterWidth?: number, left = 0): string {
-    // Synthetic space items can overlap syntax-highlighted text drawn later.
-    // Measure gaps between visible fragments instead of trusting those items.
+    // 合成空格项可能与之后绘制的语法高亮文本重叠。
+    // 测量可见片段之间的间隙，不直接信任这些空格项。
     const items = line.items.filter(item => item.str.trim());
     let text = "";
     let end = left;
@@ -273,7 +273,7 @@ function pdfLineText(line: PdfLine, characterWidth?: number, left = 0): string {
     return text.trimEnd();
 }
 
-/** Reconstruct visual lines before detecting code: PDF drawing order is not reading order. */
+/** 检测代码前先重建视觉行，因为 PDF 绘制顺序并非阅读顺序。 */
 export function pdfTextToMarkdown(content: PdfTextContent, viewportTransform = [1, 0, 0, -1, 0, 0]): string {
     const [a, b, c, d, e, f] = viewportTransform;
     const items = content.items.filter((item): item is PdfTextItem => "str" in item && !!item.str.trim())
@@ -297,7 +297,7 @@ export function pdfTextToMarkdown(content: PdfTextContent, viewportTransform = [
     const plain = lines.map(line => pdfLineText(line));
     const isMono = (line: PdfLine) => line.items.every(item => /mono|courier|consolas|menlo|code/i.test(content.styles[item.fontName]?.fontFamily ?? item.fontName));
     const isCode = (text: string) => /^(?:(?:async\s+)?def\s+\w+\s*\(|class\s+\w+.*:|from\s+[\w.]+\s+import\s|import\s+[\w.]+|(?:const|let|var)\s+\w+\s*=|(?:async\s+)?function\s+\w+\s*\(|@\w+|\w[\w.]*\s*=\s*\S)/.test(text.replace(/^\d+\s+/, ""));
-    // A code sample may continue on the next page without a language label.
+    // 代码示例可能在下一页继续，且没有语言标签。
     const numberedCodeLines = new Set<number>();
     for (let start = 0; start < lines.length;) {
         const first = lines[start].items[0];
@@ -334,7 +334,7 @@ export function pdfTextToMarkdown(content: PdfTextContent, viewportTransform = [
             end++;
         }
         const block = lines.slice(start, end).map(line => ({ ...line, items: [...line.items] }));
-        // Remove a repeated line-number gutter only inside an identified code block.
+        // 仅在已识别的代码块内移除重复的行号栏。
         const numbered = block.filter(line => line.items.length > 1 && /^\d+$/.test(line.items[0].str.trim()));
         const gutter = numbered.length >= 2 && numbered.every(line => Math.abs(line.items[0].transform[4] - numbered[0].items[0].transform[4]) < 2)
             ? numbered[0].items[0].transform[4] : undefined;

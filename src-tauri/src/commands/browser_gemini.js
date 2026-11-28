@@ -3,7 +3,7 @@
   const prompt = new URLSearchParams(location.search).get('prompt');
   if (!prompt?.trim()) return;
 
-  // Gemini renders its editor asynchronously. Stop after filling it once.
+  // Gemini 异步渲染编辑器，填充一次后即停止。
   let observer, timeout;
   const stop = () => {
     observer?.disconnect();
@@ -12,7 +12,7 @@
   const fill = () => {
     const editor = document.querySelector('rich-textarea [contenteditable="true"], .ql-editor[contenteditable="true"]');
     if (!editor || !editor.getClientRects().length || editor.getAttribute('aria-disabled') === 'true') return;
-    // Preserve text the user has already started typing.
+    // 保留用户已经开始输入的文本。
     if (editor.textContent.trim()) { stop(); return; }
     editor.focus();
     const selection = window.getSelection();
@@ -20,7 +20,7 @@
     range.selectNodeContents(editor);
     selection.removeAllRanges();
     selection.addRange(range);
-    // Native editing updates the rich text editor's internal state too.
+    // 原生编辑也会更新富文本编辑器的内部状态。
     if (!document.execCommand('insertText', false, prompt)) {
       editor.textContent = prompt;
       editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: prompt }));

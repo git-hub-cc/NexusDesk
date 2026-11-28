@@ -22,7 +22,7 @@ export async function fillCodexCommitMessage(root: string, message: string): Pro
     if (saved === undefined) {
       try { saved = await fsApi.readFile(path); } catch { saved = ""; }
     }
-    // Recheck after I/O so a user's edits are included in the appended draft.
+    // I/O 后再次检查，确保追加的草稿包含用户的编辑。
     const current = drafts.get(root) ?? saved;
     const next = current.trim() ? `${current}\n${message}` : message;
     await fsApi.writeFile(path, next);

@@ -27,7 +27,7 @@ const nodeTypes = { mindMap: MindMapNode };
 const reverseTreeChainColors = ["#60a5fa", "#f472b6", "#4ade80", "#facc15", "#fb923c", "#a78bfa", "#22d3ee", "#f87171"];
 const useTreeClipboard = create<{ content: string }>(() => ({ content: "" }));
 
-// File-qualified IDs preserve source locations and distinguish duplicate labels.
+// 带文件标识的 ID 保留源码位置，并区分重复标签。
 export function buildTreeNetwork(content: string, path: string, color: string, counts = new Map<string, number>()) {
   const nodes: Node[] = [];
   const edges: Edge[] = [];
@@ -54,7 +54,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
   useEffect(() => {
     if (!jump || !samePath(jump.path, path) || jump.pane !== pane) return;
     setLocation({ path, line: jump.line });
-    // The source editor consumes the shared request in split mode.
+    // 分屏模式下由源码编辑器处理共享请求。
     const editorJump = useWorkspaceStore.getState().editorJump;
     if (previewOnly && editorJump && samePath(editorJump.path, jump.path) && editorJump.line === jump.line && editorJump.pane === jump.pane) {
       useWorkspaceStore.setState({ editorJump: null });

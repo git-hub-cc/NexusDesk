@@ -51,7 +51,7 @@ export const MIRROR_HOME = "nexusdesk:mirror";
 function persistedPinnedTabs(tabs: Tab[]): Tab[] {
   return tabs.filter(tab => tab.isPinned).map(tab => {
     const { content, isDirty, saveError, diskVersion, reloadToken, suppressInitialDownloads, ...metadata } = tab;
-    // Virtual views need their snapshot; ordinary files are read again at startup.
+    // 虚拟视图需要保留快照，普通文件在启动时重新读取。
     return tab.reverseTree || tab.revision || tab.diff !== undefined ? { ...metadata, content } : metadata;
   });
 }
@@ -83,7 +83,7 @@ function sessionsByProject(state: WorkspaceState) {
 type PaneType = "left" | "right";
 type SidebarMode = "physical" | "logical" | "graph";
 
-// Keep immutable editor documents outside Zustand until typing pauses.
+// 输入暂停前，将不可变编辑器文档保留在 Zustand 外部。
 const editorChanges = new Map<string, { id: string; pane: PaneType; doc: { toString(): string } }>();
 const syncEditorChanges = debounce(() => flushEditorContent(), 200, { maxWait: 1000 });
 
@@ -109,7 +109,7 @@ export function flushEditorContent() {
   }
 }
 
-// Serialize writes for each file so an older edit cannot overwrite a newer one.
+// 对每个文件串行写入，避免较早的编辑覆盖较新的编辑。
 const pendingWrites = new Map<string, Promise<void>>();
 
 const savedPathKey = pathKey;
@@ -292,7 +292,7 @@ function resolveTabTitles(leftTabs: Tab[], rightTabs: Tab[], rootPath: string | 
 
   const updateTabs = (tabs: Tab[]) => tabs.map(tab => {
     const newTitle = tab.diff !== undefined || tab.revision || tab.reverseTree || tab.browser ? tab.title : titleMap.get(pathKey(tab.path)) || pathName(tab.path);
-    // Git comparisons and temporary generated views do not represent external files.
+    // Git 比较和临时生成的视图不对应外部文件。
     const isExternal = tab.diff === undefined && !tab.revision && !tab.reverseTree && !tab.browser && rootPath ? !isPathInProject(tab.path, rootPath) : false;
     if (tab.title === newTitle && tab.isExternal === isExternal) return tab;
     return { ...tab, title: newTitle, isExternal };
@@ -342,7 +342,7 @@ const preserveLoadedChildren = (previous: any[], incoming: any[]): any[] => {
   }) ? previous : next;
 };
 
-// Preserve unchanged branches so a refresh only replaces the affected directory.
+// 保留未变化的分支，使刷新仅替换受影响的目录。
 const replaceChildren = (nodes: any[], path: string, children: any[]): any[] => {
   let changed = false;
   const next = nodes.map(node => {
@@ -677,7 +677,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const pending = directoryRequests.get(key);
         if (pending) {
           if (!refresh) return pending;
-          // A mutation needs a listing taken after it, not an older in-flight result.
+          // 修改操作需要修改后的目录列表，不能使用更早且仍在进行中的结果。
           let followup = directoryFollowups.get(key);
           if (!followup) {
             followup = pending.then(() => {
@@ -793,11 +793,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               if (!savedLayout && version === projectVersion && get().rootPath === path)
                 useLayoutStore.getState().openBottomPanel("git");
             } catch {
-              // A failed Git status means this project has no usable repository.
+              // Git 状态获取失败表示此项目没有可用仓库。
             }
           })();
           void get().refreshTreeStatuses();
-          // Show the folder immediately; index Markdown in the background.
+          // 立即显示文件夹，并在后台索引 Markdown。
           void (async () => {
             await fsApi.initProjectDb(path);
             if (version !== projectVersion) return;

@@ -22,8 +22,8 @@ export function uploadLocal(sourcePath: string, targetDir: string): Promise<unkn
   return request;
 }
 
-// Remote paths always carry their connection ID, including tabs left open in another project.
-// Never pass them to the local filesystem, database, Git, or system clipboard.
+// 远程路径始终携带连接 ID，包括其他项目中仍打开的标签页。
+// 绝不将其传给本地文件系统、数据库、Git 或系统剪贴板。
 export async function invokePathCommand<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   const paths = ["path", "sourcePath", "targetDir", "repoPath", "root", "notePath", "paths"].flatMap(key => Array.isArray(args[key]) ? args[key] : [args[key]]).filter((value): value is string => typeof value === "string" && isRemotePath(value));
   if (!paths.length) return invoke<T>(command, args);

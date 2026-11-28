@@ -42,7 +42,7 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .dialog-shell :is(input, textarea, select):focus { border-color: var(--ide-control-focus); }
 .ide-control::placeholder, .ide-control-shell input::placeholder, .ide-control-shell textarea::placeholder { color: var(--ide-control-placeholder); }
 
-/* Content surfaces retain keyboard scrolling without outlining the whole panel. */
+/* 内容区域保留键盘滚动功能，不为整个面板绘制轮廓。 */
 .ide-content-surface:focus,
 .ide-content-surface:focus-visible { outline: none; }
 
@@ -264,7 +264,7 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .music-track-row { min-height: 56px; margin: 2px 8px; padding: 0 10px; border: 0; border-radius: 7px; transition: background .18s ease; }
 .music-track-row:hover { background: #ffffff0a; }
 .music-track-row.is-current { background: #72a7ff12; box-shadow: inset 2px 0 #8bb9ff; }
-/* Keep appended search results from anchoring the viewport to the loading footer. */
+/* 防止追加的搜索结果将视口锚定到加载页脚。 */
 .music-track-list { overflow-anchor: none; }
 .music-track-list:focus, .music-track-row:focus { outline: none; }
 .music-track-row.is-selected, .music-track-row:focus-visible { background: #72a7ff20; }
@@ -336,7 +336,7 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
   .music-volume svg { display: none; }
 }
 
-/* Escape restores focus to tab triggers after menus close. */
+/* 菜单关闭后，Escape 将焦点恢复到标签页触发器。 */
 [data-tab-id]:focus,
 [data-tab-id]:focus-visible,
 [data-tab-id] button:focus,
@@ -462,7 +462,7 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 }
 
 @layer base {
-  /* Replace native focus outlines while keeping keyboard focus visible. */
+  /* 替换原生焦点轮廓，同时保持键盘焦点可见。 */
   button:focus,
   a:focus,
   [tabindex]:focus {
@@ -619,7 +619,7 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .search-result[aria-selected="true"] mark { background: #806529; color: #fff0b3; }
 
 .git-diff-editor { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ide-bg); user-select: text; }
-/* Scroll containers and CodeMirror content can receive focus independently of the root. */
+/* 滚动容器和 CodeMirror 内容可以独立于根元素获得焦点。 */
 .image-editor:focus,
 .image-editor:focus-visible { outline: none; }
 
@@ -667,7 +667,7 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
   line-height: 1.4em;
 }
 
-/* Status colors apply only to names, preserving the independent file type icons. */
+/* 状态颜色仅用于名称，保留独立的文件类型图标。 */
 .explorer-tree .tree-entry-name[data-status="ignored"] { color: #a78b70; }
 .explorer-tree .tree-entry-name[data-status="modified"] { color: #80b4ed; }
 .explorer-tree .tree-entry-name[data-status="added"] { color: #85c88a; }

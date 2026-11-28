@@ -21,14 +21,14 @@ const item = (str, x, y, extras = {}) => ({
 const content = items => ({ items, styles: { body: { fontFamily: 'sans-serif' } } });
 
 test('PDF drawing order and hasEOL do not split syntax-highlighted code into unrelated lines', () => {
-    // Like the reported PDF: gutter first, then identifiers, then colored strings.
+    // 模拟报告中的 PDF：先绘制行号栏，再绘制标识符，最后绘制彩色字符串。
     const page = content([
         item('Example', 36, 240), item('Python', 60, 210),
         item('1\n', 60, 190), item('2\n', 60, 170), item('3', 60, 150),
         item('agent', 86, 190), item('=', 122, 190), item('Agent(', 134, 190),
         item('name=', 110, 170), item(')', 86, 150),
         item(',', 194, 170), item('"Weather"', 140, 170),
-        // This synthetic space overlaps the string and must not displace it.
+        // 此合成空格与字符串重叠，不应使字符串位置偏移。
         item(' ', 140, 170, { width: 54 }),
         item('After the example.', 36, 110), { type: 'beginMarkedContent' },
     ]);

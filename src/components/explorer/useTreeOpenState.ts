@@ -14,8 +14,8 @@ export function useTreeOpenState(
     (projectKey && state.projectTreeOpenState[projectKey]?.[mode]) || emptyOpenState);
   const loadDirectory = useWorkspaceStore(state => state.loadDirectory);
 
-  // Initial visibility alone does not load the children of lazy directories.
-  // Each loaded level makes the next saved level available to this effect.
+  // 仅设置初始可见性不会加载懒加载目录的子节点。
+  // 每加载一层，此副作用便可访问下一层已保存的节点。
   useEffect(() => {
     if (!rootPath) return;
     const visit = (nodes: any[], category?: string) => {

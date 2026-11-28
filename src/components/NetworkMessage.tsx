@@ -3,8 +3,8 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
-// Decode serialization layers rather than replacing escapes, which would corrupt
-// legitimate quotes, newlines and backslashes inside JSON string values.
+// 逐层解码序列化内容，避免通过替换转义字符破坏
+// JSON 字符串值中合法的引号、换行和反斜杠。
 function parseJsonValue(source: string): { value: JsonValue } | null {
   let text = source.trim().replace(/^\uFEFF/, "");
   let original: { value: JsonValue } | null = null;
@@ -16,7 +16,7 @@ function parseJsonValue(source: string): { value: JsonValue } | null {
       if (value === text) break;
       text = value.trim().replace(/^\uFEFF/, "");
     } catch {
-      // Some responses contain escaped JSON without the outer string quotes.
+      // 某些响应包含转义后的 JSON，但没有外层字符串引号。
       try {
         const decoded: unknown = JSON.parse(`"${text}"`);
         if (typeof decoded !== "string" || decoded === text || !['{', '[', '"'].includes(decoded.trim()[0])) break;
@@ -30,14 +30,14 @@ function parseJsonValue(source: string): { value: JsonValue } | null {
 function parseJsonMessage(message: string) {
   let separator = /\r?\n\r?\n/.exec(message);
   if (!separator) {
-    // Also accept a serialized complete message with escaped line separators.
+    // 同时接受带有转义行分隔符的完整序列化消息。
     try {
       const decoded: unknown = JSON.parse(message.startsWith('"') ? message : `"${message}"`);
       if (typeof decoded === "string") {
         const decodedSeparator = /\r?\n\r?\n/.exec(decoded);
         if (decodedSeparator) { message = decoded; separator = decodedSeparator; }
       }
-    } catch { /* not a serialized message */ }
+    } catch { /* 并非序列化消息。 */ }
   }
   if (!separator) return null;
   const bodyStart = separator.index + separator[0].length;
@@ -53,7 +53,7 @@ function JsonNode({ value, path, depth, name, comma, expansion, toggle }: {
 }) {
   if (typeof value === "string") {
     const parsed = parseJsonValue(value);
-    // Only embedded objects and arrays become nodes; ordinary strings stay strings.
+    // 仅将嵌入的对象和数组转换为节点，普通字符串保持原样。
     if (parsed?.value !== null && typeof parsed?.value === "object") value = parsed.value;
   }
   const prefix = name === undefined ? null : <><span className="text-blue-300">{JSON.stringify(name)}</span>: </>;

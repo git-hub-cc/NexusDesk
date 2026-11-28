@@ -4,7 +4,7 @@ export interface TreeGraphNode { id: number; name: string; comment?: string; chi
 export type ReverseTreeNodeKind = "target" | "ancestor" | "match" | "descendant";
 export interface ReverseTreeNode extends TreeGraphNode { sourcePath: string; sourceLine: number; kind: ReverseTreeNodeKind; chainId?: number; children: ReverseTreeNode[] }
 
-// Source line IDs distinguish nodes with identical names.
+// 使用源码行 ID 区分同名节点。
 export function changeTreeNode(content: string, line: number, action: "edit" | "add" | "delete" | "comment" | "paste", value = ""): string {
   const roots = parseTreeGraph(content);
   const flatten = (nodes: TreeGraphNode[]): TreeGraphNode[] => nodes.flatMap(node => [node, ...flatten(node.children)]);
@@ -160,7 +160,7 @@ export function layoutTreeMindMap(roots: TreeGraphNode[], counts: ReadonlyMap<st
         if (!children.length) return;
         const side = index === 0 ? 1 : -1;
         const branch = hierarchy({ ...root, children });
-        // Separate entire depth columns, including cousins with different label widths.
+        // 分隔整个深度列，同时兼顾标签宽度不同的同辈分支节点。
         const widths: number[] = [];
         branch.each(item => {
           widths[item.depth] = Math.max(widths[item.depth] ?? 0, sizes.get(item.data.id)!.width);

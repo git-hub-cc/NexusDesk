@@ -12,7 +12,7 @@ const { workspacePanelMinSize, sidebarMaxSize, fileTreeMinWidth, sidebarPanelSiz
   `(() => { ${sizing}; return { workspacePanelMinSize, sidebarMaxSize, fileTreeMinWidth, sidebarPanelSizing }; })()`,
 );
 
-// Exercise the installed splitter's actual redistribution with our constraints.
+// 使用当前约束，验证已安装分隔器实际重新分配空间的行为。
 const splitterSource = readFileSync(new URL('../node_modules/react-resizable-panels/dist/react-resizable-panels.browser.development.esm.js', import.meta.url), 'utf8');
 const splitterAlgorithm = splitterSource.slice(splitterSource.indexOf('function assert('), splitterSource.indexOf('function calculateAriaValues('));
 const adjustLayoutByDelta = vm.runInNewContext(
@@ -34,7 +34,7 @@ function near(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
 }
 
-// Run the workspace's actual measurement callback with minimized window bounds.
+// 使用最小化窗口边界运行工作区的实际测量回调。
 const workspaceSource = readFileSync(new URL('../src/components/layout/Workspace.tsx', import.meta.url), 'utf8');
 const measurementStart = workspaceSource.indexOf('    const updateMinimum = () => {');
 const measurementEnd = workspaceSource.indexOf('    updateMinimum();', measurementStart);
@@ -73,7 +73,7 @@ for (const rightSidebarVisible of [false, true]) {
     h.update();
     assert.deepEqual(h.values, [original, original]);
     assert.deepEqual(h.treeValues, [originalTree, originalTree]);
-    // A genuinely narrow visible window must still enforce its minimum sizes.
+    // 可见窗口确实很窄时，仍必须执行最小尺寸约束。
     h.group.clientWidth = 600;
     h.update();
     const handleWidth = rightSidebarVisible ? 8 : 4;

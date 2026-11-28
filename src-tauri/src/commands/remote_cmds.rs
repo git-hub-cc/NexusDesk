@@ -103,7 +103,7 @@ pub async fn connect_remote(
         if !ssh.authenticated() {
             return Err("SSH 认证失败".into());
         }
-        // libssh2 keepalive requests are driven by the worker even when the shell is idle.
+        // 即使 shell 空闲，工作线程仍会驱动 libssh2 保活请求。
         ssh.set_keepalive(true, 30);
         let sftp = ssh.sftp().map_err(|e| e.to_string())?;
         let home = sftp
@@ -317,7 +317,7 @@ fn worker(ssh: ssh2::Session, sftp: ssh2::Sftp, rx: mpsc::Receiver<Request>) {
                                 continue;
                             }
                         };
-                        // Write a sibling temporary file, then atomically replace to avoid partial saves.
+                        // 写入同目录临时文件后再原子替换，避免保存不完整。
                         let nonce = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .unwrap_or_default()
@@ -335,7 +335,7 @@ fn worker(ssh: ssh2::Session, sftp: ssh2::Sftp, rx: mpsc::Receiver<Request>) {
                                 ssh2::OpenType::File,
                             ) {
                                 Ok(file) => file,
-                                // A writable file need not have a writable parent directory.
+                                // 文件可写不代表其父目录也可写。
                                 Err(error) if error.code() == ssh2::ErrorCode::SFTP(3) => {
                                     write_existing_file(&sftp, &path, &content)?;
                                     return Ok(serde_json::Value::Null);
@@ -358,8 +358,8 @@ fn worker(ssh: ssh2::Session, sftp: ssh2::Sftp, rx: mpsc::Receiver<Request>) {
                                 if !rename_needs_direct_write(&error) {
                                     return Err(format!("Cannot replace remote file: {error}"));
                                 }
-                                // SFTP v3 servers may not implement atomic/overwrite rename.
-                                // Never unlink the original file to emulate replacement.
+                                // SFTP v3 服务器可能不支持原子重命名或覆盖重命名。
+                                // 绝不通过先删除原文件来模拟替换。
                                 write_existing_file(&sftp, &path, &content)?;
                                 let _ = sftp.unlink(Path::new(&temp));
                             }
@@ -604,7 +604,7 @@ pub fn close_remote(id: String, state: State<'_, RemoteState>) -> Result<(), Str
     Ok(())
 }
 
-// Connection IDs are generated UUIDs; never accept filesystem components here.
+// 连接 ID 为生成的 UUID，此处绝不接受文件系统路径组件。
 #[tauri::command]
 pub async fn reconnect_remote(
     id: String,
@@ -694,7 +694,7 @@ fn upload_local(
 }
 
 fn rename_needs_direct_write(error: &ssh2::Error) -> bool {
-    // Some SFTP v3 servers report generic FAILURE when overwrite rename is unavailable.
+    // 部分 SFTP v3 服务器在不支持覆盖重命名时返回通用 FAILURE。
     matches!(
         error.code(),
         ssh2::ErrorCode::SFTP(4) | ssh2::ErrorCode::SFTP(8) | ssh2::ErrorCode::Session(-33)
@@ -702,7 +702,7 @@ fn rename_needs_direct_write(error: &ssh2::Error) -> bool {
 }
 
 fn write_existing_file(sftp: &ssh2::Sftp, path: &str, content: &str) -> Result<(), String> {
-    // No CREATE: a file removed since it was opened must remain a save error.
+    // 不使用 CREATE：打开后被删除的文件必须继续报保存错误。
     let mut file = sftp
         .open_mode(
             Path::new(path),

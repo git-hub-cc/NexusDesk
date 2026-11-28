@@ -349,7 +349,7 @@ fn video_tool_command(program: &Path) -> Command {
         .env("PYTHONUTF8", "1")
         .env("PYTHONIOENCODING", "utf-8");
     #[cfg(windows)]
-    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW：不创建控制台窗口。
     command
 }
 
@@ -523,14 +523,14 @@ fn ytdlp_download_command_with_format(
     if let Some(format) = format {
         command.arg("-f").arg(format);
     } else if let Some(ffmpeg) = ffmpeg {
-        // yt-dlp invokes this FFmpeg to merge separate tracks; fall back to a
-        // combined format for sites that do not offer separate tracks.
+        // yt-dlp 调用此 FFmpeg 合并独立音视频轨道；对于不提供
+        // 独立轨道的网站，回退到已合并的格式。
         command
             .arg("--ffmpeg-location")
             .arg(ffmpeg)
             .args(["-f", "bestvideo+bestaudio/best[vcodec!=none][acodec!=none]"]);
     } else {
-        // Never fall back to a silent video when merging is unavailable.
+        // 无法合并时，绝不回退到无声视频。
         command.args(["-f", "best[vcodec!=none][acodec!=none]"]);
     }
     if let Some(cookie_file) = cookie_file {
@@ -686,7 +686,7 @@ fn safe_filename(value: &str) -> String {
 }
 
 fn parse_video_input(input: &str) -> Result<reqwest::Url, String> {
-    // A copied share message contains text before and after the actual link.
+    // 复制的分享消息在实际链接前后可能包含其他文本。
     let links = regex::Regex::new(r#"(?i)https?://[^\s<>"'，。！？；、（）【】《》]+"#).unwrap();
     let candidate = links
         .find(input.trim())

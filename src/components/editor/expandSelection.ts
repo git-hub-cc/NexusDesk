@@ -3,7 +3,7 @@ import type { EditorView } from "@codemirror/view";
 
 interface Span { from: number; to: number }
 
-/** Pick the smallest strictly enclosing textual unit, independently of language loading. */
+/** 选取严格包围当前选区的最小文本单元，不依赖语言加载。 */
 export function expandedRange(text: string, from: number, to = from): Span {
   if (from > to) [from, to] = [to, from];
   const candidates: Span[] = [];
@@ -21,7 +21,7 @@ export function expandedRange(text: string, from: number, to = from): Span {
   const matches = (pattern: RegExp) => {
     for (const match of text.matchAll(pattern)) add(match.index!, match.index! + match[0].length);
   };
-  // Unicode words, snake_case and camelCase each contribute their own level.
+  // Unicode 单词、snake_case 和 camelCase 各自提供一个层级。
   matches(/[\p{L}\p{N}]+/gu);
   matches(/[\p{Lu}]?[\p{Ll}\p{N}]+|[\p{Lu}]+(?![\p{Ll}])/gu);
   matches(/[\p{L}\p{N}_$]+/gu);
@@ -43,7 +43,7 @@ export function expandedRange(text: string, from: number, to = from): Span {
     }
     if (escaped) continue;
     if ('"\'`'.includes(char)) {
-      // Apostrophes in natural-language words aren't string delimiters.
+      // 自然语言单词中的撇号不是字符串分隔符。
       if (char === "'" && /[\p{L}\p{N}]/u.test(text[pos - 1] ?? "") && /[\p{L}\p{N}]/u.test(text[pos + 1] ?? "")) continue;
       quote = { char, pos };
     } else if (pairs[char]) stack.push({ char, pos });
@@ -58,8 +58,8 @@ export function expandedRange(text: string, from: number, to = from): Span {
     }
   }
 
-  // Every punctuation level splits the current enclosing region. This gives
-  // foo -> foo.txt -> folder/foo.txt -> the complete path, for example.
+  // 每个标点层级都会划分当前包围区域，例如依次扩展为
+  // 单词 foo、文件名 foo.txt、路径 folder/foo.txt，最后是完整路径。
   const boundaries = [/[\r\n"'`()\[\]{}（）【】《》〈〉「」『』“”‘’]/u, /\s/u,
     /[,;，；]/u, /[=:+!?&|，。！？]/u, /[/\\]/u, /[.\-]/u, /[_$]/u];
   let start = 0, end = text.length;
@@ -68,7 +68,7 @@ export function expandedRange(text: string, from: number, to = from): Span {
     for (let i = to; i < end; i++) if (boundary.test(text[i])) { end = i; break; }
     add(start, end);
   }
-  // Grow paths one directory at a time, retaining the selected component.
+  // 每次沿路径扩展一级目录，并保留已选中的组件。
   for (const path of text.matchAll(/[^\s"'`()\[\]{}<>，；,;]+[/\\][^\s"'`()\[\]{}<>，；,;]*/gu)) {
     const base = path.index!;
     const limit = base + path[0].length;
@@ -94,8 +94,8 @@ export function expandedRange(text: string, from: number, to = from): Span {
   const after = /\n[\t \r]*\n/g.exec(text.slice(lineEnd));
   add(last ? last.index! + last[0].length : 0, after ? lineEnd + after.index : text.length);
   add(0, text.length);
-  // Never grow across just one side of an enclosing pair. Both edges must
-  // move together when leaving its contents, including backwards selections.
+  // 绝不只跨越成对边界的一侧，离开其内容时两侧边界
+  // 必须同时移动，反向选区也遵循此规则。
   const balanced = candidates.filter(candidate => matchedPairs.every(pair => {
     if (pair.from > from || pair.to < to) return true;
     return (candidate.from > pair.from && candidate.to < pair.to)

@@ -5,7 +5,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# VS 2022 runtime baseline; newer compatible v14 runtimes also satisfy it.
+# VS 2022 运行库的最低版本；更新且兼容的 v14 运行库也满足要求。
 $minimumVersion = [version]'14.40.33810.0'
 $registryView = if ($Architecture -eq 'x86') {
     [Microsoft.Win32.RegistryView]::Registry32
@@ -44,7 +44,7 @@ try {
     $downloadDirectory = Join-Path ([IO.Path]::GetTempPath()) ('NexusDesk-vcredist-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $downloadDirectory | Out-Null
     $installer = Join-Path $downloadDirectory "vc_redist.$Architecture.exe"
-    # Microsoft's official permalink redirects to the Microsoft download CDN.
+    # 微软官方固定链接会重定向到微软下载 CDN。
     $url = "https://aka.ms/vs/17/release/vc_redist.$Architecture.exe"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Write-Output "Downloading Visual C++ runtime from $url"

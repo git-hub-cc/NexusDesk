@@ -11,7 +11,7 @@ import { deflateSync } from 'node:zlib';
 globalThis.DOMParser = DOMParser;
 
 const source = fs.readFileSync(new URL('../src/utils/documentConverter.ts', import.meta.url), 'utf8');
-// Use Mammoth's browser entry to exercise the same ArrayBuffer API that Vite selects.
+// 使用 Mammoth 的浏览器入口，验证与 Vite 选择相同的 ArrayBuffer API。
 const compiled = ts.transpileModule(source.replace(/export /g, '').replace('import("mammoth")', 'import("mammoth/mammoth.browser.js")')
     .replace('import("@tauri-apps/api/core")', 'Promise.resolve({ invoke: invokeLegacy })'), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
@@ -113,7 +113,7 @@ test('PPTX preserves image-only slides and unwraps embedded files with encoded l
 });
 
 test('PPTX extracts native OLE bitmaps and preserves unknown native objects', async () => {
-    // A 1x1 24-bit BMP stored directly after Ole10Native's size field.
+    // 紧接 Ole10Native 长度字段存储的 1×1 像素、24 位 BMP。
     const bitmap = Buffer.alloc(58);
     bitmap.write('BM');
     bitmap.writeUInt32LE(bitmap.length, 2);
@@ -149,7 +149,7 @@ test('legacy PPT recovers compressed original attachments discarded by LibreOffi
     const ole = nativeAttachment('test.sh', payload);
     const compressed = deflateSync(ole);
     const header = Buffer.alloc(12);
-    header.writeUInt16LE(16, 0); // recInstance = 1: compressed storage
+    header.writeUInt16LE(16, 0); // recInstance = 1：压缩存储。
     header.writeUInt16LE(4113, 2);
     header.writeUInt32LE(compressed.length + 4, 4);
     header.writeUInt32LE(ole.length, 8);

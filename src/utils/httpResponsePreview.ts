@@ -1,4 +1,4 @@
-/** Only the displayed text is shortened; offsets retain the original response. */
+/** 仅截短显示文本，偏移仍基于原始响应。 */
 export function compactResponseBase64(source: string) {
   const omissions: { start: number; end: number; originalStart: number; originalEnd: number }[] = [];
   let cursor = 0;

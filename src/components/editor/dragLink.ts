@@ -18,7 +18,7 @@ export const linkTargetDecoration = StateField.define({
   provide: field => EditorView.decorations.from(field),
 });
 
-// Read headings from the document, never from rendered HTML (which is virtualized).
+// 从文档读取标题，不从经过虚拟化的渲染 HTML 中读取。
 export function headingAt(view: EditorView, position: number) {
   const target = view.state.doc.lineAt(position);
   let fence = "";
@@ -75,7 +75,7 @@ export function fileHeadings(content: string) {
   return headings;
 }
 
-// A body-level overlay spans split panes without intercepting hit testing.
+// body 层级的覆盖层可跨越分屏面板，且不拦截命中测试。
 export function createLinkWire(x: number, y: number) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");

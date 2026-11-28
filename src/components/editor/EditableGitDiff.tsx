@@ -156,7 +156,7 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
     };
     void init().catch(e => { if (!disposed) setError(String(e)); });
     return () => { disposed = true; clearTimeout(timer); views.forEach(view => view.destroy()); editorViews.current = []; };
-    // A comparison owns its editor state; typing must not recreate it or reset undo/selection.
+    // 每个比较独立拥有编辑器状态，输入时不得重建它或重置撤销与选区。
   }, [path]);
   const jump = (direction: number) => {
     const blocks = changesRef.current;

@@ -28,7 +28,7 @@ export const settingsStorage = {
     if (!isGlobalSetting(key)) {
       throw new Error(`Unknown global setting: ${key}`);
     }
-    if (rejected.has(key)) return; // Already reported; retry after upgrading/restarting the backend.
+    if (rejected.has(key)) return; // 已报告过，升级或重启后端后重试。
     const previous = cache[key] ?? null;
     if (previous === value) return;
     cache[key] = value;
@@ -36,8 +36,8 @@ export const settingsStorage = {
     void flushGlobalSettings(true).catch(error => console.error("Cannot save global settings:", error));
   },
   removeItem(): void {
-    // Stores remove individual history/profile entries through setItem, allowing
-    // the backend to merge deletions with concurrent changes from other windows.
+    // Store 通过 setItem 删除单个历史或配置条目，
+    // 使后端能够将删除与其他窗口的并发变更合并。
     throw new Error("Remove individual settings entries instead of clearing the global store");
   },
 };
@@ -98,8 +98,8 @@ export async function refreshGlobalSettings(): Promise<void> {
   if (!isTauri() || refreshing) return;
   refreshing = true;
   try {
-    // Failed writes retain their optimistic edits but must not block reading
-    // unrelated changes made by another project.
+    // 写入失败时保留乐观编辑结果，但不应阻止读取
+    // 其他项目所做的无关变更。
     await flushGlobalSettings(true).catch(error => console.error("Cannot save global settings:", error));
     const before = { ...cache };
     const values = await invoke<Record<string, string>>("read_global_settings");

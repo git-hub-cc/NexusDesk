@@ -116,7 +116,7 @@ export async function loadNavigationData(): Promise<NavigationData> {
         if (parsed && Array.isArray(parsed.sites)) legacy.push([{ ...parsed, categoryId: parsed.categoryId || "custom-user-sites", categoryName: parsed.categoryName || "我的导航" }]);
       } else if (key === "my-awesome-nav-data" && parseData(parsed)) cachedBase = parsed.categories;
       else if (parseData(parsed)) legacy.push(parsed.categories);
-    } catch { /* Ignore invalid legacy cache and keep the bundled data usable. */ }
+    } catch { /* 忽略无效的旧缓存，保持内置数据可用。 */ }
   }
   const merged = mergeCategories(...(cachedBase ? [cachedBase, base.categories] : [base.categories]), ...legacy);
   if (!merged.some(category => category.categoryId === "custom-user-sites")) {

@@ -25,7 +25,7 @@ pub fn prune(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     Ok(())
 }
-// A UTF-8 byte splice from the saved version back to its predecessor.
+// 用于从已保存版本回退到前一版本的 UTF-8 字节拼接补丁。
 #[derive(Serialize, Deserialize)]
 struct Patch {
     start: usize,
@@ -57,8 +57,8 @@ fn patch(new: &str, old: &str) -> Patch {
     }
 }
 fn append(conn: &Connection, path: &str, old: &str, new: &str, time: i64) -> Result<(), String> {
-    // Compare against the latest stored version, not just the current disk file.
-    // Keep the first baseline, but never insert an identical adjacent version.
+    // 与最新存储的版本比较，而非仅与当前磁盘文件比较。
+    // 保留首个基线，但绝不插入内容相同的相邻版本。
     let head: Option<String> = conn
         .query_row(
             "SELECT content FROM local_history_heads WHERE path=?1",
@@ -184,14 +184,14 @@ mod tests {
         for _ in 0..3 {
             record(&c, "a", "changed", "changed", now()).unwrap();
         }
-        // The insertion boundary also rejects duplicate content directly.
+        // 插入边界也会直接拒绝重复内容。
         append(&c, "a", "changed", "changed", now()).unwrap();
         let entries = list(&c, "a").unwrap();
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].id, latest);
         assert_eq!(content(&c, "a", latest).unwrap(), "changed");
 
-        // Returning to an older version is a real change and must be retained.
+        // 回到旧版本属于实际变更，必须保留。
         record(&c, "a", "changed", "", now()).unwrap();
         let entries = list(&c, "a").unwrap();
         assert_eq!(entries.len(), 3);

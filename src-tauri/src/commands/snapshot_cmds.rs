@@ -15,7 +15,7 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-// An allowlist also covers less visible write paths (images, Git and terminals).
+// 允许列表也覆盖不明显的写入路径，例如图片、Git 和终端。
 pub fn allowed_command(command: &str) -> bool {
     matches!(
         command,
@@ -58,8 +58,8 @@ fn remove(root: &Path, path: &Path) {
         log::error!("Snapshot cleanup {}: {error}", path.display());
         return;
     }
-    // Snapshot directories are grouped by commit ID; remove the group when its
-    // last window closes, while preserving groups for other open snapshots.
+    // 快照目录按提交 ID 分组，最后一个窗口关闭时移除该组，
+    // 同时保留其他已打开快照对应的组。
     if let Some(commit_dir) = path.parent() {
         if std::fs::read_dir(commit_dir)
             .map(|mut entries| entries.next().is_none())
@@ -97,7 +97,7 @@ pub async fn open_git_snapshot(
 ) -> Result<(), String> {
     let file = focus_path.clone();
     let (root, path, oid, label) = tauri::async_runtime::spawn_blocking(move || {
-        // Only accept full object IDs; never let a revision be interpreted as a Git option.
+        // 仅接受完整对象 ID，防止修订标识被解释为 Git 选项。
         if commit_id.len() != 40 || !commit_id.bytes().all(|c| c.is_ascii_hexdigit()) {
             return Err("Invalid commit ID".to_string());
         }
@@ -115,7 +115,7 @@ pub async fn open_git_snapshot(
             .map_err(|e| e.to_string())?
             .as_nanos();
         let label = format!("window-snapshot-{}-{token}", std::process::id());
-        // A separate directory per window handles repeated commits and different repositories.
+        // 每个窗口使用独立目录，以处理重复提交和不同仓库。
         let base = dirs::home_dir()
             .ok_or("Missing home directory")?
             .join(".nexus/worktrees")

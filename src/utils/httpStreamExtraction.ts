@@ -40,15 +40,15 @@ export function extractResponseUrls(body: string): ExtractedUrl[] {
         if (seen.has(url.href)) continue;
         seen.add(url.href);
         let path = url.pathname;
-        try { path = decodeURIComponent(path); } catch { /* Keep the original path. */ }
+        try { path = decodeURIComponent(path); } catch { /* 保留原始路径。 */ }
         const extension = path.split(".").pop()?.toLowerCase() || "";
         const kind = /^(png|jpe?g|gif|webp|svg|bmp|ico|avif|apng|tiff?)$/.test(extension) ? "image"
           : /^(mp4|webm|ogv|ogg|mov|m4v|avi|mkv|mpeg|mpg|3gp|ts|m3u8)$/.test(extension) ? "video" : "file";
         results.push({ url: url.href, kind });
-      } catch { /* Ignore invalid URLs. */ }
+      } catch { /* 忽略无效 URL。 */ }
     }
   };
-  // Decode JSON strings first, including escaped slashes and Unicode escapes.
+  // 先解码 JSON 字符串，包括转义斜杠和 Unicode 转义。
   const decoded = body.replace(/"(?:[^"\\]|\\.)*"/g, value => {
     try { return `"${JSON.parse(value)}"`; } catch { return value; }
   });

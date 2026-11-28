@@ -27,7 +27,7 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
     destroy() {
       this.media.currentTime = 0;
       this.media.dispatchEvent(new Event("timeupdate"));
-      host.replaceChildren(new Media()); // Actual Plyr replaces the original node.
+      host.replaceChildren(new Media()); // 实际 Plyr 会替换原节点。
     }
   }
   globalThis.__videoTest = {
@@ -44,14 +44,14 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
     `const { ${Object.keys(globalThis.__videoTest).join(", ")} } = globalThis.__videoTest; const videoProgress = new Map(); export ${component}`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React } },
   ).outputText;
-  // The returned JSX is irrelevant to this lifecycle test; effects use the host above.
+  // 返回的 JSX 与此生命周期测试无关，副作用使用上方的宿主。
   globalThis.React = { createElement: () => null };
   const { AssetVideo } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
   const open = source => { AssetVideo({ source, note: source }); return setup(); };
   let cleanup = open("a.mp4");
   const first = host.child;
   cleanup();
-  cleanup = setup(); // StrictMode replays the effect without rendering again.
+  cleanup = setup(); // StrictMode 重放副作用，不再次渲染。
   assert.notEqual(host.child, first);
   assert.equal(players.at(-1).media, host.child);
   host.child.metadata(); host.child.frame();
@@ -70,7 +70,7 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
   media.paused = false;
   visibilityEffect();
   assert.equal(media.paused, true, "ordinary video pauses when its tab becomes inactive");
-  cleanup(); // Save exact time even before a timeupdate event.
+  cleanup(); // 即使尚未触发 timeupdate 事件，也保存精确时间。
   assert.equal(host.child, undefined, "closing the tab releases its player");
   cleanup = open("b.mp4");
   host.child.metadata(); host.child.frame();
@@ -79,7 +79,7 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
   cleanup = open("a.mp4");
   host.child.metadata();
   assert.equal(host.child.currentTime, 37.5);
-  cleanup(); // Switch away before restoration finishes: do not overwrite progress.
+  cleanup(); // 恢复完成前切走，不应覆盖进度。
   cleanup = open("a.mp4");
   host.child.metadata(); host.child.frame();
   assert.equal(host.child.currentTime, 37.5);

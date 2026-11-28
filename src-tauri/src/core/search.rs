@@ -108,7 +108,7 @@ fn search(
         .hidden(false)
         .require_git(false)
         .git_ignore(!options.include_ignored)
-        // Project search follows .gitignore, not personal Git exclusions.
+        // 项目搜索遵循 .gitignore，不使用个人 Git 排除规则。
         .git_exclude(false)
         .git_global(false)
         .follow_links(false)
@@ -116,7 +116,7 @@ fn search(
         .threads(std::thread::available_parallelism().map_or(1, |n| n.get()))
         .build_parallel();
     walker.run(|| {
-        // Each worker gets its own regex scratch space.
+        // 每个工作线程拥有独立的正则表达式临时空间。
         let pattern = pattern.clone();
         let results = &results;
         let error = &error;
@@ -145,7 +145,7 @@ fn search(
                 return ignore::WalkState::Continue;
             }
             let title_match = pattern.is_match(&title);
-            // Read in chunks so cancellation can interrupt large files. Skip binary contents.
+            // 分块读取以便取消操作中断大文件处理，并跳过二进制内容。
             let mut bytes = Vec::new();
             if let Ok(mut file) = std::fs::File::open(path) {
                 let mut chunk = [0u8; 64 * 1024];
@@ -185,7 +185,7 @@ fn search(
                     match_start: found.map(|matched| editor_offset(content, matched.start())),
                     match_end: found.map(|matched| editor_offset(content, matched.end())),
                 };
-                // Only merging a match takes the lock; file reads and matching run in parallel.
+                // 仅合并匹配结果时加锁，文件读取和匹配并行执行。
                 let mut results = results.lock().unwrap();
                 let index = results.partition_point(|existing| {
                     existing.score > result.score
@@ -359,7 +359,7 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&root).unwrap();
-        // Create in reverse order so discovery order cannot define the top 50.
+        // 逆序创建，确保发现顺序不会决定前 50 个结果。
         for i in (0..120).rev() {
             std::fs::write(root.join(format!("file-{i:03}.md")), "needle").unwrap();
         }

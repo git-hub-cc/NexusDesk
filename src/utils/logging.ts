@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-// Keep native console output while forwarding a bounded queue to disk.
+// 保留原生控制台输出，同时将长度受限的队列转发到磁盘。
 if (isTauri()) {
   type Entry = { level: string; message: string };
   const queue: Entry[] = [];

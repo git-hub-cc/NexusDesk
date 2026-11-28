@@ -65,7 +65,7 @@ test('restored terminal tab without sessions shows Git once detection completes'
   f.render();
   assert.equal(f.layout.bottomPanelTab, 'git');
   assert.ok(contains(f.render(), f.GitPanel));
-  // Switching projects may restore another terminal tab after detection.
+  // 切换项目可能在检测后恢复另一个终端标签页。
   f.layout.bottomPanelTab = 'terminal';
   f.render();
   assert.equal(f.layout.bottomPanelTab, 'git');

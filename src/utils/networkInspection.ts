@@ -255,7 +255,7 @@ export function responseItems(
 ): ReadableItem[] {
   const final = readableItems(message.response.output);
   if (final.length) return final;
-  // Group deltas by output item and content part so concurrent outputs remain distinct.
+  // 按输出项和内容部分对增量分组，避免并发输出相互混淆。
   const deltas = new Map<string, ReadableItem>();
   const completed = new Map<string, ReadableItem>();
   for (const event of message.events) {

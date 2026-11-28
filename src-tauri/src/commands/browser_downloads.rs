@@ -192,8 +192,8 @@ fn received_all(received: u64, total: Option<u64>) -> bool {
     total.is_some_and(|total| total > 0 && received >= total)
 }
 
-// BytesReceived may reach the total before WebView2 publishes StateChanged.
-// Require the actual destination to have the expected length and no writer.
+// WebView2 发布 StateChanged 前，BytesReceived 可能已达到总字节数。
+// 要求实际目标文件长度符合预期，且没有写入者占用。
 fn finalized_native_file(path: &str, received: u64, total: Option<u64>) -> bool {
     if !received_all(received, total) {
         return false;
@@ -247,7 +247,7 @@ impl Progress {
         self.item.revision += 1;
         self.item.speed = self.item.received as f64 / self.started.elapsed().as_secs_f64().max(0.1);
         let mut records = records().lock().unwrap();
-        // Keep active transfers and a bounded recent history for remounted tabs.
+        // 保留活动传输和数量受限的近期历史，供重新挂载的标签页使用。
         if records.len() >= 100 {
             if let Some(key) = records
                 .iter()
@@ -298,8 +298,8 @@ fn valid_range(value: &str, start: u64, end: u64, total: u64) -> bool {
     value == format!("bytes {start}-{end}/{total}")
 }
 
-// Validate every response before writing it. A server ignoring Range or changing
-// the resource must never produce a file assembled from incompatible responses.
+// 写入前验证每个响应；服务器忽略 Range 或更改资源时，
+// 绝不能将不兼容的响应拼接成文件。
 async fn parallel_download(
     url: &str,
     cookies: String,
@@ -345,7 +345,7 @@ async fn parallel_download(
     {
         return Err("服务器不支持分段下载".into());
     }
-    // Only strong validators permit safely combining concurrent responses.
+    // 仅强验证器允许安全合并并发响应。
     let etag = probe
         .headers()
         .get(ETAG)
@@ -442,8 +442,8 @@ async fn parallel_download(
         if let Some(error) = failure {
             return Err(error);
         }
-        // A hard link publishes the complete file atomically without overwriting
-        // an existing download. Both paths are on the same filesystem.
+        // 使用硬链接原子发布完整文件，避免覆盖已有下载；
+        // 两条路径位于同一文件系统。
         for index in 0..10000 {
             let target = if index == 0 {
                 destination.to_path_buf()
@@ -494,7 +494,7 @@ pub fn observe(
             }
         }
     }
-    // COM objects stay in their UI apartment while the network runs on Tokio.
+    // COM 对象留在各自的 UI 单元中，网络操作在 Tokio 上运行。
     thread_local! { static PENDING: RefCell<HashMap<String, (ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Deferral)>> = RefCell::new(HashMap::new()); }
     let view_handle = view.clone();
     view.with_webview(move |platform| unsafe {
@@ -512,7 +512,7 @@ pub fn observe(
                 }
                 Ok(())
             })), &mut 0)?;
-            // Preserve POST/blob/authenticated downloads in the native engine.
+            // POST、blob 和经过身份验证的下载保留在原生引擎中处理。
             let methods = Arc::new(Mutex::new(HashMap::<String, String>::new()));
             let request_methods = methods.clone();
             core.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
@@ -529,7 +529,7 @@ pub fn observe(
             core.AddWebResourceRequestedFilter(windows::core::w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)?;
             core.cast::<ICoreWebView2_4>()?.add_DownloadStarting(&DownloadStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()); };
-                // Install handlers before releasing even a cached/instant response.
+                // 即使响应来自缓存或立即完成，也要先安装处理器再放行。
                 let mut deferral = StartingDeferral(Some(args.GetDeferral()?));
                 let nav = navigation.load(Ordering::Relaxed);
                 {
@@ -545,8 +545,8 @@ pub fn observe(
                 let mut uri = PWSTR::null(); let mut path = PWSTR::null(); let mut total = 0;
                 operation.Uri(&mut uri)?; args.ResultFilePath(&mut path)?; operation.TotalBytesToReceive(&mut total)?;
                 let url = take_pwstr(uri); let path = std::path::PathBuf::from(take_pwstr(path));
-                // The application owns progress and cancellation, including tiny
-                // downloads; do not leave a second native download dialog open.
+                // 应用负责进度与取消，包括极小的下载；
+                // 不应再打开第二个原生下载对话框。
                 args.SetHandled(true)?;
                 let id = format!("{}-{}", std::process::id(), NEXT_ID.fetch_add(1, Ordering::Relaxed));
                 super::browser_cmds::clear_download_error(&window, view_handle.label());
@@ -554,8 +554,8 @@ pub fn observe(
                     || tauri::Url::parse(&url).is_ok_and(|url| url.path().to_ascii_lowercase().ends_with(".crx")
                         || (url.host_str() == Some("clients2.google.com") && url.path() == "/service/update2/crx"));
                 if crx {
-                    // Cancel before registering native state handlers: WebView2's
-                    // CRX rejection must never become a code 12 download record.
+                    // 注册原生状态处理器前先取消，确保 WebView2 的
+                    // CRX 拒绝不会变成错误码为 12 的下载记录。
                     args.SetCancel(true)?;
                     let owner = window.clone(); let label = event_label.clone();
                     close_download_popup(&window, view_handle.label(), &event_label);
@@ -589,8 +589,8 @@ pub fn observe(
                 let p = progress.clone(); let w = window.clone(); let m = managed.clone();
                 let op = operation.clone(); let download_id = id.clone();
                 let popup_label = view_handle.label().to_owned(); let parent_label = event_label.clone();
-                // Read state after subscribing and periodically: tiny downloads may
-                // already be complete when the first callback is installed.
+                // 订阅后立即读取状态并定期检查，因为极小的下载
+                // 可能在首个回调安装时就已完成。
                 let refresh: std::rc::Rc<dyn Fn() -> windows::core::Result<()>> = std::rc::Rc::new(move || {
                     if m.load(Ordering::Relaxed) || p.lock().unwrap().item.state != "downloading" { return Ok(()); }
                     let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS; op.State(&mut state)?;
@@ -625,8 +625,8 @@ pub fn observe(
                     update().map_err(|e| e.to_string())?;
                     if p.lock().unwrap().item.state != "downloading" { return Ok(()); }
                     if !m.load(Ordering::Relaxed) {
-                        // Re-read immediately before Cancel. Cancel deletes the
-                        // destination even while a fully received file is finalizing.
+                        // 调用 Cancel 前立即重新读取；即使文件已完整接收、
+                        // 正在完成最后处理，Cancel 仍会删除目标文件。
                         let mut bytes = 0; let mut total = 0;
                         op.BytesReceived(&mut bytes).map_err(|e| e.to_string())?;
                         op.TotalBytesToReceive(&mut total).map_err(|e| e.to_string())?;
@@ -634,7 +634,7 @@ pub fn observe(
                             return Ok(());
                         }
                     }
-                    // Suppress the synchronous native interruption callback during Cancel.
+                    // 调用 Cancel 期间抑制同步触发的原生中断回调。
                     let was_managed = m.swap(true, Ordering::Relaxed);
                     if !was_managed {
                         if let Err(error) = op.Cancel() { m.store(false, Ordering::Relaxed); return Err(error.to_string()); }
@@ -646,8 +646,8 @@ pub fn observe(
                     Ok(())
                 })));
                 refresh()?;
-                // Keep COM objects on the UI thread. Polls only schedule a state
-                // read; the async task never captures a COM interface.
+                // COM 对象保留在 UI 线程中；轮询仅调度状态读取，
+                // 异步任务绝不捕获 COM 接口。
                 thread_local! { static CHECKS: RefCell<HashMap<String, std::rc::Rc<dyn Fn() -> windows::core::Result<()>>>> = Default::default(); }
                 CHECKS.with(|items| items.borrow_mut().insert(id.clone(), refresh));
                 let poll_id = id.clone(); let poll_window = window.clone();
@@ -761,8 +761,8 @@ mod tests {
         let path = root.join("small.bin");
         let mut item = native_item(&path);
         let full = item.total.unwrap();
-        // The native state remains IN_PROGRESS after all BytesReceived callbacks
-        // occurred inside the 150ms throttle interval.
+        // 所有 BytesReceived 回调都发生在 150 毫秒节流间隔内后，
+        // 原生状态仍保持为 IN_PROGRESS。
         std::fs::write(&path, vec![42; full as usize]).unwrap();
         sync_native_progress(
             &mut item,
@@ -852,7 +852,7 @@ mod tests {
         );
         assert_eq!(item.state, "downloading");
         assert_eq!(item.message, "文件已接收，正在确认保存");
-        assert!(received_all(item.received, item.total)); // cancellation must only dismiss
+        assert!(received_all(item.received, item.total)); // 取消只能关闭记录。
         drop(writer);
         sync_native_progress(
             &mut item,
@@ -892,8 +892,8 @@ mod tests {
         }
     }
 
-    // Local HTTP fixture exercises actual Range requests, concurrent writes,
-    // cookie forwarding and rejection of servers that return invalid ranges.
+    // 本地 HTTP 测试服务验证实际的 Range 请求、并发写入、
+    // Cookie 转发，以及对返回无效范围的服务器的拒绝处理。
     async fn fixture(mode: &'static str) -> (String, tokio::task::JoinHandle<()>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1065,7 +1065,7 @@ mod tests {
         tokio::fs::create_dir_all(&root).await.unwrap();
         let signal = Arc::new(tokio::sync::Notify::new());
         let cancel = signal.clone();
-        // Cancel after the part file exists, before any ranges can finish.
+        // 分片文件创建后、任何范围下载完成前取消。
         let report = Arc::new(move |bytes, _| {
             if bytes == 0 {
                 cancel.notify_one();

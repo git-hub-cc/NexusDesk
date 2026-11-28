@@ -23,7 +23,7 @@ function environment(api, options = {}) {
         const code = await (await originalFetch(url)).text();
         const self = { postMessage: data => this.onmessage?.({ data }) };
         this.context = vm.createContext({ self, setTimeout, clearTimeout });
-        // Worker globals and self refer to the same object in browsers.
+        // 在浏览器中，Worker 全局对象与 self 指向同一对象。
         this.context.self = this.context;
         this.context.postMessage = self.postMessage;
         vm.runInContext(code, this.context, { timeout: 2000 });

@@ -82,7 +82,7 @@ fn allowed(key: &str) -> bool {
             .any(|prefix| key.starts_with(prefix))
 }
 
-// Lock a separate file so atomic replacement of the JSON cannot bypass the lock.
+// 锁定独立文件，防止 JSON 的原子替换绕过锁。
 #[cfg(test)]
 fn transaction<T>(
     path: &Path,
@@ -129,7 +129,7 @@ fn identity(value: &Value) -> Option<String> {
     })
 }
 
-// Three-way merge preserves unrelated edits made by another project since read.
+// 三方合并保留其他项目在读取后所做的无关编辑。
 fn merge(current: &Value, before: &Value, after: &Value) -> Value {
     if before == after {
         return current.clone();
@@ -174,7 +174,7 @@ fn merge(current: &Value, before: &Value, after: &Value) -> Value {
                 let id = identity(entry);
                 let old = before.iter().find(|item| identity(item) == id);
                 let remote = current.iter().find(|item| identity(item) == id);
-                // A locally unchanged entry must not resurrect a remote deletion.
+                // 本地未更改的条目不能恢复远端已删除的条目。
                 if old == Some(entry) && remote.is_none() {
                     continue;
                 }
@@ -240,8 +240,8 @@ fn import_entries(values: &mut Settings, entries: Settings) {
 }
 
 pub fn start_migration(app: &tauri::AppHandle) -> tauri::Result<()> {
-    // Only this short-lived webview uses the legacy default UDF. No project UI
-    // is created until it imports settings and closes.
+    // 仅此短生命周期 WebView 使用旧默认 UDF；
+    // 在其导入设置并关闭之前，不创建项目 UI。
     tauri::WebviewWindowBuilder::new(
         app,
         "settings-migration",

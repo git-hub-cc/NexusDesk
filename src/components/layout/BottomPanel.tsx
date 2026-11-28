@@ -116,7 +116,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
 
   useEffect(() => {
     if (gitInstalled === false && activeTab === "git") setBottomPanelTab("terminal");
-    // Layout is restored per project, but terminal sessions are not persisted.
+    // 按项目恢复布局，但不持久化终端会话。
     if (gitInstalled === true && activeTab === "terminal" && sessions.length === 0) setBottomPanelTab("git");
   }, [gitInstalled, activeTab, sessions.length, setBottomPanelTab]);
 

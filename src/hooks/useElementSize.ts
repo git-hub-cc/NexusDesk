@@ -23,8 +23,8 @@ export function useElementSize<T extends HTMLElement = HTMLDivElement>(): [
       frame.current = requestAnimationFrame(() => {
         frame.current = null;
         const { width, height } = entry.contentRect;
-        // A hidden sidebar reports zero size. Keep its tree mounted so that
-        // expansion, selection and scroll state survive partition switches.
+        // 隐藏的侧栏会报告零尺寸，保持其树组件挂载，
+        // 以便分区切换后保留展开、选中和滚动状态。
         if (width <= 0 || height <= 0) return;
         setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
       });

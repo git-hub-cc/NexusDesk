@@ -1,4 +1,4 @@
-//! Read Codex's HTTP diagnostics without opening its credential files.
+//! 读取 Codex 的 HTTP 诊断信息，不打开其凭据文件。
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use serde_json::Value;
@@ -24,13 +24,13 @@ pub struct Batch {
 }
 
 fn parse_request(id: i64, timestamp: i64, body: &str) -> Option<CodexRequest> {
-    // Do not forward the complete log line: tracing spans can contain unrelated data.
+    // 不转发完整日志行，跟踪上下文可能包含无关数据。
     let (_, message) = body.rsplit_once(": Request ")?;
     let regex = regex::Regex::new(r"^(completed|failed) method=([A-Z]+) url=(\S+)").ok()?;
     let captures = regex.captures(message)?;
     let failed = &captures[1] == "failed";
     let method = captures[2].to_owned();
-    // Credentials and query strings never belong in diagnostics exported to the UI.
+    // 导出到 UI 的诊断信息不应包含凭据和查询字符串。
     let mut url = reqwest::Url::parse(captures[3].trim_matches('"')).ok()?;
     let _ = url.set_username("");
     let _ = url.set_password(None);
@@ -49,8 +49,8 @@ fn parse_request(id: i64, timestamp: i64, body: &str) -> Option<CodexRequest> {
             .into_iter::<Value>()
             .next()
         {
-            // Only diagnostic response headers are exposed; cookies and arbitrary
-            // provider headers can include secrets.
+            // 仅暴露用于诊断的响应头，Cookie 和任意
+            // 提供方响应头可能包含秘密信息。
             for (name, value) in values {
                 let lower = name.to_ascii_lowercase();
                 if matches!(

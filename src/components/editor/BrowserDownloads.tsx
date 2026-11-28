@@ -76,8 +76,8 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
         }
       } finally { polling = false; }
     };
-    // A terminal event can arrive while this tab is mounting or moving panes.
-    // Reconcile with the backend even if the entire transfer fit between events.
+    // 标签页挂载或跨面板移动时，可能收到下载终态事件。
+    // 即使整个传输在两次事件之间完成，也要与后端同步状态。
     const poll = window.setInterval(() => { void synchronize().catch(() => {}); }, 500);
     void (async () => {
       unlisten = await getCurrentWindow().listen<BrowserDownload>("browser-download", event => {

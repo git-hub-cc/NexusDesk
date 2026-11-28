@@ -98,12 +98,12 @@ const scheduleScan = () => {
 const observer = new MutationObserver(() => scheduleScan());
 const observeLogin = () => {
   for (const input of document.querySelectorAll(loginSelector)) {
-    // Observe only the login container, never a complex page's entire DOM.
+    // 仅观察登录容器，避免观察复杂页面的整个 DOM。
     const scope = input.form || input.parentElement;
     if (!scope || scope === document.body || scope === document.documentElement || observed.has(scope)) continue;
     observed.add(scope);
     observer.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'autocomplete', 'hidden'] });
-    // Detect removal of the whole form after a captured login.
+    // 捕获登录后检测整个表单是否被移除。
     if (scope.parentElement && !observed.has(scope.parentElement)) {
       observed.add(scope.parentElement);
       observer.observe(scope.parentElement, { childList: true });
@@ -114,8 +114,8 @@ const onFocus = event => {
   if (event?.target && !(event.target instanceof HTMLInputElement)) return;
   if (Date.now() - lastScan > 250) { lastScan = Date.now(); scan(); observeLogin(); }
 };
-// Lazy discovery also handles SPA login dialogs inserted into a page that had
-// no account fields when it first loaded, without inspecting added subtrees.
+// 延迟发现也支持 SPA 后续插入的登录对话框，
+// 即使页面首次加载时没有账号字段，也无需检查新增的子树。
 document.addEventListener('focusin', onFocus);
 const onInteraction = () => scheduleScan();
 document.addEventListener('click', onInteraction, true);

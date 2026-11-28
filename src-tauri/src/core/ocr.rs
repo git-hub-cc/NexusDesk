@@ -134,7 +134,7 @@ impl Ocr {
             if score / count < 0.5 {
                 continue;
             }
-            // Fit an oriented DBNet box and expand by area * unclip_ratio / perimeter.
+            // 拟合有方向的 DBNet 边框，并按面积 * unclip_ratio / 周长扩张。
             let corners = imageproc::geometry::min_area_rect(&c.points);
             let mut points = corners.map(|p| (p.x as f32, p.y as f32));
             points.sort_by(|a, b| a.1.total_cmp(&b.1));

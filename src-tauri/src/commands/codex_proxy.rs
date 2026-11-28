@@ -229,8 +229,8 @@ fn body_text(bytes: &[u8], total_bytes: u64) -> (String, bool) {
     }
 }
 
-// Decode only the diagnostic copy. The bytes sent upstream stay untouched,
-// including Codex versions that compress JSON requests with zstd.
+// 仅解码诊断副本，发往上游的字节保持原样，
+// 同时兼容使用 zstd 压缩 JSON 请求的 Codex 版本。
 fn captured_body(bytes: &[u8], total_bytes: u64, encoding: Option<&str>) -> (String, bool) {
     use std::io::Read;
     if total_bytes > bytes.len() as u64 {

@@ -21,7 +21,7 @@ fn find_libreoffice() -> Result<PathBuf, String> {
             } {
                 paths.push(directory.join(name));
             }
-            // Scoop exposes shims on PATH, not the actual program directory.
+            // Scoop 在 PATH 中提供的是垫片程序，而非实际程序目录。
             #[cfg(windows)]
             if directory
                 .file_name()
@@ -86,7 +86,7 @@ struct ConversionDirectory(PathBuf);
 
 impl ConversionDirectory {
     fn create() -> Result<Self, String> {
-        // Atomic creation prevents concurrent conversions from sharing files or profiles.
+        // 原子创建可防止并发转换共用文件或配置目录。
         loop {
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -160,7 +160,7 @@ async fn convert_office(
         .stderr(Stdio::null())
         .kill_on_drop(true);
     #[cfg(windows)]
-    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW：不创建控制台窗口。
     let mut child = command
         .spawn()
         .map_err(|e| format!("无法启动 LibreOffice：{e}"))?;
@@ -177,7 +177,7 @@ async fn convert_office(
             "LibreOffice 转换失败（{status}），请检查文档是否损坏或受密码保护。"
         ));
     }
-    // LibreOffice may exit successfully without producing a file (e.g. encrypted input).
+    // LibreOffice 可能成功退出却不生成文件，例如输入文件已加密。
     let result = tokio::fs::read(directory.0.join(format!("document.{target}")))
         .await
         .map_err(|_| "LibreOffice 未生成转换文件，请检查文档是否损坏或受密码保护。".to_string())?;
@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn scoop_installations_resolve_real_executables() {
-        // Cover user, global and custom roots without changing process environment.
+        // 覆盖用户、全局和自定义根目录，不改变进程环境。
         let directory = ConversionDirectory::create().unwrap();
         for root in ["Users/test/scoop", "ProgramData/scoop", "custom scoop"] {
             let root = directory.0.join(root);
@@ -349,7 +349,7 @@ mod tests {
             std::fs::write(&paths[2], b"test").unwrap();
             assert_eq!(paths.iter().find(|path| path.is_file()), Some(&paths[2]));
             std::fs::create_dir_all(paths[0].parent().unwrap()).unwrap();
-            // EXE-only installations must work too; prefer COM when both exist.
+            // 仅安装 EXE 时也应可用；两者都存在时优先使用 COM。
             std::fs::write(&paths[1], b"test").unwrap();
             assert_eq!(paths.iter().find(|path| path.is_file()), Some(&paths[1]));
             std::fs::write(&paths[0], b"test").unwrap();

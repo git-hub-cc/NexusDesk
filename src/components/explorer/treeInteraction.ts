@@ -1,7 +1,7 @@
 import type { MouseEvent } from "react";
 import type { NodeApi } from "react-arborist";
 
-/** Select without Arborist's default single-click activation. */
+/** 仅选中节点，不触发 Arborist 默认的单击激活行为。 */
 export function selectTreeNode(event: MouseEvent, node: NodeApi<any>) {
   event.stopPropagation();
   if ((event.metaKey || event.ctrlKey) && !node.tree.props.disableMultiSelection) {

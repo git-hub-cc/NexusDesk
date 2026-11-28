@@ -1,6 +1,6 @@
 type Operation = { undo: () => Promise<void>; redo: () => Promise<void> };
 
-// A failed replay stays on its stack so a name conflict can be resolved and retried.
+// 重放失败时保留栈记录，以便解决名称冲突后重试。
 export class FileOperationHistory {
   private undoStack: Operation[] = [];
   private redoStack: Operation[] = [];
@@ -20,7 +20,7 @@ export class FileOperationHistory {
     const operations = this.group;
     this.group = null;
     if (!operations?.length) return;
-    // Keep progress on partial failure so retry does not repeat completed steps.
+    // 部分失败时保留进度，避免重试时重复已完成的步骤。
     let applied = operations.length;
     this.record({
       undo: async () => {

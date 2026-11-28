@@ -77,7 +77,7 @@ test("preview reading positions stay isolated when projects share tab IDs", () =
   const a = harness.mount("left", "a");
   a.element.scrollTop = 750;
   harness.state.rootPath = "project-b";
-  a.unmount(); // Capture with the outgoing project's namespace.
+  a.unmount(); // 使用即将离开的项目的命名空间捕获状态。
   assert.equal(harness.mount("left", "a").element.scrollTop, 0);
   harness.state.rootPath = "project-a";
   assert.equal(harness.mount("left", "a").element.scrollTop, 750);
@@ -95,7 +95,7 @@ test("source location is captured on tab change before the outgoing DOM is hidde
     saveLocation: (pane, id, view) => { saved = { pane, id, ...view }; },
   });
   listener({ activeLeftTabId: "b" }, { activeLeftTabId: "a" });
-  view.top = 0; // React hides/removes the old editor after the store notification.
+  view.top = 0; // Store 通知后，React 隐藏或移除旧编辑器。
   assert.deepEqual(saved, { pane: "left", id: "a", top: 1000, anchor: 2300 });
   saved = undefined;
   listener({ activeLeftTabId: "b" }, { activeLeftTabId: "b" });

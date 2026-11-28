@@ -64,7 +64,7 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
           settingsStorage.setItem("nexusdesk.git.provider", savedProvider);
           settingsStorage.setItem(`nexusdesk.git.${savedProvider}Token`, savedToken);
         }
-      }).catch(() => { /* A project without Git settings can still clone repositories. */ });
+      }).catch(() => { /* 未配置 Git 设置的项目也可以克隆仓库。 */ });
     }
     return () => { active = false; };
   }, [root]);

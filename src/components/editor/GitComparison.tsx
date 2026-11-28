@@ -23,7 +23,7 @@ export function GitComparison({ tab, pane, onChange }: { tab: Tab; pane: "left" 
         : (await gitApi.status(context.root)).filter(file => !file.conflict && (staged ? file.staged : file.unstaged));
       const ordered = files.filter(file => canCompareAsText(file.path)).sort((a, b) => a.path.localeCompare(b.path));
       const current = ordered.findIndex(file => file.path === context.path);
-      // Continue in the same comparison scope, without wrapping back to the first file.
+      // 在同一比较范围内继续，不循环回到第一个文件。
       const candidates = current >= 0 ? (direction > 0 ? ordered.slice(current + 1) : ordered.slice(0, current).reverse())
         : ordered.filter(file => direction > 0 ? file.path.localeCompare(context.path) > 0 : file.path.localeCompare(context.path) < 0).sort((a, b) => direction * a.path.localeCompare(b.path));
       const match = await gitApi.findTextDiff(context.root, candidates.map(file => file.path), staged, tab.revision);

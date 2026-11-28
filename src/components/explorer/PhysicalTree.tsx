@@ -36,7 +36,7 @@ import { ANDROID_FILE_TYPE, downloadAndroidFiles, parseAndroidFiles, readAndroid
 type PhysicalNodeRenderer = (props: NodeRendererProps<any>) => React.ReactElement;
 const PhysicalNodeContext = React.createContext<PhysicalNodeRenderer | null>(null);
 
-// Keep the component type stable so selection updates do not unmount an open menu.
+// 保持组件类型稳定，避免选中状态更新卸载已打开的菜单。
 function PhysicalTreeNode(props: NodeRendererProps<any>) {
     const renderNode = React.useContext(PhysicalNodeContext);
     return renderNode ? renderNode(props) : null;
@@ -116,7 +116,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         return () => window.clearInterval(timer);
     }, [pastedSelection, rootPath]);
 
-    // Command discovery can launch a shell; never put it on the menu-open path.
+    // 命令发现可能启动 shell，不应在打开菜单的流程中执行。
     useEffect(() => {
         let active = true;
         setCodexInstalled(false);
@@ -298,7 +298,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 saveAsset,
             });
             if (controller?.signal.aborted) throw new Error("CANCELLED");
-            // importFile creates exclusively and adds a suffix if the name already exists.
+            // importFile 使用独占创建，名称已存在时自动添加后缀。
             const path = await fsApi.importFile(directory, name, Array.from(new TextEncoder().encode(content)));
             if (useWorkspaceStore.getState().rootPath !== project) return;
             await loadDirectory(directory, false, true);
@@ -377,7 +377,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         const paths: string[] = (treeRef.current?.selectedNodes ?? []).map((node: any) => node.data.id);
         const candidates = (paths.includes(fallback) ? paths : [fallback]).filter(canOperatePath);
         const normalize = pathKey;
-        // A selected parent already includes its selected descendants.
+        // 已选中的父节点已经包含其选中的后代节点。
         return candidates.filter(path => !candidates.some(other => other !== path && normalize(path).startsWith(normalize(other) + "/")));
     };
     const paste = (directory: string, files: File[] = [], text?: string) => runOperation(async () => {
@@ -397,7 +397,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
             return;
         }
         if (!system.paths.length) {
-            // Screenshots and copied browser images contain binary data, not CF_HDROP paths.
+            // 截图和复制的浏览器图片包含二进制数据，而非 CF_HDROP 路径。
             if (!files.length && text === undefined && navigator.clipboard?.read) {
                 for (const item of await navigator.clipboard.read()) {
                     if (item.types.includes("text/plain")) text = await (await item.getType("text/plain")).text();
@@ -689,8 +689,8 @@ export const PhysicalTree: React.FC = React.memo(() => {
     return <>{confirmationDialog}{gitHistoryPath && <GitHistoryDialog key={gitHistoryPath} path={gitHistoryPath} onClose={() => setGitHistoryPath(null)} />}{historyPath && <LocalHistoryDialog key={historyPath} path={historyPath} onClose={() => setHistoryPath(null)} />}{withContextMenu(rootPath, true,
         <div tabIndex={0} className="explorer-tree flex flex-col h-full"
             onKeyDownCapture={speedSearch.onKeyDownCapture} onClick={event => {
-            // Clicking the tree's root/background clears a child selection and
-            // makes the project root the explicit destination for paste.
+            // 点击树的根节点或背景时清除子节点选中状态，
+            // 并明确将项目根目录设为粘贴目标。
             if ((event.target as HTMLElement).closest('[role="treeitem"]')) return;
             treeRef.current?.deselectAll();
             setSelectedPath(rootPath);
@@ -724,7 +724,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     event.preventDefault(); event.stopPropagation(); return;
                 }
                 if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && ["c", "x", "v"].includes(key)) {
-                    // Let the native paste event expose clipboard image bytes.
+                    // 让原生粘贴事件提供剪贴板图片字节。
                     if (key === "v") { event.stopPropagation(); return; }
                     event.preventDefault(); event.stopPropagation();
                     void copy(path, key === "x");

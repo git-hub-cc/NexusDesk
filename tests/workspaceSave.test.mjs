@@ -9,7 +9,7 @@ import { create } from "zustand";
 import debounce from "lodash/debounce.js";
 import loadRemote from "./helpers/loadRemote.cjs";
 
-// Exercise the real store with only its filesystem boundary replaced.
+// 使用真实 Store 进行验证，仅替换文件系统边界。
 const writes = [];
 let indexContent = "initial";
 let indexVersion = "index:initial";

@@ -10,8 +10,8 @@ export function browserVisibility(active: boolean, width: number, height: number
     }
     return true;
   });
-  // The HTML webview's document.hidden can remain true while a native child
-  // is in use. The host window already hides its children when minimized.
+  // 使用原生子视图时，HTML WebView 的 document.hidden 仍可能为 true；
+  // 宿主窗口最小化时本就会隐藏其子视图。
   const reason = !active ? "inactive-tab" : width <= 0 || height <= 0 ? "empty-bounds"
     : overlay ? `overlay:${overlay.getAttribute("role") ?? "drag"}` : "visible";
   return { visible: reason === "visible", reason, documentHidden: document.hidden };

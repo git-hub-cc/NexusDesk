@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { NodeApi, TreeApi } from "react-arborist";
 import { Filter } from "lucide-react";
 
-// Prefer contiguous matches, then allow abbreviated names such as "PT".
+// 优先连续匹配，然后允许 PT 等缩写名称。
 export function matchTreeName(name: string, query: string): number[] | null {
   if (!query) return null;
   const text = name.toLowerCase();

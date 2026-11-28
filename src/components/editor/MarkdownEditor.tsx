@@ -20,7 +20,7 @@ import Plyr from "plyr";
 import "plyr/dist/plyr.css";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
-// Keep progress outside the component: switching tabs unmounts the player.
+// 将进度保留在组件外部，因为切换标签页会卸载播放器。
 const videoProgress = new Map<string, number>();
 
 /* 图片由 worker 生成的 HTML 直接渲染，双击行为在预览容器上统一处理。 */
@@ -75,8 +75,8 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
   useLayoutEffect(() => {
     const host = playerHostRef.current;
     if (!host || !asset.url) return;
-    // Plyr replaces its media with a clone on destroy. Own the media inside
-    // this host so every effect setup (including StrictMode) gets a live node.
+    // Plyr 销毁时会用克隆节点替换媒体；将媒体放在此宿主内部，
+    // 确保每次副作用初始化（包括 StrictMode）都能获取有效节点。
     const video = document.createElement("video");
     video.preload = "auto";
     video.playsInline = true;
@@ -110,7 +110,7 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
       }
       restored = true;
     };
-    // Listen on the media element so cached first frames are handled too.
+    // 在媒体元素上监听，确保缓存的首帧也能被处理。
     const loaded = () => {
       if (restored && !restoringSeek && !video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) setReady(true);
     };
@@ -135,10 +135,10 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) restoreProgress();
     loaded();
     if (video.error) failed();
-    // Set the source only after the player and progress listeners are ready.
+    // 播放器和进度监听器就绪后再设置媒体源。
     video.src = asset.url;
     return () => {
-      // Capture the exact position before Plyr resets the media during destroy.
+      // 在 Plyr 销毁时重置媒体之前，捕获精确播放位置。
       saveProgress();
       video.removeEventListener("loadedmetadata", restoreProgress);
       video.removeEventListener("loadeddata", loaded);
@@ -158,8 +158,8 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
   useEffect(() => {
     if (!playRequest || !activeRef.current) return;
     const video = playerHostRef.current?.querySelector("video");
-    // Each list click requests playback, including clicks on the current video.
-    // Switching sources can cancel an earlier pending play promise.
+    // 每次点击列表都请求播放，包括点击当前视频。
+    // 切换媒体源可能取消此前尚未完成的播放 Promise。
     void video?.play().catch(() => {});
   }, [asset.url, playRequest]);
 
@@ -180,7 +180,7 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
 }
 
 export function VideoTabPreview({ tab, active }: { tab: Tab; active: boolean }) {
-  // Load only once visited, then retain the media until the tab closes.
+  // 首次访问时才加载，随后保留媒体直到标签页关闭。
   const visited = useRef(false);
   if (active) visited.current = true;
   if (!visited.current) return null;
@@ -216,7 +216,7 @@ function MarkdownPreviewPane({ pane, tabId, previewRef, className, children }: {
     };
     window.addEventListener("nexusdesk-snapshot-ui", snapshot);
     return () => {
-      // This keyed component cleans up before React removes its scroll container.
+      // 此带键组件会在 React 移除其滚动容器前完成清理。
       snapshot();
       window.removeEventListener("nexusdesk-snapshot-ui", snapshot);
     };
@@ -363,7 +363,7 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
             </div>
         )}
         <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden" style={resizing ? { cursor: "ew-resize", userSelect: "none" } : undefined}>
-          {/* Keep the source editor mounted to retain its cursor and undo history. */}
+          {/* 保持源码编辑器挂载，以保留光标和撤销历史。 */}
           <div className={`relative min-w-0 ${mode === "preview" ? "hidden" : mode === "split" ? "shrink-0" : "w-full"}`}
                style={mode === "split" ? { width: `calc((100% - 4px) * ${sourceWidth / 100})` } : undefined}>
             <CodeMirrorEditor pane={pane} tabId={tabId} navigationEnabled={active && mode !== "preview"} />

@@ -449,8 +449,8 @@ fn push_ref(repo_path: &str, force: bool) -> Result<(), String> {
             Some(&mut options),
         )
         .map_err(|e| e.to_string())?;
-    // A successful transport can still contain a server-side ref rejection.
-    // Release the callback borrow before checking it or updating tracking refs.
+    // 传输成功仍可能包含服务端对引用更新的拒绝。
+    // 检查结果或更新跟踪引用前，先释放回调借用。
     drop(options);
     if let Some(error) = push_rejection {
         return Err(error);
@@ -595,8 +595,8 @@ mod push_tests {
         format!("{:04x}{value}", value.len() + 4)
     }
 
-    // Exercise libgit2's real HTTP transport: HTTP 200 and unpack success do
-    // not imply that the server accepted the requested branch update.
+    // 验证 libgit2 的实际 HTTP 传输：HTTP 200 和解包成功
+    // 不代表服务器接受了请求的分支更新。
     fn http_push(rejected: bool) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -688,7 +688,7 @@ mod push_tests {
             .unwrap();
         repo.remote("origin", &format!("http://{address}/project.git"))
             .unwrap();
-        // Keep the test independent of the user's proxy configuration.
+        // 保持测试独立于用户的代理配置。
         repo.config().unwrap().set_str("http.proxy", "").unwrap();
         let result = push(directory.to_str().unwrap());
         server.join().unwrap();
@@ -1392,7 +1392,7 @@ mod tests {
         assert!(!f.0.join("new.bin").exists());
         std::fs::remove_file(f.0.join("note.md")).unwrap();
         revert_files(f.path(), &["note.md".into()]).unwrap();
-        // A fresh repository handle and disk records are sufficient to replay after restart.
+        // 重启后，仅凭新建的仓库句柄和磁盘记录即可重放。
         std::fs::write(f.0.join("other.md"), "unrelated").unwrap();
         stage(f.path(), "other.md", true).unwrap();
         assert_eq!(undo_revert(f.path()).unwrap(), vec!["note.md"]);
@@ -1757,7 +1757,7 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        // Explicitly verify the merge diff uses the first parent.
+        // 显式验证合并差异使用第一个父提交。
         let repo = open(f.path()).unwrap();
         let first_commit = repo
             .find_commit(git2::Oid::from_str(&first).unwrap())
@@ -2096,7 +2096,7 @@ pub fn snapshot_file_revision(repo_path: &Path, id: &str, path: &str) -> Result<
     Err("对比的两个版本均没有此文件".into())
 }
 
-// Merge commits are compared with their first parent, like the default Git log diff.
+// 合并提交与第一个父提交比较，与 Git 日志默认的差异行为一致。
 pub fn revision_changes(repo_path: &str, commit_id: &str) -> Result<Vec<RevisionChange>, String> {
     let repo = open(repo_path)?;
     let commit = repo
@@ -2214,9 +2214,9 @@ pub fn ignore_file(repo_path: &str, path: &str) -> Result<(), String> {
     if path == ".gitignore" || path.contains(['\n', '\r']) {
         return Err("不能忽略此文件路径".into());
     }
-    // Newly staged files are already in the index, so ignore rules alone do
-    // not hide them. Unstage these files while preserving their disk contents.
-    // Files present in HEAD must remain tracked to avoid staging deletions.
+    // 新暂存的文件已位于索引中，仅靠忽略规则
+    // 无法隐藏它们；取消这些文件的暂存，但保留磁盘内容。
+    // HEAD 中已有的文件必须保持跟踪，避免将删除操作暂存。
     let tracked_in_head = head_tree(&repo)?
         .as_ref()
         .map(|tree| tree.get_path(Path::new(path)).is_ok())

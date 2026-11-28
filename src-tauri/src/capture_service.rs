@@ -1,5 +1,5 @@
-//! One detached capture host per user. Persistent authenticated loopback connections
-//! are client leases: closing a project releases only its own lease.
+//! 每个用户使用一个独立运行的截图宿主；经过身份验证的持久回环连接
+//! 作为客户端租约，关闭项目仅释放该项目自己的租约。
 use crate::commands::{
     capture_cmds::{self, CaptureState},
     native_capture,
@@ -64,7 +64,7 @@ fn send(stream: &mut TcpStream, packet: &Packet) -> Result<(), String> {
 }
 fn read(reader: &mut BufReader<TcpStream>) -> Result<Packet, String> {
     let mut bytes = Vec::new();
-    // Bound messages from local clients rather than allocating an unlimited line.
+    // 限制本地客户端消息长度，避免无限制分配行缓冲区。
     use std::io::Read;
     reader
         .take(1024 * 1024)
@@ -80,8 +80,8 @@ fn read(reader: &mut BufReader<TcpStream>) -> Result<Packet, String> {
 }
 
 fn configure_stream(stream: &TcpStream) -> std::io::Result<()> {
-    // Windows accept() inherits FIONBIO from the listener. A read timeout does
-    // not restore blocking mode: without this, idle reads fail with WSAEWOULDBLOCK.
+    // Windows 的 accept() 会继承监听器的 FIONBIO；读取超时
+    // 不会恢复阻塞模式，否则空闲读取会报 WSAEWOULDBLOCK。
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(4)))?;
     stream.set_write_timeout(Some(Duration::from_secs(1)))
@@ -97,8 +97,8 @@ fn host_running() -> bool {
     else {
         return false;
     };
-    // A live (or still starting) host holds this lease. Do not spawn more hosts
-    // just because its endpoint is stale or its handshake failed.
+    // 运行中或仍在启动的宿主持有此租约，不应仅因端点过期
+    // 或握手失败就启动更多宿主。
     lease.try_lock().is_err()
 }
 
@@ -173,7 +173,7 @@ fn open() -> Result<BufReader<TcpStream>, String> {
 }
 pub fn connect(app: tauri::AppHandle) {
     app.manage(Client::default());
-    // Heartbeats both retain the host and remember the latest focused project.
+    // 心跳既维持宿主运行，也记录最近获得焦点的项目。
     let heartbeat = app.clone();
     std::thread::spawn(move || {
         loop {
@@ -401,7 +401,7 @@ fn serve(app: tauri::AppHandle, listener: TcpListener, token: String) {
 fn start(app: &tauri::AppHandle, owner: Option<u64>) {
     let host = app.state::<Host>();
     let mut peers = host.0.lock().unwrap();
-    // Keep the original recipient until selection and post-processing finish.
+    // 在选区和后处理完成之前，保持原接收方不变。
     if app
         .state::<CaptureState>()
         .active
@@ -431,8 +431,8 @@ pub fn run() {
         }
         let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-        // RandomState uses independent OS-randomized seeds. The token prevents
-        // unauthenticated local pages from issuing loopback capture commands.
+        // RandomState 使用操作系统提供的独立随机种子，此令牌可阻止
+        // 未经身份验证的本地页面通过回环连接发出截图命令。
         use std::hash::{BuildHasher, Hasher};
         let token = format!(
             "{:016x}{:016x}",

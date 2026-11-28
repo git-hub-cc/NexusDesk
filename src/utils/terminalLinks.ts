@@ -1,10 +1,10 @@
 import type { IBuffer, ILink } from '@xterm/xterm';
 
-// A soft-wrapped buffer line is one logical line, including after reflow.
+// 自动换行的缓冲行仍属于同一逻辑行，重排后也是如此。
 export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap = false) {
-  // ConPTY can repaint a wrapped row using CR/LF or cursor positioning, losing
-  // xterm's isWrapped flag. Recover only edge-to-edge Windows path fragments;
-  // keep ordinary hard line breaks and indented output separate.
+  // ConPTY 可通过 CR/LF 或光标定位重绘自动换行的行，导致
+  // xterm 的 isWrapped 标志丢失；仅恢复横跨整行边界的 Windows 路径片段，
+  // 普通硬换行和缩进输出仍保持分离。
   const continues = (row: number): boolean => {
     const line = buffer.getLine(row);
     if (!line) return false;
@@ -34,8 +34,8 @@ export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, col
   const ends: { x: number; y: number }[] = [];
   for (let row = first; row <= last; row++) {
     const line = buffer.getLine(row)!;
-    // Only continuation rows need their full width: empty cells on the final
-    // row are buffer padding, not part of the output or a file name.
+    // 仅续行需要读取完整宽度，最后一行的空白单元格
+    // 属于缓冲区填充，并非输出或文件名的一部分。
     let endCol = cols;
     if (row === last) {
       while (endCol > 0 && !line.getCell(endCol - 1)?.getChars()) endCol--;
@@ -46,7 +46,7 @@ export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, col
       const cell = line.getCell(col);
       if (!cell || cell.getWidth() === 0) continue;
       const chars = cell.getChars() || ' ';
-      // xterm can leave a padding cell before a wrapped wide character.
+      // xterm 可能在自动换行的宽字符前留下填充单元格。
       if (col === cols - 1 && !cell.getChars() && row < last
           && buffer.getLine(row + 1)?.getCell(0)?.getWidth() === 2) continue;
       text += chars;
@@ -93,7 +93,7 @@ export function terminalFileLinks(text: string): TerminalFileLink[] {
     if (!/^[A-Za-z]:[/\\]/.test(path)) continue;
     const start = match.index! + (match[1] !== undefined || match[2] !== undefined ? 1 : 0);
     if (links.some(link => start < link.start + link.length && start + path.length > link.start)) continue;
-    // Invalid source locations must not become plain file links.
+    // 无效的源码位置不应转换为普通文件链接。
     if (/[:(]\d/.test(path)) continue;
     links.push({ start, length: path.length, path, line: 1, column: 1 });
   }

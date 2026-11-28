@@ -13,7 +13,7 @@ export function wikiLinkCompletion(currentPath: () => string | undefined) {
   async function listFiles(path: string): Promise<string[]> {
     const nodes = await fsApi.readDirectory(path);
     const result: string[] = [];
-    // Walk sequentially to avoid flooding the native bridge on large projects.
+    // 顺序遍历，避免大型项目向原生桥接层集中发送过多请求。
     for (const node of nodes) {
       if (node.missing) continue;
       if (node.isLeaf) result.push(node.id);

@@ -44,7 +44,7 @@ export function NavigationSyncSettings() {
       await connectNavigationSync(token, repo, provider);
       setToken("");
       setRepo(getNavigationSyncState().repo);
-    } catch { /* The sync service publishes the connection error. */ }
+    } catch { /* 连接错误由同步服务发布。 */ }
     finally { setBusy(false); }
   };
 

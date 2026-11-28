@@ -2,8 +2,8 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::fs;
 
-// Disk records belong to the worktree's Git directory and survive application restarts.
-// Serialize mutations so repeated shortcuts cannot consume the same record twice.
+// 磁盘记录保存在工作树的 Git 目录中，应用重启后仍然存在。
+// 串行执行修改，防止重复快捷键两次消耗同一记录。
 static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Serialize, Deserialize)]
@@ -77,7 +77,7 @@ fn restore(
     snapshots: &[Snapshot],
     backup_dir: &std::path::Path,
 ) -> Result<(), String> {
-    // Validate every destination before modifying any file.
+    // 修改任何文件之前，先验证所有目标位置。
     for snapshot in snapshots {
         capture(repo, &snapshot.path)?;
     }
@@ -205,7 +205,7 @@ pub fn revert_files(repo_path: &str, paths: &[String]) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     drop(file);
     fs::rename(temporary, record).map_err(|e| e.to_string())?;
-    // Keep the durable backup even if a later checkout fails or the process exits.
+    // 即使后续检出失败或进程退出，也保留持久备份。
     for path in paths {
         revert_file(repo_path, path)?;
     }

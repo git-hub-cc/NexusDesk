@@ -491,7 +491,7 @@ pub fn read_logical_tree(conn: &Connection) -> Result<Vec<FileNode>> {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })? {
         let (path, category) = reference?;
-        // Explicit references take precedence over legacy frontmatter categories.
+        // 显式引用优先于旧 frontmatter 分类。
         let source = PathBuf::from(&path);
         type_map.entry(category).or_default().push(FileNode {
             missing: false,

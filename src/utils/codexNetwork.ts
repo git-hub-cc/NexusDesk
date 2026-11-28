@@ -4,7 +4,7 @@ import type { NetworkRequest } from "./networkMonitor";
 type CodexRecord = Pick<NetworkRequest, "id" | "url" | "method" | "status" | "startedAt" | "failed" | "requestMessage" | "responseMessage">;
 type Batch = { cursor: number; requests: CodexRecord[]; available: boolean };
 
-/** Serial polling keeps SQLite reads bounded and avoids overlapping requests. */
+/** 串行轮询可限制 SQLite 读取量，并避免请求重叠。 */
 export function watchCodexNetwork(onRequest: (item: NetworkRequest) => void, onStatus: (status: string) => void) {
   if (!isTauri()) { onStatus("Codex 监控需要桌面应用"); return () => {}; }
   let stopped = false;

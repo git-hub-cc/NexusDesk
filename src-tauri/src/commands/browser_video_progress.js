@@ -14,7 +14,7 @@
     try {
       if (video.ended || video.duration - video.currentTime < 2) localStorage.removeItem(prefix + id);
       else localStorage.setItem(prefix + id, String(video.currentTime));
-    } catch { /* Storage can be disabled by the page's settings. */ }
+    } catch { /* 页面设置可能禁用存储。 */ }
   };
   const update = () => {
     const id = videoId();
@@ -24,14 +24,14 @@
       let position = 0;
       try { position = Number(localStorage.getItem(prefix + id)); } catch {}
       const url = new URL(location.href);
-      // Explicit timestamps take precedence over remembered positions.
+      // 显式时间戳优先于记忆的播放位置。
       const explicit = url.searchParams.has('t') || url.searchParams.has('start') || /^#t=/.test(url.hash);
       active = { id, video, position: explicit ? 0 : position, restored: false };
     }
     if (document.querySelector('.ad-showing, .ad-interrupting') || video.readyState < 1
         || !Number.isFinite(video.duration) || video.duration <= 0) return;
     const player = document.querySelector('#movie_player');
-    // The reused video element can still contain the previous video's media.
+    // 复用的视频元素可能仍包含上一个视频的媒体内容。
     if (typeof player?.getVideoData === 'function' && player.getVideoData()?.video_id !== id) return;
     if (!active.restored) {
       if (Number.isFinite(active.position) && active.position > 0 && active.position < video.duration - 2) {

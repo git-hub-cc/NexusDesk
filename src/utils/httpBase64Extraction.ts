@@ -5,7 +5,7 @@ export interface ExtractedBase64 {
 }
 
 export function extractResponseBase64(body: string): ExtractedBase64[] {
-  // JSON responses commonly escape slashes or the data URI prefix.
+  // JSON 响应通常会转义斜杠或 data URI 前缀。
   const decoded = body.replace(/\\u([0-9a-f]{4})|\\\//gi, (_, hex: string | undefined) => hex ? String.fromCharCode(parseInt(hex, 16)) : "/");
   const results: ExtractedBase64[] = [];
   const seen = new Set<string>();

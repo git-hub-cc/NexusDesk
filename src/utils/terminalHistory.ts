@@ -22,7 +22,7 @@ export function matchTerminalHistory(history: string[], input: string) {
   }).sort((a, b) => a.rank - b.rank || a.gap - b.gap || a.recency - b.recency).slice(0, HISTORY_LIMIT);
 }
 
-// Only recognize shell prompts, never collect arbitrary interactive program input.
+// 仅识别 shell 提示符，绝不收集任意交互程序的输入。
 export function terminalPromptInput(line: string): string | undefined {
   const prompt = /^(?:PS [^\r\n]*?> |[A-Za-z]:\\[^\r\n]*?> |[^\r\n]*?[$#%] )/.exec(line);
   return prompt ? line.slice(prompt[0].length) : undefined;

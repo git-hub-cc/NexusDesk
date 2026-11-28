@@ -78,12 +78,12 @@ test('a one MB download closes after snapshot reconciliation when its completion
   render(); await settle();
   assert.ok(render());
   assert.equal(typeof listener, 'function');
-  // No StateChanged/browser-download event is delivered to the component.
+  // 不向组件派发 StateChanged 或 browser-download 事件。
   snapshot = [{ ...snapshot[0], state: 'completed', received: 1048576, revision: 2 }];
   for (const poll of intervals.values()) poll();
   await settle(); render();
   assert.equal(timers.size, 1);
-  // More polling must not keep restarting the dismissal timer.
+  // 后续轮询不应反复重启自动关闭计时器。
   for (const poll of intervals.values()) poll();
   await settle(); render();
   assert.equal(timers.size, 1);

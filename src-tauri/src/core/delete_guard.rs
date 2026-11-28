@@ -1,7 +1,7 @@
 use std::path::Path;
 
-/// Check the entire tree before either stashing or removing any entry.
-/// Do not follow links into directories outside the deletion target.
+/// 暂存或删除任何条目前，先检查整棵目录树。
+/// 不沿链接进入删除目标之外的目录。
 pub fn check_directory(path: &Path) -> Result<(), String> {
     let metadata = std::fs::symlink_metadata(path).map_err(|e| check_error(path, e))?;
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
@@ -23,8 +23,8 @@ fn check_tree(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        // Request DELETE access to detect handles that deny deletion, including
-        // directory handles. OPEN_REPARSE_POINT checks links themselves.
+        // 请求 DELETE 权限，以检测拒绝删除的句柄，
+        // 包括目录句柄；OPEN_REPARSE_POINT 检查链接本身。
         let _handle = std::fs::OpenOptions::new()
             .access_mode(0x0001_0000)
             .share_mode(0x0000_0007)

@@ -47,7 +47,7 @@ function harness({ delayedStart = false, delayedStop = false, delayedAudioClose 
     async toggleMaximize() { this.maximized = !this.maximized; },
     async setFullscreen(value) {
       this.fullscreen = value;
-      // Native fullscreen can discard the maximized flag on Windows.
+      // Windows 原生全屏可能丢失最大化标志。
       if (value) this.maximized = false;
       fullscreenCalls.push(value);
     },
@@ -499,7 +499,7 @@ test("FPS measures drawn frames over elapsed time and resets on stalls, hiding a
   h.advance(1000); h.poll();
   assert.equal(fps(), 0);
   h.render(false);
-  draw(); // Frames delivered while hidden do not count.
+  draw(); // 隐藏期间送达的帧不计入统计。
   h.render();
   draw(); h.advance(1000); h.poll();
   assert.equal(fps(), 1);
@@ -704,7 +704,7 @@ test("leaving the mirror or disconnecting exits fullscreen and preserves a previ
   for (const initiallyFullscreen of [false, true]) {
     const h = harness({ initiallyFullscreen }); h.render(); await tick(); connect(h.render()); await tick();
     h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick();
-    // Exit before the asynchronous native fullscreen request finishes.
+    // 在异步原生全屏请求完成前退出。
     h.render(false); await tick();
     assert.equal(h.document.fullscreenElement, null);
     assert.equal(h.host.fullscreen, initiallyFullscreen);

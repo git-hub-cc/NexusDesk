@@ -170,7 +170,7 @@ pub fn save_music_playlists(playlists: Vec<MusicPlaylist>) -> Result<(), String>
 #[tauri::command]
 pub fn delete_local_music(id: String) -> Result<(), String> {
     let directory = music_dir()?;
-    // Imported tracks use their library path as ID.
+    // 导入曲目使用其媒体库路径作为 ID。
     let imported = PathBuf::from(&id);
     if imported.is_absolute() {
         let path = imported.canonicalize().map_err(|e| e.to_string())?;
@@ -366,7 +366,7 @@ async fn save_artwork(client: &reqwest::Client, track: MusicTrack) -> MusicTrack
     if track.cover_path.is_some() {
         return track;
     }
-    // Older downloads can also recover their artwork from song details.
+    // 旧下载也可从歌曲详情中恢复封面。
     let result = async {
         let details: serde_json::Value = client
             .get("https://music.163.com/api/song/detail/")
@@ -418,7 +418,7 @@ async fn save_artwork(client: &reqwest::Client, track: MusicTrack) -> MusicTrack
         Ok::<(), reqwest::Error>(())
     }
     .await;
-    // Artwork failure must not discard a successfully downloaded song.
+    // 封面获取失败不应丢弃已成功下载的歌曲。
     if let Err(error) = result {
         log::warn!("Music artwork download failed: {error}");
     }

@@ -98,7 +98,7 @@ test('a new menu session still shows the popup and focuses ordinary menu items',
 test('suggestion viewport changes never start a native resize feedback loop', () => {
   const view = popup();
   view.window.__setMenu('suggestions', 'passive-session', true);
-  // Simulate delayed ResizeObserver deliveries and rounding at 125% / 150% DPI.
+  // 模拟 ResizeObserver 延迟通知，以及 125% 和 150% DPI 下的舍入。
   for (const height of [119.2, 120, 119.2, 120, 179.5, 180, 179.5, 180]) {
     view.setHeight(height);
     view.resize();

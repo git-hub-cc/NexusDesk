@@ -22,7 +22,7 @@ mod windows_impl {
     const MAX_DOWNLOAD: usize = 100 * 1024 * 1024;
     const MAX_EXTRACTED: u64 = 300 * 1024 * 1024;
 
-    // COM objects stay on the WebView UI thread; only plain data crosses to IPC.
+    // COM 对象保留在 WebView UI 线程中，仅普通数据通过 IPC 传递。
     pub async fn manage(
         window: tauri::Window,
         label: String,
@@ -130,7 +130,7 @@ mod windows_impl {
     pub fn add_pages(root: &Path, items: &mut [super::BrowserExtensionInfo]) {
         let packages = root.join("browser-extensions");
         let mut directories = std::collections::HashMap::new();
-        // New installs retain the runtime ID, which can differ from the store ID.
+        // 新安装保留运行时 ID，它可能与商店 ID 不同。
         if let Ok(entries) = std::fs::read_dir(&packages) {
             for entry in entries.flatten() {
                 if let Ok(id) = std::fs::read_to_string(entry.path().join("extension-id")) {
@@ -140,8 +140,8 @@ mod windows_impl {
                 }
             }
         }
-        // Existing installations predate the ID sidecar. Chromium retains their
-        // unpacked paths in its profile preferences; do not reload them to discover IDs.
+        // 早期安装没有 ID 辅助文件；Chromium 在配置偏好中保留其
+        // 解压路径，不要为了发现 ID 而重新加载这些扩展。
         for profile in [
             root.join("browser/EBWebView/Default"),
             root.join("browser/Default"),
@@ -241,8 +241,8 @@ mod windows_impl {
         Ok(url)
     }
 
-    // CRX2: key length + signature length. CRX3: protobuf header length.
-    // Do not scan for a ZIP signature: headers may contain those bytes too.
+    // CRX2：密钥长度加签名长度；CRX3：protobuf 头部长度。
+    // 不要扫描 ZIP 签名，头部也可能包含相同字节。
     fn zip_payload(bytes: &[u8]) -> Result<&[u8], String> {
         let number = |offset: usize| -> Result<usize, String> {
             let value: [u8; 4] = bytes
@@ -324,7 +324,7 @@ mod windows_impl {
     async fn load(view: tauri::Webview, directory: PathBuf) -> Result<String, String> {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         view.with_webview(move |platform| unsafe {
-            // Both immediate COM errors and asynchronous completion reach the caller.
+            // 即时 COM 错误和异步完成结果都会传递给调用者。
             let sender = std::sync::Arc::new(std::sync::Mutex::new(Some(sender)));
             let completed = sender.clone();
             let result = (|| -> windows::core::Result<()> {
@@ -361,7 +361,7 @@ mod windows_impl {
             }
         })
         .map_err(|e| e.to_string())?;
-        // Keep installed files even if the UI stops waiting; COM may still complete.
+        // 即使 UI 不再等待，也保留已安装文件，因为 COM 仍可能完成。
         tokio::time::timeout(Duration::from_secs(60), receiver)
             .await
             .map_err(|_| "扩展加载等待超时，请重启应用后检查".to_string())?

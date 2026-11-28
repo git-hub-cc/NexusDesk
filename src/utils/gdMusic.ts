@@ -41,8 +41,8 @@ async function currentSigner() {
   return signer.value;
 }
 
-// The upstream script runs only inside a disposable Worker, without DOM or Tauri IPC.
-// Its synchronous /time request is answered from our server-time cache.
+// 上游脚本仅在一次性 Worker 中运行，无法访问 DOM 或 Tauri IPC。
+// 其同步 /time 请求由本地服务端时间缓存响应。
 export function signerWorkerSource(script: string, version: string): string {
   return `
     self.window = { location: { hostname: "music.gdstudio.org" } };
@@ -107,7 +107,7 @@ async function apiRequest<T>(params: Record<string, string>): Promise<T> {
       return data as T;
     } catch (error) {
       if (attempt) throw error;
-      // A website deployment can invalidate an otherwise fresh cached signer.
+      // 网站部署可能使尚未过期的缓存签名器失效。
       signer = null; serverTime = null;
     }
   }

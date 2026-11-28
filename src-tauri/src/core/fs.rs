@@ -45,7 +45,7 @@ pub fn read_dir_shallow<P: AsRef<Path>>(path: P) -> Result<Vec<FileNode>, String
                 Ok(file_type) => file_type,
                 Err(_) => continue,
             };
-            // Do not follow links (including Windows directory junctions).
+            // 不跟随链接，包括 Windows 目录联接。
             if file_type.is_symlink() {
                 continue;
             }
@@ -154,7 +154,7 @@ pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>
         if target.extension().is_none() {
             target.set_extension("md");
         }
-        // Resolve parent segments without requiring the destination to exist.
+        // 解析父级路径段时，不要求目标已经存在。
         let mut normalized = std::path::PathBuf::new();
         for component in target.components() {
             match component {
@@ -419,7 +419,7 @@ pub struct IndexedFile {
     links: Vec<(String, String)>,
 }
 
-// Filesystem reads and parsing must finish before acquiring the database mutex.
+// 获取数据库互斥锁前，必须完成文件系统读取和解析。
 pub fn collect_workspace_metadata(path: &Path) -> Result<Vec<IndexedFile>, String> {
     let mut files = Vec::new();
     collect_directory_metadata(path, &mut files)?;
@@ -497,7 +497,7 @@ pub fn markdown_type(content: &str) -> Option<String> {
         })
 }
 
-// Database-only phase: callers can apply the snapshot in one short transaction.
+// 此阶段仅操作数据库，调用者可在一次短事务中应用快照。
 pub fn apply_workspace_metadata(files: &[IndexedFile], conn: &Connection) -> Result<(), String> {
     for file in files {
         // 保存完成后，旧的后台扫描结果不能覆盖新的分类和链接。
@@ -547,7 +547,7 @@ pub fn sync_workspace_to_db<P: AsRef<Path>>(path: P, conn: &Connection) -> Resul
     apply_workspace_metadata(&collect_workspace_metadata(path.as_ref())?, conn)
 }
 
-// Return a fresh destination; never overwrite an existing project entry.
+// 返回新的目标位置，绝不覆盖已有项目条目。
 pub fn transfer_entry(
     source: &Path,
     target_dir: &Path,

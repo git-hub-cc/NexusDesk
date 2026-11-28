@@ -304,7 +304,7 @@ pub fn read_file_clipboard() -> Result<FileClipboard, String> {
                 }
             }
         }
-        // CF_HDROP contains the complete paths copied by Windows Explorer.
+        // CF_HDROP 包含 Windows 资源管理器复制的完整路径。
         unsafe {
             if OpenClipboard(std::ptr::null_mut()) == 0 {
                 return Err("系统剪贴板正忙，请重试。".into());
@@ -358,7 +358,7 @@ pub fn read_file_clipboard() -> Result<FileClipboard, String> {
     }
 }
 
-// DROPFILES: 20-byte header followed by a double-NUL-terminated UTF-16 path list.
+// DROPFILES：20 字节头部，后接以双 NUL 结尾的 UTF-16 路径列表。
 fn encode_file_drop(paths: &[String]) -> Result<Vec<u8>, String> {
     let mut bytes = vec![0u8; 20];
     bytes[..4].copy_from_slice(&20u32.to_le_bytes());
@@ -476,7 +476,7 @@ pub fn write_file_clipboard(
             if SetClipboardData(15, drop.0).is_null() {
                 return Err("Cannot write file clipboard".into());
             }
-            drop.0 = std::ptr::null_mut(); // Ownership transfers to Windows on success.
+            drop.0 = std::ptr::null_mut(); // 成功后所有权转移给 Windows。
             if SetClipboardData(format, effect.0).is_null() {
                 return Err("Cannot write clipboard drop effect".into());
             }

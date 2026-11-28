@@ -61,9 +61,9 @@ export const Sidebar: React.FC = () => {
             state.triggerLocate();
             return;
         }
-        // The graph pane handles locateSignal by expanding the matching category
-        // and highlighting the linked file. Keep the graph pane active when the
-        // current file belongs to one of its categories.
+        // 图面板通过展开匹配分类并高亮链接文件来处理 locateSignal。
+        // 当当前文件属于图面板中的某个分类时，
+        // 保持图面板处于活动状态。
         if (path && state.sidebarMode === "graph") {
             state.triggerLocate();
             return;

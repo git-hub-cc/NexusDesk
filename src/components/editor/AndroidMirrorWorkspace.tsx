@@ -3,8 +3,8 @@ import { useShallow } from "zustand/react/shallow";
 import { MIRROR_HOME, useWorkspaceStore } from "@/stores/workspaceStore";
 import { AndroidMirrorPanel } from "./AndroidMirrorPanel";
 
-// Keep mirror components under one React parent so moving a tab between panes
-// does not unmount its decoder or disconnect the phone.
+// 将投屏组件保留在同一 React 父组件下，避免标签页跨面板移动时
+// 卸载解码器或断开手机连接。
 function MirrorPosition({ pane, active }: { pane: "left" | "right"; active: boolean }) {
   const element = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -23,7 +23,7 @@ function MirrorPosition({ pane, active }: { pane: "left" | "right"; active: bool
     };
     layout();
     const observer = new ResizeObserver(scheduleLayout);
-    // Ancestor changes can move the host without changing its size.
+    // 祖先元素变化可能移动宿主位置，却不改变其尺寸。
     for (let parent: HTMLElement | null = host; parent; parent = parent.parentElement) observer.observe(parent);
     window.addEventListener("resize", scheduleLayout);
     return () => { observer.disconnect(); window.removeEventListener("resize", scheduleLayout); if (frame !== null) cancelAnimationFrame(frame); };

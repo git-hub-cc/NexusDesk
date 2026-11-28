@@ -25,7 +25,7 @@ type FileTreeActions = {
 const FileTreeContext = createContext<FileTreeActions>(null!);
 const parentDirectory = (path: string) => path.replace(/\/[^/]+\/?$/, "") || "/";
 
-// Keep rows mounted when selection changes so both clicks reach the same element.
+// 选中状态变化时保持行挂载，确保两次点击到达同一元素。
 function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode>) {
   const { disabled, serial, dropTarget, copy, paste, remove, dragOver, drop } = useContext(FileTreeContext);
   const directory = node.data.is_dir ? node.id : parentDirectory(node.id);

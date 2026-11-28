@@ -1394,7 +1394,7 @@ pub fn remove_logical_file(
         rusqlite::params![path, category],
     )
     .map_err(|e| e.to_string())?;
-    // An empty override hides legacy frontmatter membership without editing the file.
+    // 空覆盖值可隐藏旧 frontmatter 的归属关系，无需编辑文件。
     tx.execute("INSERT INTO logical_refs(path, category) SELECT path, '' FROM file_meta WHERE path=?1 AND logical_type=?2 AND path NOT IN (SELECT path FROM logical_refs)", rusqlite::params![path, category]).map_err(|e| e.to_string())?;
     tx.execute(
         "UPDATE logical_refs SET category='' WHERE path=?1 AND category=?2",
@@ -1442,8 +1442,8 @@ fn update_file_frontmatter_blocking(
     if !std::path::Path::new(&path).exists() {
         return Err("Source does not exist".into());
     }
-    // All entries, including Markdown, store membership in .nexus/index.db.
-    // Explicit references override legacy frontmatter without changing user files.
+    // 所有条目（包括 Markdown）的归属关系均保存在 .nexus/index.db 中。
+    // 显式引用覆盖旧 frontmatter，且不修改用户文件。
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     tx.execute(
         "DELETE FROM logical_hidden WHERE path=?1 AND category=?2",
@@ -1780,7 +1780,7 @@ pub fn recent_files(state: State<'_, AppState>) -> Result<Vec<String>, String> {
         .collect()
 }
 
-// Deleted entries live outside the project until restored. Never overwrite a backup.
+// 删除的条目在恢复前存放于项目外部，绝不覆盖备份。
 #[tauri::command]
 pub async fn stash_entry(path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1796,11 +1796,11 @@ pub async fn stash_entry(path: String) -> Result<String, String> {
         std::fs::create_dir(&directory).map_err(|e| e.to_string())?;
         let source = std::path::Path::new(&path);
         let target = directory.join(source.file_name().ok_or("Invalid entry path")?);
-        // Same-volume deletion is an atomic rename, including directories and links.
+        // 同卷删除通过原子重命名完成，包括目录和链接。
         if std::fs::rename(source, &target).is_ok() {
             return Ok(target.to_string_lossy().to_string());
         }
-        // Complete the backup before removing anything on another volume.
+        // 跨卷操作时，先完成备份再删除任何内容。
         let backup = fs::transfer_entry(source, &directory, true, &fs::TransferOptions::default())?;
         if source.is_dir() {
             std::fs::remove_dir_all(source)
@@ -1903,7 +1903,7 @@ fn edit_logical_folder_in_db(
         }
     }
     if !copy {
-        // An explicit empty override prevents indexed frontmatter from restoring a removed category.
+        // 显式空覆盖值可防止已索引的 frontmatter 恢复已移除的分类。
         tx.execute("INSERT INTO logical_refs(path, category) SELECT path, '' FROM file_meta WHERE logical_type=?1 AND path NOT IN (SELECT path FROM logical_refs)", [&name]).map_err(|e| e.to_string())?;
         tx.execute(
             "UPDATE logical_refs SET category='' WHERE category=?1",
@@ -1933,7 +1933,7 @@ mod logical_folder_tests {
         ));
         std::fs::create_dir_all(&root).unwrap();
         let file = root.join("note.md");
-        // Even malformed frontmatter must not prevent assigning a category.
+        // 即使 frontmatter 格式错误，也不应阻止分配分类。
         let content = "---\r\ntags: [broken\r\n---\r\nKeep this content\r\n";
         std::fs::write(&file, content).unwrap();
         let state = crate::state::AppState {

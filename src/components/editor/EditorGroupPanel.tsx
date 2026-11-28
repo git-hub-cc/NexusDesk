@@ -43,11 +43,11 @@ function TextTabPanel({ tab, pane, active }: { tab: Tab; pane: "left" | "right";
   if (active) visited.current = true;
   if (!visited.current) return null;
 
-  // Retain the document and its viewport until the tab closes. Keeping its
-  // layout also preserves scroll offsets when the cursor is elsewhere.
+  // 保留文档及其视口直到标签页关闭；保持其
+  // 布局也可在光标位于其他位置时保留滚动偏移。
   return <div className="absolute inset-0 flex flex-col"
-    // Keep inactive editors mounted for cursor/undo state, but remove them
-    // from painting so graph previews cannot bleed through the active tab.
+    // 保持非活动编辑器挂载以保留光标和撤销状态，但停止
+    // 绘制它们，避免图预览透过活动标签页显示。
     style={{ display: active ? "flex" : "none", visibility: active ? "visible" : "hidden", pointerEvents: active ? "auto" : "none" }}
     aria-hidden={!active} inert={!active}>
     <FileConflictNotice tab={tab} />

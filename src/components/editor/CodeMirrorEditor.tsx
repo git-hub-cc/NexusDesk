@@ -68,7 +68,7 @@ type EditorLocation = {
   head: number;
   scroll: ReturnType<EditorView["scrollSnapshot"]>;
 };
-// Media/browser tabs unmount the source editor. Keep locations for open tabs.
+// 媒体或浏览器标签页会卸载源码编辑器，需保存已打开标签页的位置。
 const paneLocations = { left: new Map<string, EditorLocation>(), right: new Map<string, EditorLocation>() };
 function saveLocation(pane: "left" | "right", id: string | null | undefined, view: EditorView, root = useWorkspaceStore.getState().rootPath) {
   if (!id || !root) return;
@@ -245,7 +245,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
             if (selected === null) return;
             if (selected >= 0) destination.title = headings[selected]?.title;
           }
-        } catch { /* Whole-file links remain available for unreadable targets. */ }
+        } catch { /* 目标不可读时，仍可使用指向整个文件的链接。 */ }
       }
       if (tabRef.current?.id !== sourceTab.id || source.state.doc !== originalDoc) return;
       const path = destination.path === sourceTab.path && destination.title !== undefined ? "" : relativeNotePath(sourceTab.path, destination.path);
@@ -339,7 +339,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
       doc: activeTab?.content || "",
       extensions: [
         EditorState.readOnly.of(isSnapshot || !!activeTab?.readOnly), EditorView.editable.of(!isSnapshot && !activeTab?.readOnly),
-        // Non-editable content needs an explicit tab stop to receive keyboard commands.
+        // 不可编辑内容需要显式设置 Tab 停靠点，才能接收键盘命令。
         EditorView.contentAttributes.of(isSnapshot || activeTab?.readOnly ? { tabindex: "0" } : {}),
         editorHighlighting,
         languageCompartment.current.of([]),
@@ -529,8 +529,8 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
           ...historyKeymap,
         ]),
         EditorView.updateListener.of((update) => {
-          // IME transactions belong to CodeMirror until composition commits.
-          // Avoid React state and navigation-store updates for intermediate text.
+          // 输入法组字提交前，IME 事务由 CodeMirror 管理。
+          // 避免为中间文本更新 React 状态和导航 Store。
           if (composing.current || update.view.composing || compositionTimer !== undefined) return;
           if (update.docChanged || update.selectionSet) {
             updateLinkState(update.state);
@@ -558,7 +558,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
             const id = activeTabIdRef.current;
             const path = tabRef.current?.path;
             const tabId = tabRef.current?.id;
-            // Read after CodeMirror consumes the final composition/input event.
+            // 等 CodeMirror 处理最终组字或输入事件后再读取。
             clearTimeout(compositionTimer);
             compositionTimer = setTimeout(() => {
               compositionTimer = undefined;
@@ -646,7 +646,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
           }
         }),
         EditorView.theme({
-          // Keep CodeMirror's panels and tooltips below application dialogs.
+          // 保持 CodeMirror 面板和提示框位于应用对话框下方。
           "&": { height: "100%", isolation: "isolate", backgroundColor: "var(--ide-bg)", color: "var(--ide-fg)" },
           ".cm-scroller": { cursor: "default" },
           ".cm-content": { cursor: "text" },
@@ -777,7 +777,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     const locationRoot = useWorkspaceStore.getState().rootPath;
     linkEditors.set(view, () => navigationEnabledRef.current ? tabRef.current : undefined);
 
-    // Capture the outgoing document before React hides or replaces its DOM.
+    // 在 React 隐藏或替换 DOM 前捕获即将离开的文档状态。
     const unsubscribeLocation = useWorkspaceStore.subscribe((state, previous) => {
       const activeId = pane === "left" ? state.activeLeftTabId : state.activeRightTabId;
       const previousId = pane === "left" ? previous.activeLeftTabId : previous.activeRightTabId;
@@ -839,7 +839,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     return () => { cancelled = true; };
   }, [activeTab?.path, isHttp]);
 
-  // Content updates (including autosave feedback) must not restore a saved location.
+  // 内容更新（包括自动保存反馈）不应恢复已保存的位置。
   useEffect(() => {
     const view = viewRef.current;
     if (view) {
@@ -863,7 +863,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     }
   }, [activeTabId, activeTab?.content]);
 
-  // Restore only after switching documents, once the new content has synced.
+  // 仅在切换文档且新内容同步完成后恢复位置。
   useEffect(() => {
     const view = viewRef.current;
     if (view) {
@@ -893,7 +893,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     }
   }, [activeTabId]);
 
-  // Apply after the active document has synced, including newly mounted editors.
+  // 等活动文档同步后再应用，包括新挂载的编辑器。
   useEffect(() => {
     const view = viewRef.current;
     if (!navigationEnabled || !view || !editorJump || !samePath(editorJump.path, activeTab?.path ?? "") || editorJump.pane !== pane) return;

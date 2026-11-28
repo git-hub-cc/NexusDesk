@@ -315,7 +315,7 @@ function RepositoryPanel({ root }: { root: string }) {
                 if (action === "ignore") { for (const target of roots) await gitApi.ignore(root, target.path + (target.directory ? "/*" : "")); }
                 else await gitApi.revertMany(root, targets.map(file => file.path));
             } finally {
-                // Close affected editors and diffs so stale content cannot overwrite the disk result.
+                // 关闭受影响的编辑器和差异视图，避免旧内容覆盖磁盘结果。
                 const state = useWorkspaceStore.getState();
                 const affectedTargets = action === "revert" ? roots : [{ path: ".gitignore", directory: false }];
                 for (const pane of ["left", "right"] as const) {

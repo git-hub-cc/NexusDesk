@@ -102,7 +102,7 @@ fn load() -> Result<Vec<Password>, String> {
     serde_json::from_slice(&crypt(&bytes, true)?).map_err(|_| "密码库格式无效".into())
 }
 
-// RFC 4180: quoted commas, escaped quotes and multiline fields (including Chrome notes).
+// RFC 4180：支持引号包裹的逗号、转义引号和多行字段，包括 Chrome 备注。
 fn csv_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
     let mut rows = Vec::new();
     let mut row = Vec::new();
@@ -334,7 +334,7 @@ pub fn fill(view: &tauri::Webview, url: &tauri::Url) {
     }
 }
 
-// This private navigation is always cancelled; credentials never leave the webview.
+// 此私有导航始终取消，凭据不会离开 WebView。
 pub fn password_navigation(view: Option<tauri::Webview>, url: &tauri::Url) -> bool {
     if url.scheme() != "nexusdesk-password" {
         return false;

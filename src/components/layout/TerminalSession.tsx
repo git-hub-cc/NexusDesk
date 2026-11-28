@@ -61,7 +61,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       const buffer = terminal.buffer.active;
       const row = buffer.baseY + buffer.cursorY;
       const line = buffer.getLine(row);
-      // Wrapped/continuation input is left entirely to the shell.
+      // 自动换行或续行输入完全交由 shell 处理。
       if (!line || line.isWrapped || buffer.getLine(row + 1)?.isWrapped) return undefined;
       if (terminalPromptInput(line.translateToString(false, 0, buffer.cursorX)) === undefined) return undefined;
       return terminalPromptInput(line.translateToString(true));
@@ -73,9 +73,9 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     if (!host.current) return;
     // 限制长期运行 TUI 的滚动 cell 数量，避免 WebView renderer 内存持续增长。
     const terminal = new Terminal({ allowProposedApi: true, altClickMovesCursor: false, cursorBlink: true, fontSize: 13, fontFamily: 'Consolas, "Cascadia Code", "Microsoft YaHei", "PingFang SC", "Noto Sans Mono CJK SC", monospace', theme: { background: "#2b2d30", foreground: "#d1d5db", cursor: "#a9b7c6" }, scrollback: 2000 });
-    // ConPTY owns screen reflow and does not restore scrollback when rows grow.
-    // xterm's default Unix resize behavior otherwise disagrees with its redraws.
-    // Remote PTYs must keep their server's normal terminal behavior.
+    // ConPTY 负责屏幕重排，增加行数时不会恢复回滚内容。
+    // 否则 xterm 默认的 Unix 尺寸调整行为会与其重绘不一致。
+    // 远程 PTY 必须保留服务器正常的终端行为。
     if (!session.remoteId && navigator.userAgent.includes('Windows')) {
       terminal.options.windowsPty = { backend: 'conpty' };
     }
@@ -92,7 +92,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       if (terminal.buffer.active.type === 'normal' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
         if (e.type === 'keydown') {
           e.preventDefault();
-          // PSReadLine's SelectAll keeps selection and replacement in the shell.
+          // PSReadLine 的 SelectAll 让选中和替换操作留在 shell 内部。
           terminal.input('\x01', true);
         }
         return false;
@@ -127,9 +127,9 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     window.addEventListener("keydown", onAltKey);
     window.addEventListener("keyup", onAltKey);
     window.addEventListener("blur", onWindowBlur);
-    // Keep the browser's hidden textarea attached to the same TSF context.
-    // Calling xterm.focus() while Windows is composing can detach the IME and
-    // make the committed string arrive through both IMM32 and TSF paths.
+    // 保持浏览器隐藏的 textarea 关联同一 TSF 上下文。
+    // Windows 输入法组字期间调用 xterm.focus() 可能使 IME 脱离，
+    // 导致提交的字符串同时经 IMM32 和 TSF 两条路径送达。
     const focusTerminal = () => {
       if (composing) { focusAfterComposition = true; return; }
       terminal.focus();
@@ -184,8 +184,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       terminal.writeln(`\r\n\x1b[31m${String(error)}\x1b[0m`);
     };
     const element = host.current;
-    // Mouse reporting can consume wheel events even in the normal buffer.
-    // Capture them before xterm forwards them to Codex as application input.
+    // 即使在普通缓冲区中，鼠标报告也可能消耗滚轮事件。
+    // 在 xterm 将事件作为应用输入转发给 Codex 之前捕获它们。
     const wheel = (event: WheelEvent) => {
       if (!/\bcodex\b/i.test(session.command) || terminal.buffer.active.type !== 'normal' || event.ctrlKey || !event.deltaY) return;
       event.preventDefault();
@@ -327,7 +327,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
               await revealItemInDir(path);
               return;
             }
-            // Binary formats can contain valid UTF-8; reject their control bytes too.
+            // 二进制格式也可能包含有效 UTF-8，因此还需拒绝其中的控制字节。
             if (/[\x00-\x08\x0e-\x1f\x7f]/.test(diskContent)) {
               await revealItemInDir(path);
               return;
@@ -447,8 +447,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     const resize = () => {
       if (disposed || exited || !fontsReady || !element.clientWidth || !element.clientHeight) return;
       if (panelDragging) { resizeAfterDrag = true; return; }
-      // Keep the grid at the PTY's size until the previous resize has completed.
-      // Read the latest layout in the queue instead of replaying stale sizes.
+      // 上一次尺寸调整完成前，保持网格尺寸与 PTY 一致。
+      // 从队列中读取最新布局，不重放过期尺寸。
       if (resizePending) return;
       resizePending = true;
       resizeQueue = resizeQueue.then(async () => {
@@ -491,7 +491,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     window.addEventListener("terminal-panel-drag", onPanelDrag);
     autoFitRef.current = resize;
     fitRef.current = resize;
-    // Wait for fonts and three equal, visible layout samples before opening PTY.
+    // 等待字体就绪并取得三次相同且可见的布局采样后，再打开 PTY。
     let finishLayout: (() => void) | undefined;
     const layoutReady = new Promise<void>(resolve => { finishLayout = resolve; });
     let stableFrames = 0;
@@ -545,8 +545,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         if (disposed) {
           await terminalInvoke("close_terminal", { id });
         } else {
-          // TUI programs can query the terminal before start_terminal resolves.
-          // Preserve xterm's replies during that window so startup cannot stall.
+          // TUI 程序可能在 start_terminal 完成前查询终端。
+          // 在此期间保留 xterm 的回复，避免启动停滞。
           const initialInput = pendingInput.splice(0).join("");
           if (initialInput) queueInput(initialInput);
         }
@@ -579,8 +579,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
           }
         }
         if (data.includes('\r') || data.includes('\x03') || data.includes('\x1b')) setQuery('');
-        // Enter also submits history entries and pasted commands; local keystroke
-        // buffering cannot tell whether the application has a command to execute.
+        // Enter 也会提交历史条目和粘贴的命令，仅靠本地按键
+        // 缓冲无法判断应用是否有命令需要执行。
         queueInput(data);
         if (data === '\r' && !composing && /\bcodex\b/i.test(session.command)) {
           const fillDraft = (message: string | undefined) => {
@@ -607,8 +607,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       terminal.input(powershell ? '\x01' : '\x05\x15', true);
       terminal.paste(command);
       if (execute) {
-        // The PTY echo is asynchronous: persist the selected command directly,
-        // rather than reading the previous rendered line on this Enter.
+        // PTY 回显是异步的，因此直接持久化选中的命令，
+        // 不在本次 Enter 时读取此前渲染的行。
         void invoke<string[]>("save_terminal_history", { command }).then(entries => {
           if (!disposed) { setHistory(entries); setHistoryError(''); }
         }).catch(error => { if (!disposed) setHistoryError(String(error)); });
@@ -689,9 +689,9 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
                   if (event.detail > 1) return;
                   historyClickTimer.current = setTimeout(() => fillHistory.current(match.command), 350);
                 }} onDoubleClick={event => {
-                  // Chromium can deliver the first click's delayed callback after
-                  // dblclick. Cancel it here so the partial input is never restored
-                  // over the command being executed.
+                  // Chromium 可能在 dblclick 之后才送达首次点击的延迟回调，
+                  // 此处取消该回调，避免将不完整的输入恢复到
+                  // 正在执行的命令之上。
                   event.preventDefault();
                   event.stopPropagation();
                   clearTimeout(historyClickTimer.current);

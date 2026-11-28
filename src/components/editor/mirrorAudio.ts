@@ -1,4 +1,4 @@
-// scrcpy raw audio: 48 kHz, stereo, signed 16-bit little endian.
+// scrcpy 原始音频：48 kHz、双声道、有符号 16 位小端格式。
 export class MirrorAudio {
   private readonly context = new AudioContext({ latencyHint: "interactive", sampleRate: 48000 });
   private readonly sources = new Set<AudioBufferSourceNode>();
@@ -34,7 +34,7 @@ export class MirrorAudio {
       throw new Error("无效的手机音频数据");
     }
     const now = this.context.currentTime;
-    // Drop stale audio when IPC catches up after a stall; bound playback delay.
+    // IPC 在停顿后追赶时丢弃过期音频，以限制播放延迟。
     if (this.nextTime > now + 0.25) { this.stats.overflow++; return; }
     const buffer = this.context.createBuffer(2, size / 4, 48000);
     for (let channel = 0; channel < 2; channel++) {

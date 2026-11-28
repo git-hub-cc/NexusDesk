@@ -9,8 +9,8 @@ function MenuRoot({ children, dropdown = false }: Props & { dropdown?: boolean }
   const closedAt = useRef(-Infinity);
   useEffect(() => {
     if (!point) return;
-    // The native popup is a separate window, so clicks in the owner webview
-    // do not blur it. Close this menu before the next interaction is handled.
+    // 原生弹窗是独立窗口，点击所属 WebView 不会使其失焦；
+    // 在处理下一次交互之前关闭此菜单。
     const closeFromOwner = (event: PointerEvent) => {
       if (event.button !== 0 && event.button !== 2) return;
       if (event.target instanceof Node && point.target.contains(event.target)) return;
@@ -86,7 +86,7 @@ export function Content({ children, align, className, onCloseAutoFocus, ...props
       } else node?.click();
     }, () => {
       if (!active) return;
-      // Native blur can arrive before the owner receives the trigger click.
+      // 原生失焦事件可能先于所属窗口收到触发点击而到达。
       closedAt.current = performance.now();
       setPoint(null);
       const event = new Event("close", { cancelable: true });
@@ -96,7 +96,7 @@ export function Content({ children, align, className, onCloseAutoFocus, ...props
     return () => { active = false; };
   }, [point]);
   if (!point) return null;
-  // Never mount a DOM overlay over native browser children.
+  // 绝不在原生浏览器子视图上方挂载 DOM 覆盖层。
   return <div ref={ref} className={className} style={{ display: "none" }} onClick={event => event.stopPropagation()} aria-hidden="true" data-native-menu-source={props["aria-label"]}>{children}</div>;
 }
 export function Item({ children, disabled, onSelect, checked, onCheckedChange, className, ...props }: Props) {

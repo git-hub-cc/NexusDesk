@@ -67,7 +67,7 @@ function httpCompletion(context: CompletionContext) {
   return null;
 }
 
-// Load parsers on demand, including fenced code within Markdown.
+// 按需加载解析器，包括 Markdown 中的围栏代码块。
 export async function languageForPath(path: string): Promise<Extension> {
   if (/\.(md|markdown|mdown|mkd)$/i.test(path)) {
     return markdown({ codeLanguages: languages });

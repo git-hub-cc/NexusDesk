@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useState, type RefObject } from "react";
 
-/** Fixed row sizes include spacing; only the viewport and six buffer rows mount. */
+/** 固定行尺寸包含间距，仅挂载视口内的行及六行缓冲。 */
 export function useVirtualList(
   ref: RefObject<HTMLDivElement | null>,
   count: number,
@@ -42,7 +42,7 @@ export function useVirtualList(
     };
   }, [ref, active, measure]);
 
-  // Filtering/deletion can shorten the list while its viewport is near the end.
+  // 视口接近末尾时，筛选或删除可能使列表变短。
   useLayoutEffect(() => { if (active) measure(); }, [active, count, measure]);
 
   const scrollToIndex = useCallback((index: number) => {

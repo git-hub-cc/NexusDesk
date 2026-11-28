@@ -16,7 +16,7 @@ export interface DiffChange {
   kind: "added" | "removed" | "modified";
 }
 
-// A change is a contiguous replacement, insertion or deletion, not an individual line.
+// 一次变更是连续的替换、插入或删除，而非单独一行。
 export function diffChanges(rows: DiffRow[]): DiffChange[] {
   const changes: DiffChange[] = [];
   for (let i = 0; i < rows.length; i++) {
@@ -48,7 +48,7 @@ export function diffChanges(rows: DiffRow[]): DiffChange[] {
   return changes;
 }
 
-// Reverse a unified patch against the complete working text to recover omitted context.
+// 对完整工作文本反向应用统一补丁，以恢复省略的上下文。
 export function originalFromPatch(patch: string, current: string): string {
   const lines = current === "" ? [] : current.replace(/\n$/, "").split("\n");
   const hunks: { start: number; count: number; original: string[] }[] = [];
@@ -75,7 +75,7 @@ export function originalFromPatch(patch: string, current: string): string {
   return lines.join("\n") + (lines.length && finalNewline ? "\n" : "");
 }
 
-// Expand omitted context using the original texts, including identical versions.
+// 使用原始文本扩展省略的上下文，包括版本相同的情况。
 export function fullTextDiffRows(patch: string, left: string, right: string): DiffRow[] {
   const lines = (text: string) => text === "" ? [] : text.replace(/\n$/, "").split("\n");
   const originals = { left: lines(left), right: lines(right) };
@@ -108,7 +108,7 @@ export function fullTextDiffRows(patch: string, left: string, right: string): Di
   return rows;
 }
 
-// Pair each contiguous deletion/insertion block, preserving real line numbers.
+// 配对每个连续的删除和插入块，保留实际行号。
 export function parseGitDiff(patch: string): DiffRow[] {
   const rows: DiffRow[] = [];
   let oldLine = 0, newLine = 0, inHunk = false;

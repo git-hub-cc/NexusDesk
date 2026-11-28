@@ -1,11 +1,11 @@
-//! A linked workspace view, not a security boundary. Never recursively delete links.
+//! 通过链接构建工作区视图，不提供安全隔离；绝不递归删除链接目标。
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
 };
 
 fn hash(value: &str) -> String {
-    // Stable FNV-1a, independent of Rust's randomized/default hash implementation.
+    // 使用稳定的 FNV-1a，不依赖 Rust 随机化的默认哈希实现。
     let mut hash = 0xcbf29ce484222325u64;
     for byte in value.bytes() {
         hash ^= byte as u64;
@@ -83,7 +83,7 @@ pub fn prepare(
             create_link(&source, &link)?;
         }
         desired.insert(link_name);
-        // Record each successful link so a subsequent retry can clean partial work.
+        // 记录每个成功创建的链接，便于后续重试时清理未完成的工作。
         let all: HashSet<_> = previous
             .iter()
             .cloned()
@@ -138,7 +138,7 @@ fn create_link(source: &Path, link: &Path) -> Result<(), String> {
             .map_err(|e| format!("无法创建文件符号链接，请启用 Windows 开发者模式：{e}"));
     }
     use std::os::windows::process::CommandExt;
-    // Windows PowerShell's Junction provider expects ordinary Win32 paths.
+    // Windows PowerShell 的 Junction 提供程序需要普通 Win32 路径。
     let target = source.to_string_lossy();
     let target = if let Some(unc) = target.strip_prefix("\\\\?\\UNC\\") {
         format!("\\\\{unc}")

@@ -58,8 +58,8 @@ mod native {
         ])
     }
     pub fn enable_per_monitor_dpi() -> Result<(), String> {
-        // The capture event loop owns this thread for its entire lifetime.
-        // A thread override also works when Tauri has already fixed process DPI awareness.
+        // 截图事件循环在整个生命周期内独占此线程。
+        // 即使 Tauri 已固定进程 DPI 感知模式，线程级覆盖仍然有效。
         const PER_MONITOR_AWARE_V2: isize = -4;
         let previous =
             unsafe { SetThreadDpiAwarenessContext(PER_MONITOR_AWARE_V2 as *mut std::ffi::c_void) };
@@ -84,7 +84,7 @@ mod native {
         if let Ok(handle) = window.window_handle() {
             if let RawWindowHandle::Win32(handle) = handle.as_raw() {
                 let hwnd = handle.hwnd.get() as *mut std::ffi::c_void;
-                // Disable DWM fade/zoom transitions before the capture overlay is shown.
+                // 显示截图覆盖层前，禁用 DWM 淡入淡出和缩放过渡。
                 const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
                 let disabled: i32 = 1;
                 unsafe {
@@ -251,7 +251,7 @@ struct Overlay {
     last_click: Option<(std::time::Instant, (u32, u32))>,
     modifiers: winit::keyboard::ModifiersState,
 }
-// All geometry is in physical screenshot pixels.
+// 所有几何数据均以截图的物理像素为单位。
 impl Overlay {
     fn toolbar(&self) -> (u32, u32) {
         let [x, y, _, h] = self.rect.unwrap_or_default();
@@ -383,7 +383,7 @@ impl Overlay {
             );
             if !self.dragging {
                 let (tx, ty) = self.toolbar();
-                // Match native-menu.css: panel border, compact corners and blue selection.
+                // 与 native-menu.css 保持一致：面板边框、小圆角和蓝色选中态。
                 self.panel(tx, ty, 480, 44, 6, 0x1e1f22);
                 self.panel(tx + 1, ty + 1, 478, 42, 5, 0x2b2d30);
                 for (i, name) in [
@@ -470,7 +470,7 @@ impl Overlay {
         if self.rect.is_some() && !self.dragging {
             let (tx, ty) = self.toolbar();
             if x < tx + 480 && x + 180 > tx && y < ty + 44 && y + 174 > ty {
-                // Keep the precision preview clear of the action buttons.
+                // 精细预览应避开操作按钮。
                 return (
                     x,
                     if ty >= 184 {
@@ -484,7 +484,7 @@ impl Overlay {
         (x, y)
     }
     fn icon(&mut self, x: u32, y: u32, kind: usize, color: u32) {
-        // Lucide-style ScanText, Copy, Download and X strokes in the native renderer.
+        // 原生渲染器使用 Lucide 风格的 ScanText、Copy、Download 和 X 图标笔画。
         let lines: Vec<(u32, u32, u32, u32)> = match kind {
             0 => vec![
                 (0, 4, 0, 0),
@@ -945,7 +945,7 @@ impl ApplicationHandler<Message> for CaptureApp {
                         let points = o.handles();
                         o.anchor = Some(points[(handle + 4) % 8]);
                         o.dragging = true;
-                        // Edge handles keep the other axis fixed.
+                        // 拖动边缘控制点时保持另一坐标轴不变。
                         o.resize_edge = Some((handle, o.rect.unwrap()));
                     } else if o.rect.is_some_and(|[x, y, w, h]| {
                         o.cursor.0 > x && o.cursor.0 < x + w && o.cursor.1 > y && o.cursor.1 < y + h
@@ -996,7 +996,7 @@ impl ApplicationHandler<Message> for CaptureApp {
     }
 }
 pub(crate) fn init(app: tauri::AppHandle) -> Result<(), String> {
-    // Load a CJK font once, before the first screenshot, keeping font I/O off the hot path.
+    // 首次截图前仅加载一次中日韩字体，避免关键路径上的字体 I/O。
     let font = [
         "C:/Windows/Fonts/msyh.ttc",
         "C:/Windows/Fonts/simhei.ttf",

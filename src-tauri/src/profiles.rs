@@ -268,8 +268,8 @@ pub fn mark_project_window(_: &tauri::Window, _: Option<&Path>) {}
 
 pub struct ProjectProfile {
     pub directory: PathBuf,
-    // Prevent two app instances (including launchers or switched projects)
-    // from ever using the same active UDF, while preserving stable profiles.
+    // 防止两个应用实例（包括启动器或切换项目后的实例）
+    // 使用同一活动 UDF，同时保持配置目录稳定。
     _lease: std::fs::File,
 }
 

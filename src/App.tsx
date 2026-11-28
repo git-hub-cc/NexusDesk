@@ -42,7 +42,7 @@ function App() {
     if (!startup.current) {
       const params = new URLSearchParams(window.location.search);
       const projectPath = params.get("project");
-      // Reuse initialization across StrictMode's effect replay.
+      // 在 StrictMode 重放副作用时复用初始化结果。
       startup.current = (async () => {
         const path = projectPath ?? (isTauri() ? await invoke<string | null>("startup_project") : null);
         if (path && await setProject(path) && isSnapshot) {

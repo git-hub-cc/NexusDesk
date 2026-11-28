@@ -6,12 +6,12 @@ export async function getProjectSaveLocation(): Promise<string> {
   try {
     const saved = localStorage.getItem(STORAGE_KEY)?.trim();
     if (saved) return saved;
-  } catch { /* Storage may be unavailable in restricted webviews. */ }
+  } catch { /* 受限 WebView 中存储可能不可用。 */ }
   return fsApi.desktopDirectory();
 }
 
 export function rememberProjectSaveLocation(path: string) {
   const location = path.trim();
   if (!location) return;
-  try { localStorage.setItem(STORAGE_KEY, location); } catch { /* Keep the current dialog usable. */ }
+  try { localStorage.setItem(STORAGE_KEY, location); } catch { /* 保持当前对话框可用。 */ }
 }

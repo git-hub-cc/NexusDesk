@@ -110,8 +110,8 @@ fn cleanup_session(id: String, mut resources: SessionResources, termination: Lif
     let pid = resources.child.process_id();
     let _watchdog = watch_terminal_operation(&id, "cleanup");
     log::info!(target: "terminal", "session cleanup worker begin id={id} pid={pid:?}");
-    // Kill the entire process group on Unix and the assigned Job Object on
-    // Windows before reaping the PTY leader.
+    // 回收 PTY 主进程前，先在 Unix 上终止整个进程组，
+    // 在 Windows 上终止分配的作业对象。
     #[cfg(windows)]
     if let Some(pid) = pid {
         windows_job::terminate(pid);
@@ -119,9 +119,9 @@ fn cleanup_session(id: String, mut resources: SessionResources, termination: Lif
     #[cfg(unix)]
     if let Some(pid) = pid {
         let master = resources.master.lock().unwrap_or_else(|e| e.into_inner());
-        // Query the still-owned PTY, rather than trusting a cached PID after
-        // try_wait may have reaped the shell. kill(pid, 0) alone cannot
-        // distinguish an unrelated process that reused that PID.
+        // 查询仍持有的 PTY，不信任缓存的 PID，
+        // 因为 try_wait 可能已回收 shell；仅靠 kill(pid, 0) 无法
+        // 区分复用该 PID 的无关进程。
         if let Some(fd) = master.as_raw_fd() {
             let session = unsafe { libc::tcgetsid(fd) };
             let groups = [master.process_group_leader(), Some(pid as libc::pid_t)];
@@ -208,8 +208,8 @@ mod windows_job {
             }
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = mem::zeroed();
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            // Only separately launched projects request breakaway. Shells and
-            // their descendants still inherit this job for crash cleanup.
+            // 仅单独启动的项目请求脱离作业；shell 及其
+            // 后代仍继承此作业，以便崩溃时清理。
             if pid == std::process::id() {
                 limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
             }
@@ -273,8 +273,8 @@ pub struct TerminalState(Arc<Mutex<HashMap<String, Session>>>, Arc<TerminalLifec
 
 impl Default for TerminalState {
     fn default() -> Self {
-        // Bind the host before spawning shells: children inherit crash cleanup
-        // even during the interval before their per-session job is assigned.
+        // 创建 shell 前先绑定宿主，确保子进程即使在
+        // 分配会话作业之前也能继承崩溃清理机制。
         #[cfg(windows)]
         windows_job::assign(std::process::id());
         Self(Arc::default(), Arc::default())
@@ -319,7 +319,7 @@ impl TerminalState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .exiting = true;
-        // Tauri may exit without dropping its managed state.
+        // Tauri 退出时可能不会释放其托管状态。
         let sessions =
             std::mem::take(&mut *self.0.lock().unwrap_or_else(|error| error.into_inner()));
         drop(sessions);
@@ -387,8 +387,8 @@ fn save_history(conn: &mut rusqlite::Connection, command: &str) -> Result<Vec<St
 
 #[cfg(windows)]
 fn canonicalize_launcher(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-    // Resolve each reparse point before traversing it. Opening the whole path
-    // first can fail with ERROR_UNTRUSTED_MOUNT_POINT for Scoop's current junction.
+    // 遍历每个重解析点前先解析它；直接打开整个路径
+    // 可能因 Scoop 的 current 目录联接而报 ERROR_UNTRUSTED_MOUNT_POINT。
     let mut path = std::path::absolute(path)?;
     for _ in 0..64 {
         let mut prefix = std::path::PathBuf::new();
@@ -418,7 +418,7 @@ fn resolve_terminal_command(command: &str, cwd: Option<&str>) -> Result<String, 
     if command.trim().is_empty() {
         return Ok(command.into());
     }
-    // Resolve the first command without executing the configured startup command.
+    // 解析首个命令，不执行已配置的启动命令。
     #[cfg(windows)]
     let mut probe = {
         use std::os::windows::process::CommandExt;
@@ -449,7 +449,7 @@ fn resolve_terminal_command(command: &str, cwd: Option<&str>) -> Result<String, 
                     $metadata = Get-Content -LiteralPath $shim -Raw
                     $target = [regex]::Match($metadata, '(?m)^\s*path\s*=\s*"([^"\r\n]+)"\s*$')
                     $arguments = [regex]::Match($metadata, '(?m)^\s*args\s*=\s*(.+)$')
-                    # Shims with their own arguments must retain their wrapper semantics.
+                    # 带有自身参数的垫片程序必须保留其包装语义。
                     if ($target.Success -and (-not $arguments.Success -or $arguments.Groups[1].Value.Trim() -eq '""')) {
                         $path = [Environment]::ExpandEnvironmentVariables($target.Groups[1].Value)
                         if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path (Split-Path $shim) $path }
@@ -467,7 +467,7 @@ fn resolve_terminal_command(command: &str, cwd: Option<&str>) -> Result<String, 
     };
     #[cfg(not(windows))]
     let mut probe = {
-        // Preserve quoted executable paths; never evaluate expansions during detection.
+        // 保留带引号的可执行文件路径，检测期间绝不求值展开表达式。
         let mut executable = String::new();
         let mut quote = None;
         for ch in command.trim().chars() {
@@ -522,7 +522,7 @@ fn resolve_terminal_command(command: &str, cwd: Option<&str>) -> Result<String, 
                         target.path
                     )
                 })?;
-            // PowerShell expects a regular DOS/UNC path rather than a verbatim path.
+            // PowerShell 需要普通 DOS 或 UNC 路径，而非逐字路径。
             let path = path.to_string_lossy();
             let path = path
                 .strip_prefix(r"\\?\UNC\")
@@ -586,16 +586,16 @@ fn enforce_utf8_console() {
         fn SetConsoleOutputCP(code_page: u32) -> i32;
     }
     const CP_UTF8: u32 = 65001;
-    // Best effort: GUI processes may have no attached console. The child shell
-    // also initializes its own encodings after ConPTY has been created.
+    // 尽力设置编码：GUI 进程可能没有附加控制台；
+    // 子 shell 也会在 ConPTY 创建后初始化自身编码。
     unsafe {
         SetConsoleCP(CP_UTF8);
         SetConsoleOutputCP(CP_UTF8);
     }
 }
 
-// Parse literal native invocations out of process; never render a shell in PTY
-// before handing control to a TUI. Complex shell expressions retain shell semantics.
+// 在进程外解析字面形式的原生命令调用，避免在将控制权
+// 交给 TUI 前让 shell 在 PTY 中渲染；复杂 shell 表达式保留原有语义。
 #[cfg(windows)]
 fn direct_terminal_command(
     command: &str,
@@ -633,7 +633,7 @@ fn direct_terminal_command(
         $path = $resolved.Path
         $arguments = @($values | Select-Object -Skip 1)
         if ($path -and [IO.Path]::GetExtension($path) -in @('.ps1', '.cmd')) {
-            # npm's Codex launcher has a stable JS entry point beside its shim.
+            # npm 的 Codex 启动器在垫片程序旁有固定的 JS 入口。
             $entry = Join-Path (Split-Path $path) 'node_modules/@openai/codex/bin/codex.js'
             if ([IO.Path]::GetFileNameWithoutExtension($path) -ne 'codex' -or -not (Test-Path -LiteralPath $entry -PathType Leaf)) { exit 0 }
             $node = Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -641,9 +641,9 @@ fn direct_terminal_command(
             $path = $node.Path; $arguments = @($entry) + $arguments
         }
         if (-not $path -or -not $path.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) { exit 0 }
-        # Let the shell bootstrap below initialize PowerShell's encodings. A
-        # directly spawned PowerShell otherwise inherits the system (often GBK)
-        # code page and its text is decoded as garbled UTF-8 by the terminal.
+        # 让下方的 shell 引导逻辑初始化 PowerShell 编码，
+        # 否则直接创建的 PowerShell 会继承系统代码页（通常为 GBK），
+        # 其文本被终端按 UTF-8 解码后将产生乱码。
         if ([IO.Path]::GetFileName($path) -match '^(powershell|pwsh)\.exe$') { exit 0 }
         @{ path = $path; arguments = @($arguments) } | ConvertTo-Json -Compress
     "#]);
@@ -711,9 +711,9 @@ pub async fn start_terminal(
         } else {
             let mut cmd = CommandBuilder::new("powershell.exe");
             cmd.arg("-NoLogo");
-            // Keep Windows console code pages aligned with UTF-8 output from modern
-            // CLI tools. Setting the .NET encodings also makes PowerShell's own
-            // stdin/stdout handling consistent with the PTY byte stream.
+            // 让 Windows 控制台代码页与现代命令行工具的
+            // UTF-8 输出保持一致；设置 .NET 编码也可使 PowerShell 自身的
+            // 标准输入输出处理与 PTY 字节流一致。
             // 保持脚本固定，通过环境变量传递启动命令，避免 PowerShell 二次解析引号。
             let initialize_utf8 = "chcp 65001 > $null; [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; $env:NEXUSDESK_UTF8 = '1'";
             let run_startup = "if ($env:NEXUSDESK_STARTUP_COMMAND) { & ([scriptblock]::Create($env:NEXUSDESK_STARTUP_COMMAND)) }";
@@ -741,7 +741,7 @@ pub async fn start_terminal(
         cmd.env("COLORTERM", "truecolor");
         #[cfg(windows)]
         configure_windows_utf8_builder(&mut cmd);
-        // Keep common runtimes on UTF-8 even when Windows uses a GBK system locale.
+        // 即使 Windows 系统区域设置使用 GBK，也让常见运行时保持 UTF-8。
         #[cfg(not(windows))]
         cmd.env("LANG", "en_US.UTF-8");
         #[cfg(not(windows))]
@@ -792,9 +792,9 @@ pub async fn start_terminal(
         if rejected.is_some() {
             output_state.close(window.label(), &id);
         }
-        // The shell may exit while a descendant still holds the PTY output open.
-        // Poll the leader independently of reader EOF so handles and descendants
-        // are reclaimed even in that case.
+        // shell 可能在后代进程仍持有 PTY 输出时退出。
+        // 独立于读取端 EOF 轮询主进程，确保这种情况下
+        // 也能回收句柄和后代进程。
         let monitor_sessions = Arc::downgrade(&sessions);
         let monitor_id = id.clone();
         std::thread::spawn(move || {
@@ -1176,7 +1176,7 @@ mod tests {
             std::fs::canonicalize(version.join("bin/tool.exe")).unwrap()
         );
         assert!(super::canonicalize_launcher(&junction.join("bin/missing.exe")).is_err());
-        // Remove only the junction itself, never its target recursively.
+        // 仅移除目录联接本身，绝不递归删除其目标。
         std::fs::remove_dir(&junction).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
     }

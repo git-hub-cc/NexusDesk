@@ -45,7 +45,7 @@ export function canCompareAsText(path: string) {
 
 export function resolveAsset(notePath: string, source: string) {
   if (/^(https?:|data:|blob:|tauri:|asset:)/i.test(source)) return source;
-  try { source = decodeURIComponent(source); } catch { /* Preserve literal filenames with malformed escapes. */ }
+  try { source = decodeURIComponent(source); } catch { /* 转义格式错误时，保留文件名的字面值。 */ }
   const noteDir = notePath.replace(/[/\\][^/\\]+$/, "");
   if (!source.startsWith("/") && !source.match(/^[A-Za-z]:/)) {
     return `${noteDir}/${source}`;

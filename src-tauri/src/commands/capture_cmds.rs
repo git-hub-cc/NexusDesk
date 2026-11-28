@@ -77,7 +77,7 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
         let started = std::time::Instant::now();
         let result = (|| {
             let mut frames = Vec::new();
-            // Freeze all monitors before displaying any overlay. No PNG or IPC transfer.
+            // 显示任何覆盖层之前先冻结所有显示器，不传输 PNG 或 IPC 数据。
             for screen in screenshots::Screen::all().map_err(|e| e.to_string())? {
                 let frame = screen.capture().map_err(|e| e.to_string())?;
                 let image = RgbaImage::from_raw(frame.width(), frame.height(), frame.into_raw())

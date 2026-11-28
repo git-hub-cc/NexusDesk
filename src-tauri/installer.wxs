@@ -29,12 +29,12 @@
                  SummaryCodepage="!(loc.TauriCodepage)"/>
 
         <!-- https://docs.microsoft.com/en-us/windows/win32/msi/reinstallmode -->
-        <!-- reinstall all files; rewrite all registry entries; reinstall all shortcuts -->
+        <!-- 重新安装所有文件；重写所有注册表项；重新安装所有快捷方式。 -->
         <Property Id="REINSTALLMODE" Value="amus" />
 
-        <!-- Auto launch app after installation, useful for passive mode which usually used in updates -->
+        <!-- 安装后自动启动应用，适用于通常用于更新的被动模式。 -->
         <Property Id="AUTOLAUNCHAPP" Secure="yes" />
-        <!-- Property to forward cli args to the launched app to not lose those of the pre-update instance -->
+        <!-- 将命令行参数转交给启动的应用，避免丢失更新前实例的参数。 -->
         <Property Id="LAUNCHAPPARGS" Secure="yes" />
 
         {{#if allow_downgrades}}
@@ -61,7 +61,7 @@
 
         <Icon Id="ProductIcon" SourceFile="{{icon_path}}"/>
         <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
-        <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />      <!-- Remove repair -->
+        <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />      <!-- 移除修复选项。 -->
         <SetProperty Id="ARPNOMODIFY" Value="1" After="InstallValidate" Sequence="execute"/>
 
         {{#if homepage}}
@@ -70,26 +70,26 @@
         <Property Id="ARPURLUPDATEINFO" Value="{{homepage}}"/>
         {{/if}}
 
-        <!-- NOTE: The order of RegistrySearch elements below matters. In WIX, when multiple
-             RegistrySearch elements are listed under a single Property, the LAST successful
-             match wins. We list the NSIS default-key search first and the MSI InstallDir
-             search second so that the MSI-specific path takes priority when both keys exist. -->
+        <!-- 注意：下方 RegistrySearch 元素的顺序很重要。在 WiX 中，多个
+             RegistrySearch 元素列在同一 Property 下时，以最后一次成功匹配为准。
+             先执行 NSIS 默认项搜索，再执行 MSI InstallDir 搜索，
+             确保两个项都存在时，优先使用 MSI 专属路径。 -->
         <Property Id="INSTALLDIR">
-          <!-- First attempt: Search for the default key value (this is how the nsis installer stores the path) -->
+          <!-- 首次尝试：查找默认项值，这是 NSIS 安装程序保存路径的方式。 -->
           <RegistrySearch Id="PrevInstallDirNoName" Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}" Type="raw" />
 
-          <!-- Second attempt: Search for "InstallDir" which takes priority if found (this is how the msi installer stores the path) -->
+          <!-- 第二次尝试：查找 InstallDir，找到时优先使用，这是 MSI 安装程序保存路径的方式。 -->
           <RegistrySearch Id="PrevInstallDirWithName" Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}" Name="InstallDir" Type="raw" />
         </Property>
 
-        <!-- Omit the optional launch checkbox on the exit dialog. -->
+        <!-- 不显示退出对话框中可选的启动复选框。 -->
         <CustomAction Id="LaunchApplication" Impersonate="yes" FileKey="Path" ExeCommand="[LAUNCHAPPARGS]" Return="asyncNoWait" />
 
         <UI>
             <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
 
             {{#unless license}}
-            <!-- Skip license dialog -->
+            <!-- 跳过许可协议对话框。 -->
             <Publish Dialog="WelcomeDlg"
                      Control="Next"
                      Event="NewDialog"
@@ -126,7 +126,7 @@
                 <RegistryKey Root="HKCU" Key="Software\\{{manufacturer}}\\{{product_name}}">
                     <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
                 </RegistryKey>
-                <!-- Change the Root to HKCU for perUser installations -->
+                <!-- 按用户安装时，将 Root 改为 HKCU。 -->
                 {{#each deep_link_protocols as |protocol| ~}}
                 <RegistryKey Root="HKLM" Key="Software\Classes\\{{protocol}}">
                     <RegistryValue Type="string" Name="URL Protocol" Value=""/>
@@ -277,7 +277,7 @@
         </Feature>
 
         {{#if install_webview}}
-        <!-- WebView2 -->
+        <!-- WebView2 运行时 -->
         <Property Id="INSTALLED_WEBVIEW2_VERSION">
             <RegistrySearch Id="Webview2VersionSystemx64" Root="HKLM" Key="SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" />
             <RegistrySearch Id="Webview2VersionSystemx86" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" />
@@ -285,7 +285,7 @@
         </Property>
 
         {{#if download_bootstrapper}}
-        <!-- Download webview bootstrapper mode -->
+        <!-- 下载 WebView2 引导程序模式。 -->
         <CustomAction Id='DownloadAndInvokeBootstrapper' Directory="INSTALLDIR" Execute="deferred" ExeCommand='powershell.exe -NoProfile -windowstyle hidden try [\{] [\[]Net.ServicePointManager[\]]::SecurityProtocol = [\[]Net.SecurityProtocolType[\]]::Tls12 [\}] catch [\{][\}]; Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "$env:TEMP\MicrosoftEdgeWebview2Setup.exe" ; Start-Process -FilePath "$env:TEMP\MicrosoftEdgeWebview2Setup.exe" -ArgumentList ({{webview_installer_args}} &apos;/install&apos;) -Wait' Return='check'/>
         <InstallExecuteSequence>
             <Custom Action='DownloadAndInvokeBootstrapper' Before='InstallFinalize'>
@@ -295,7 +295,7 @@
         {{/if}}
 
         {{#if webview2_bootstrapper_path}}
-        <!-- Embedded webview bootstrapper mode -->
+        <!-- 内嵌 WebView2 引导程序模式。 -->
         <Binary Id="MicrosoftEdgeWebview2Setup.exe" SourceFile="{{webview2_bootstrapper_path}}"/>
         <CustomAction Id='InvokeBootstrapper' BinaryKey='MicrosoftEdgeWebview2Setup.exe' Execute="deferred" ExeCommand='{{webview_installer_args}} /install' Return='check' />
         <InstallExecuteSequence>
@@ -306,7 +306,7 @@
         {{/if}}
 
         {{#if webview2_installer_path}}
-        <!-- Embedded offline installer -->
+        <!-- 内嵌离线安装程序。 -->
         <Binary Id="MicrosoftEdgeWebView2RuntimeInstaller.exe" SourceFile="{{webview2_installer_path}}"/>
         <CustomAction Id='InvokeStandalone' BinaryKey='MicrosoftEdgeWebView2RuntimeInstaller.exe' Execute="deferred" ExeCommand='{{webview_installer_args}} /install' Return='check' />
         <InstallExecuteSequence>
@@ -317,15 +317,15 @@
         {{/if}}
 
         {{#if minimum_webview2_version}}
-        <!-- Update WebView2 if minimum version requirement not met -->
+        <!-- 不满足最低版本要求时更新 WebView2。 -->
         <Property Id="MINIMUM_WEBVIEW2_VERSION" Value="{{minimum_webview2_version}}" />
         <Property Id="EDGEUPDATE_PATH">
             <RegistrySearch Id="EdgeUpdateLocalMachine64" Root="HKLM" Key="SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate" Name="path" Type="raw" />
             <RegistrySearch Id="EdgeUpdateLocalMachine32" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate" Name="path" Type="raw"/>
             <RegistrySearch Id="EdgeUpdateCurrentUser" Root="HKCU" Key="SOFTWARE\Microsoft\EdgeUpdate" Name="path" Type="raw"/>
         </Property>
-        <!-- Chromium updater docs: https://source.chromium.org/chromium/chromium/src/+/main:docs/updater/user_manual.md -->
-        <!-- Modified from "HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Microsoft EdgeWebView\ModifyPath" -->
+        <!-- Chromium 更新程序文档：https://source.chromium.org/chromium/chromium/src/+/main:docs/updater/user_manual.md -->
+        <!-- 修改自 "HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Microsoft EdgeWebView\ModifyPath" -->
         <CustomAction Id="UpdateWebView2ViaEdgeUpdate" Execute="deferred" Property="EDGEUPDATE_PATH" Return="check" Impersonate="no" ExeCommand="/install appguid={F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}&amp;needsadmin=true" />
         <InstallExecuteSequence>
             <Custom Action='UpdateWebView2ViaEdgeUpdate' Before='InstallFinalize'>
@@ -341,7 +341,7 @@
         {{/if}}
 
         {{#if enable_elevated_update_task}}
-        <!-- Install an elevated update task within Windows Task Scheduler -->
+        <!-- 在 Windows 任务计划程序中安装具有提升权限的更新任务。 -->
         <CustomAction
             Id="CreateUpdateTask"
             Return="check"
@@ -354,7 +354,7 @@
                 NOT(REMOVE)
             </Custom>
         </InstallExecuteSequence>
-        <!-- Remove elevated update task during uninstall -->
+        <!-- 卸载时移除具有提升权限的更新任务。 -->
         <CustomAction
             Id="DeleteUpdateTask"
             Return="check"

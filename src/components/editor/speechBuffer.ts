@@ -1,4 +1,4 @@
-// Bound capture memory when inference is slower than recording.
+// 推理慢于录音时，限制采集内存占用。
 export class SpeechBuffer {
   private parts: Float32Array[] = [];
   length = 0;
@@ -30,7 +30,7 @@ export class SpeechBuffer {
   clear() { this.parts = []; this.length = 0; }
 }
 
-// Capture callbacks and Finish share one in-flight task.
+// 采集回调与完成操作共享同一个进行中的任务。
 export class SpeechTask {
   private pending: Promise<void> | null = null;
   get isRunning(): boolean { return this.pending !== null; }

@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
-// @ts-expect-error type error without @types/node package
+// @ts-expect-error 未安装 @types/node 时存在类型错误。
 import process from "node:process";
 
 const host = process.env.TAURI_DEV_HOST;
@@ -18,7 +18,7 @@ export default defineConfig(() => ({
         settingsMigration: path.resolve(import.meta.dirname, "src/settings-migration.html"),
       },
     },
-    // Assets are bundled locally in the desktop app.
+    // 桌面应用将资源打包在本地。
     chunkSizeWarningLimit: 5000,
   },
   resolve: {
@@ -26,11 +26,11 @@ export default defineConfig(() => ({
       "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
-  // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
+  // 为 Tauri 开发定制的 Vite 选项，仅在 `tauri dev` 或 `tauri build` 中生效。
   //
-  // 1. prevent Vite from obscuring rust errors
+  // 1. 防止 Vite 遮盖 Rust 错误。
   clearScreen: false,
-  // 2. tauri expects a fixed port, fail if that port is not available
+  // 2. Tauri 需要固定端口，端口不可用时直接失败。
   server: {
     port: 1420,
     strictPort: true,
@@ -43,7 +43,7 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
+      // 3. 让 Vite 忽略监听 `src-tauri`。
       ignored: ["**/src-tauri/**"],
     },
   },

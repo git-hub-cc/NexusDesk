@@ -34,7 +34,7 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
     let panelDragging = false;
     const fit = () => {
       if (panelDragging) return;
-      // The preview has 32px of padding on each side.
+      // 预览区域每侧留有 32px 内边距。
       const width = container.clientWidth - 64;
       const height = container.clientHeight - 64;
       if (width <= 0 || height <= 0) return;
@@ -98,14 +98,14 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
           : (objectUrl = URL.createObjectURL(new Blob([sourceContent], { type: "image/svg+xml" })));
         if (cancelled) return;
         const image = new Image();
-        // Asset URLs use a different origin from the editor. Request CORS access
-        // so reading pixels for drawing, mosaic, crop and export stays allowed.
+        // 资源 URL 与编辑器不同源，需请求 CORS 权限，
+        // 以允许绘画、马赛克、裁剪和导出时读取像素。
         image.crossOrigin = "anonymous";
         image.src = source;
         await image.decode();
         if (cancelled) return;
-        // Keep SVG as a vector image for preview. The canvas is only used
-        // for raster editing/export, never as the source of SVG zooming.
+        // SVG 预览保持为矢量图像，画布仅用于
+        // 位图编辑和导出，不作为 SVG 缩放的图像来源。
         if (/\.svg$/i.test(path)) setVectorUrl(source);
         const canvas = canvasRef.current!;
         canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
@@ -118,7 +118,7 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
   }, [path, sourceContent, sourceUrl]);
 
   const publishDraft = () => {
-    // Pixels stay on the local canvas; undo snapshots stay in history.current.
+    // 像素保留在本地画布，撤销快照保留在 history.current 中。
     const store = useWorkspaceStore.getState();
     const matches = (tab: typeof store.leftTabs[number]) => samePath(tab.path, path) && !tab.revision && tab.diff === undefined;
     if ([...store.leftTabs, ...store.rightTabs].some(tab => matches(tab) && !tab.isDirty)) {
@@ -131,7 +131,7 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
   const remember = (before?: ImageData) => {
     const c = canvasRef.current!;
     history.current.push(before ?? c.getContext("2d")!.getImageData(0, 0, c.width, c.height));
-    // Keep undo memory bounded for large photographs.
+    // 限制大型照片的撤销内存占用。
     let bytes = history.current.reduce((total, item) => total + item.data.byteLength, 0);
     while (history.current.length > 1 && (bytes > 128 * 1024 * 1024 || history.current.length > 20)) bytes -= history.current.shift()!.data.byteLength;
     future.current = [];

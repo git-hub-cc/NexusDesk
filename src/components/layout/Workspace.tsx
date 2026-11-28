@@ -112,7 +112,7 @@ export const Workspace: React.FC = () => {
     const observer = new ResizeObserver(updateTabLayout);
     observer.observe(workspace);
     observer.observe(left);
-    // Observe the outer panels too: resizing a sidebar also moves the editors.
+    // 同时观察外层面板，因为调整侧栏尺寸也会移动编辑器。
     Array.from(group.children).forEach(child => observer.observe(child));
     return () => { observer.disconnect(); if (tabLayoutUpdater.current === updateTabLayout) tabLayoutUpdater.current = null; };
   }, [isSplitMode, leftSidebarVisible, rightSidebarVisible]);
@@ -125,8 +125,8 @@ export const Workspace: React.FC = () => {
       const handleWidth = Array.from(group.children)
         .filter(child => child.hasAttribute("data-panel-resize-handle-id"))
         .reduce((width, child) => width + child.getBoundingClientRect().width, 0);
-      // Minimized/hidden windows can report empty bounds. Keep the last valid
-      // constraints so the splitter does not redistribute and persist the widths.
+      // 最小化或隐藏窗口可能报告空边界，保留最后有效的
+      // 约束，避免分隔器重新分配并持久化错误宽度。
       if (group.clientWidth <= handleWidth || group.clientHeight <= 0) return;
       const panelCount = 1 + Number(leftSidebarVisible) + Number(rightSidebarVisible);
       setHorizontalMinSize(workspacePanelMinSize(group.clientWidth, handleWidth, panelCount));
@@ -252,7 +252,7 @@ export const Workspace: React.FC = () => {
 
                   <Panel id="editor-area" order={2} {...horizontalPanelMinimum} className="flex flex-col bg-ide-bg">
                     <PanelGroup direction="horizontal">
-                        {/* Keep the left group mounted when opening or closing a split. */}
+                        {/* 打开或关闭分屏时，保持左侧编辑器组挂载。 */}
                         {/* 左侧编辑器组 */}
                         <Panel key="left" ref={leftEditorPanel} id="left-editor" order={1} defaultSize={isSplitMode ? editorSplitRatio : 100} onResize={size => { if (isSplitMode) updatePanelSize("editorSplitRatio", size, setEditorSplitRatio); }} minSize={20} className="flex flex-col relative">
                           <div ref={leftEditorContainer} className="h-full min-w-0"><EditorGroupPanel groupId="left" /></div>

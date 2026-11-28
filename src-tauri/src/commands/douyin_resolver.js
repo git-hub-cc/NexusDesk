@@ -38,7 +38,7 @@
     return send.apply(this, args);
   };
 
-  // Some share pages embed the detail in their initial state and never request the web API.
+  // 部分分享页将详情嵌入初始状态，不会请求网页 API。
   const inspect = (value, depth = 0) => {
     if (!value || typeof value !== 'object' || depth > 12 || reported) return;
     if (value.video && (value.aweme_id || value.awemeId)) report(value);

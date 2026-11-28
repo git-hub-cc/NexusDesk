@@ -61,7 +61,7 @@ const NewTabButtons = ({ pane }: EditorTabsProps) => {
   );
 };
 
-// Avoid flashing the pending indicator for normal, fast autosaves.
+// 避免正常且快速的自动保存导致待保存指示器闪烁。
 const SaveIndicator: React.FC<{ isDirty: boolean; error?: string; path: string }> = ({ isDirty, error, path }) => {
   const [visible, setVisible] = useState(false);
 
@@ -205,7 +205,7 @@ const getEditorTabSortingStrategy = (pane: EditorTabsProps["pane"]): SortingStra
 };
 
 function useTabMetadata(pane: EditorTabsProps["pane"]) {
-  // Subscribe only to metadata displayed by the tab bar, never document content.
+  // 仅订阅标签栏显示的元数据，不订阅文档内容。
   const selectTabs = React.useMemo(() => {
     let previous: (Pick<Tab, "id" | "path" | "title" | "isDirty" | "saveError" | "isPinned" | "isExternal" | "browser"> & { isBrowser: boolean; isVersionControl: boolean; isTemporary: boolean })[] = [];
     return (state: ReturnType<typeof useWorkspaceStore.getState>) => {

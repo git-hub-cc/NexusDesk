@@ -36,7 +36,7 @@ export const RelationalView: React.FC = () => {
     return () => { live = false; };
   }, [path, root, indexRevision]);
 
-  // Keep results scoped to the file and project that requested them.
+  // 将结果限定在发起请求的文件和项目范围内。
   const current = relations?.path === path && relations?.root === root ? relations : null;
   const nav = async (target: string) => {
     setNavigationError("");

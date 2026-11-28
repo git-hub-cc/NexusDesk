@@ -143,7 +143,7 @@ fn output_with_timeout_untrimmed(command: Command, timeout: Duration) -> Result<
 }
 
 fn output_bytes_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
-    // Poll a child with a deadline so unplugged devices cannot block shutdown forever.
+    // 为子进程轮询设置截止时间，避免设备拔出后永久阻塞关闭流程。
     let executable = command.get_program().to_string_lossy().into_owned();
     log::info!(target: "android_mirror", "adb command start executable={executable}");
     let started = Instant::now();
@@ -240,8 +240,8 @@ pub async fn mirror_list_files(
 ) -> Result<Vec<AndroidFileEntry>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         remote_path(&path)?;
-        // Let ls report missing directories / permission errors. Use NUL-delimited
-        // shell globs for names so spaces, newlines and symlinks survive intact.
+        // 让 ls 报告目录缺失或权限错误；名称使用以 NUL 分隔的
+        // shell 通配符结果，以完整保留空格、换行和符号链接。
         let script = format!(
             "dir={}; [ -d \"$dir\" ] || {{ echo '目录不存在或无法访问' >&2; exit 1; }}; ls -a \"$dir\" >/dev/null || exit; for entry in \"${{dir%/}}\"/* \"${{dir%/}}\"/.[!.]* \"${{dir%/}}\"/..?*; do [ -e \"$entry\" ] || [ -L \"$entry\" ] || continue; kind=f; [ ! -d \"$entry\" ] || kind=d; printf '%s\\000%s\\000' \"$kind\" \"${{entry##*/}}\"; done",
             shell_quote(&path)
@@ -307,7 +307,7 @@ pub async fn mirror_download_file(
         {
             return Err("手机文件名不适用于本地文件系统".into());
         }
-        // Download separately, then use the existing copy policy to keep both files on name collisions.
+        // 单独下载，再按现有复制策略处理重名，以保留两个文件。
         struct TemporaryDownload(PathBuf);
         impl Drop for TemporaryDownload {
             fn drop(&mut self) {
@@ -363,7 +363,7 @@ pub async fn mirror_read_image(serial: String, path: String) -> Result<String, S
             shell_quote(&path)
         );
         let mut command = adb();
-        // exec-out avoids terminal processing of binary image bytes.
+        // exec-out 可避免终端处理二进制图片字节。
         command.args(["-s", &serial, "exec-out", &script]);
         let bytes = output_bytes_with_timeout(command, Duration::from_secs(30))?;
         let format = image::guess_format(&bytes).map_err(|e| format!("无法识别图片格式：{e}"))?;
@@ -758,8 +758,8 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
         if recover.unwrap_or(false)
             && (devices.is_empty() || devices.iter().any(|device| device.status == "offline"))
         {
-            // Recover stale transports without restarting the shared ADB server or
-            // interrupting healthy sessions in other tabs / Android tools.
+            // 恢复失效的传输连接，同时避免重启共享 ADB 服务
+            // 或中断其他标签页及 Android 工具中的正常会话。
             let mut command = adb();
             command.args(["reconnect", "offline"]);
             output(command)?;
@@ -874,7 +874,7 @@ fn tool_directories() -> Vec<PathBuf> {
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
     let mut directories = Vec::new();
     for path in paths {
-        // Scoop places only launchers in PATH; the server is beside the real executable.
+        // Scoop 仅将启动器放入 PATH；服务端位于实际可执行文件旁。
         if let Ok(shim) = std::fs::read_to_string(path.join("scrcpy.shim")) {
             if let Some(executable) = shim
                 .lines()
@@ -1039,7 +1039,7 @@ fn start(
             "tcp:0",
             &format!("localabstract:scrcpy_{scid:08x}"),
         ]);
-        // Hold the resource lock across allocation: stop() must see every acquired resource.
+        // 分配期间持续持有资源锁，确保 stop() 能看到所有已获取的资源。
         let port = {
             let mut port = session.port.lock().unwrap();
             if session.stopped.load(Ordering::Acquire) {
@@ -1117,7 +1117,7 @@ fn start(
             }
             thread::sleep(Duration::from_millis(100));
         };
-        // scrcpy accepts sockets in video, audio, control order.
+        // scrcpy 按视频、音频、控制的顺序接受套接字连接。
         let mut audio =
             TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2))
                 .map_err(|e| e.to_string())?;
@@ -1164,7 +1164,7 @@ fn start(
         if &metadata[64..68] != b"h264" {
             return Err("设备未提供 H.264 视频".into());
         }
-        // Static screens may produce no frames for an arbitrary period.
+        // 静态画面可能长时间不产生任何帧。
         log::info!(target: "android_mirror", "video metadata serial={} header_bytes={}", session.serial, metadata.len());
         video.set_read_timeout(None).map_err(|e| e.to_string())?;
         let audio_session = session.clone();
@@ -1198,7 +1198,7 @@ fn start(
             if let Some(stream) = audio_session.audio.lock().unwrap().take() {
                 let _ = stream.shutdown(Shutdown::Both);
             }
-            // Audio capture can fail independently (e.g. Android < 11).
+            // 音频捕获可能独立失败，例如 Android 版本低于 11。
             let _ = audio_channel.send(Response::new(Vec::<u8>::new()));
         });
         let session = session.clone();
@@ -1323,7 +1323,7 @@ fn start(
         });
         Ok(())
     });
-    // The server has loaded the dex at this point; no deployment files are retained.
+    // 此时服务端已加载 dex，无需保留部署文件。
     let mut remove = adb();
     remove.args(["-s", &session.serial, "shell", "rm", "-f", &remote]);
     let _ = output(remove);
@@ -1359,7 +1359,7 @@ fn read_audio_header(reader: &mut impl Read) -> Result<(), String> {
 
 fn read_audio_packet(reader: &mut impl Read) -> Result<Vec<u8>, String> {
     let packet = read_packet(reader)?;
-    // scrcpy raw audio is 48 kHz stereo signed 16-bit PCM, up to 1024 frames.
+    // scrcpy 原始音频为 48 kHz 双声道有符号 16 位 PCM，每次最多 1024 帧。
     let size = packet.len() - 12;
     if size == 0 || size > 4096 || size % 4 != 0 || packet[0] & 0x80 != 0 {
         return Err("无效的 PCM 音频数据".into());
@@ -1380,7 +1380,7 @@ fn read_packet_with_spare(reader: &mut impl Read, spare: usize) -> Result<Vec<u8
             header[0] = (header[0] & 0x1f) | ((header[0] & 0x60) << 1);
             break;
         }
-        // Session metadata is exactly 12 bytes, with no following payload.
+        // 会话元数据恰为 12 字节，后面没有负载。
         let width = u32::from_be_bytes(header[4..8].try_into().unwrap());
         let height = u32::from_be_bytes(header[8..12].try_into().unwrap());
         if width == 0 || height == 0 || width > u16::MAX.into() || height > u16::MAX.into() {
@@ -1555,7 +1555,7 @@ pub async fn mirror_control(
     id: String,
     data: Vec<u8>,
 ) -> Result<(), String> {
-    // Only permit scrcpy key, text, touch, display-power and rotate messages.
+    // 仅允许 scrcpy 的按键、文本、触摸、屏幕电源和旋转消息。
     let valid = match data.first() {
         Some(0) => data.len() == 14,
         Some(1) => {
@@ -1746,7 +1746,7 @@ mod tests {
             entries.iter().any(|entry| entry.name == name),
             "Uploaded file name changed: {entries:?}"
         );
-        // Existing device content must survive another upload of the same name.
+        // 再次上传同名文件时必须保留设备上的原有内容。
         assert!(
             mirror_push_file(
                 serial.clone(),

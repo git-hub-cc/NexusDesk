@@ -44,7 +44,7 @@ export function MusicEditor({ active }: { active: boolean }) {
   const setTab = (next: LibraryTab) => {
     tabSelected.current = true;
     updateTab(next);
-    try { settingsStorage.setItem(LIBRARY_TAB_KEY, next); } catch { /* Storage may be unavailable. */ }
+    try { settingsStorage.setItem(LIBRARY_TAB_KEY, next); } catch { /* 存储可能不可用。 */ }
   };
   const [results, setResults] = useState<MusicTrack[]>([]);
   const [localTracks, setLocalTracks] = useState<MusicTrack[]>([]);
@@ -115,7 +115,7 @@ export function MusicEditor({ active }: { active: boolean }) {
       }
       if (tabSelected.current) return;
       let saved: string | null = null;
-      try { saved = settingsStorage.getItem(LIBRARY_TAB_KEY); } catch { /* Use the default view. */ }
+      try { saved = settingsStorage.getItem(LIBRARY_TAB_KEY); } catch { /* 使用默认视图。 */ }
       const fallback = tracks.length ? "local" : "online";
       updateTab(saved === "local" || saved === "online" ? saved
         : saved?.startsWith("playlist:") && lists.some(playlist => playlist.id === saved.slice(9))

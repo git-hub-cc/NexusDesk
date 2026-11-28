@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 
-// Use the same Radix trigger for the menu key and Shift+F10 as for right-clicks.
+// 菜单键和 Shift+F10 与右键点击使用同一个 Radix 触发器。
 export function openContextMenuFromKeyboard(event: KeyboardEvent<HTMLElement>, target = event.currentTarget) {
   if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
   event.preventDefault();

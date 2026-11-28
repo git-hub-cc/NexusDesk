@@ -290,8 +290,8 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       setFullscreen(entered);
       onFullscreenChange?.(entered);
     }
-    // Keep WebView2 out of DOM fullscreen: it has its own native fullscreen
-    // lifecycle, which conflicts with Tauri's window state on Windows.
+    // 不让 WebView2 进入 DOM 全屏，其自身的原生全屏
+    // 生命周期在 Windows 上会与 Tauri 窗口状态冲突。
     fullscreenQueue.current = fullscreenQueue.current.then(async () => {
       const host = getCurrentWindow();
       if (entered) {
@@ -353,7 +353,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     if (!active || status === "idle" || status === "stopping") setMirrorFullscreen(false);
   }, [active, status]);
 
-  // Hidden tabs keep the device session but stop delivering video over IPC.
+  // 隐藏的标签页保留设备会话，但停止通过 IPC 传递视频。
   useEffect(() => {
     const update = () => {
       visible.current = active && !document.hidden;
@@ -503,8 +503,8 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
             if (target.width !== frame.displayWidth || target.height !== frame.displayHeight) {
               target.width = frame.displayWidth; target.height = frame.displayHeight;
             }
-            // Disconnect clears the displayed dimensions but retains the canvas size.
-            // Restore them even when the new session uses the same resolution.
+            // 断开连接会清空显示尺寸，但保留画布尺寸。
+            // 即使新会话使用相同分辨率，也需要恢复显示尺寸。
             const width = frame.displayWidth, height = frame.displayHeight;
             setDimensions(previous => previous.width === width && previous.height === height
               ? previous : { width, height });
@@ -549,7 +549,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       current.audio = undefined;
       if (mounted.current) setAudioStatus(reason);
     };
-    // Resume during the connect button's user gesture to permit audio playback.
+    // 在连接按钮的用户手势期间恢复音频上下文，以允许音频播放。
     let audioReady: Promise<void> = Promise.resolve();
     try {
       current.audio = new MirrorAudio(id);
@@ -665,7 +665,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       console.info("[android-mirror] invoking mirror_start", { id, serial, maxSize });
       current.startup = invoke("mirror_start", { id, serial, maxSize, channel, audioChannel, clipboardChannel, videoEndpoint });
       await current.startup;
-      // A tab can close or disconnect while adb is still starting.
+      // adb 仍在启动时，标签页可能已关闭或断开连接。
       if (current.ended || connection.current !== current) return;
       await invoke("mirror_visible", { id, visible: visible.current });
       if (connection.current === current && mounted.current) {
@@ -694,7 +694,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
   const send = (bytes: Uint8Array) => {
     const current = connection.current;
     if (!current || current.ended) return Promise.resolve();
-    // Serialize controls so a release can never overtake its press.
+    // 串行发送控制消息，确保释放操作不会先于按下操作到达。
     current.queue = current.queue.then(() => {
       if (!current.ended) return invoke("mirror_control", { id: current.id, data: Array.from(bytes) });
     }).catch(reason => { if (mounted.current && connection.current === current) { setError(String(reason)); disconnect(); } });
@@ -894,8 +894,8 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       </div>}
       <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制" title="方向键滑动，空格单击，连按两次双击（无需全屏）"
         className={`${dimensions.width ? "block" : "hidden"} shrink-0 touch-none bg-black outline-none focus-visible:outline-none`}
-        // Size the canvas itself to the available area so touch coordinates use
-        // the same bounds as the image, including after rotation or pane resize.
+        // 将画布自身尺寸设为可用区域，使触摸坐标
+        // 在旋转或面板调整尺寸后仍与图像使用相同边界。
         style={{
           width: dimensions.width ? `min(100cqw, calc(100cqh * ${dimensions.width / dimensions.height}))` : "auto",
           height: dimensions.width ? `min(100cqh, calc(100cqw * ${dimensions.height / dimensions.width}))` : "auto",

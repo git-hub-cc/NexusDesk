@@ -1,7 +1,7 @@
 import { isWithinPath, pathKey } from "./paths";
 
-// mtime is the frontend read time; freshness is driven by save/watcher events,
-// without a metadata round trip on every tab switch.
+// mtime 表示前端读取时间，内容更新由保存或监听事件驱动，
+// 无需在每次切换标签页时往返读取元数据。
 const entries = new Map<string, { mtime: number; content: string }>();
 const pending = new Map<string, Promise<string>>();
 const keyFor = pathKey;
@@ -13,7 +13,7 @@ export function readCachedTreeFile(path: string, read: (path: string) => Promise
   const existing = pending.get(key);
   if (existing) return existing;
   const request = read(path).then(content => {
-    // Invalidation also detaches in-flight reads, which must not repopulate cache.
+    // 缓存失效时也解除进行中读取的关联，避免其重新填充缓存。
     if (pending.get(key) === request) entries.set(key, { mtime: Date.now(), content });
     return content;
   }).finally(() => {
@@ -27,7 +27,7 @@ export function invalidateTreeFiles(paths: string[]) {
   if (!paths.length) { entries.clear(); pending.clear(); return; }
   for (const path of paths) {
     const key = keyFor(path);
-    // Directory changes cover deleted/renamed descendants as well.
+    // 目录变化也覆盖后代节点的删除和重命名。
     for (const candidate of new Set([...entries.keys(), ...pending.keys()])) {
       if (isWithinPath(candidate, key)) {
         entries.delete(candidate);

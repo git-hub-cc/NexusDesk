@@ -17,10 +17,10 @@ window.setInterval(() => {
   lastEventLoopCheck = now;
 }, 1000);
 
-// Cancel the native menu after application context-menu handlers have run.
+// 应用的上下文菜单处理器运行后，再取消原生菜单。
 document.addEventListener("contextmenu", event => event.preventDefault());
 
-// Run after application handlers so implemented shortcuts keep their behavior.
+// 在应用处理器之后运行，保留已实现快捷键的行为。
 window.addEventListener("keydown", event => {
   // 如果事件已经被应用内的组件（如编辑器、全局快捷键钩子）处理，则直接放行
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
@@ -50,7 +50,7 @@ window.addEventListener("keydown", event => {
 });
 
 async function boot() {
-  // Hydrate the shared cache before importing stores with synchronous persist.
+  // 导入使用同步持久化的 Store 之前，先填充共享缓存。
   await initializeGlobalSettings();
   if (isTauri() && new URLSearchParams(window.location.search).get("speech") === "global") {
     const { GlobalSpeechInput } = await import("./components/GlobalSpeechInput");

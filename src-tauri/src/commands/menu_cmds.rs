@@ -83,9 +83,9 @@ fn disable_window_transitions(window: &tauri::WebviewWindow) {
 #[cfg(not(target_os = "windows"))]
 fn disable_window_transitions(_: &tauri::WebviewWindow) {}
 
-// Tauri/tao's normal show() uses SW_SHOW after window creation, even when
-// the window was built with focused(false). That activates the suggestion
-// popup, blurs the address field, closes the popup, and can refocus/reopen it.
+// Tauri/tao 的常规 show() 在窗口创建后使用 SW_SHOW，
+// 即使构建时设置了 focused(false)，也会激活建议弹窗，
+// 导致地址框失焦、弹窗关闭，并可能再次聚焦并打开弹窗。
 #[cfg(target_os = "windows")]
 fn set_passive_menu_visible(popup: &tauri::WebviewWindow, visible: bool) -> Result<(), String> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -100,8 +100,8 @@ fn set_passive_menu_visible(popup: &tauri::WebviewWindow, visible: bool) -> Resu
     const SW_SHOWNOACTIVATE: i32 = 4;
     const SW_HIDE: i32 = 0;
     let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
-    // The return value describes the previous visibility, not success. Zero
-    // is expected when opening a previously hidden suggestion window.
+    // 返回值表示此前是否可见，而非操作是否成功；
+    // 打开此前隐藏的建议窗口时，返回零符合预期。
     unsafe {
         ShowWindowAsync(handle.hwnd.get() as *mut std::ffi::c_void, command);
     }
@@ -114,8 +114,8 @@ fn set_passive_menu_visible(popup: &tauri::WebviewWindow, visible: bool) -> Resu
 }
 
 fn hide_menu_window(popup: &tauri::WebviewWindow) -> Result<(), String> {
-    // Keep tao's visibility state in sync for ordinary menus, and also hide
-    // passive windows that were shown directly without activation.
+    // 对普通菜单同步 tao 的可见状态，同时隐藏
+    // 直接显示且未激活的被动窗口。
     popup.hide().map_err(|error| error.to_string())?;
     set_passive_menu_visible(popup, false)
 }
@@ -148,7 +148,7 @@ fn watch_application_focus(app: &tauri::AppHandle, session: MenuSessionState) {
             }
             let dismiss_app = app.clone();
             let _ = app.run_on_main_thread(move || {
-                // A queued check must never dismiss a newer menu session.
+                // 已排队的检查绝不能关闭更新的菜单会话。
                 let state = dismiss_app.state::<MenuSessionState>();
                 let matches = state.lock().ok().is_some_and(|state| {
                     state
@@ -196,9 +196,9 @@ fn create_menu_window(app: &tauri::AppHandle, session: MenuSessionState) -> taur
                 return false;
             }
             if matches!(url.host_str(), Some("resize" | "ready")) {
-                // Address suggestions are measured by their owner before opening.
-                // Resizing from this webview's content creates a viewport/observer
-                // feedback loop (notably at fractional display scaling).
+                // 地址建议在打开前由所属窗口测量。
+                // 根据此 WebView 的内容调整尺寸会形成视口与观察器之间的
+                // 反馈循环，尤其在非整数显示缩放比例下。
                 if current.passive {
                     if url.host_str() == Some("ready") {
                         if let Some(popup) = app.get_webview_window(MENU_LABEL) {
@@ -255,8 +255,8 @@ fn create_menu_window(app: &tauri::AppHandle, session: MenuSessionState) -> taur
                 "native-menu-action",
                 serde_json::json!({"request": current.request, "id": id, "value": value}),
             );
-            // Deletion updates the existing suggestion session, without hiding
-            // its window or dismissing the owner's action listeners.
+            // 删除操作更新现有建议会话，不隐藏
+            // 其窗口，也不移除所属窗口的操作监听器。
             if current.passive && id == "browser-history-remove" {
                 return false;
             }
@@ -296,7 +296,7 @@ pub fn warmup(app: &tauri::AppHandle) -> tauri::Result<()> {
     create_menu_window(app, session.clone())?;
     #[cfg(target_os = "windows")]
     watch_application_focus(app, session);
-    // A hidden utility window must not keep the process alive after the last owner closes.
+    // 最后一个所属窗口关闭后，隐藏的工具窗口不应阻止进程退出。
     for (label, window) in app.webview_windows() {
         if label == MENU_LABEL {
             continue;

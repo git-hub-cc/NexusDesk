@@ -64,8 +64,8 @@ test("workspace preserves media and browser component identity when opening and 
   bindings.EditorGroupPanel = EditorGroupPanel;
   const { Workspace } = await load("../src/components/layout/Workspace.tsx");
   const flatten = node => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === "object" ? [node, ...flatten(node.children)] : [];
-  // React retains an instance only if its type and key/position, and those of
-  // every ancestor, survive reconciliation. A stable tab key alone is insufficient.
+  // React 仅在实例及其每个祖先的类型、键或位置
+  // 都在协调过程中保持一致时保留实例，仅标签页键稳定还不够。
   const identityPath = (node, matches, path = []) => {
     if (!node || typeof node !== "object") return undefined;
     if (matches(node)) return path;

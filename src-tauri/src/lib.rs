@@ -135,8 +135,8 @@ pub fn run() {
         .manage(commands::project_cmds::StartupUrl(startup_url))
         .manage(commands::project_cmds::StartupFile(startup_file))
         .manage(profile)
-        // Let WebView2 manage TSF focus and composition. Detaching the host's
-        // IMM context on activation can make input methods fall back to IMM32.
+        // 让 WebView2 管理 TSF 焦点和输入法组字；激活时解除宿主的
+        // IMM 上下文可能让输入法回退到 IMM32。
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
@@ -157,9 +157,9 @@ pub fn run() {
                 })
                 .build(),
         )
-        // Normalize the hidden, undecorated HWND's client area before window-state
-        // measures its frame offsets in set_size. The initial WM_NCCALCSIZE can
-        // still include a native caption, which would inflate the restored height.
+        // 在 window-state 的 set_size 测量边框偏移之前，先规范化
+        // 隐藏且无装饰 HWND 的客户区；初始 WM_NCCALCSIZE
+        // 仍可能包含原生标题栏，导致恢复后的高度偏大。
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("window-frame")
             .on_window_ready(move |window| {
                 if window.label() == "main" {
@@ -172,7 +172,7 @@ pub fn run() {
                         SWP_NOSIZE, SWP_NOZORDER,
                     };
                     if let Ok(hwnd) = window.hwnd() {
-                        // Recalculate the nonclient area without showing or resizing.
+                        // 重新计算非客户区，不显示窗口或调整尺寸。
                         if unsafe { SetWindowPos(hwnd.0 as _, std::ptr::null_mut(), 0, 0, 0, 0,
                             SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER) } == 0 {
                             log::warn!("Cannot initialize window frame: {}", std::io::Error::last_os_error());
@@ -203,11 +203,11 @@ pub fn run() {
                 app.state::<commands::android_mirror::MirrorState>().close_window(window.label());
                 app.state::<commands::terminal_output::TerminalOutputState>().close_window(window.label());
                 app.state::<commands::terminal_cmds::TerminalState>().close_window(window.label());
-                // Utility windows and snapshots must not keep the application alive.
-                // Destroyed also respects any frontend cancellation of CloseRequested.
+                // 工具窗口和快照不应阻止应用退出。
+                // Destroyed 也能尊重前端对 CloseRequested 的取消。
                 if is_project_window(window.label())
-                    // A project with child browser webviews is absent from
-                    // webview_windows(); count native windows to include it.
+                    // 带有浏览器子 WebView 的项目不会出现在
+                    // webview_windows() 中，统计原生窗口以将其包含在内。
                     && !app.windows().keys().any(|label| label != window.label() && is_project_window(label))
                 {
                     app.exit(0);

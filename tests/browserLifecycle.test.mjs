@@ -72,7 +72,7 @@ for (const loaded of [false, true]) {
     const cleanup = vm.runInNewContext(compiled, context);
     await new Promise(setImmediate);
     assert.equal(calls.length, 1);
-    retainedViews.current = []; // Component unmount closes its retained native views first.
+    retainedViews.current = []; // 组件卸载时先关闭其保留的原生视图。
     cleanup();
     finish();
     await new Promise(setImmediate);

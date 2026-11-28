@@ -118,7 +118,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
           state.setFocusedPane(pane);
           const id = `browser:${crypto.randomUUID()}`;
           state.openTab({ id, path: id, title: url.hostname, browser: { root: tab.browser!.root, url: url.href } });
-        } catch { /* Ignore invalid extension pages. */ }
+        } catch { /* 忽略无效的扩展页面。 */ }
       });
       if (isDisposed) { unlisten(); return; }
       await invoke("create_browser", { label, url: "about:blank", suppressInitialDownloads: true });
@@ -334,8 +334,8 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         await invoke("browser_action", { label, action: "sync" });
         logStage("sync-view", syncStarted);
       }
-      // The component may have closed or promoted another retained view while
-      // native creation/synchronization was still in flight.
+      // 原生创建或同步尚未完成时，组件可能已经关闭，
+      // 或已启用另一个保留视图。
       if (disposed) return;
       switching.current = false;
       setReady(true);
@@ -354,7 +354,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         if (pending) { dirty = true; return; }
         const rect = host.current?.getBoundingClientRect();
         if (!rect) return;
-        // Native views sit above HTML; hide them while application menus/dialogs are open.
+        // 原生视图位于 HTML 上方，应用菜单或对话框打开时需隐藏它们。
         const active = activeRef.current && !homeTransitioning.current;
         const { visible, reason, documentHidden } = browserVisibility(active, rect.width, rect.height);
         const { x, y, width, height } = rect;
@@ -384,8 +384,8 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
           layout();
         };
         frame = requestAnimationFrame(run);
-        // A hidden HTML document can suspend animation frames even though its
-        // native browser tab needs to be shown again.
+        // 隐藏的 HTML 文档可能暂停动画帧，
+        // 即使其原生浏览器标签页需要重新显示。
         fallback = window.setTimeout(run, 100);
       };
       const restoreLayout = () => { previousX = NaN; scheduleLayout(); };
@@ -442,8 +442,8 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       unlistenLoad?.();
       unlistenNetwork?.();
       unlistenFocus?.();
-      // Retain the previous native history when promoting a speculative view.
-      // All retained views are destroyed by the component's unmount cleanup.
+      // 启用预加载视图时，保留此前的原生历史记录。
+      // 所有保留视图均由组件卸载清理逻辑销毁。
       if (retainedViews.current.includes(label)) {
         void hideBrowser(label, pane, "effect-cleanup").catch(() => {});
       }
@@ -519,12 +519,12 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
           }
           : item);
         useWorkspaceStore.setState(state => ({ leftTabs: updateNavigationState(state.leftTabs), rightTabs: updateNavigationState(state.rightTabs) }));
-        // A new navigation invalidates the retained forward chain.
+        // 新导航会使保留的前进链失效。
         for (const old of retainedViews.current.splice(retainedIndex.current + 1)) {
           void invoke("browser_action", { label: old, action: "close" }).catch(() => {});
         }
       }
-      // Failed redirects can leave the native view on its previous document.
+      // 重定向失败时，原生视图可能仍停留在此前的文档。
       const retryUrl = name === "reload" && error ? address : undefined;
       await invoke("browser_action", { label: labelRef.current, action: retryUrl ? "navigate" : name, url: retryUrl ?? url });
       refreshNativeHistory.current();
