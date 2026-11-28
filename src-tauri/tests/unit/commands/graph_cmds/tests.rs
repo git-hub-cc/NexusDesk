@@ -1,0 +1,88 @@
+#[test]
+fn graph_sync_accepts_relative_tree_memberships_and_rejects_unsafe_paths() {
+    let root = std::env::temp_dir();
+    let data = super::GraphSyncData {
+        workspace: crate::commands::fs_cmds::logical_workspace_id(&root),
+        categories: vec![super::GraphSyncCategory {
+            name: "分类".into(),
+            color: Some("#12aBef".into()),
+        }],
+        files: vec![super::GraphSyncFile {
+            category: "分类".into(),
+            path: "notes/map.tree".into(),
+        }],
+    };
+    assert!(super::validate_graph_sync_data(&root, &data).is_ok());
+    let mut invalid = data.clone();
+    invalid.files[0].path = "../outside.tree".into();
+    assert!(super::validate_graph_sync_data(&root, &invalid).is_err());
+    invalid.files[0].path = "notes/map.md".into();
+    assert!(super::validate_graph_sync_data(&root, &invalid).is_err());
+    invalid.files[0].path = "notes/map.tree".into();
+    invalid.files[0].category = "missing".into();
+    assert!(super::validate_graph_sync_data(&root, &invalid).is_err());
+}
+
+#[test]
+fn category_edits_preserve_links_and_reject_duplicates() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    super::schema(&conn).unwrap();
+    conn.execute(
+        "INSERT INTO graph_categories(name) VALUES ('first'), ('occupied')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO graph_files(category,path) VALUES ('first','sample.tree')",
+        [],
+    )
+    .unwrap();
+    assert!(super::edit_category(&conn, "first", Some("occupied")).is_err());
+    super::edit_category(&conn, "first", Some("FIRST")).unwrap();
+    super::edit_category(&conn, "FIRST", Some("renamed")).unwrap();
+    let category: String = conn
+        .query_row("SELECT category FROM graph_files", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(category, "renamed");
+    super::edit_category(&conn, "renamed", None).unwrap();
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM graph_files", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM graph_categories", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn links_only_tree_files_to_existing_categories_without_copying() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    super::schema(&conn).unwrap();
+    conn.execute("INSERT INTO graph_categories(name) VALUES ('分类')", [])
+        .unwrap();
+    let folder = std::env::temp_dir().join(format!("nexusdesk-graph-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("sample.tree");
+    std::fs::write(&path, "根节点\n  子节点").unwrap();
+    let paths = vec![path.to_string_lossy().to_string()];
+    assert!(super::link_files(&conn, "", &paths).is_err());
+    super::link_files(&conn, "分类", &paths).unwrap();
+    super::link_files(&conn, "分类", &paths).unwrap();
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM graph_files", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "根节点\n  子节点");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    let invalid = folder.join("invalid.md");
+    std::fs::write(&invalid, "text").unwrap();
+    assert!(super::link_files(&conn, "分类", &[invalid.to_string_lossy().to_string()]).is_err());
+    std::fs::remove_dir_all(folder).unwrap();
+}

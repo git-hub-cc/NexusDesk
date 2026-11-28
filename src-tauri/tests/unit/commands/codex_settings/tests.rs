@@ -1,0 +1,147 @@
+use super::*;
+
+#[test]
+fn routing_migrates_old_settings_and_keeps_keys_by_id() {
+    let old: CodexSettingsInput = serde_json::from_value(serde_json::json!({
+        "model": "old", "proxyUrl": "", "trustMode": false,
+        "showTooltips": true, "checkForUpdateOnStartup": true
+    }))
+    .unwrap();
+    assert_eq!(old.routing.timeout_seconds, 60);
+    assert!(!old.routing.timeout_fallback);
+    assert_eq!(old.routing.error_limit, 3);
+    assert!(!old.routing.error_fallback);
+    let previous = ApiRouting {
+        profiles: vec![ApiProfile {
+            id: "a".into(),
+            api_key: Some("secret-a".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut routing = ApiRouting {
+        profiles: vec![
+            ApiProfile {
+                id: "b".into(),
+                ..Default::default()
+            },
+            ApiProfile {
+                id: "a".into(),
+                api_key: Some(String::new()),
+                ..Default::default()
+            },
+        ],
+        active_profile_id: "b".into(),
+        ..Default::default()
+    };
+    merge_routing(&mut routing, &previous).unwrap();
+    assert!(routing.profiles[0].api_key.is_none());
+    assert_eq!(routing.profiles[1].api_key.as_deref(), Some("secret-a"));
+    routing.timeout_seconds = 0;
+    assert!(merge_routing(&mut routing, &previous).is_err());
+    routing.timeout_seconds = 60;
+    routing.error_limit = 0;
+    assert!(merge_routing(&mut routing, &previous).is_err());
+    routing.error_limit = 21;
+    assert!(merge_routing(&mut routing, &previous).is_err());
+    routing.error_limit = 3;
+    routing.profiles[0].id = "a".into();
+    assert!(merge_routing(&mut routing, &previous).is_err());
+}
+
+#[test]
+fn reads_oauth_access_token_and_account_id() {
+    let auth = serde_json::json!({
+        "tokens": { "access_token": "oauth-token", "account_id": "acct_123" }
+    });
+    let (key, account_id) = auth_credentials(&auth);
+    assert_eq!(key.as_deref(), Some("oauth-token"));
+    assert_eq!(account_id.as_deref(), Some("acct_123"));
+}
+
+#[test]
+fn ignores_blank_credentials() {
+    let auth = serde_json::json!({
+        "OPENAI_API_KEY": " ",
+        "tokens": { "access_token": " " }
+    });
+    let (key, account_id) = auth_credentials(&auth);
+    assert!(key.is_none());
+    assert!(account_id.is_none());
+}
+
+#[test]
+fn updating_proxy_changes_only_existing_provider_base_url() {
+    let mut config: toml::Value = r#"
+model = "gpt-5-codex"
+model_provider = "openai"
+
+[model_providers.openai]
+name = "OpenAI"
+wire_api = "responses"
+base_url = "https://old.example/v1"
+"#
+    .parse()
+    .unwrap();
+
+    update_base_url(&mut config, "https://new.example/v1").unwrap();
+    assert_eq!(
+        config["model_providers"]["openai"]["base_url"].as_str(),
+        Some("https://new.example/v1")
+    );
+    assert_eq!(
+        config["model_providers"]["openai"]["name"].as_str(),
+        Some("OpenAI")
+    );
+    assert_eq!(
+        config["model_providers"]["openai"]["wire_api"].as_str(),
+        Some("responses")
+    );
+    assert!(
+        config
+            .get("model_providers")
+            .unwrap()
+            .get("nexusdesk")
+            .is_none()
+    );
+
+    update_base_url(&mut config, "").unwrap();
+    assert!(
+        config["model_providers"]["openai"]
+            .get("base_url")
+            .is_none()
+    );
+}
+
+#[test]
+fn proxy_update_creates_provider_when_model_provider_is_missing() {
+    let mut config: toml::Value = "model = \"gpt-5-codex\"".parse().unwrap();
+    update_base_url(&mut config, "https://api.example/v1").unwrap();
+    assert_eq!(config["model_provider"].as_str(), Some("nexusdesk"));
+    assert_eq!(
+        config["model_providers"]["nexusdesk"]["base_url"].as_str(),
+        Some("https://api.example/v1")
+    );
+    assert_eq!(
+        config["model_providers"]["nexusdesk"]["name"].as_str(),
+        Some("NexusDesk")
+    );
+}
+
+#[test]
+fn proxy_update_repairs_empty_provider_name() {
+    let mut config: toml::Value = r#"
+model_provider = "custom"
+
+[model_providers.custom]
+name = ""
+"#
+    .parse()
+    .unwrap();
+
+    update_base_url(&mut config, "https://api.example/v1").unwrap();
+    assert_eq!(
+        config["model_providers"]["custom"]["name"].as_str(),
+        Some("custom")
+    );
+}
