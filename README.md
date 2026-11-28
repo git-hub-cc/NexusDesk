@@ -55,7 +55,7 @@ Office 转换需要安装 LibreOffice，可通过应用的软件管理安装，�
 
 ## 开发
 
-需要提前安装 Node.js、Rust 和 Tauri 的系统依赖。在项目根目录安装依赖：
+需要提前安装 Node.js（22.13+ 的 22.x 版本或 24+）、Rust（通过 rustup 管理）和 Tauri 的系统依赖。在项目根目录安装依赖：
 
 ```powershell
 npm install
@@ -68,6 +68,28 @@ npm run tauri dev -- -- -- --project "C:\Users\user\Desktop\Final-Debug"
 ```
 
 可将 `--project` 后的路径替换为需要打开的项目目录。
+
+### 代码检查
+
+安装依赖后，在项目根目录运行：
+
+```powershell
+npm run lint
+npm run lint:rust
+```
+
+ESLint 检查前端 TypeScript、React Hooks 和 JavaScript 脚本，忽略构建产物、测试夹具与 Rust 测试宿主。`npm run lint:fix` 可自动修复部分问题，会修改源文件。现有代码中的问题也会报告；错误会使命令返回非零退出码，Hooks 依赖提示作为警告显示。
+
+Clippy 检查 Rust 的所有目标，包括测试目标。脚本通过 rustup 使用项目指定的 1.95.0 工具链，避免 PATH 中其他 Cargo 版本的影响。项目工具链已声明 `clippy` 组件；已有 Rust 环境缺少组件时运行 `rustup component add clippy`。首次检查需要编译依赖，并需要 Tauri 的系统依赖。Clippy 默认报告警告，若需将警告作为失败处理，可运行 `npm run lint:rust -- -- -D warnings`。
+
+类型、构建、格式和回归测试分别运行：
+
+```powershell
+npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+npm test
+npm run test:rust
+```
 
 ### 构建
 
