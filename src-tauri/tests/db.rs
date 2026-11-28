@@ -134,12 +134,11 @@ mod tests {
         conn.execute_batch("CREATE TABLE links (source_path TEXT, target_path TEXT, anchor TEXT);")
             .unwrap();
         let source = std::path::Path::new("/notes/sub/source.md");
-        nexusdesk_lib::core::fs::index_links(
-            source,
-            "[[../target.md#Title]] [[../target.md#Title]] [[#Local]] [[../other.md|Alias]]",
-            &conn,
-        )
-        .unwrap();
+        let replace = |content: &str| {
+            let links = nexusdesk_lib::core::fs::collect_links(source, content).unwrap();
+            super::replace_links(&conn, &source.to_string_lossy(), &links).unwrap();
+        };
+        replace("[[../target.md#Title]] [[../target.md#Title]] [[#Local]] [[../other.md|Alias]]");
         let outgoing = super::get_links(&conn, "/notes/sub/source.md", false).unwrap();
         assert_eq!(outgoing.len(), 3);
         assert!(outgoing.contains(&("/notes/target.md".into(), "Title".into())));
@@ -148,7 +147,7 @@ mod tests {
             super::get_links(&conn, "/notes/target.md", true).unwrap(),
             vec![("/notes/sub/source.md".into(), "Title".into())]
         );
-        nexusdesk_lib::core::fs::index_links(source, "[[../other.md#New]]", &conn).unwrap();
+        replace("[[../other.md#New]]");
         assert!(
             super::get_links(&conn, "/notes/target.md", true)
                 .unwrap()
@@ -158,7 +157,7 @@ mod tests {
             super::get_links(&conn, "/notes/sub/source.md", false).unwrap(),
             vec![("/notes/other.md".into(), "New".into())]
         );
-        nexusdesk_lib::core::fs::index_links(source, "No links", &conn).unwrap();
+        replace("No links");
         assert!(
             super::get_links(&conn, "/notes/sub/source.md", false)
                 .unwrap()

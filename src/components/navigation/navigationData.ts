@@ -134,5 +134,3 @@ export function saveNavigationData(data: NavigationData) {
   settingsStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   window.dispatchEvent(new CustomEvent("nexusdesk-navigation-data-changed", { detail: data }));
 }
-
-export const navigationStorageKey = STORAGE_KEY;

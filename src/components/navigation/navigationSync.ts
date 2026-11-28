@@ -268,12 +268,6 @@ async function syncSelected() {
   if (failure?.status === "rejected") throw failure.reason;
 }
 
-export async function syncNavigationNow() {
-  if (!connected || !current.repo) throw new Error("请先连接云同步。");
-  for (const timer of Object.values(timers)) window.clearTimeout(timer);
-  await syncSelected();
-}
-
 export async function disconnectNavigationSync() {
   for (const timer of Object.values(timers)) window.clearTimeout(timer);
   ready = false;

@@ -15,11 +15,12 @@ export interface MoveOutcome {
     indexPending: boolean;
 }
 
-async function movePath(command: "move_entry" | "rename_entry", args: Record<string, unknown>): Promise<string> {
-    const result = await invoke<string | MoveOutcome>(command, args);
-    if (typeof result === "string") return result;
-    if (result.error) throw result.error;
-    return result.target;
+export interface TransferOptions {
+    mergeFolders?: boolean;
+    overwriteAll?: boolean;
+    skipAll?: boolean;
+    overwritePaths?: string[];
+    skipPaths?: string[];
 }
 
 export interface SearchResult {
@@ -104,7 +105,6 @@ export const fsApi = {
     createGraphCategory: async (name: string): Promise<void> => { await invoke("create_graph_category", { name }); notifyGraphChanged(); },
     linkGraphFiles: async (category: string, paths: string[]): Promise<void> => { await invoke("link_graph_files", { category, paths }); notifyGraphChanged(); },
     getGraphSyncData: (root: string): Promise<GraphSyncData> => invoke("get_graph_sync_data", { root }),
-    applyGraphSyncData: async (root: string, data: GraphSyncData): Promise<void> => { await invoke("apply_graph_sync_data", { root, data }); notifyGraphChanged(); },
     readBinaryFile: (path: string): Promise<number[]> => invoke("read_binary_file", { path }),
     readBinaryFileLimited: (path: string, maxSizeBytes: number): Promise<number[]> => invoke("read_binary_file_limited", { path, maxSizeBytes }),
     writeBinaryFile: (path: string, bytes: number[]): Promise<void> => invoke("write_binary_file", { path, bytes }),
@@ -115,7 +115,7 @@ export const fsApi = {
     writeFileClipboard: (paths: string[], cut: boolean): Promise<void> => invoke("write_file_clipboard", { paths, cut }),
     updateFileClipboard: (paths: string[], cut: boolean, sequence: number): Promise<void> => invoke("write_file_clipboard", { paths, cut, expectedSequence: sequence }),
     readFileClipboard: (): Promise<{ sequence: number; paths: string[]; cut: boolean }> => invoke("read_file_clipboard"),
-    renameEntry: (sourcePath: string, name: string): Promise<string> => movePath("rename_entry", { sourcePath, name }),
+    renameEntry: (sourcePath: string, name: string, opts?: TransferOptions): Promise<string | MoveOutcome> => invoke("rename_entry", { sourcePath, name, opts }),
     deleteEntry: (path: string): Promise<void> => invoke("delete_entry", { path }),
     touchFile: (path: string): Promise<void> => isSnapshot ? Promise.resolve() : invoke("touch_file", { path }),
     recentFiles: (): Promise<string[]> => invoke("recent_files"),
@@ -159,7 +159,6 @@ export const fsApi = {
 
     getLogicalTree: (): Promise<any[]> => invoke("get_logical_tree"),
     getLogicalSyncData: (root: string): Promise<LogicalSyncData> => invoke("get_logical_sync_data", { root }),
-    applyLogicalSyncData: (root: string, data: LogicalSyncData): Promise<void> => invoke("apply_logical_sync_data", { root, data }),
     prepareLogicalSandbox: (project: string, category: string): Promise<string> => invoke("prepare_logical_sandbox", { project, category }),
     removeLogicalFile: (path: string, category: string): Promise<void> => invoke("remove_logical_file", { path, category }),
     getHiddenLogicalFiles: (): Promise<[string, string][]> => invoke("get_hidden_logical_files"),
@@ -171,10 +170,10 @@ export const fsApi = {
     updateFileFrontmatter: (path: string, newType: string): Promise<void> =>
         invoke("update_file_frontmatter", { path, newType }),
 
-    copyFileToDir: (sourcePath: string, targetDir: string): Promise<void> =>
-        invoke("copy_file_to_dir", { sourcePath, targetDir }),
+    copyFileToDir: (sourcePath: string, targetDir: string, opts?: TransferOptions): Promise<void> =>
+        invoke("copy_file_to_dir", { sourcePath, targetDir, opts }),
 
-    moveEntry: (sourcePath: string, targetDir: string): Promise<string> => movePath("move_entry", { sourcePath, targetDir }),
+    moveEntry: (sourcePath: string, targetDir: string, opts?: TransferOptions): Promise<string | MoveOutcome> => invoke("move_entry", { sourcePath, targetDir, opts }),
 
     createPhysicalFile: (path: string): Promise<void> => invoke("create_physical_file", { path }),
 
@@ -234,8 +233,6 @@ export const gitApi = {
     comparisonSnapshot: (repoPath: string, path: string, staged: boolean): Promise<GitComparisonSnapshot> => invoke("get_git_comparison_snapshot", { repoPath, path, staged }),
     findTextDiff: (repoPath: string, paths: string[], staged: boolean, commitId?: string): Promise<[string, string] | null> => invoke("find_git_text_diff", { repoPath, paths, staged, commitId }),
     saveWorktreeAndIndex: (repoPath: string, path: string, content: string, expectedVersion: string, expectedIndex: string): Promise<{ version: string; indexVersion: string; logicalChanged: boolean }> => mutateGit("save_git_worktree_and_index", { repoPath, path, content, expectedVersion, expectedIndex }),
-    indexText: (repoPath: string, path: string): Promise<[string, string]> => invoke("get_git_index_text", { repoPath, path }),
-    saveIndexText: (repoPath: string, path: string, content: string, expected: string): Promise<string> => mutateGit("save_git_index_text", { repoPath, path, content, expected }),
     invalidateStatus: invalidateGitStatus,
     pathHistory: (path: string, limit = 100): Promise<{ root: string; entries: { commit: GitLogEntry; changes: GitRevisionChange[] }[] }> => invoke("get_git_path_history", { path, limit }),
     openSnapshot: (repoPath: string, commitId: string, focusPath?: string): Promise<void> => invoke("open_git_snapshot", { repoPath, commitId, focusPath }),
@@ -261,7 +258,6 @@ export const gitApi = {
     revisionChanges: (repoPath: string, commitId: string): Promise<GitRevisionChange[]> => invoke("get_git_revision_changes", { repoPath, commitId }),
     revisionDiff: (repoPath: string, commitId: string, path: string): Promise<string> => invoke("get_git_revision_diff", { repoPath, commitId, path }),
     revisionFiles: (repoPath: string, commitId: string): Promise<{ path: string }[]> => invoke("get_git_revision_files", { repoPath, commitId }),
-    revisionContent: (repoPath: string, commitId: string, path: string): Promise<string> => invoke("get_git_revision_content", { repoPath, commitId, path }),
     status: (repoPath: string): Promise<GitFileStatus[]> => gitStatusSnapshot(repoPath).then(snapshot => snapshot.files),
     stage: (repoPath: string, path: string, staged: boolean): Promise<void> => mutateGit("stage_git_file", { repoPath, path, staged }),
     stageMany: (repoPath: string, paths: string[], staged: boolean): Promise<void> => mutateGit("stage_git_files", { repoPath, paths, staged }),

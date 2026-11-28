@@ -105,29 +105,6 @@ pub fn read_markdown_file<P: AsRef<Path>>(path: P) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
-pub fn write_markdown_file<P: AsRef<Path>>(path: P, content: &str) -> Result<(), String> {
-    let path = path.as_ref();
-    let before = crate::core::text_file::metadata(path)?;
-    crate::core::text_file::prepare_write(path, content, &before)?.commit()
-}
-
-pub fn index_links<P: AsRef<Path>>(
-    path: P,
-    content: &str,
-    conn: &Connection,
-) -> Result<(), String> {
-    let links = collect_links(path.as_ref(), content)?;
-    db::replace_links(conn, &path.as_ref().to_string_lossy(), &links)
-        .map_err(|e| e.to_string())
-        .or_else(|e| {
-            if e.contains("no such table") {
-                Ok(())
-            } else {
-                Err(e)
-            }
-        })
-}
-
 pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>, String> {
     static LINKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = LINKS.get_or_init(|| {
@@ -173,10 +150,6 @@ pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>
         links.push((target.to_string_lossy().to_string(), anchor));
     }
     Ok(links)
-}
-
-pub fn copy_file<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> Result<(), String> {
-    fs::copy(from, to).map(|_| ()).map_err(|e| e.to_string())
 }
 
 pub fn create_empty_file<P: AsRef<Path>>(path: P) -> Result<(), String> {

@@ -4,13 +4,6 @@ export const asRecord = (value: unknown): InspectionRecord =>
     ? (value as InspectionRecord)
     : {};
 
-export function operationTimeMs(
-  current: import("./networkMonitor").NetworkRequest,
-  previous?: import("./networkMonitor").NetworkRequest,
-): number | null {
-  return operationDetails(current, previous)?.timeMs ?? null;
-}
-
 export type OperationDetails = {
   timeMs: number;
   calls: { id: string; name: string; command: string; copyText?: string }[];

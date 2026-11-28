@@ -125,3 +125,31 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
   assert.ok(!calls.some(call => call.command === 'close_remote' || call.command === 'start_terminal'));
   cleanup2();
 });
+
+
+test('local transfer APIs preserve conflict options and partial move outcomes', async () => {
+  const calls = [];
+  const outcome = { target: 'C:/target/source', moved: [
+    { source: 'C:/source/a.txt', target: 'C:/target/source/a.txt', subtree: false },
+  ], error: '????????', indexPending: true };
+  const remote = loadRemote(async (command, args) => {
+    calls.push({ command, args });
+    return command === 'copy_file_to_dir' ? undefined : outcome;
+  });
+  const context = { exports: {}, require: name => name === './remote' ? remote : {} };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/utils/api.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText, context);
+  const api = context.exports.fsApi;
+  const opts = { mergeFolders: true, overwritePaths: ['C:/target/source/a.txt'], skipPaths: ['C:/target/source/b.txt'] };
+  assert.equal(await api.moveEntry('C:/source', 'C:/target', opts), outcome);
+  assert.equal(calls.at(-1).command, 'move_entry');
+  assert.equal(calls.at(-1).args.opts, opts);
+  assert.equal(await api.renameEntry('C:/source', 'renamed', opts), outcome);
+  assert.equal(calls.at(-1).command, 'rename_entry');
+  assert.equal(calls.at(-1).args.name, 'renamed');
+  assert.equal(calls.at(-1).args.opts, opts);
+  await api.copyFileToDir('C:/source', 'C:/target', opts);
+  assert.equal(calls.at(-1).command, 'copy_file_to_dir');
+  assert.equal(calls.at(-1).args.opts, opts);
+});

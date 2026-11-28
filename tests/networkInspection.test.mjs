@@ -19,7 +19,7 @@ vm.runInContext(
   context,
 );
 const { inspectMessage, readableItems, responseItems } = context.exports;
-const { operationTimeMs } = context.exports;
+const { operationDetails } = context.exports;
 const { findOperationDetails } = context.exports;
 const { extractShellCommands } = context.exports;
 
@@ -92,6 +92,7 @@ test("operation summary matches calls across interleaved sessions and excludes h
 });
 
 test("operation time excludes new user turns and only measures matching tool continuations", () => {
+  const operationTimeMs = (...args) => operationDetails(...args)?.timeMs ?? null;
   const user = { role: "user", content: "执行操作" };
   const call = { type: "function_call", call_id: "call-1", name: "exec" };
   const result = { type: "function_call_output", call_id: "call-1", output: "ok" };

@@ -7,10 +7,10 @@ import { persist } from "zustand/middleware";
 import { globalJsonStorage, settingsStorage } from "@/utils/globalSettings";
 import debounce from "lodash/debounce";
 import { buildTreeStatuses } from "@/utils/fileTreeAppearance";
-import { fsApi, gitApi, type MoveOutcome, type TreeFileStatus } from "@/utils/api";
+import { fsApi, gitApi, type TransferOptions, type TreeFileStatus } from "@/utils/api";
 import type { ReverseTreeNode } from "@/utils/treeGraph";
 import type { TreeLocationEntry } from "@/utils/gitTreeLocation";
-import { invokePathCommand as invoke, isRemotePath, remotePath } from "@/utils/remote";
+import { isRemotePath, remotePath } from "@/utils/remote";
 import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
 import { useTerminalStore } from "./terminalStore";
 import { restoreProjectLayout, useLayoutStore } from "./layoutStore";
@@ -412,8 +412,8 @@ interface WorkspaceState {
   createLogicalFolder: (name: string) => Promise<void>;
   moveLogicalNode: (paths: string[], newType: string) => Promise<void>;
   deletePhysicalEntry: (path: string) => Promise<void>;
-  movePhysicalEntry: (sourcePath: string, targetDir: string, name?: string, opts?: any) => Promise<boolean>;
-  copyFileToPhysical: (sourcePath: string, targetDir: string, opts?: any) => Promise<void>;
+  movePhysicalEntry: (sourcePath: string, targetDir: string, name?: string, opts?: TransferOptions) => Promise<boolean>;
+  copyFileToPhysical: (sourcePath: string, targetDir: string, opts?: TransferOptions) => Promise<void>;
   createPhysicalFile: (path: string) => Promise<void>;
   createPhysicalFolder: (path: string) => Promise<void>;
 
@@ -906,8 +906,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         try {
           await flushPendingWrites();
           const result = name === undefined
-            ? await invoke<string | MoveOutcome>("move_entry", { sourcePath, targetDir, opts })
-            : await invoke<string | MoveOutcome>("rename_entry", { sourcePath, name, opts });
+            ? await fsApi.moveEntry(sourcePath, targetDir, opts)
+            : await fsApi.renameEntry(sourcePath, name, opts);
           const remote = typeof result === "string";
           const target = remote ? result : result.target;
           const moved = remote ? [{ source: sourcePath, target, subtree: true }] : result.moved;
@@ -933,8 +933,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             if (remap(entry.path) !== entry.path) { entry.schedule.cancel(); saves.delete(key); }
           }
           set(state => {
-            const nextLeft = state.leftTabs.map(tab => ({ ...tab, id: remap(tab.id), path: remap(tab.path), title: remap(tab.path) !== tab.path && !tab.diff && !tab.revision ? remap(tab.path).split(/[/\\]/).pop()! : tab.title }));
-            const nextRight = state.rightTabs.map(tab => ({ ...tab, id: remap(tab.id), path: remap(tab.path), title: remap(tab.path) !== tab.path && !tab.diff && !tab.revision ? remap(tab.path).split(/[/\\]/).pop()! : tab.title }));
+            const remapTab = (tab: Tab): Tab => {
+              const path = remap(tab.path);
+              return { ...tab, id: remap(tab.id), path,
+                title: path !== tab.path && !tab.diff && !tab.revision ? pathName(path) : tab.title };
+            };
+            const nextLeft = state.leftTabs.map(remapTab);
+            const nextRight = state.rightTabs.map(remapTab);
             const resolved = resolveTabTitles(nextLeft, nextRight, state.rootPath);
             return {
               ...resolved,
@@ -955,7 +960,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       copyFileToPhysical: async (sourcePath, targetDir, opts) => {
         try {
           await flushPendingWrites();
-          await invoke("copy_file_to_dir", { sourcePath, targetDir, opts });
+          await fsApi.copyFileToDir(sourcePath, targetDir, opts);
           await get().loadDirectory(targetDir, false, true);
         } catch (error) {
           throw error;
