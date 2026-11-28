@@ -6,15 +6,17 @@ export const asRecord = (value: unknown): InspectionRecord =>
 
 export type OperationDetails = {
   timeMs: number;
-  calls: { id: string; name: string; command: string; copyText?: string }[];
+  calls: { id: string; name: string; command: string; copyText?: string; copyError?: string }[];
 };
 
-export function extractShellCommands(source: string): string[] {
+function scriptTokens(source: string): string[] {
   // 只静态读取工具调用中的字符串字面量，绝不执行捕获的 JavaScript。
-  const tokens = [...source.matchAll(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[A-Za-z_$][\w$]*|\s+|[\s\S]/g)]
+  return [...source.matchAll(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[A-Za-z_$][\w$]*|\s+|[\s\S]/g)]
     .map(match => match[0])
     .filter(token => !/^\s+$/.test(token) && !token.startsWith("//") && !token.startsWith("/*"));
-  const literal = (token: string | undefined): string | null => {
+}
+
+function literal(token: string | undefined): string | null {
     if (!token || !/^["'`]/.test(token) || (token[0] === "`" && token.includes("${"))) return null;
     return token.slice(1, -1).replace(/\\(?:u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|x([\da-fA-F]{2})|\r\n|[\s\S])/g, (escape, point, unicode, hex) => {
       if (point || unicode || hex) {
@@ -25,7 +27,10 @@ export function extractShellCommands(source: string): string[] {
       if (/^[\r\n]/.test(value)) return "";
       return ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", "0": "\0" } as Record<string, string>)[value] ?? value;
     });
-  };
+}
+
+export function extractShellCommands(source: string): string[] {
+  const tokens = scriptTokens(source);
   const commands: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i] !== "tools" || tokens[i + 1] !== "." ||
@@ -47,6 +52,126 @@ export function extractShellCommands(source: string): string[] {
     }
   }
   return commands;
+}
+
+const psQuote = (text: string) => `'${text.replace(/'/g, "''")}'`;
+
+function patchCommand(patch: string): string | undefined {
+  patch = patch.replace(/\r\n/g, "\n");
+  if (!patch.startsWith("*** Begin Patch\n") || !patch.trimEnd().endsWith("*** End Patch")) return undefined;
+  // 将补丁作为数据传入独立 Node 进程，不依赖 Codex 的内部工具。
+  const program = `
+const fs = require('node:fs');
+const path = require('node:path');
+const lines = ${JSON.stringify(patch)}.replace(/\\r\\n/g, '\\n').trimEnd().split('\\n');
+const changes = [];
+let i = 1;
+while (i < lines.length - 1) {
+  const header = /^\\*\\*\\* (Add|Delete|Update) File: (.+)$/.exec(lines[i++]);
+  if (!header) throw Error('无效的补丁文件头');
+  const [, kind, file] = header;
+  if (kind === 'Delete') { changes.push({file, remove: true}); continue; }
+  if (kind === 'Add') {
+    const added = [];
+    while (i < lines.length && lines[i].startsWith('+')) added.push(lines[i++].slice(1));
+    if (fs.existsSync(file)) throw Error('文件已存在: ' + file);
+    changes.push({file, content: added.join('\\n') + '\\n'});
+    continue;
+  }
+  let destination = file;
+  if (lines[i]?.startsWith('*** Move to: ')) destination = lines[i++].slice(13);
+  const original = fs.readFileSync(file, 'utf8');
+  const newline = original.includes('\\r\\n') ? '\\r\\n' : '\\n';
+  const source = original.replace(/\\r\\n/g, '\\n').split('\\n');
+  if (source.at(-1) === '') source.pop();
+  let cursor = 0;
+  while (i < lines.length && !lines[i].startsWith('*** ')) {
+    const marker = lines[i++];
+    if (marker !== '@@' && !marker.startsWith('@@ ')) throw Error('无效的补丁区块');
+    if (marker.startsWith('@@ ')) {
+      const anchor = source.indexOf(marker.slice(3), cursor);
+      if (anchor < 0) throw Error('找不到补丁锚点: ' + marker);
+      cursor = anchor + 1;
+    }
+    const before = [], after = [];
+    while (i < lines.length && !lines[i].startsWith('@@') && !lines[i].startsWith('*** ')) {
+      const line = lines[i++];
+      if (![' ', '+', '-'].includes(line[0])) throw Error('无效的补丁行');
+      if (line[0] !== '+') before.push(line.slice(1));
+      if (line[0] !== '-') after.push(line.slice(1));
+    }
+    const eof = lines[i] === '*** End of File';
+    if (eof) i++;
+    let position = -1;
+    for (let n = cursor; n <= source.length - before.length; n++) {
+      if (eof && n + before.length !== source.length) continue;
+      if (before.every((line, offset) => source[n + offset] === line)) { position = n; break; }
+    }
+    if (position < 0) throw Error('补丁上下文不匹配: ' + file);
+    source.splice(position, before.length, ...after);
+    cursor = position + after.length;
+  }
+  changes.push({file: destination, content: source.join(newline) + newline});
+  if (destination !== file) changes.push({file, remove: true});
+}
+for (const change of changes) {
+  if (change.remove) fs.unlinkSync(change.file);
+  else { fs.mkdirSync(path.dirname(change.file), {recursive: true}); fs.writeFileSync(change.file, change.content, 'utf8'); }
+}
+console.log('补丁已应用');
+`;
+  const encoded = btoa(Array.from(new TextEncoder().encode(program), byte => String.fromCharCode(byte)).join(""));
+  return `& node -e ${psQuote(`eval(Buffer.from('${encoded}', 'base64').toString('utf8'))`)}\nif ($LASTEXITCODE -ne 0) { throw '补丁应用失败' }`;
+}
+
+function shellCommand(args: InspectionRecord): string | undefined {
+  const command = args.cmd ?? args.command;
+  if (typeof command !== "string") return undefined;
+  const shell = typeof args.shell === "string" ? args.shell : "";
+  let result = command;
+  if (shell && !/(?:^|[\\/])(?:powershell|pwsh)(?:\.exe)?$/i.test(shell)) {
+    result = `& ${psQuote(shell)} -c ${psQuote(command)}`;
+  }
+  return typeof args.workdir === "string"
+    ? `Push-Location -LiteralPath ${psQuote(args.workdir)}\ntry {\n${result}\n} finally { Pop-Location }`
+    : result;
+}
+
+export function powershellCommand(name: string, input: unknown): string | undefined {
+  const tool = name.split(".").at(-1);
+  if (tool === "apply_patch") return typeof input === "string" ? patchCommand(input) : undefined;
+  if (tool === "exec_command" || tool === "shell_command") return shellCommand(asRecord(input));
+  if (tool !== "exec") return undefined;
+  const source = typeof input === "string" ? input : asRecord(input).code;
+  if (typeof source !== "string") return undefined;
+  const tokens = scriptTokens(source);
+  if (tokens.some((token, index) => ["if", "for", "while", "switch", "function", "throw", "try", "catch"].includes(token)
+    || (token === "=" && tokens[index + 1] === ">"))) return undefined;
+  const commands: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] !== "tools" || tokens[i + 1] !== "." || tokens[i + 3] !== "(") continue;
+    const nested = tokens[i + 2];
+    let command: string | undefined;
+    if (nested === "apply_patch" && tokens[i + 5] === ")") {
+      const patch = literal(tokens[i + 4]);
+      command = patch === null ? undefined : patchCommand(patch);
+    } else if (["exec_command", "shell_command"].includes(nested) && tokens[i + 4] === "{") {
+      const args: InspectionRecord = {};
+      let j = i + 5;
+      for (; tokens[j] !== "}" && j < tokens.length;) {
+        const key = literal(tokens[j]) ?? tokens[j];
+        if (tokens[j + 1] !== ":" || ![",", "}"].includes(tokens[j + 3])) return undefined;
+        if (["cmd", "command", "workdir", "shell"].includes(key) && literal(tokens[j + 2]) === null) return undefined;
+        args[key] = literal(tokens[j + 2]) ?? tokens[j + 2];
+        j += 3;
+        if (tokens[j] === ",") j++;
+      }
+      command = shellCommand(args);
+    }
+    if (command === undefined) return undefined;
+    commands.push(command);
+  }
+  return commands.length ? commands.join("\n") : undefined;
 }
 
 export function findOperationDetails(
@@ -108,13 +233,14 @@ export function operationDetails(
     const command = args.cmd ?? args.command;
     const name = typeof call.name === "string" ? call.name : "未知工具";
     const script = typeof decoded === "string" ? decoded : typeof args.code === "string" ? args.code : null;
-    const commands = /(?:^|\.)exec$/.test(name) && script !== null ? extractShellCommands(script) : [];
+    const copyText = powershellCommand(name, decoded);
     return {
       id: call.call_id as string,
       name,
       command: script ?? (typeof command === "string" ? command
         : typeof decoded === "string" ? decoded : JSON.stringify(decoded, null, 2) ?? "无参数"),
-      copyText: commands.length ? commands.join("\n") : undefined,
+      copyText,
+      copyError: copyText === undefined ? "此工具依赖 Codex 运行环境或包含动态参数，无法转换为 PowerShell 命令" : undefined,
     };
   });
   return matched.length ? {
