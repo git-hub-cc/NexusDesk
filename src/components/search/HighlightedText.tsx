@@ -1,4 +1,4 @@
-﻿import { useMemo } from "react";
+import { useMemo } from "react";
 import type { SearchOptions } from "@/utils/api";
 
 export function HighlightedText({ text, query, options }: { text: string; query: string; options?: SearchOptions }) {

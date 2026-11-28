@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory = $true)][string]$InstallDirectory)
+param([Parameter(Mandatory = $true)][string]$InstallDirectory)
 $ErrorActionPreference = 'Stop'
 $reboot = $false
 try {
