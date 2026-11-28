@@ -68,9 +68,9 @@ export async function invokePathCommand<T>(command: string, args: Record<string,
     const target = remotePath(args.targetDir as string);
     content = `${target.path.replace(/\/$/, "")}/${source.path.split("/").pop()}`;
   }
-  const result = await invoke<any>("remote_files", { id: source.id, operation, path: source.path, content });
-  if (operation === "list") return result.map((entry: { path: string; name: string; directory: boolean }) => ({
+  const result = await invoke<unknown>("remote_files", { id: source.id, operation, path: source.path, content });
+  if (operation === "list") return (result as { path: string; name: string; directory: boolean }[]).map((entry: { path: string; name: string; directory: boolean }) => ({
     id: remoteUri(source.id, entry.path), name: entry.name, ...(entry.directory ? { children: [] } : {}),
   })) as T;
-  return (operation === "rename" ? remoteUri(source.id, result) : result) as T;
+  return (operation === "rename" ? remoteUri(source.id, result as string) : result) as T;
 }

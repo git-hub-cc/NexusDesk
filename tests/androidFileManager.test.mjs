@@ -24,7 +24,7 @@ function harness({ confirmed = true, failDelete = false, failMove = false } = {}
     flushPendingWrites: async () => {},
     localDropPaths: data => JSON.parse(data.getData("application/x-nexusdesk-files") || "[]"),
     uploadLocalFiles: async (serial, paths, remoteDir) => calls.push({ command: "upload", args: { serial, paths, remoteDir } }),
-    React, createContext: () => ({ Provider: "provider" }), useEffect() {},
+    React, createContext: () => ({ Provider: "provider" }), useEffect() {}, useCallback: callback => callback,
     useState: initial => {
       const i = si++; if (!(i in states)) states[i] = initial;
       return [states[i], next => { states[i] = typeof next === "function" ? next(states[i]) : next; }];

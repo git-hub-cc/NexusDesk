@@ -60,8 +60,8 @@ export function expandedRange(text: string, from: number, to = from): Span {
 
   // 每个标点层级都会划分当前包围区域，例如依次扩展为
   // 单词 foo、文件名 foo.txt、路径 folder/foo.txt，最后是完整路径。
-  const boundaries = [/[\r\n"'`()\[\]{}（）【】《》〈〉「」『』“”‘’]/u, /\s/u,
-    /[,;，；]/u, /[=:+!?&|，。！？]/u, /[/\\]/u, /[.\-]/u, /[_$]/u];
+  const boundaries = [/[\r\n"'`()[\]{}（）【】《》〈〉「」『』“”‘’]/u, /\s/u,
+    /[,;，；]/u, /[=:+!?&|，。！？]/u, /[/\\]/u, /[.-]/u, /[_$]/u];
   let start = 0, end = text.length;
   for (const boundary of boundaries) {
     for (let i = start; i < from; i++) if (boundary.test(text[i])) start = i + 1;
@@ -69,7 +69,7 @@ export function expandedRange(text: string, from: number, to = from): Span {
     add(start, end);
   }
   // 每次沿路径扩展一级目录，并保留已选中的组件。
-  for (const path of text.matchAll(/[^\s"'`()\[\]{}<>，；,;]+[/\\][^\s"'`()\[\]{}<>，；,;]*/gu)) {
+  for (const path of text.matchAll(/[^\s"'`()[\]{}<>，；,;]+[/\\][^\s"'`()[\]{}<>，；,;]*/gu)) {
     const base = path.index!;
     const limit = base + path[0].length;
     if (base > from || limit < to) continue;

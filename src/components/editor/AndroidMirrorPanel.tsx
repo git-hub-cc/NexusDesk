@@ -111,6 +111,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
   const sendText = (text: string) => {
     if (!text) return;
     const encoded = new TextEncoder().encode(text);
+    // eslint-disable-next-line no-control-regex -- 显式检测控制字符或 ASCII 范围，保留输入校验语义。
     const useClipboardPaste = /[^\x00-\x7f]/.test(text);
     console.info("[android-mirror][clipboard] send-text", { route: useClipboardPaste ? "clipboard-paste" : "inject-text", ...clipboardTextStats(text) });
     if (useClipboardPaste && encoded.length > (1 << 18) - 14) {
@@ -167,6 +168,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     setTimeout(() => imeInput.current?.focus(), 0);
   };
 
+  const effectActions = useRef<{ disconnect: typeof disconnect; cancelGesture: typeof cancelGesture; releasePointer: typeof releasePointer; setMirrorFullscreen: typeof setMirrorFullscreen; send: typeof send } | null>(null);
   const refresh = async (recover = false) => {
     if (refreshPending.current) return;
     refreshPending.current = true;
@@ -252,9 +254,10 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     void refresh();
     return () => {
       mounted.current = false;
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 这是请求代次计数器，清理时需使最新请求失效。
       refreshRequest.current++;
       refreshPending.current = false;
-      disconnect(true);
+      effectActions.current!.disconnect(true);
     };
   }, []);
 
@@ -312,7 +315,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     }).catch(reason => { if (mounted.current) setError(`投屏全屏切换失败：${String(reason)}`); });
     if (entered) canvas.current?.focus();
   };
-  useEffect(() => () => setMirrorFullscreen(false), []);
+  useEffect(() => () => effectActions.current!.setMirrorFullscreen(false), []);
   const toggleFullscreen = () => setMirrorFullscreen(!fullscreenRequested.current);
   useEffect(() => {
     setFullscreenHint(fullscreen);
@@ -321,11 +324,11 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     return () => clearTimeout(timer);
   }, [fullscreen]);
   useEffect(() => {
-    const cancel = () => cancelGesture();
+    const cancel = () => effectActions.current!.cancelGesture();
     window.addEventListener("blur", cancel);
     return () => window.removeEventListener("blur", cancel);
   }, []);
-  useEffect(() => { cancelGesture(); }, [dimensions.width, dimensions.height]);
+  useEffect(() => { effectActions.current!.cancelGesture(); }, [dimensions.width, dimensions.height]);
   useEffect(() => {
     const current = connection.current;
     if (!current || status !== "connected") return;
@@ -350,7 +353,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     };
   }, [fullscreen, active, status]);
   useEffect(() => {
-    if (!active || status === "idle" || status === "stopping") setMirrorFullscreen(false);
+    if (!active || status === "idle" || status === "stopping") effectActions.current!.setMirrorFullscreen(false);
   }, [active, status]);
 
   // 隐藏的标签页保留设备会话，但停止通过 IPC 传递视频。
@@ -365,8 +368,8 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
         current.worker?.postMessage({ type: "visible", id: current.id, visible: visible.current });
         void invoke("mirror_visible", { id: current.id, visible: visible.current }).catch(() => {});
       }
-      if (!visible.current && pointer.current !== null) releasePointer();
-      if (!visible.current) cancelGesture();
+      if (!visible.current && pointer.current !== null) effectActions.current!.releasePointer();
+      if (!visible.current) effectActions.current!.cancelGesture();
     };
     update();
     document.addEventListener("visibilitychange", update);
@@ -397,7 +400,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
         view.setUint32(10, encoded.length);
         bytes.set(encoded, 14);
         console.info("[android-mirror][clipboard] sync-send", { sequence: clipboardSequence.current.toString(), paste: false, ...clipboardTextStats(text) });
-        await send(bytes);
+        await effectActions.current!.send(bytes);
       } catch (reason) {
         console.warn("[android-mirror][clipboard] sync failed", String(reason));
       }
@@ -811,6 +814,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       input.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
     }, 0);
   };
+  effectActions.current = { disconnect, cancelGesture, releasePointer, setMirrorFullscreen, send };
   const content = <div ref={panel} data-mirror-fullscreen={fullscreen ? "true" : undefined}
     className={`${fullscreen ? "fixed z-[10000] bg-black" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
     style={fullscreen ? { inset: 0 } : undefined}

@@ -79,7 +79,7 @@ function parseHttpFile(content: string): HttpRequest[] {
     }
     if (line.trim().startsWith("#") || line.trim().startsWith("//")) {
       if (!current.name && current.headerPhase && !current.method) {
-        current.name = line.replace(/^[#\/]+\s*/, "").trim();
+        current.name = line.replace(/^[#/]+\s*/, "").trim();
       }
       continue;
     }

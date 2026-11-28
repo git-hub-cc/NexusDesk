@@ -1,3 +1,6 @@
+import type { TransferOptions } from "@/utils/api";
+import type { TreeApi, NodeApi } from "react-arborist";
+import type { FileTreeEntry } from "@/utils/fileTree";
 import { isWithinPath, normalizePath, pathKey, samePath } from "@/utils/paths";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
 import { isSnapshot } from "@/utils/snapshot";
@@ -33,11 +36,11 @@ import { treeStatusFor, statusLabels } from "@/utils/fileTreeAppearance";
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 import { ANDROID_FILE_TYPE, downloadAndroidFiles, parseAndroidFiles, readAndroidClipboard, type AndroidFiles } from "@/utils/androidTransfer";
 
-type PhysicalNodeRenderer = (props: NodeRendererProps<any>) => React.ReactElement;
+type PhysicalNodeRenderer = (props: NodeRendererProps<FileTreeEntry>) => React.ReactElement;
 const PhysicalNodeContext = React.createContext<PhysicalNodeRenderer | null>(null);
 
 // 保持组件类型稳定，避免选中状态更新卸载已打开的菜单。
-function PhysicalTreeNode(props: NodeRendererProps<any>) {
+function PhysicalTreeNode(props: NodeRendererProps<FileTreeEntry>) {
     const renderNode = React.useContext(PhysicalNodeContext);
     return renderNode ? renderNode(props) : null;
 }
@@ -56,13 +59,6 @@ export const PhysicalTree: React.FC = React.memo(() => {
   const createPhysicalFolder = useWorkspaceStore(state => state.createPhysicalFolder);
   const loadDirectory = useWorkspaceStore(state => state.loadDirectory);
   const locateSignal = useWorkspaceStore(state => state.locateSignal);
-  const locatePath = useWorkspaceStore(state => state.locatePath);
-  const locateGitFile = useWorkspaceStore(state => state.locateGitFile);
-  const activeLeftTabId = useWorkspaceStore(state => state.activeLeftTabId);
-  const activeRightTabId = useWorkspaceStore(state => state.activeRightTabId);
-  const focusedPane = useWorkspaceStore(state => state.focusedPane);
-  const leftTabs = useWorkspaceStore(state => state.leftTabs);
-  const rightTabs = useWorkspaceStore(state => state.rightTabs);
     const [containerRef, { width, height }] = useElementSize<HTMLDivElement>();
     const [isCreating, setIsCreating] = useState<"file" | "folder" | null>(null);
     const [targetDir, setTargetDir] = useState<string | null>(null);
@@ -85,8 +81,9 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const [codexInstalled, setCodexInstalled] = useState(false);
     const creatingFromMenu = useRef(false);
     const createdFile = useRef<{ path: string; pane: "left" | "right" } | null>(null);
-    const treeRef = useRef<any>(null);
+    const treeRef = useRef<TreeApi<FileTreeEntry> | null>(null);
     const speedSearch = useTreeSpeedSearch(treeRef, rootPath);
+    const resetSpeedSearch = speedSearch.reset;
     const treeOpenState = useTreeOpenState(treeRef, rootPath, "physical", fileTreeData);
     const draggedPhysicalRef = useRef<string | null>(null);
     const parent = (path: string) => path.replace(/[/\\][^/\\]+$/, "").replace(/^([A-Za-z]:)$/, "$1/");
@@ -99,14 +96,14 @@ export const PhysicalTree: React.FC = React.memo(() => {
             const tree = treeRef.current;
             tree?.get(pastedSelection.directory)?.open();
             const paths = new Set(pastedSelection.paths.map(normalize));
-            const nodes = (tree?.visibleNodes ?? []).filter((node: any) => paths.has(normalize(node.id)));
+            const nodes = (tree?.visibleNodes ?? []).filter((node: NodeApi<FileTreeEntry>) => paths.has(normalize(node.id)));
             if (nodes.length === paths.size || ++attempts >= 20) {
                 window.clearInterval(timer);
                 if (nodes.length) {
                     const first = nodes[0].id;
-                    tree.setSelection({ ids: nodes.map((node: any) => node.id), anchor: first, mostRecent: first });
-                    tree.focus(first, { scroll: false });
-                    void tree.scrollTo(first);
+                    tree?.setSelection({ ids: nodes.map((node: NodeApi<FileTreeEntry>) => node.id), anchor: first, mostRecent: first });
+                    tree?.focus(first, { scroll: false });
+                    void tree?.scrollTo(first);
                     setSelectedPath(first);
                     setSelectedDir(nodes[0].isLeaf ? parent(first) : first);
                 }
@@ -136,8 +133,8 @@ export const PhysicalTree: React.FC = React.memo(() => {
         action: "move" | "copy";
         sourcePath: string;
         targetDir: string;
-        opts: any;
-        resolve: (opts: any) => void;
+        opts: TransferOptions;
+        resolve: (opts: TransferOptions) => void;
         reject: () => void;
     } | null>(null);
 
@@ -150,6 +147,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
     }, [rootPath, setSearchScopePath]);
 
     useEffect(() => {
+        const { focusedPane, activeLeftTabId, activeRightTabId, leftTabs, rightTabs, locateGitFile, locatePath } = useWorkspaceStore.getState();
         setLocateNotice(null);
         if (locateSignal === 0 || !rootPath) return;
         let cancelled = false;
@@ -177,7 +175,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         };
         const cleanup = () => { cancelled = true; window.clearTimeout(timer); };
         if (locateGitFile) {
-            speedSearch.reset();
+            resetSpeedSearch();
             const report = (message: string) => {
                 if (isCurrent()) setLocateNotice({ message, path: locateGitFile.path });
             };
@@ -239,7 +237,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
 
         void expandParents();
         return cleanup;
-    }, [locateSignal, rootPath]);
+    }, [locateSignal, rootPath, loadDirectory, resetSpeedSearch]);
 
     const beginCreate = (kind: "file" | "folder", directory = selectedDir ?? rootPath) => {
         creatingFromMenu.current = true;
@@ -264,10 +262,10 @@ export const PhysicalTree: React.FC = React.memo(() => {
         if (busy.current) return;
         busy.current = true; setError("");
         fileOperationHistory.beginGroup();
-        try { await action(); } catch (error: any) {
+        try { await action(); } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             if (message.startsWith("无法删除目录：")) showDeletionBlocked(message);
-            else if (error?.message !== "CANCELLED") setError(String(error));
+            else if (message !== "CANCELLED") setError(String(error));
         }
         finally { fileOperationHistory.endGroup(); busy.current = false; }
     };
@@ -330,7 +328,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         catch (error) { setError(String(error)); }
     };
 
-    const handleTransferWithConflict = async (action: "move" | "copy", sourcePath: string, targetDir: string, initialOpts: any = {}) => {
+    const handleTransferWithConflict = async (action: "move" | "copy", sourcePath: string, targetDir: string, initialOpts: TransferOptions = {}) => {
         let currentOpts = { ...initialOpts };
         while (true) {
             try {
@@ -342,11 +340,11 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     await copyFileToPhysical(sourcePath, targetDir, currentOpts);
                 }
                 break;
-            } catch (error: any) {
+            } catch (error) {
                 const msg = String(error);
                 if (msg.startsWith("CONFLICT:DIR:")) {
                     const conflictPath = msg.replace("CONFLICT:DIR:", "");
-                    currentOpts = await new Promise<any>((resolve, reject) => {
+                    currentOpts = await new Promise<TransferOptions>((resolve, reject) => {
                         setConflictState({
                             type: "DIR", path: conflictPath, action, sourcePath, targetDir, opts: currentOpts,
                             resolve: (opts) => { setConflictState(null); resolve(opts); },
@@ -355,7 +353,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     });
                 } else if (msg.startsWith("CONFLICT:FILE:")) {
                     const conflictPath = msg.replace("CONFLICT:FILE:", "");
-                    currentOpts = await new Promise<any>((resolve, reject) => {
+                    currentOpts = await new Promise<TransferOptions>((resolve, reject) => {
                         setConflictState({
                             type: "FILE", path: conflictPath, action, sourcePath, targetDir, opts: currentOpts,
                             resolve: (opts) => { setConflictState(null); resolve(opts); },
@@ -371,7 +369,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
 
     const canOperatePath = (path: string) => !rootPath || !samePath(path, rootPath);
     const operationPaths = (fallback: string) => {
-        const paths: string[] = (treeRef.current?.selectedNodes ?? []).map((node: any) => node.data.id);
+        const paths: string[] = (treeRef.current?.selectedNodes ?? []).map((node: NodeApi<FileTreeEntry>) => node.data.id);
         const candidates = (paths.includes(fallback) ? paths : [fallback]).filter(canOperatePath);
         const normalize = pathKey;
         // 已选中的父节点已经包含其选中的后代节点。
@@ -464,7 +462,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         }
     });
 
-    const handleNodeClick = async (node: any) => {
+    const handleNodeClick = async (node: NodeApi<FileTreeEntry>) => {
         setSelectedPath(node.data.id);
         setSelectedDir(node.isLeaf ? parent(node.data.id) : node.data.id);
         if (!node.isLeaf) {
@@ -494,7 +492,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         }
     });
 
-    const handleDragStart = (e: React.DragEvent, node: any) => {
+    const handleDragStart = (e: React.DragEvent, node: NodeApi<FileTreeEntry>) => {
         e.stopPropagation();
         const isSelected = selection.some(s => s.path === node.data.id);
         const paths = isSelected ? selection.map(s => s.path) : [node.data.id];
@@ -505,7 +503,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         draggedPhysicalRef.current = node.data.id;
     };
 
-    const handleDragOver = (e: React.DragEvent, node?: any) => {
+    const handleDragOver = (e: React.DragEvent, node?: NodeApi<FileTreeEntry>) => {
         if (e.dataTransfer.types.includes(ANDROID_FILE_TYPE)) {
             e.preventDefault(); e.stopPropagation();
             e.dataTransfer.dropEffect = remote || isSnapshot ? "none" : "copy";
@@ -536,7 +534,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         }
     };
 
-    const handleDrop = (e: React.DragEvent, node?: any) => {
+    const handleDrop = (e: React.DragEvent, node?: NodeApi<FileTreeEntry>) => {
         setDragOverPath(null);
         draggedPhysicalRef.current = null;
         const target = node ? (node.isLeaf ? parent(node.data.id) : node.data.id) : rootPath;
@@ -571,7 +569,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         } else {
             let physicalPaths: string[] = [];
             if (physicalFilesStr) {
-                try { physicalPaths = JSON.parse(physicalFilesStr); } catch {}
+                try { physicalPaths = JSON.parse(physicalFilesStr); } catch { /* 不是有效的内部拖拽数据时，继续检查其他拖拽格式。 */ }
             } else if (physical) {
                 physicalPaths = [physical];
             }

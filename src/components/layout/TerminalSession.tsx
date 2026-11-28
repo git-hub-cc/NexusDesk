@@ -328,6 +328,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
               return;
             }
             // 二进制格式也可能包含有效 UTF-8，因此还需拒绝其中的控制字节。
+            // eslint-disable-next-line no-control-regex -- 显式检测控制字符或 ASCII 范围，保留输入校验语义。
             if (/[\x00-\x08\x0e-\x1f\x7f]/.test(diskContent)) {
               await revealItemInDir(path);
               return;
@@ -657,11 +658,12 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         if (started && !exited) terminalInvoke("close_terminal", { id }).catch(() => {});
       });
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 终端进程按这些启动字段持有，父组件生成等值 session 对象时不应销毁进程。
   }, [session.id, session.name, session.command, session.cwd, session.remoteId]);
 
   useEffect(() => {
     if (active && resizeRequest.sessionId === session.id && resizeRequest.version > 0) fitRef.current();
-  }, [resizeRequest]);
+  }, [resizeRequest, active, session.id]);
 
   useEffect(() => {
     const element = host.current;

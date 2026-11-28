@@ -8,7 +8,7 @@ export function GlobalSpeechInput() {
     try {
       await invoke("paste_text", { text });
     } catch (error) {
-      throw new Error(`文本已复制到剪贴板，自动填入失败：${String(error)}`);
+      throw new Error(`文本已复制到剪贴板，自动填入失败：${String(error)}`, { cause: error });
     }
   };
 

@@ -135,7 +135,7 @@ export function VideoEditor({ active }: { active: boolean }) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [active, confirmVideo, filtered, selectedVideo, current, videoWindow.scrollToIndex]);
+  }, [active, confirmVideo, filtered, selectedVideo, current, videoWindow]);
   const download = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy || importing) return;

@@ -157,6 +157,7 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
     void init().catch(e => { if (!disposed) setError(String(e)); });
     return () => { disposed = true; clearTimeout(timer); views.forEach(view => view.destroy()); editorViews.current = []; };
     // 每个比较独立拥有编辑器状态，输入时不得重建它或重置撤销与选区。
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 比较编辑器按路径持有独立状态，其他参数是初始化快照，变化时重建会丢失未保存编辑。
   }, [path]);
   const jump = (direction: number) => {
     const blocks = changesRef.current;

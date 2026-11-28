@@ -43,7 +43,7 @@ async function ensureModel() {
     try {
       response = await fetch(url, { signal: AbortSignal.timeout(30 * 60 * 1000) });
     } catch (error) {
-      throw new Error(`无法连接 Hugging Face 下载 ${file.name}：${error.message}`);
+      throw new Error(`无法连接 Hugging Face 下载 ${file.name}：${error.message}`, { cause: error });
     }
     if (!response.ok || !response.body) throw new Error(`下载 ${file.name} 失败：HTTP ${response.status}`);
     const temporary = `${destination}.partial`;

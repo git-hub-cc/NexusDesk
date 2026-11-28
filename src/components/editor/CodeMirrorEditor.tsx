@@ -818,6 +818,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
       flushEditorContent();
       view.destroy();
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 每个挂载实例只创建一个 EditorView；内容与语言由后续副作用同步，重建会丢失撤销和选区。
   }, []); // 仅挂载时初始化
 
   useEffect(() => {
@@ -861,7 +862,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
         }
       }
     }
-  }, [activeTabId, activeTab?.content]);
+  }, [activeTabId, activeTab?.content, pane]);
 
   // 仅在切换文档且新内容同步完成后恢复位置。
   useEffect(() => {
@@ -891,7 +892,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
       }
       previousTabId.current = activeTabId;
     }
-  }, [activeTabId]);
+  }, [activeTabId, pane]);
 
   // 等活动文档同步后再应用，包括新挂载的编辑器。
   useEffect(() => {

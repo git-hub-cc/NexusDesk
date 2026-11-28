@@ -23,7 +23,7 @@ export function GitSettings() {
       setRemote(restored.remote); setProxy(restored.proxy); setToken(restored.token); setLoadedRoot(root);
     }).catch(reason => { if (active) setError(String(reason)); });
     return () => { active = false; };
-  }, [root]);
+  }, [root, draftKey]);
 
   const { busy, error: saveError } = useSettingsAutosave(draftKey, { remote, proxy, token }, !!root && loadedRoot === root, async value => {
     await gitApi.saveSettings(root!, value);

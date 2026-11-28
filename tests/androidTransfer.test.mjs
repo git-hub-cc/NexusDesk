@@ -18,8 +18,7 @@ function harness({ local = [], text = "", failDownload = 0 } = {}) {
       return `${args.localDir}/${args.remotePath.split("/").pop()}`;
     }
   };
-  const api = new Function("invoke", "fsApi", "isRemotePath", `${code}\nreturn { parseAndroidFiles, topLevelPaths, copyAndroidFiles, readAndroidClipboard, downloadAndroidFiles, uploadLocalFiles, localDropPaths, pasteToAndroid };`)
-    (invoke, { readFileClipboard: async () => ({ paths: local, cut: true }) }, path => path.startsWith("sftp:"));
+  const api = new Function("invoke", "fsApi", "isRemotePath", `${code}\nreturn { parseAndroidFiles, topLevelPaths, copyAndroidFiles, readAndroidClipboard, downloadAndroidFiles, uploadLocalFiles, localDropPaths, pasteToAndroid };`)(invoke, { readFileClipboard: async () => ({ paths: local, cut: true }) }, path => path.startsWith("sftp:"));
   return { ...api, calls, reads: () => reads };
 }
 
@@ -84,8 +83,7 @@ test("Android rows select on click, activate on double click, and allow copy or 
   const calls = [];
   const actions = { serial: "phone", disabled: false, remove: entries => calls.push(["remove", entries.map(entry => entry.path)]), dragOver: (_event, directory) => calls.push(["over", directory]), drop: (_event, directory) => calls.push(["drop", directory]) };
   const render = new Function("React", "createContext", "useContext", "ContextMenu", "FileIcon", "ChevronRight", "selectTreeNode", "activateTreeFile", "ANDROID_FILE_TYPE",
-    `${transpile("../src/components/editor/AndroidFileManager.tsx")}\nreturn AndroidFileNode;`)
-    (React, () => ({}), () => actions, { Root: "menu", Trigger: "trigger", Portal: "portal", Content: "content", Item: "item" }, "FileIcon", "ChevronRight", interaction.selectTreeNode, interaction.activateTreeFile, "application/x-nexusdesk-android-files");
+    `${transpile("../src/components/editor/AndroidFileManager.tsx")}\nreturn AndroidFileNode;`)(React, () => ({}), () => actions, { Root: "menu", Trigger: "trigger", Portal: "portal", Content: "content", Item: "item" }, "FileIcon", "ChevronRight", interaction.selectTreeNode, interaction.activateTreeFile, "application/x-nexusdesk-android-files");
   const data = { name: "a.txt", path: "/sdcard/folder/a.txt", is_dir: false };
   const node = { id: data.path, data, isLeaf: true, isSelected: true, tree: { props: {}, selectedNodes: [{ data }, { data: { path: "/sdcard/b.txt" } }] }, select: () => calls.push("select"), activate: () => calls.push("activate") };
   const rendered = render({ node, style: {} });

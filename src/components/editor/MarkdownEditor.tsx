@@ -323,7 +323,7 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
       source.removeEventListener("scroll", fromSource);
       preview.removeEventListener("scroll", fromPreview);
     };
-  }, [mode, tab?.id, isMarkdown]);
+  }, [mode, tab?.id, isMarkdown, splitContainerRef]);
 
   const syncTreeToSource = (line: number) => {
     if (mode !== "split") return;

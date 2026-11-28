@@ -43,7 +43,7 @@ export function BrowserExtensions({ getLabel, onOpenStore, onInstalled, disabled
     }).then(stop => { if (disposed) stop(); else unlisten = stop; }).catch(reason => { if (!disposed) setError(String(reason)); });
     return () => { disposed = true; unlisten?.(); window.removeEventListener("nexusdesk-open-extensions", open); };
   }, []);
-  useEffect(() => { if (opened && ready) void refresh(); }, [opened, ready]);
+  useEffect(() => { if (opened && ready) void latest.current.refresh(); }, [opened, ready]);
   if (!navigator.userAgent.includes("Windows")) return null;
   const openPage = async (extension: ExtensionInfo, page: "options" | "popup") => {
     setBusy(true); setError("");

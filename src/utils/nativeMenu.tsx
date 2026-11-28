@@ -20,7 +20,7 @@ function MenuRoot({ children, dropdown = false }: Props & { dropdown?: boolean }
     };
     document.addEventListener("pointerdown", closeFromOwner, true);
     return () => document.removeEventListener("pointerdown", closeFromOwner, true);
-  }, [point]);
+  }, [point, closedAt, setPoint]);
   return <Context.Provider value={{ point, setPoint, dropdown, closedAt }}>{children}</Context.Provider>;
 }
 export const Root = (props: Props) => <MenuRoot {...props} />;
@@ -68,6 +68,8 @@ export function Trigger({ children, asChild, disabled, onContextMenu, onClick, o
 export const Portal = ({ children }: Props) => <>{children}</>;
 export function Content({ children, align, className, onCloseAutoFocus, ...props }: Props) {
   const { point, setPoint, closedAt } = useContext(Context);
+  const closeAutoFocus = useRef(onCloseAutoFocus);
+  closeAutoFocus.current = onCloseAutoFocus;
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!point || !ref.current) return;
@@ -90,11 +92,11 @@ export function Content({ children, align, className, onCloseAutoFocus, ...props
       closedAt.current = performance.now();
       setPoint(null);
       const event = new Event("close", { cancelable: true });
-      onCloseAutoFocus?.(event);
+      closeAutoFocus.current?.(event);
       if (!event.defaultPrevented && point.target.isConnected) point.target.focus();
     });
     return () => { active = false; };
-  }, [point]);
+  }, [point, align, closedAt, setPoint]);
   if (!point) return null;
   // 绝不在原生浏览器子视图上方挂载 DOM 覆盖层。
   return <div ref={ref} className={className} style={{ display: "none" }} onClick={event => event.stopPropagation()} aria-hidden="true" data-native-menu-source={props["aria-label"]}>{children}</div>;

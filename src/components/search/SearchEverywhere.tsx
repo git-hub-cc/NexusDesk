@@ -28,7 +28,7 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
     useEffect(() => {
         let active = true;
         setPartitionPaths([]);
-        if (mode === "logical") setPartitionPaths(partitionSelection ?? logicalTree.flatMap(category => (category.children ?? []).filter((entry: any) => !entry.missing).map((entry: any) => entry.id)));
+        if (mode === "logical") setPartitionPaths(partitionSelection ?? logicalTree.flatMap(category => (category.children ?? []).filter((entry) => !entry.missing).map((entry) => entry.id)));
         if (mode === "graph") void fsApi.getGraphCategories().then(categories => {
             if (active) setPartitionPaths(partitionSelection ?? categories.flatMap(category => category.files.filter(path => !category.missingFiles.includes(path))));
         }).catch(cause => { if (active) setError(String(cause)); });
@@ -162,7 +162,7 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
                     {!results.length && <div className="search-empty" role="status">{!root ? "请先打开项目目录" : stopped ? "搜索已取消" : loading ? "正在搜索…" : recent ? "暂无最近文件" : query.trim() ? "没有匹配的文件" : "输入关键词，搜索当前项目的文件名和正文"}</div>}
                 </div>
                 {error && <div className="search-error" role="alert">{error}</div>}
-                <footer><span>{opening ? "正在打开…" : loading ? "正在搜索…" : `最多显示 50 条 · 当前 ${results.length} 条`}</span><span>↑ ↓ 选择　Enter 打开　Esc 关闭</span></footer>
+                <footer><span>{opening ? "正在打开…" : loading ? "正在搜索…" : `最多显示 50 条 · 当前 ${results.length} 条`}</span><span>↑ ↓ 选择 Enter 打开 Esc 关闭</span></footer>
             </DialogShell>
         </Dialog.Root>
     );

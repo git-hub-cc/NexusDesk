@@ -82,7 +82,7 @@ const playback = ts.transpileModule(editor.slice(editor.indexOf('  const playTra
 function playerHarness(options = {}) {
   const state = { chorus: null, position: 0, playing: false };
   const media = {
-    src: '', currentTime: 0, duration: options.duration ?? 180, paused: true,
+    url: '', currentTime: 0, duration: options.duration ?? 180, paused: true,
     pause() { this.paused = true; },
     removeAttribute() { this.src = ''; },
     load() { this.currentTime = 0; },

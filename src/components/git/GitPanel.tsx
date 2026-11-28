@@ -29,10 +29,15 @@ function RepositoryPanel({ root }: { root: string }) {
     const filteredLog = log.filter(commit => commit.message.toLowerCase().includes(normalizedHistoryQuery));
     const [hasRemote, setHasRemote] = useState(false);
     const [message, updateMessage] = useState(() => getCommitDraft(root) ?? "");
-    function setMessage(value: string) {
+    const setMessage = useCallback((value: string) => {
         rememberCommitDraft(root, value);
         updateMessage(value);
-    }
+    }, [root]);
+    const messageHistory = useRef<{ entries: string[]; index: number; draft: string } | null>(null);
+    const changeMessage = useCallback((value: string) => {
+        messageHistory.current = null;
+        setMessage(value);
+    }, [setMessage]);
     useEffect(() => {
         const receive = (event: Event) => {
             const detail = (event as CustomEvent<{ root: string; message: string }>).detail;
@@ -40,12 +45,7 @@ function RepositoryPanel({ root }: { root: string }) {
         };
         window.addEventListener(commitDraftEvent, receive);
         return () => window.removeEventListener(commitDraftEvent, receive);
-    }, [root]);
-    const messageHistory = useRef<{ entries: string[]; index: number; draft: string } | null>(null);
-    function changeMessage(value: string) {
-        messageHistory.current = null;
-        setMessage(value);
-    }
+    }, [root, changeMessage]);
     function appendCommitMessage(commitMessage: string) {
         changeMessage(message.trim() ? `${message.trimEnd()}\n\n${commitMessage}` : commitMessage);
     }
@@ -105,7 +105,7 @@ function RepositoryPanel({ root }: { root: string }) {
             if (alive) setMessage(getCommitDraft(root) ?? content);
         }).catch(() => {}).finally(() => { if (alive) setMsgLoaded(true); });
         return () => { alive = false; };
-    }, [root]);
+    }, [root, setMessage]);
 
     useEffect(() => {
         if (!msgLoaded) return;

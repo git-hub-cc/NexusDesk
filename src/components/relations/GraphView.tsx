@@ -210,10 +210,12 @@ export function GraphView({ active = true }: { active?: boolean }) {
     } catch (cause) { setError(String(cause)); }
   };
 
+  const linkRef = useRef(link);
+  linkRef.current = link;
   useEffect(() => {
     const receive = (event: Event) => {
       const { category, paths } = (event as CustomEvent<{ category?: string; paths: string[] }>).detail;
-      if (category) void link(category, paths);
+      if (category) void linkRef.current(category, paths);
       else setError("请将 .tree 文件拖入图谱分类，不能放在根目录。");
     };
     window.addEventListener("nexusdesk-graph-drop", receive);

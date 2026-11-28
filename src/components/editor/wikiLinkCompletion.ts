@@ -44,7 +44,7 @@ export function wikiLinkCompletion(currentPath: () => string | undefined) {
         return {
           from: line.from + range.from,
           to: line.from + range.to,
-          options: paths.filter(path => !/[\[\]#|\r\n]/.test(path)).map(path => {
+          options: paths.filter(path => !/[[\]#|\r\n]/.test(path)).map(path => {
             const relative = relativeNotePath(source, path);
             return {
               label: relative,

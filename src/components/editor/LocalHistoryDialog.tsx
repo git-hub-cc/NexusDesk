@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { fsApi, type LocalHistoryEntry } from "@/utils/api";
@@ -18,16 +18,17 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
   const request = useRef(0);
   const writes = useRef(Promise.resolve());
   const diskVersion = useRef<string | undefined>(undefined);
-  const load = async () => {
+  const load = useCallback(async () => {
     if (isBinaryAsset(path)) throw new Error("二进制文件不支持本地文本历史");
     await flushPendingWrites();
     const items = await fsApi.localHistory(path);
     setEntries(items); setSelected(items[0]?.id);
-  };
+  }, [path]);
   useEffect(() => { let alive = true;
     void load().catch(e => { if (alive) setError(String(e)); }).finally(() => { if (alive) setLoading(false); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 当前值是请求计数器，卸载时递增以取消全部待返回结果。
     return () => { alive = false; request.current++; };
-  }, [path]);
+  }, [path, load]);
   useEffect(() => {
     const token = ++request.current;
     setPatch(""); setContents(undefined); setLoading(true);
@@ -40,6 +41,7 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
       })
       .catch(e => { if (token === request.current) setError(String(e)); })
       .finally(() => { if (token === request.current) setLoading(false); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 选中项变化时使上一轮异步比较失效。
     return () => { request.current++; };
   }, [path, selected]);
   const restore = async () => {

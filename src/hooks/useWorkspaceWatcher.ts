@@ -1,3 +1,4 @@
+import type { FileTreeEntry } from "@/utils/fileTree";
 import { useEffect } from "react";
 import { isSnapshot } from "@/utils/snapshot";
 import { listen } from "@tauri-apps/api/event";
@@ -41,7 +42,7 @@ export function useWorkspaceWatcher() {
             const affected = new Set(externalPaths.map(normalize));
             const parents = new Set([...affected].map(path => path.slice(0, path.lastIndexOf("/"))));
             const loaded = new Set<string>([root]);
-            const walk = (nodes: any[]) => nodes.forEach(node => {
+            const walk = (nodes: FileTreeEntry[]) => nodes.forEach(node => {
               if (!node.isLeaf && Array.isArray(node.children)) { loaded.add(node.id); walk(node.children); }
             });
             walk(state.fileTreeData);

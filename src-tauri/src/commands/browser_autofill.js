@@ -11,10 +11,10 @@ const set = (el, value) => {
 const installed = new WeakSet();
 const accountKey = '__nexusdeskPasswordAccount';
 let selectedUsername;
-try { selectedUsername = sessionStorage.getItem(accountKey); } catch {}
+try { selectedUsername = sessionStorage.getItem(accountKey); } catch { /* 页面数据不可解析时跳过该候选项。 */ }
 const remember = entry => {
   selectedUsername = entry.username;
-  try { sessionStorage.setItem(accountKey, entry.username); } catch {}
+  try { sessionStorage.setItem(accountKey, entry.username); } catch { /* 页面数据不可解析时跳过该候选项。 */ }
 };
 const choose = (anchor, fill) => {
   if (installed.has(anchor)) return;

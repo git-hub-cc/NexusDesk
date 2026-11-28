@@ -123,6 +123,7 @@ function estimateLabelSize(node: TreeGraphNode, depth: number, count: number) {
   const fontSize = depth === 0 ? 22 : depth === 1 ? 16 : 13;
   const lineHeight = depth === 0 ? 30 : depth === 1 ? 24 : 20;
   const padding = depth === 0 ? 32 : 16;
+  // eslint-disable-next-line no-control-regex -- 显式检测控制字符或 ASCII 范围，保留输入校验语义。
   const units = Array.from(node.name).reduce((sum, char) => sum + (/[^\x00-\x7f]/.test(char) ? 1 : 0.65), 0);
   const textWidth = units * fontSize;
   const width = fitLabelWidth(textWidth, fontSize, padding, depth);

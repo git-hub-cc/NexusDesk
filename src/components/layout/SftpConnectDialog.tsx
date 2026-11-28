@@ -45,7 +45,7 @@ export function SftpConnectDialog({ onClose }: { onClose: () => void }) {
     let normalizedHost = host.trim();
     let normalizedPort = Number(port);
     if (/^(sftp|ssh):\/\//.test(normalizedHost)) {
-      try { const url = new URL(normalizedHost); normalizedHost = url.hostname; if (url.port) normalizedPort = Number(url.port); } catch {}
+      try { const url = new URL(normalizedHost); normalizedHost = url.hostname; if (url.port) normalizedPort = Number(url.port); } catch { /* 保留原始主机输入，由后续连接校验报告错误。 */ }
     }
     const historyKey = `sftp-profile:${username.trim()}@${normalizedHost}:${normalizedPort}`;
     const id = settingsStorage.getItem(historyKey) || crypto.randomUUID();

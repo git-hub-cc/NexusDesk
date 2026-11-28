@@ -1,3 +1,4 @@
+import type { FileTreeEntry } from "@/utils/fileTree";
 import { isWithinPath, normalizePath, pathKey, pathName, pathTitles, samePath } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory } from "@/utils/fileOperationHistory";
@@ -327,7 +328,7 @@ const directoryRequests = new Map<string, Promise<TreeLocationEntry[] | undefine
 const loadedDirectories = new Set<string>();
 const directoryFollowups = new Map<string, Promise<TreeLocationEntry[] | undefined>>();
 
-const preserveLoadedChildren = (previous: any[], incoming: any[]): any[] => {
+const preserveLoadedChildren = (previous: FileTreeEntry[], incoming: FileTreeEntry[]): FileTreeEntry[] => {
   const existing = new Map(previous.map(node => [pathKey(node.id), node]));
   const next = incoming.map(node => {
     const old = existing.get(pathKey(node.id));
@@ -343,7 +344,7 @@ const preserveLoadedChildren = (previous: any[], incoming: any[]): any[] => {
 };
 
 // 保留未变化的分支，使刷新仅替换受影响的目录。
-const replaceChildren = (nodes: any[], path: string, children: any[]): any[] => {
+const replaceChildren = (nodes: FileTreeEntry[], path: string, children: FileTreeEntry[]): FileTreeEntry[] => {
   let changed = false;
   const next = nodes.map(node => {
     if (samePath(node.id, path)) {
@@ -369,10 +370,10 @@ interface WorkspaceState {
   setPartitionSearchPaths: (paths: string[] | null) => void;
   searchScopePath: string | null;
   setSearchScopePath: (path: string | null) => void;
-  fileTreeData: any[];
+  fileTreeData: FileTreeEntry[];
   treeStatuses: Record<string, TreeFileStatus>;
   refreshTreeStatuses: () => Promise<void>;
-  logicalTreeData: any[];
+  logicalTreeData: FileTreeEntry[];
   indexRevision: number;
   sidebarMode: SidebarMode;
   recentProjects: string[];
@@ -903,86 +904,72 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       movePhysicalEntry: async (sourcePath, targetDir, name, opts) => {
-        try {
-          await flushPendingWrites();
-          const result = name === undefined
-            ? await fsApi.moveEntry(sourcePath, targetDir, opts)
-            : await fsApi.renameEntry(sourcePath, name, opts);
-          const remote = typeof result === "string";
-          const target = remote ? result : result.target;
-          const moved = remote ? [{ source: sourcePath, target, subtree: true }] : result.moved;
-          const error = remote ? null : result.error;
-          if (error && !moved.length) throw error;
-          fileOperationHistory.selectProject(get().rootPath);
-          if (error || (opts && (opts.mergeFolders || opts.overwriteAll || opts.overwritePaths?.length || opts.skipAll || opts.skipPaths?.length))) {
-            fileOperationHistory.clear();
-          } else if (moved.length && normalizePath(sourcePath) !== normalizePath(target)) {
-            fileOperationHistory.record({
-              undo: async () => { await get().movePhysicalEntry(target, parentPath(sourcePath), name === undefined ? undefined : sourcePath.split(/[/\\]/).pop()!); },
-              redo: async () => { await get().movePhysicalEntry(sourcePath, targetDir, name); },
-            });
-          }
-          const remap = (path: string) => {
-            const normalized = normalizePath(path);
-            const entry = moved.find(({ source, subtree }) => subtree ? isWithinPath(path, source) : samePath(path, source));
-            if (!entry) return path;
-            const suffix = normalized.slice(normalizePath(entry.source).length);
-            return entry.target + (entry.target.includes("\\") ? suffix.replace(/\//g, "\\") : suffix);
-          };
-          for (const [key, entry] of [...saves]) {
-            if (remap(entry.path) !== entry.path) { entry.schedule.cancel(); saves.delete(key); }
-          }
-          set(state => {
-            const remapTab = (tab: Tab): Tab => {
-              const path = remap(tab.path);
-              return { ...tab, id: remap(tab.id), path,
-                title: path !== tab.path && !tab.diff && !tab.revision ? pathName(path) : tab.title };
-            };
-            const nextLeft = state.leftTabs.map(remapTab);
-            const nextRight = state.rightTabs.map(remapTab);
-            const resolved = resolveTabTitles(nextLeft, nextRight, state.rootPath);
-            return {
-              ...resolved,
-              activeLeftTabId: state.activeLeftTabId && remap(state.activeLeftTabId),
-              activeRightTabId: state.activeRightTabId && remap(state.activeRightTabId),
-            };
+        await flushPendingWrites();
+        const result = name === undefined
+          ? await fsApi.moveEntry(sourcePath, targetDir, opts)
+          : await fsApi.renameEntry(sourcePath, name, opts);
+        const remote = typeof result === "string";
+        const target = remote ? result : result.target;
+        const moved = remote ? [{ source: sourcePath, target, subtree: true }] : result.moved;
+        const error = remote ? null : result.error;
+        if (error && !moved.length) throw error;
+        fileOperationHistory.selectProject(get().rootPath);
+        if (error || (opts && (opts.mergeFolders || opts.overwriteAll || opts.overwritePaths?.length || opts.skipAll || opts.skipPaths?.length))) {
+          fileOperationHistory.clear();
+        } else if (moved.length && normalizePath(sourcePath) !== normalizePath(target)) {
+          fileOperationHistory.record({
+            undo: async () => { await get().movePhysicalEntry(target, parentPath(sourcePath), name === undefined ? undefined : sourcePath.split(/[/\\]/).pop()!); },
+            redo: async () => { await get().movePhysicalEntry(sourcePath, targetDir, name); },
           });
-          window.dispatchEvent(new Event("nexusdesk:files-moved"));
-          loadedDirectories.clear();
-          await Promise.all([...new Set([parentPath(sourcePath), targetDir])]
-            .map(path => get().loadDirectory(path, false, true)));
-          await get().fetchLogicalTree();
-          if (error) throw error;
-          return !remote && result.indexPending;
-        } catch (error) { throw error; }
+        }
+        const remap = (path: string) => {
+          const normalized = normalizePath(path);
+          const entry = moved.find(({ source, subtree }) => subtree ? isWithinPath(path, source) : samePath(path, source));
+          if (!entry) return path;
+          const suffix = normalized.slice(normalizePath(entry.source).length);
+          return entry.target + (entry.target.includes("\\") ? suffix.replace(/\//g, "\\") : suffix);
+        };
+        for (const [key, entry] of [...saves]) {
+          if (remap(entry.path) !== entry.path) { entry.schedule.cancel(); saves.delete(key); }
+        }
+        set(state => {
+          const remapTab = (tab: Tab): Tab => {
+            const path = remap(tab.path);
+            return { ...tab, id: remap(tab.id), path,
+              title: path !== tab.path && !tab.diff && !tab.revision ? pathName(path) : tab.title };
+          };
+          const nextLeft = state.leftTabs.map(remapTab);
+          const nextRight = state.rightTabs.map(remapTab);
+          const resolved = resolveTabTitles(nextLeft, nextRight, state.rootPath);
+          return {
+            ...resolved,
+            activeLeftTabId: state.activeLeftTabId && remap(state.activeLeftTabId),
+            activeRightTabId: state.activeRightTabId && remap(state.activeRightTabId),
+          };
+        });
+        window.dispatchEvent(new Event("nexusdesk:files-moved"));
+        loadedDirectories.clear();
+        await Promise.all([...new Set([parentPath(sourcePath), targetDir])]
+          .map(path => get().loadDirectory(path, false, true)));
+        await get().fetchLogicalTree();
+        if (error) throw error;
+        return !remote && result.indexPending;
       },
 
       copyFileToPhysical: async (sourcePath, targetDir, opts) => {
-        try {
-          await flushPendingWrites();
-          await fsApi.copyFileToDir(sourcePath, targetDir, opts);
-          await get().loadDirectory(targetDir, false, true);
-        } catch (error) {
-          throw error;
-        }
+        await flushPendingWrites();
+        await fsApi.copyFileToDir(sourcePath, targetDir, opts);
+        await get().loadDirectory(targetDir, false, true);
       },
 
       createPhysicalFile: async (path) => {
-        try {
-          await fsApi.createPhysicalFile(path);
-          await get().loadDirectory(parentPath(path), false, true);
-        } catch (error) {
-          throw error;
-        }
+        await fsApi.createPhysicalFile(path);
+        await get().loadDirectory(parentPath(path), false, true);
       },
 
       createPhysicalFolder: async (path) => {
-        try {
-          await fsApi.createPhysicalDir(path);
-          await get().loadDirectory(parentPath(path), false, true);
-        } catch (error) {
-          throw error;
-        }
+        await fsApi.createPhysicalDir(path);
+        await get().loadDirectory(parentPath(path), false, true);
       },
 
       openTab: (tab, options) =>

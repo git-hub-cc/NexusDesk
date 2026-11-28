@@ -1,3 +1,4 @@
+import type { FileTreeEntry } from "@/utils/fileTree";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { NodeApi, TreeApi } from "react-arborist";
 import { Filter } from "lucide-react";
@@ -20,7 +21,7 @@ export function matchTreeName(name: string, query: string): number[] | null {
   return positions;
 }
 
-export function useTreeSpeedSearch(treeRef: React.RefObject<TreeApi<any> | null>, workspace: string | null) {
+export function useTreeSpeedSearch(treeRef: React.RefObject<TreeApi<FileTreeEntry> | null>, workspace: string | null) {
   const search = useNameSpeedSearch({
     entries: () => (treeRef.current?.visibleNodes ?? []).map(node => ({ id: node.id, name: node.data.name })),
     selectedId: () => treeRef.current?.mostRecentNode?.id,
@@ -32,7 +33,7 @@ export function useTreeSpeedSearch(treeRef: React.RefObject<TreeApi<any> | null>
     ...search,
     treeSearchProps: {
       searchTerm: search.filterTerm,
-      searchMatch: (node: NodeApi<any>, term: string) => matchTreeName(node.data.name, term) !== null,
+      searchMatch: (node: NodeApi<FileTreeEntry>, term: string) => matchTreeName(node.data.name, term) !== null,
     },
   };
 }
@@ -51,6 +52,8 @@ export function useNameSpeedSearch(options: NameSearchOptions, workspace: string
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterEnabled, setFilterEnabled] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const latestOptions = useRef(options);
+  latestOptions.current = options;
   const matches = () => options.entries().filter(node => matchTreeName(node.name, query));
   const reset = useCallback(() => { setSearchOpen(false); setQuery(""); setFilterEnabled(false); }, []);
   const close = () => { reset(); options.focus(); };
@@ -60,9 +63,10 @@ export function useNameSpeedSearch(options: NameSearchOptions, workspace: string
     if (!searchOpen) return;
     inputRef.current?.focus();
     if (!query) return;
-    const nodes = matches();
-    const node = nodes.find(node => node.id === options.selectedId()) ?? nodes[0];
-    if (node) options.select(node.id);
+    const current = latestOptions.current;
+    const nodes = current.entries().filter(node => matchTreeName(node.name, query));
+    const node = nodes.find(node => node.id === current.selectedId()) ?? nodes[0];
+    if (node) current.select(node.id);
   }, [searchOpen, query, filterEnabled]);
 
   const onKeyDownCapture = (event: React.KeyboardEvent) => {

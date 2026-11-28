@@ -16,8 +16,7 @@ const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
 test("moving the mirror tab across panes preserves its React key and inactive tabs stay mounted", () => {
   const tab = { id: "nexusdesk:mirror", browser: { url: "nexusdesk:mirror" } };
   const state = { leftTabs: [], rightTabs: [tab], activeLeftTabId: null, activeRightTabId: tab.id, isSplitMode: true };
-  const render = new Function("React", "useShallow", "useWorkspaceStore", "MIRROR_HOME", `${compile("../src/components/editor/AndroidMirrorWorkspace.tsx")}\nreturn AndroidMirrorWorkspace;`)
-    (React, x => x, selector => selector(state), tab.id);
+  const render = new Function("React", "useShallow", "useWorkspaceStore", "MIRROR_HOME", `${compile("../src/components/editor/AndroidMirrorWorkspace.tsx")}\nreturn AndroidMirrorWorkspace;`)(React, x => x, selector => selector(state), tab.id);
   const panel = () => flatten(render()).find(node => node.props.pane);
   const original = panel();
   assert.equal(original.props.active, true);

@@ -176,7 +176,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
       if (event.key !== "Enter" && event.key !== " ") return;
       const id = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const node = nodes.find(item => item.id === id);
-      if (node) { event.preventDefault(); onOpenSource && node.data.filePath ? onOpenSource(String(node.data.filePath), Number(node.data.line)) : locate(node); }
+      if (node) { event.preventDefault(); if (onOpenSource && node.data.filePath) onOpenSource(String(node.data.filePath), Number(node.data.line)); else locate(node); }
     }} nodeTypes={nodeTypes} nodes={nodes} edges={displayEdges} onNodesChange={onNodesChange} fitView minZoom={0.05} maxZoom={3} nodesConnectable={false} colorMode="dark">
       <Background /><Controls /><MiniMap nodeColor={color} pannable zoomable />
     </ReactFlow> : <p className="p-4 text-sm text-gray-500">暂无节点，请在源码中使用缩进编写图谱。</p>}
@@ -253,7 +253,7 @@ function buildReverseTreeNetwork(root: ReverseTreeNode, color: string, counts: M
   collectChains(root);
   const chainColor = (chainId: number | undefined) => chainId === undefined ? color : reverseTreeChainColors[chainId % reverseTreeChainColors.length];
   let nextId = 0;
-  const layoutRoot = (node: ReverseTreeNode): any => ({ ...node, id: nextId++, children: node.children.map(layoutRoot) });
+  const layoutRoot = (node: ReverseTreeNode): ReverseTreeNode & { id: number } => ({ ...node, id: nextId++, children: node.children.map(layoutRoot) });
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   const sideForChild = (child: TreeGraphNode): -1 | 0 | 1 => (child as ReverseTreeNode).kind === "ancestor" ? -1 : 1;

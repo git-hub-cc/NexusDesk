@@ -1,3 +1,5 @@
+import type { TreeApi, NodeApi } from "react-arborist";
+import type { FileTreeEntry } from "@/utils/fileTree";
 import { displayPath, isWithinPath, pathKey } from "@/utils/paths";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
 import { FileIcon } from "./FileIcon";
@@ -19,12 +21,12 @@ import { isRemotePath } from "@/utils/remote";
 import { useTerminalStore } from "@/stores/terminalStore";
 import { useLayoutStore } from "@/stores/layoutStore";
 
-const LogicalNodeContext = React.createContext<((props: NodeRendererProps<any>) => React.ReactElement) | null>(null);
-function LogicalTreeNode(props: NodeRendererProps<any>) {
+const LogicalNodeContext = React.createContext<((props: NodeRendererProps<FileTreeEntry>) => React.ReactElement) | null>(null);
+function LogicalTreeNode(props: NodeRendererProps<FileTreeEntry>) {
   return React.useContext(LogicalNodeContext)?.(props) ?? null;
 }
 
-const getIcon = (node: any) => node.data.missing ? <File size={14} className="shrink-0" aria-hidden="true" /> : <FileIcon name={node.data.name} directory={!node.isLeaf} open={node.isOpen} />;
+const getIcon = (node: NodeApi<FileTreeEntry>) => node.data.missing ? <File size={14} className="shrink-0" aria-hidden="true" /> : <FileIcon name={node.data.name} directory={!node.isLeaf} open={node.isOpen} />;
 
 export const LogicalTree: React.FC = React.memo(() => {
   const [containerRef, { width, height }] = useElementSize<HTMLDivElement>();
@@ -34,18 +36,13 @@ export const LogicalTree: React.FC = React.memo(() => {
   const createLogicalFolder = useWorkspaceStore(state => state.createLogicalFolder);
   const locateSignal = useWorkspaceStore(state => state.locateSignal);
   const setSidebarMode = useWorkspaceStore(state => state.setSidebarMode);
-  const activeLeftTabId = useWorkspaceStore(state => state.activeLeftTabId);
-  const activeRightTabId = useWorkspaceStore(state => state.activeRightTabId);
-  const focusedPane = useWorkspaceStore(state => state.focusedPane);
-  const leftTabs = useWorkspaceStore(state => state.leftTabs);
-  const rightTabs = useWorkspaceStore(state => state.rightTabs);
   const [isCreating, setIsCreating] = useState(false);
   const [rename, setRename] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [hiddenFiles, setHiddenFiles] = useState<[string, string][]>([]);
   const dialogFromMenu = useRef(false);
   const busy = useRef(false);
-  const treeRef = useRef<any>(null);
+  const treeRef = useRef<TreeApi<FileTreeEntry> | null>(null);
   const draggedLogicalRef = useRef<{ id: string; category: string } | null>(null);
   const rootPath = useWorkspaceStore(state => state.rootPath);
   const speedSearch = useTreeSpeedSearch(treeRef, rootPath);
@@ -67,6 +64,7 @@ export const LogicalTree: React.FC = React.memo(() => {
 
   useEffect(() => {
     if (locateSignal === 0 || !rootPath || !logicalTreeData) return;
+    const { focusedPane, activeLeftTabId, activeRightTabId, leftTabs, rightTabs } = useWorkspaceStore.getState();
     const activeTabId = focusedPane === "left" ? activeLeftTabId : activeRightTabId;
     const tabs = focusedPane === "left" ? leftTabs : rightTabs;
     const activeTab = tabs.find(t => t.id === activeTabId);
@@ -78,7 +76,7 @@ export const LogicalTree: React.FC = React.memo(() => {
     for (const category of logicalTreeData) {
         let targetId: string | null = null;
         const ancestors: string[] = [];
-        const searchNode = (nodes: any[], parents: string[]): boolean => {
+        const searchNode = (nodes: FileTreeEntry[], parents: string[]): boolean => {
             for (const node of nodes) {
                 const id = `${category.id}:${node.id}`;
                 if (normalize(node.id) === normalize(targetPath)) {
@@ -106,9 +104,9 @@ export const LogicalTree: React.FC = React.memo(() => {
             break;
         }
     }
-  }, [locateSignal, logicalTreeData]);
+  }, [locateSignal, logicalTreeData, rootPath]);
 
-  const handleNodeClick = async (node: any) => {
+  const handleNodeClick = async (node: NodeApi<FileTreeEntry>) => {
     if (node.data.missing) return;
     if (!node.isLeaf) {
       node.toggle();
@@ -124,7 +122,7 @@ export const LogicalTree: React.FC = React.memo(() => {
     }
   };
 
-  const handleDragStart = (e: React.DragEvent, node: any) => {
+  const handleDragStart = (e: React.DragEvent, node: NodeApi<FileTreeEntry>) => {
     if (node.data.missing || node.data.id.startsWith("logical_")) { e.preventDefault(); return; }
     e.stopPropagation();
     e.dataTransfer.setData("application/x-nexusdesk-logical-file", node.data.id);
@@ -135,7 +133,7 @@ export const LogicalTree: React.FC = React.memo(() => {
   };
 
   const [dragOverCategory, setDragOverCategory] = useState<string | null>(null);
-  const handleDragOver = (e: React.DragEvent, node: any) => {
+  const handleDragOver = (e: React.DragEvent, node: NodeApi<FileTreeEntry>) => {
     if (node.data.id.startsWith("logical_") && e.dataTransfer.types.some(type => ["application/x-nexusdesk-file", "application/x-nexusdesk-files", "application/x-nexusdesk-logical-file"].includes(type))) {
       e.preventDefault();
       e.stopPropagation();
@@ -153,7 +151,7 @@ export const LogicalTree: React.FC = React.memo(() => {
     }
   };
 
-  const handleDrop = (e: React.DragEvent, node: any) => {
+  const handleDrop = (e: React.DragEvent, node: NodeApi<FileTreeEntry>) => {
     setDragOverCategory(null);
     const dragged = draggedLogicalRef.current;
     draggedLogicalRef.current = null;
@@ -165,7 +163,7 @@ export const LogicalTree: React.FC = React.memo(() => {
     
     let pathsToMove: string[] = [];
     if (physicalFilesStr) {
-        try { pathsToMove = JSON.parse(physicalFilesStr); } catch {}
+        try { pathsToMove = JSON.parse(physicalFilesStr); } catch { /* 不是有效的内部拖拽数据时，继续检查其他拖拽格式。 */ }
     } else if (physical) {
         pathsToMove = [physical];
     } else if (logical) {
@@ -299,7 +297,7 @@ export const LogicalTree: React.FC = React.memo(() => {
                   await fsApi.editLogicalFolder(node.data.name, null);
                   await fetchLogicalTree();
                 });
-              } else if (!node.data.missing) {
+              } else if (category && !node.data.missing) {
                 void run(async () => {
                   if (!await confirmDelete({ title: "取消关联", description: `仅移除该项在“${category.name}”中的关联，物理分区的文件及内容会保留。`, paths: [node.data.id], confirmLabel: "取消关联" })) return;
                   await fsApi.removeLogicalFile(node.data.id, category.name);
@@ -311,7 +309,7 @@ export const LogicalTree: React.FC = React.memo(() => {
           }
         }
         if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "c") {
-          const paths = (treeRef.current?.selectedNodes ?? []).filter((node: any) => !node.data.missing && !node.data.id.startsWith("logical_") && !isRemotePath(node.data.id)).map((node: any) => node.data.id);
+          const paths = (treeRef.current?.selectedNodes ?? []).filter((node: NodeApi<FileTreeEntry>) => !node.data.missing && !node.data.id.startsWith("logical_") && !isRemotePath(node.data.id)).map((node: NodeApi<FileTreeEntry>) => node.data.id);
           if (paths.length) { event.preventDefault(); event.stopPropagation(); void run(async () => { await flushPendingWrites(); await fsApi.writeFileClipboard(paths, false); }); }
         }
       }} className="relative flex-1 w-full p-1 overflow-hidden">
@@ -361,13 +359,13 @@ export const LogicalTree: React.FC = React.memo(() => {
             ref={treeRef}
             onSelect={nodes => {
               const directories = nodes.filter(node => !node.isLeaf && !node.data.missing);
-              useWorkspaceStore.getState().setPartitionSearchPaths(directories.length ? directories.flatMap(node => node.data.id.startsWith("logical_") ? (node.data.children ?? []).filter((entry: any) => !entry.missing).map((entry: any) => entry.id) : [node.data.id]) : null);
+              useWorkspaceStore.getState().setPartitionSearchPaths(directories.length ? directories.flatMap(node => node.data.id.startsWith("logical_") ? (node.data.children ?? []).filter((entry: FileTreeEntry) => !entry.missing).map((entry: FileTreeEntry) => entry.id) : [node.data.id]) : null);
             }}
             onActivate={handleNodeClick}
             idAccessor="treeId"
             data={logicalTreeData.map(category => {
-              const visible = (entry: any) => !hiddenFiles.some(([path, name]) => name === category.name && path === entry.id);
-              const decorate = (entry: any): any => ({ ...entry, treeId: `${category.id}:${entry.id}`, children: entry.children?.filter(visible).map(decorate) });
+              const visible = (entry: FileTreeEntry) => !hiddenFiles.some(([path, name]) => name === category.name && path === entry.id);
+              const decorate = (entry: FileTreeEntry): FileTreeEntry => ({ ...entry, treeId: `${category.id}:${entry.id}`, children: entry.children?.filter(visible).map(decorate) });
               return { ...category, treeId: category.id, children: category.children?.filter(visible).map(decorate) };
             })}
             key={rootPath}

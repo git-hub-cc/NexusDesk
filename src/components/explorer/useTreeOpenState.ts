@@ -1,13 +1,15 @@
+import type { TreeApi } from "react-arborist";
+import type { FileTreeEntry } from "@/utils/fileTree";
 import { useEffect, type RefObject } from "react";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 const emptyOpenState: Record<string, boolean> = {};
 
 export function useTreeOpenState(
-  treeRef: RefObject<any>,
+  treeRef: RefObject<TreeApi<FileTreeEntry> | null>,
   rootPath: string | null,
   mode: "physical" | "logical",
-  data: any[],
+  data: FileTreeEntry[],
 ) {
   const projectKey = rootPath?.replace(/\\/g, "/").replace(/\/$/, "");
   const openState = useWorkspaceStore(state =>
@@ -18,7 +20,7 @@ export function useTreeOpenState(
   // 每加载一层，此副作用便可访问下一层已保存的节点。
   useEffect(() => {
     if (!rootPath) return;
-    const visit = (nodes: any[], category?: string) => {
+    const visit = (nodes: FileTreeEntry[], category?: string) => {
       for (const node of nodes) {
         const id = category ? `${category}:${node.id}` : node.id;
         if (!openState[id] || node.missing || !node.children) continue;

@@ -15,7 +15,7 @@
       reported = true;
       location.href = 'nexusdesk-douyin://result?url=' + encodeURIComponent(url.replace(/^http:/i, 'https:'))
         + '&title=' + encodeURIComponent(detail.desc || '抖音视频');
-    } catch {}
+    } catch { /* 候选数据可能不是有效 JSON，继续尝试其他来源。 */ }
   };
   const isDetail = url => String(url?.url || url).includes('/aweme/v1/web/aweme/detail/');
   const fetchOriginal = window.fetch;
@@ -33,7 +33,7 @@
   XMLHttpRequest.prototype.send = function (...args) {
     this.addEventListener('load', () => {
       if (!isDetail(this.__nexusdeskUrl)) return;
-      try { report(this.responseType === 'json' ? this.response : JSON.parse(this.responseText)); } catch {}
+      try { report(this.responseType === 'json' ? this.response : JSON.parse(this.responseText)); } catch { /* 候选数据可能不是有效 JSON，继续尝试其他来源。 */ }
     });
     return send.apply(this, args);
   };
@@ -53,7 +53,7 @@
     const renderData = document.getElementById('RENDER_DATA')?.textContent;
     if (renderData) {
       try { inspect(JSON.parse(renderData)); }
-      catch { try { inspect(JSON.parse(decodeURIComponent(renderData))); } catch {} }
+      catch { try { inspect(JSON.parse(decodeURIComponent(renderData))); } catch { /* 候选数据可能不是有效 JSON，继续尝试其他来源。 */ } }
     }
   }, 500);
 })();

@@ -185,14 +185,16 @@ export function MusicEditor({ active }: { active: boolean }) {
   }, [active, tab, busy, loadingMore, hasMore, pageError, loadMore]);
 
   useEffect(() => { setCoverFailed(false); }, [current?.id, current?.coverPath]);
+  const coverId = current?.id;
+  const coverPath = current?.coverPath;
   useEffect(() => {
-    if (!current || current.coverPath || !/^\d+$/.test(current.id)) return;
+    if (!coverId || coverPath || !/^\d+$/.test(coverId)) return;
     let cancelled = false;
-    void musicApi.coverUrl(current.id).then(url => {
-      if (!cancelled && url) { setOnlineCover({ id: current.id, url }); setCoverFailed(false); }
+    void musicApi.coverUrl(coverId).then(url => {
+      if (!cancelled && url) { setOnlineCover({ id: coverId, url }); setCoverFailed(false); }
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [current?.id, current?.coverPath]);
+  }, [coverId, coverPath]);
   useEffect(() => () => { playbackRequest.current++; }, []);
   const trackListRef = useRef<HTMLDivElement>(null);
 

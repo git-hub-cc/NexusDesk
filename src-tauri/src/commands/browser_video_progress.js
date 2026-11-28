@@ -22,7 +22,7 @@
     if (!id || !video) { active = null; return; }
     if (!active || active.id !== id || active.video !== video) {
       let position = 0;
-      try { position = Number(localStorage.getItem(prefix + id)); } catch {}
+      try { position = Number(localStorage.getItem(prefix + id)); } catch { /* 存储不可用时继续使用默认播放进度。 */ }
       const url = new URL(location.href);
       // 显式时间戳优先于记忆的播放位置。
       const explicit = url.searchParams.has('t') || url.searchParams.has('start') || /^#t=/.test(url.hash);

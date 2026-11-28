@@ -57,7 +57,7 @@ export const Sidebar: React.FC = () => {
             return;
         }
         const path = currentTab?.path;
-        if (path && state.sidebarMode === "logical" && state.logicalTreeData.some(category => category.children?.some((entry: any) => entry.id === path || entry.children?.some((child: any) => child.id === path)))) {
+        if (path && state.sidebarMode === "logical" && state.logicalTreeData.some(category => category.children?.some((entry) => entry.id === path || entry.children?.some((child) => child.id === path)))) {
             state.triggerLocate();
             return;
         }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type DragEvent } from "react";
+import { createContext, useContext, useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowUp, ChevronRight, FolderPlus, RefreshCw, X } from "lucide-react";
 import { Tree, type NodeRendererProps } from "react-arborist";
@@ -64,14 +64,13 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
-  const [folderName, setFolderName] = useState("");
   const [container, size] = useElementSize<HTMLDivElement>();
   const generation = useRef(0);
   const alive = useRef(true);
   const operationBusy = useRef(false);
   const { confirmDelete, confirmationDialog } = useDeleteConfirmation(serial);
 
-  const browse = async (target: string) => {
+  const browse = useCallback(async (target: string) => {
     const request = ++generation.current; setLoading(true); setError("");
     try {
       const entries = await invoke<Entry[]>("mirror_list_files", { serial, path: target });
@@ -79,8 +78,9 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
       setPath(target); setInput(target); setDirectories({ [target]: entries }); setSelection([]);
     } catch (reason) { if (alive.current && request === generation.current) setError(String(reason)); }
     finally { if (alive.current && request === generation.current) setLoading(false); }
-  };
-  useEffect(() => { alive.current = true; void browse("/sdcard"); return () => { alive.current = false; generation.current++; }; }, [serial]);
+  }, [serial]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 清理时递增当前请求代次，使所有未完成请求失效。
+  useEffect(() => { alive.current = true; void browse("/sdcard"); return () => { alive.current = false; generation.current++; }; }, [serial, browse]);
   const expand = async (target: string) => {
     if (directories[target]) return;
     try { const entries = await invoke<Entry[]>("mirror_list_files", { serial, path: target }); if (alive.current) setDirectories(previous => ({ ...previous, [target]: entries })); }
@@ -111,21 +111,6 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
       operationBusy.current = false;
       if (alive.current) setBusy("");
     }
-  };
-  const createFolderInline = (event: React.FormEvent) => {
-    event.preventDefault();
-    const name = folderName.trim();
-    if (!name || name === "." || name === ".." || /[\\/\0]/.test(name)) {
-      setError("请输入有效的文件夹名称");
-      return;
-    }
-    void run(async () => {
-      await invoke("mirror_create_folder", { serial, parent: path, name });
-      setCreatingFolder(false);
-      setFolderName("");
-      setMessage(`已创建文件夹 ${name}`);
-      await refreshDirectory(path);
-    });
   };
   const copy = (entries = selection) => { if (entries.length) void run(async () => {
     await copyAndroidFiles({ serial, paths: entries.map(entry => entry.path) });
@@ -213,13 +198,8 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
       <button type="button" title="上级目录" aria-label="上级目录" disabled={disabled || path === "/"} onClick={() => void browse(path.replace(/\/[^/]+\/?$/, "") || "/")}><ArrowUp size={14} /></button>
       <input aria-label="手机目录路径" className="min-w-0 flex-1 rounded border border-ide-panel-border bg-ide-bg px-1 py-1" value={input} disabled={disabled} onChange={event => setInput(event.target.value)} />
       <button type="submit" disabled={disabled}>打开</button><button type="button" title="刷新目录" aria-label="刷新目录" disabled={disabled} onClick={() => void browse(path)}><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
-      <button type="button" title="新建文件夹" aria-label="新建文件夹" disabled={disabled} onClick={() => { setCreatingFolder(true); setFolderName(""); setError(""); }}><FolderPlus size={14} /></button>
+      <button type="button" title="新建文件夹" aria-label="新建文件夹" disabled={disabled} onClick={() => { setCreatingFolder(true); setError(""); }}><FolderPlus size={14} /></button>
     </form>
-    {false && creatingFolder && <form className="flex gap-1 px-2 pb-2" onSubmit={createFolderInline}>
-      <input autoFocus aria-label="文件夹名称" className="min-w-0 flex-1 rounded border border-ide-panel-border bg-ide-bg px-1 py-1" value={folderName} disabled={disabled} onChange={event => setFolderName(event.target.value)} />
-      <button type="submit" disabled={disabled || !folderName.trim()}>创建</button>
-      <button type="button" disabled={disabled} onClick={() => setCreatingFolder(false)}>取消</button>
-    </form>}
     {error && <div role="alert" className="break-words p-2 text-red-400">{error}</div>}
     <div ref={container} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null); }} onKeyDown={event => { if (disabled) return; if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
       {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget, copy, remove, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>

@@ -94,6 +94,7 @@ export function BrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | 
 }
 
 function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
+  const browserRoot = tab.browser!.root;
   const extensionLabel = useRef("");
   const [extensionsReady, setExtensionsReady] = useState(false);
   const [extensionsRequested, setExtensionsRequested] = useState(false);
@@ -117,7 +118,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
           const state = useWorkspaceStore.getState();
           state.setFocusedPane(pane);
           const id = `browser:${crypto.randomUUID()}`;
-          state.openTab({ id, path: id, title: url.hostname, browser: { root: tab.browser!.root, url: url.href } });
+          state.openTab({ id, path: id, title: url.hostname, browser: { root: browserRoot, url: url.href } });
         } catch { /* 忽略无效的扩展页面。 */ }
       });
       if (isDisposed) { unlisten(); return; }
@@ -138,7 +139,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
       if (created) void invoke("browser_action", { label, action: "close" }).catch(() => {});
       extensionLabel.current = "";
     };
-  }, [pane, tab.browser!.root, extensionsRequested]);
+  }, [pane, browserRoot, extensionsRequested]);
 
   useEffect(() => {
     if (!extensionsReady) return;
@@ -160,7 +161,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
       state.setFocusedPane(pane);
       if (newTab) {
         const id = `browser:${crypto.randomUUID()}`;
-        state.openTab({ id, path: id, title: url.hostname, browser: { root: tab.browser!.root, url: url.href } });
+        state.openTab({ id, path: id, title: url.hostname, browser: { root: browserRoot, url: url.href } });
       } else {
         const update = (tabs: Tab[]) => tabs.map(item => item.id === tab.id && item.browser
           ? { ...item, title: url.hostname, browser: { ...item.browser, url: url.href, homeHistory: undefined } }
@@ -191,6 +192,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
 }
 
 function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
+  const browserRoot = tab.browser!.root;
   const host = useRef<HTMLDivElement>(null);
   const isHome = tab.browser!.url === BROWSER_HOME;
   const initialUrl = isHome ? tab.browser!.homeHistory!.url : tab.browser!.url;
@@ -235,7 +237,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     }
     retainedViews.current = [];
     pendingView.current = undefined;
-  }, []);
+  }, [tab.id]);
 
   useEffect(() => { syncLayout.current(); }, [active, error, isHome]);
 
@@ -301,7 +303,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         const id = `browser:${crypto.randomUUID()}`;
         state.openTab({
           id, path: id, title: url.hostname,
-          browser: { root: tab.browser!.root, url: url.href },
+          browser: { root: browserRoot, url: url.href },
         }, { background, pane });
       });
       if (disposed) { unlistenNewTab(); return; }
@@ -448,7 +450,8 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         void hideBrowser(label, pane, "effect-cleanup").catch(() => {});
       }
     };
-  }, [tab.id, tab.browser!.root, viewGeneration, pane]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 此处仅在视图身份变化时创建原生资源；URL、标题和下载初始值不能触发重建，导航由独立操作处理。
+  }, [tab.id, browserRoot, viewGeneration, pane]);
 
   const returnToPage = () => {
     const history = tab.browser!.homeHistory;
@@ -541,7 +544,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       const state = useWorkspaceStore.getState();
       state.setFocusedPane(pane);
       const id = `browser:${crypto.randomUUID()}`;
-      state.openTab({ id, path: id, title: url.hostname, browser: { root: tab.browser!.root, url: url.href } });
+      state.openTab({ id, path: id, title: url.hostname, browser: { root: browserRoot, url: url.href } });
     } catch (reason) { setError(reason instanceof Error ? reason.message : "请输入有效的网址"); }
   };
   const navigateFromHome = (value: string) => {

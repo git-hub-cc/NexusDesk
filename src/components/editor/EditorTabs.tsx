@@ -84,16 +84,16 @@ const SaveIndicator: React.FC<{ isDirty: boolean; error?: string; path: string }
 
 // 提取纯视觉组件，方便在 SortableTab 和 DragOverlay 中复用
 export const TabUI = forwardRef<HTMLDivElement, {
-  tab: any;
+  tab: Tab & { isTemporary?: boolean; isVersionControl?: boolean; isBrowser?: boolean };
   pane: "left" | "right";
   isActive: boolean;
   isOverlay?: boolean;
   isDraggingPlaceholder?: boolean;
   onClose?: (e: React.MouseEvent) => void;
   onClick?: (e: React.MouseEvent) => void;
-  onKeyDown?: (e: React.KeyboardEvent<any>) => void;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   style?: React.CSSProperties;
-} & React.HTMLAttributes<HTMLDivElement>>(({ tab, pane, isActive, isOverlay, isDraggingPlaceholder, onClose, onClick, onKeyDown, style, ...props }, ref) => {
+} & React.HTMLAttributes<HTMLDivElement>>(({ tab, pane: _pane, isActive, isOverlay, isDraggingPlaceholder, onClose, onClick, onKeyDown, style, ...props }, ref) => {
   return (
       <div
           ref={ref}
@@ -132,7 +132,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
 });
 TabUI.displayName = "TabUI";
 
-const SortableTab = ({ tab, pane, isActive, closeImages, tabs }: { tab: any, pane: "left" | "right", isActive: boolean, closeImages: any, tabs: any[] }) => {
+const SortableTab = ({ tab, pane, isActive, closeImages, tabs }: { tab: Tab, pane: "left" | "right", isActive: boolean, closeImages: (ids: string[], action: () => void) => Promise<void>, tabs: Tab[] }) => {
   const windowDrag = useWindowDrag(true);
   const { setActiveTab, closeTab, closeOtherTabs, closeLeftTabs, closeRightTabs, splitRight, closeSplit, toggleTabPin } = useWorkspaceStore(useShallow(state => ({ setActiveTab: state.setActiveTab, closeTab: state.closeTab, closeOtherTabs: state.closeOtherTabs, closeLeftTabs: state.closeLeftTabs, closeRightTabs: state.closeRightTabs, splitRight: state.splitRight, closeSplit: state.closeSplit, toggleTabPin: state.toggleTabPin })));
   const sortableId = `${pane}-${tab.id}`;
@@ -161,7 +161,7 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs }: { tab: any, pan
               {...listeners}
               {...(tab.isPinned ? windowDrag : {})}
               onKeyDown={event => {
-                openContextMenuFromKeyboard(event as any);
+                openContextMenuFromKeyboard(event);
                 if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                   event.preventDefault();
                   setActiveTab(tab.id, pane);

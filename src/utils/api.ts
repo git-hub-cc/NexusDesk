@@ -1,3 +1,4 @@
+import type { FileTreeEntry } from "@/utils/fileTree";
 import type { DiffRow, DiffChange } from "./gitDiff";
 import { invokePathCommand as invoke, isRemotePath } from "./remote";
 import { canReadAsText } from "./assets";
@@ -149,7 +150,7 @@ export const fsApi = {
 
     syncProjectIndex: (path: string, paths?: string[]): Promise<boolean> => invoke("sync_project_index", { path, paths }),
 
-    readDirectory: (path: string, automatic = false): Promise<any[]> => invoke("read_directory", { path, automatic }),
+    readDirectory: (path: string, automatic = false): Promise<FileTreeEntry[]> => invoke("read_directory", { path, automatic }),
 
     desktopDirectory: async (): Promise<string> => join(await homeDir(), "Desktop"),
     openFolderDialog: async (defaultPath?: string): Promise<string | null> => {
@@ -157,7 +158,7 @@ export const fsApi = {
         return selected as string | null;
     },
 
-    getLogicalTree: (): Promise<any[]> => invoke("get_logical_tree"),
+    getLogicalTree: (): Promise<FileTreeEntry[]> => invoke("get_logical_tree"),
     getLogicalSyncData: (root: string): Promise<LogicalSyncData> => invoke("get_logical_sync_data", { root }),
     prepareLogicalSandbox: (project: string, category: string): Promise<string> => invoke("prepare_logical_sandbox", { project, category }),
     removeLogicalFile: (path: string, category: string): Promise<void> => invoke("remove_logical_file", { path, category }),

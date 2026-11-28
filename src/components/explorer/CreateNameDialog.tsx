@@ -87,6 +87,7 @@ export function CreateNameDialog({ title, description, label, onClose, onCreate,
 }
 
 export function validateEntryName(name: string) {
+  // eslint-disable-next-line no-control-regex -- 显式检测控制字符或 ASCII 范围，保留输入校验语义。
   if (/[<>:"/\\|?*\x00-\x1f]/.test(name) || /[. ]$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) {
     return "名称不能包含路径分隔符、保留名称或非法字符，也不能以点结尾。";
   }

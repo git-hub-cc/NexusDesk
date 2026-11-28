@@ -5,6 +5,7 @@ export const terminalDropEvent = "nexusdesk-terminal-external-drop";
 export type TerminalDropDetail = { sessionId: string; paths: string[]; error?: string };
 
 export function terminalDropText(paths: unknown, session: { command: string; cwd: string | null; remoteId?: string }, windows: boolean): string {
+  // eslint-disable-next-line no-control-regex -- 显式检测控制字符或 ASCII 范围，保留输入校验语义。
   if (!Array.isArray(paths) || !paths.every(path => typeof path === "string" && path && !/[\x00-\x1f\x7f]/.test(path))) {
     throw new Error("拖入文件路径无效");
   }

@@ -29,6 +29,14 @@ export default defineConfig([
     languageOptions: { globals: globals.browser },
   },
   {
+    files: ['src-tauri/src/commands/browser_autofill.js'],
+    languageOptions: {
+      sourceType: 'script',
+      parserOptions: { ecmaFeatures: { globalReturn: true } },
+      globals: { site: 'readonly', entries: 'readonly' },
+    },
+  },
+  {
     files: ['src/workers/**/*.js'],
     languageOptions: { globals: globals.worker },
   },
@@ -37,7 +45,15 @@ export default defineConfig([
     extends: [js.configs.recommended, tseslint.configs.recommended],
     languageOptions: { globals: globals.browser },
     // TypeScript 已检查未声明标识符，避免对类型名称和环境声明重复误报。
-    rules: { 'no-undef': 'off' },
+    rules: {
+      'no-undef': 'off',
+      '@typescript-eslint/no-unused-vars': ['error', {
+        argsIgnorePattern: '^_',
+        varsIgnorePattern: '^_',
+        ignoreRestSiblings: true,
+        destructuredArrayIgnorePattern: '^_',
+      }],
+    },
   },
   {
     files: ['vite.config.ts'],

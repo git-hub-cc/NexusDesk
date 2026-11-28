@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { gitApi, type DiffModel } from "@/utils/api";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import { DiffOverview } from "./DiffOverview";
@@ -41,19 +41,19 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
   const left = useRef<HTMLDivElement>(null);
   const right = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(-1);
-  const getLeftOffset = (rowIndex: number) => offsets[rowIndex] ?? 0;
 
-  const selectChange = (index: number) => {
+  const getLeftOffset = (rowIndex: number) => offsets[rowIndex] ?? 0;
+  const selectChange = useCallback((index: number) => {
     const change = changes[index];
     if (!change) return;
     setSelected(index);
     for (const pane of [left.current, right.current]) {
-      if (pane) pane.scrollTop = Math.max(0, getLeftOffset(change.start) - pane.clientHeight / 2 + 22);
+      if (pane) pane.scrollTop = Math.max(0, (offsets[change.start] ?? 0) - pane.clientHeight / 2 + 22);
     }
-  };
+  }, [changes, offsets]);
   useEffect(() => {
     if (!loading && initialEdge && changes.length) selectChange(initialEdge === "last" ? changes.length - 1 : 0);
-  }, [initialEdge, changes, loading]);
+  }, [initialEdge, changes, loading, selectChange]);
   const jumpToDiff = (direction: number) => {
     if (navigationBusy) return;
     const target = selected < 0 ? (direction > 0 ? 0 : changes.length - 1) : selected + direction;
@@ -97,7 +97,7 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
                 {cell?.noNewline && <span className="text-gray-500" title="文件末尾无换行"> ⏎̸</span>}
               </div>;
           })}</div>
-        </div><DiffOverview selected={selected} onSelect={selectChange} marks={changes.map(change => ({ top: getLeftOffset(change.start) / Math.max(1, getLeftOffset(rows.length)), height: (getLeftOffset(change.end + 1) - getLeftOffset(change.start)) / Math.max(1, getLeftOffset(rows.length)), kind: change.kind }))} /></div>)}
+        </div><DiffOverview selected={selected} onSelect={selectChange} marks={changes.map(change => ({ top: (offsets[change.start] ?? 0) / Math.max(1, getLeftOffset(rows.length)), height: (getLeftOffset(change.end + 1) - (offsets[change.start] ?? 0)) / Math.max(1, getLeftOffset(rows.length)), kind: change.kind }))} /></div>)}
         {splitHandle}
       </div>}
   </div>;

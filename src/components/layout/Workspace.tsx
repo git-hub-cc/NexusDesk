@@ -1,3 +1,4 @@
+import type { Tab } from "@/stores/workspaceStore";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Cloud, GitBranch, Mic, Package, Terminal, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -65,7 +66,9 @@ export const Workspace: React.FC = () => {
     workspaceContainer.current?.removeAttribute("data-panel-dragging");
     tabLayoutUpdater.current?.();
   };
-  useEffect(() => () => onPanelDragging(false), []);
+  const finishPanelDrag = useRef(onPanelDragging);
+  finishPanelDrag.current = onPanelDragging;
+  useEffect(() => () => finishPanelDrag.current(false), []);
   const horizontalContainer = useRef<HTMLDivElement>(null);
   const panelContainer = useRef<HTMLDivElement>(null);
   const sidebarContainer = useRef<HTMLDivElement>(null);
@@ -154,7 +157,7 @@ export const Workspace: React.FC = () => {
   const leftEditorPanel = useRef<ImperativePanelHandle>(null);
   useLayoutEffect(() => {
     if (isSplitMode) leftEditorPanel.current?.resize(editorSplitRatio);
-  }, [isSplitMode]);
+  }, [isSplitMode, editorSplitRatio]);
   const activeLeftTabId = useWorkspaceStore(state => state.activeLeftTabId);
   const activeRightTabId = useWorkspaceStore(state => state.activeRightTabId);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -163,7 +166,7 @@ export const Workspace: React.FC = () => {
     if (activeLeftTabId || activeRightTabId) setSettingsOpen(false);
   }, [activeLeftTabId, activeRightTabId]);
 
-  const [activeDragTab, setActiveDragTab] = useState<{ tab: any; pane: "left" | "right" } | null>(null);
+  const [activeDragTab, setActiveDragTab] = useState<{ tab: Tab; pane: "left" | "right" } | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {

@@ -82,7 +82,7 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
         console.warn("[speech-remote] unregister-failed", { sessionId, error: String(error) });
       });
     };
-  }, []);
+  }, [sessionId]);
 
   const flush = (reason = "unspecified") => {
     if (stopped.current || finishingRef.current) return Promise.resolve();
@@ -326,6 +326,7 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
       cleanup();
       releaseSpeechSession(sessionId);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 麦克风生命周期由会话与重试控制；cleanup 仅读取资源引用，不能因渲染重建采集。
   }, [sessionId, startAttempt]);
 
   const stop = async () => {
@@ -361,8 +362,16 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
     onClose();
   };
 
+  const togglePause = () => {
+    pausedRef.current = !pausedRef.current;
+    setPaused(pausedRef.current);
+    setStatus(pausedRef.current ? "已暂停" : "正在监听，请开始说话");
+    if (pausedRef.current || retrySamples.current) void flush(pausedRef.current ? "manual-pause" : "retry");
+  };
+  const remoteActions = useRef({ stop, togglePause });
+  remoteActions.current = { stop, togglePause };
   useEffect(() => {
-    const close = () => { void stop(); };
+    const close = () => { void remoteActions.current.stop(); };
     const togglePauseFromRemote = () => {
       console.info("[speech-remote] pause-handler-received", {
         sessionId, paused: pausedRef.current, preparing: preparingRef.current,
@@ -370,7 +379,7 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
         stopped: stopped.current, streamActive: streamRef.current?.active ?? false,
         audioState: contextRef.current?.state ?? null,
       });
-      togglePause();
+      remoteActions.current.togglePause();
       console.info("[speech-remote] pause-handler-applied", { sessionId, paused: pausedRef.current });
     };
     const showError = (event: Event) => {
@@ -385,13 +394,8 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
       window.removeEventListener("nexusdesk-speech-pause-toggle", togglePauseFromRemote);
       window.removeEventListener("nexusdesk-speech-error", showError);
     };
-  }, []);
-  const togglePause = () => {
-    pausedRef.current = !pausedRef.current;
-    setPaused(pausedRef.current);
-    setStatus(pausedRef.current ? "已暂停" : "正在监听，请开始说话");
-    if (pausedRef.current || retrySamples.current) void flush(pausedRef.current ? "manual-pause" : "retry");
-  };
+  }, [sessionId]);
+
   return createPortal(<div className="stt-floating" role="region" aria-label="语音转文字">
     <div className="stt-top">
       <div className="stt-indicator" style={{ boxShadow: `0 0 ${8 + level * 24}px rgba(76,175,130,${.2 + level * .65})` }}><Activity size={16} /></div>

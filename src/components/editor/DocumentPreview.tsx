@@ -177,7 +177,7 @@ function SpreadsheetPreview({ workbook, root, path }: { workbook: WorkBook; root
 
 export function DocumentPreview({ path, active }: { path: string; active: boolean }) {
   const root = useWorkspaceStore(state => state.rootPath) ?? path;
-  const local = !Boolean(isRemotePath(path)) && !path.startsWith("android://");
+  const local = !path.startsWith("android://") && !isRemotePath(path);
   const [attempt, setAttempt] = useState(0);
   const [pdf, setPdf] = useState<PdfPreviewResource>();
   const [workbook, setWorkbook] = useState<WorkBook>();
