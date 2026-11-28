@@ -325,7 +325,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       const nativeStarted = performance.now();
       if (warm && !loaded) {
         await invoke("browser_action", { label, action: "navigate", url: initialUrl });
-      } else if (!warm) await invoke("create_browser", { label, url: initialUrl, suppressInitialDownloads: !!tab.suppressInitialDownloads, monitorNetwork: !!tab.browser!.monitorNetwork });
+      } else if (!warm) await invoke("create_browser", { label, url: initialUrl, suppressInitialDownloads: !!tab.suppressInitialDownloads, monitorNetwork: !!tab.browser!.monitorNetwork, automation: !!tab.browser!.automation });
       logStage(warm ? (loaded ? "reuse-view" : "navigate-view") : "create-view", nativeStarted, `url=${browserDiagnosticUrl(tab.browser!.url)}`);
       if (disposed) {
         if (!retainedViews.current.includes(label)) await invoke("browser_action", { label, action: "close" });

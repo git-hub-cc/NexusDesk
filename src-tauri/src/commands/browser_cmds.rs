@@ -95,7 +95,7 @@ fn trace_browser_result<T, E: std::fmt::Display>(
     })
 }
 
-// 项目内所有标签页必须使用相同的目录及环境选项。
+// 同一浏览器环境内的所有标签页必须使用相同的目录及环境选项。
 // 否则 WebView2 会在最后一个浏览器进程退出时丢弃会话 Cookie。
 // 覆盖浏览器参数时保留 Wry 的默认参数。
 #[cfg(target_os = "windows")]
@@ -177,19 +177,30 @@ fn browser_args(proxy_mode: &str) -> String {
 }
 
 #[cfg(windows)]
-fn browser_environment_options() -> (&'static str, &'static str) {
-    // 同一进程内固定代理选项，所有普通标签、扩展页和弹窗共用同一数据目录。
+fn browser_environment_options(automation: bool) -> (&'static str, String) {
+    // 固定代理选项；自动化环境使用独立目录，并为其标签和弹窗开启调试端口。
     static OPTIONS: std::sync::OnceLock<(&'static str, String)> = std::sync::OnceLock::new();
     let (mode, args) = OPTIONS.get_or_init(|| {
         let mode = browser_proxy_mode();
         (mode, browser_args(mode))
     });
+    let mut args = args.clone();
+    if automation {
+        args.push_str(" --remote-debugging-port=0");
+    }
     (mode, args)
 }
 
-fn browser_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let directory =
-        crate::profiles::browser_webview_directory(&crate::profiles::data_directory(app));
+fn browser_directory(
+    app: &tauri::AppHandle,
+    automation: bool,
+) -> Result<std::path::PathBuf, String> {
+    let root = crate::profiles::data_directory(app);
+    let directory = if automation {
+        crate::profiles::codex_browser_webview_directory(&root)
+    } else {
+        crate::profiles::browser_webview_directory(&root)
+    };
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     Ok(directory)
 }
@@ -495,25 +506,27 @@ pub async fn create_browser(
     url: String,
     suppress_initial_downloads: bool,
     monitor_network: Option<bool>,
+    automation: Option<bool>,
 ) -> Result<(), String> {
     let create_started = std::time::Instant::now();
     let create_label = label.clone();
     if !label.starts_with(&format!("{}-browser-", window.label())) {
         return Err("无效的网页标签".into());
     }
-    let directory = browser_directory(window.app_handle())?;
+    let automation = automation.unwrap_or(false);
+    let directory = browser_directory(window.app_handle(), automation)?;
     let owner = window.clone();
     let event = format!("browser-url-{label}");
     let app_handle = window.app_handle().clone();
     let popup_directory = directory.clone();
     let popup_owner = window.clone();
     #[cfg(target_os = "windows")]
-    let (proxy_mode, browser_args) = browser_environment_options();
+    let (proxy_mode, browser_args) = browser_environment_options(automation);
     #[cfg(not(windows))]
     let proxy_mode = browser_proxy_mode();
     #[cfg(target_os = "windows")]
-    let popup_browser_args = browser_args;
-    log::info!(target: "browser", "label={label} create url={} profile={} proxy_mode={proxy_mode} args={}", diagnostic_url(&browser_url(&url)?), directory.display(), if cfg!(windows) { "persistent-session/default-feature-overrides" } else { "default" });
+    let popup_browser_args = browser_args.clone();
+    log::info!(target: "browser", "label={label} create url={} profile={} proxy_mode={proxy_mode} automation={automation} args={}", diagnostic_url(&browser_url(&url)?), directory.display(), if cfg!(windows) { "persistent-session/default-feature-overrides" } else { "default" });
     let navigation_label = label.clone();
     let load_label = label.clone();
     let title_label = label.clone();
@@ -650,7 +663,7 @@ pub async fn create_browser(
             })
             .title("网页授权");
             #[cfg(target_os = "windows")]
-            let builder = builder.additional_browser_args(popup_browser_args).browser_extensions_enabled(true);
+            let builder = builder.additional_browser_args(&popup_browser_args).browser_extensions_enabled(true);
             match builder.build() {
                 Ok(window) => {
                     #[cfg(windows)]
@@ -676,7 +689,7 @@ pub async fn create_browser(
         });
     #[cfg(target_os = "windows")]
     let builder = builder
-        .additional_browser_args(browser_args)
+        .additional_browser_args(&browser_args)
         .browser_extensions_enabled(true);
     // COM 创建期间可能处理窗口消息。第二次创建必须等第一次注册或回滚完成。
     static CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

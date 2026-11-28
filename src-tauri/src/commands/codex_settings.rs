@@ -482,7 +482,7 @@ pub async fn codex_browser_mcp_enable(
         .ok_or("无效的网页标识")?;
     uuid::Uuid::parse_str(marker).map_err(|_| "无效的网页标识")?;
     let profile =
-        crate::profiles::browser_webview_directory(&crate::profiles::data_directory(&app))
+        crate::profiles::codex_browser_webview_directory(&crate::profiles::data_directory(&app))
             .join("EBWebView");
     let script = crate::profiles::data_directory(&app).join("codex-bound-browser.mjs");
     {

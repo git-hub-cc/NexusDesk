@@ -168,7 +168,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     const workspace = useWorkspaceStore.getState();
     const id = `browser:${crypto.randomUUID()}`;
     const url = `about:blank#codex-${crypto.randomUUID()}`;
-    workspace.openTab({ id, path: id, title: "Codex · 新网页", browser: { root: workspace.rootPath ?? "", url, monitorNetwork: true } }, { pane: workspace.focusedPane });
+    workspace.openTab({ id, path: id, title: "Codex · 新网页", browser: { root: workspace.rootPath ?? "", url, monitorNetwork: true, automation: true } }, { pane: workspace.focusedPane });
     let browserConfig: string[];
     try {
       browserConfig = await invoke<string[]>("codex_browser_mcp_enable", { initialUrl: url });

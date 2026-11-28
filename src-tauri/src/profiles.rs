@@ -321,6 +321,10 @@ pub fn browser_webview_directory(root: &Path) -> PathBuf {
     root.join("browser/web")
 }
 
+pub fn codex_browser_webview_directory(root: &Path) -> PathBuf {
+    root.join("browser/codex")
+}
+
 pub fn profile_key(project: Option<&Path>) -> Result<String, String> {
     let Some(project) = project else {
         return Ok("launcher".into());
