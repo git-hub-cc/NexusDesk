@@ -5,7 +5,7 @@ import { DiffOverview } from "./DiffOverview";
 import { useDiffSplit } from "./useDiffSplit";
 
 export function GitDiffEditor({ patch, title, staged, labels, contents, initialEdge, onBoundary, navigationBusy }: { patch: string; title: string; staged: boolean; labels?: [string, string]; contents?: [string, string]; initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean }) {
-  const { splitStyle, splitHandle } = useDiffSplit();
+  const { splitContainerRef, splitStyle, splitHandle } = useDiffSplit();
   const [model, setModel] = useState<DiffModel>({ rows: [], changes: [], binary: false });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -61,7 +61,7 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
     selectChange(target);
   };
 
-  return <div tabIndex={-1} style={splitStyle} className="git-diff-editor outline-none focus:outline-none" aria-label="Git 双栏差异" onKeyDown={event => {
+  return <div ref={splitContainerRef} tabIndex={-1} style={splitStyle} className="git-diff-editor outline-none focus:outline-none" aria-label="Git 双栏差异" onKeyDown={event => {
     if (event.key === "F7" && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault(); event.stopPropagation(); jumpToDiff(event.shiftKey ? -1 : 1);
     }

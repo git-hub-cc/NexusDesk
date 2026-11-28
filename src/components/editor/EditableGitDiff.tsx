@@ -15,7 +15,7 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
   saveStatus?: string; saveError?: string;
   initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean;
 }) {
-  const { splitStyle, splitHandle } = useDiffSplit();
+  const { splitContainerRef, splitStyle, splitHandle } = useDiffSplit();
   const hosts = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
   const callback = useRef(onChange);
   const editorViews = useRef<EditorView[]>([]);
@@ -168,7 +168,7 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
     if (target < 0 || target >= blocks.length) { onBoundary?.(direction); return; }
     selectChange(target);
   };
-  return <div tabIndex={-1} style={splitStyle} className="git-diff-editor outline-none focus:outline-none" onKeyDown={event => {
+  return <div ref={splitContainerRef} tabIndex={-1} style={splitStyle} className="git-diff-editor outline-none focus:outline-none" onKeyDown={event => {
     if (event.key === "F7" && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault(); event.stopPropagation(); jump(event.shiftKey ? -1 : 1);
     }

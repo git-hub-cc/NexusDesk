@@ -4,7 +4,7 @@ import type { Tab } from "@/stores/workspaceStore";
 import { useDiffSplit } from "./useDiffSplit";
 
 export function GitImageDiffEditor({ tab }: { tab: Tab }) {
-  const { splitStyle, splitHandle } = useDiffSplit();
+  const { splitContainerRef, splitStyle, splitHandle } = useDiffSplit();
   const [images, setImages] = useState<(string | null)[] | null>(null);
   const [error, setError] = useState("");
   const comparison = tab.imageDiff!;
@@ -27,7 +27,7 @@ export function GitImageDiffEditor({ tab }: { tab: Tab }) {
     return () => { disposed = true; urls.forEach(url => URL.revokeObjectURL(url)); };
   }, [tab.path, comparison.repoPath, comparison.staged, comparison.commitId]);
   const labels = tab.diffLabels ?? (comparison.staged ? ["HEAD · 修改前", "暂存区 · 修改后"] : ["暂存区 · 修改前", "工作区 · 修改后"]);
-  return <div tabIndex={-1} style={splitStyle} className="git-image-diff-editor absolute inset-0 flex min-h-0 flex-col outline-none focus:outline-none">
+  return <div ref={splitContainerRef} tabIndex={-1} style={splitStyle} className="git-image-diff-editor absolute inset-0 flex min-h-0 flex-col outline-none focus:outline-none">
     <div className="workspace-toolbar flex items-center border-b border-ide-panel-border px-3 py-2 text-xs text-gray-400 truncate" title={tab.path}>{tab.title}</div>
     {error ? <div role="alert" className="p-4 text-red-400 text-sm">{error}</div>
       : !images ? <div role="status" className="p-4 text-gray-400 text-sm">正在加载图片对比…</div>

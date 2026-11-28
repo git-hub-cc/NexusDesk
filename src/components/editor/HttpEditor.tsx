@@ -1,3 +1,4 @@
+import { useEditorSplit } from "./useEditorSplit";
 import { EditorModeButtons } from "./EditorModeButtons";
 import { settingsStorage } from "@/utils/globalSettings";
 import { memo, useEffect, useRef, useState, useMemo } from "react";
@@ -487,56 +488,24 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
 export function HttpEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
   const setFocusedPane = useWorkspaceStore(state => state.setFocusedPane);
   const setMode = useWorkspaceStore(state => state.setMarkdownMode);
-  const splitContainerRef = useRef<HTMLDivElement>(null);
   const [sourceWidth, setSourceWidth] = useState(50);
-  const [resizing, setResizing] = useState(false);
+  const { splitContainerRef, containerStyle, sourceStyle, splitHandle } = useEditorSplit({
+    position: sourceWidth, onChange: setSourceWidth, label: "调整源码与调试器宽度",
+  });
 
   const mode: NonNullable<Tab["markdownMode"]> = tab?.markdownMode ?? "split";
-
-  const resizeSplit = (clientX: number) => {
-    const bounds = splitContainerRef.current?.getBoundingClientRect();
-    if (!bounds || bounds.width <= 4) return;
-    setSourceWidth(Math.max(20, Math.min(80, (clientX - bounds.left - 2) / (bounds.width - 4) * 100)));
-  };
 
   return (
     <div className="absolute inset-0 flex min-h-0 flex-col" onFocusCapture={() => setFocusedPane(pane)} onPointerDown={() => setFocusedPane(pane)}>
       <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="HTTP 显示模式">
         <EditorModeButtons mode={mode} onChange={id => tab && setMode(tab.id, pane, id)} />
       </div>
-      <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden" style={resizing ? { cursor: "ew-resize", userSelect: "none" } : undefined}>
+      <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden" style={containerStyle}>
         <div className={`relative min-w-0 ${mode === "preview" ? "hidden" : mode === "split" ? "shrink-0" : "w-full"}`}
-             style={mode === "split" ? { width: `calc((100% - 4px) * ${sourceWidth / 100})` } : undefined}>
+             style={mode === "split" ? sourceStyle : undefined}>
           <CodeMirrorEditor pane={pane} tabId={tab.id} navigationEnabled={active && mode !== "preview"} />
         </div>
-        {mode === "split" && <div
-          role="separator" aria-label="调整源码与调试器宽度" aria-orientation="vertical"
-          aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(sourceWidth)}
-          tabIndex={0} title="拖动调整宽度，双击恢复均分"
-          className="ide-resize-handle ide-resize-handle-x"
-          onPointerDown={event => {
-            if (event.button !== 0) return;
-            event.preventDefault();
-            event.currentTarget.focus();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setResizing(true);
-          }}
-          onPointerMove={event => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId)) resizeSplit(event.clientX);
-          }}
-          onPointerUp={event => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-            setResizing(false);
-          }}
-          onPointerCancel={() => setResizing(false)}
-          onLostPointerCapture={() => setResizing(false)}
-          onDoubleClick={() => setSourceWidth(50)}
-          onKeyDown={event => {
-            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-            event.preventDefault();
-            setSourceWidth(width => event.key === "Home" ? 20 : event.key === "End" ? 80 : Math.max(20, Math.min(80, width + (event.key === "ArrowLeft" ? -2 : 2))));
-          }}
-        />}
+        {mode === "split" && splitHandle}
         {mode !== "source" && (
           <div className={`ide-content-surface min-w-0 overflow-hidden ${mode === "split" ? "flex-1" : "w-full"}`} tabIndex={0}>
             <HttpDebugger key={tab.path} filePath={tab.path} content={tab?.content ?? ""} />

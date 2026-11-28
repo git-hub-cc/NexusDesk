@@ -634,7 +634,6 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .git-diff-side { display: flex; min-width: 0; min-height: 0; border-right: 1px solid var(--ide-panel-border); }
 .git-diff-side:first-child { border-right: 0; }
 .git-diff-resize-handle { position: absolute; z-index: 3; top: 0; bottom: 0; left: var(--diff-left-width, 50%); transform: translateX(-50%); }
-.git-diff-resize-handle.dragging::before { content: ""; position: fixed; inset: -100vh -100vw; cursor: inherit; }
 .git-diff-pane { flex: 1; min-width: 0; overflow: auto; }
 .git-diff-overview { position: relative; flex: 0 0 12px; margin-bottom: 12px; background: var(--ide-panel-bg); border-left: 1px solid var(--ide-panel-border); }
 .git-diff-overview-mark { position: absolute; left: 2px; right: 2px; min-height: 4px; max-height: 100%; padding: 0; border: 0; cursor: pointer; }

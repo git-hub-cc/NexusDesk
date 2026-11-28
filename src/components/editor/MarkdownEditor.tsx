@@ -1,3 +1,4 @@
+import { useEditorSplit } from "./useEditorSplit";
 import { EditorView } from "@codemirror/view";
 import { showError } from "@/utils/dialogs";
 import { memo, useEffect, useLayoutEffect, useState, useMemo, useRef } from "react";
@@ -284,16 +285,12 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
   });
   const setMode = useWorkspaceStore(state => state.setMarkdownMode);
   const setFocusedPane = useWorkspaceStore(state => state.setFocusedPane);
-  const splitContainerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const sourceWidth = useLayoutStore(state => state.markdownSplitRatio);
   const setSourceWidth = useLayoutStore(state => state.setMarkdownSplitRatio);
-  const [resizing, setResizing] = useState(false);
-  const resizeSplit = (clientX: number) => {
-    const bounds = splitContainerRef.current?.getBoundingClientRect();
-    if (!bounds || bounds.width <= 4) return;
-    setSourceWidth(Math.max(20, Math.min(80, (clientX - bounds.left - 2) / (bounds.width - 4) * 100)));
-  };
+  const { splitContainerRef, containerStyle, sourceStyle, splitHandle } = useEditorSplit({
+    position: sourceWidth, onChange: setSourceWidth, label: "调整源码与预览宽度",
+  });
   const isMarkdown = /\.(md|markdown|mdown|mkd)$/i.test(tab?.path ?? "");
   const isTree = /\.tree$/i.test(tab?.path ?? "");
   const mode: NonNullable<Tab["markdownMode"]> = (isMarkdown || isTree) ? tab?.markdownMode ?? "source" : "source";
@@ -362,40 +359,13 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
               <EditorModeButtons mode={mode} onChange={id => tab && setMode(tab.id, pane, id)} />
             </div>
         )}
-        <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden" style={resizing ? { cursor: "ew-resize", userSelect: "none" } : undefined}>
+        <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden" style={containerStyle}>
           {/* 保持源码编辑器挂载，以保留光标和撤销历史。 */}
           <div className={`relative min-w-0 ${mode === "preview" ? "hidden" : mode === "split" ? "shrink-0" : "w-full"}`}
-               style={mode === "split" ? { width: `calc((100% - 4px) * ${sourceWidth / 100})` } : undefined}>
+               style={mode === "split" ? sourceStyle : undefined}>
             <CodeMirrorEditor pane={pane} tabId={tabId} navigationEnabled={active && mode !== "preview"} />
           </div>
-          {mode === "split" && <div
-            role="separator" aria-label="调整源码与预览宽度" aria-orientation="vertical"
-            aria-valuemin={20} aria-valuemax={80} aria-valuenow={Math.round(sourceWidth)}
-            tabIndex={0} title="拖动调整宽度，双击恢复均分"
-            className="ide-resize-handle ide-resize-handle-x"
-            onPointerDown={event => {
-              if (event.button !== 0) return;
-              event.preventDefault();
-              event.currentTarget.focus();
-              event.currentTarget.setPointerCapture(event.pointerId);
-              setResizing(true);
-            }}
-            onPointerMove={event => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) resizeSplit(event.clientX);
-            }}
-            onPointerUp={event => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-              setResizing(false);
-            }}
-            onPointerCancel={() => setResizing(false)}
-            onLostPointerCapture={() => setResizing(false)}
-            onDoubleClick={() => setSourceWidth(50)}
-            onKeyDown={event => {
-              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-              event.preventDefault();
-              setSourceWidth(width => event.key === "Home" ? 20 : event.key === "End" ? 80 : Math.max(20, Math.min(80, width + (event.key === "ArrowLeft" ? -2 : 2))));
-            }}
-          />}
+          {mode === "split" && splitHandle}
           {mode !== "source" && (
               <MarkdownPreviewPane pane={pane} tabId={tab?.id ?? ""} previewRef={previewRef} key={tab?.id} className={`min-w-0 overflow-auto select-text outline-none ${mode === "split" ? "flex-1" : "w-full"}`}>
                 {isTree ? <TreeGraphPreview content={tab?.content ?? ""} path={tab?.path ?? ""} pane={pane} previewOnly={mode === "preview"} onScrollLine={syncTreeToSource} /> : <MarkdownPreview content={tab?.content ?? ""} path={tab?.path ?? ""} />}
