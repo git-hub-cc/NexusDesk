@@ -91,21 +91,29 @@ export const Workspace: React.FC = () => {
   const workspaceContainer = useRef<HTMLDivElement>(null);
   const leftEditorContainer = useRef<HTMLDivElement>(null);
   const rightEditorContainer = useRef<HTMLDivElement>(null);
-  const [tabLayout, setTabLayout] = useState<{ left: number; split: number } | null>(null);
   const isSplitMode = useWorkspaceStore(state => state.isSplitMode);
   useLayoutEffect(() => {
     const workspace = workspaceContainer.current;
     const left = leftEditorContainer.current;
     const group = horizontalContainer.current?.firstElementChild;
     if (!workspace || !left || !group) return;
+    let previousLeft: number | undefined;
+    let previousWidth: number | undefined;
     const updateTabLayout = () => {
-      if (panelDraggingRef.current) return;
       const origin = workspace.getBoundingClientRect().left;
       const leftEdge = left.getBoundingClientRect().left - origin;
       const splitEdge = rightEditorContainer.current?.getBoundingClientRect().left;
       const split = splitEdge === undefined ? 0 : splitEdge - origin;
-      setTabLayout(previous => previous?.left === leftEdge && previous.split === split
-        ? previous : { left: leftEdge, split });
+      const width = split - leftEdge;
+      // 直接同步顶部样式，避免额外等待动画帧或 React 提交。
+      if (previousLeft !== leftEdge) {
+        workspace.style.setProperty("--editor-tabs-left", `${leftEdge}px`);
+        previousLeft = leftEdge;
+      }
+      if (previousWidth !== width) {
+        workspace.style.setProperty("--editor-tabs-left-width", `${width}px`);
+        previousWidth = width;
+      }
     };
     tabLayoutUpdater.current = updateTabLayout;
     updateTabLayout();
@@ -114,7 +122,12 @@ export const Workspace: React.FC = () => {
     observer.observe(left);
     // 同时观察外层面板，因为调整侧栏尺寸也会移动编辑器。
     Array.from(group.children).forEach(child => observer.observe(child));
-    return () => { observer.disconnect(); if (tabLayoutUpdater.current === updateTabLayout) tabLayoutUpdater.current = null; };
+    return () => {
+      observer.disconnect();
+      if (tabLayoutUpdater.current === updateTabLayout) tabLayoutUpdater.current = null;
+      workspace.style.removeProperty("--editor-tabs-left");
+      workspace.style.removeProperty("--editor-tabs-left-width");
+    };
   }, [isSplitMode, leftSidebarVisible, rightSidebarVisible]);
   const [horizontalMinSize, setHorizontalMinSize] = useState(0);
   const [fileTreeMinSize, setFileTreeMinSize] = useState(0);
@@ -229,7 +242,7 @@ export const Workspace: React.FC = () => {
     >
       <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
       <div ref={workspaceContainer} className="flex h-full min-h-0 flex-col">
-        <WindowTitleBar editorLayout={tabLayout} />
+        <WindowTitleBar />
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <ActivityBar settingsOpen={settingsOpen} onLeaveSettings={() => setSettingsOpen(false)} />
           <div ref={panelContainer} className="relative min-w-0 flex-1 overflow-hidden">
