@@ -285,7 +285,7 @@ export const Workspace: React.FC = () => {
                   </Panel>
                   {rightSidebarVisible && (
                     <>
-                      <PanelResizeHandle onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace" />
+                      <PanelResizeHandle onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace ide-resize-handle-editor-end" />
                       <Panel id="relations-sidebar" order={3} {...sidebarPanelSizing(rightSidebarWidth, horizontalMinSize)} onResize={size => updatePanelSize("rightSidebarWidth", size, setRightSidebarWidth)} className="bg-ide-panel-bg"><RelationalView /></Panel>
                     </>
                   )}
