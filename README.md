@@ -208,6 +208,34 @@ Write-Host "WinGet 安装全部完成！" -ForegroundColor Green
 
 执行前请确认系统为 64 位 Windows，并确保 PowerShell 能够访问上述下载地址。若 `Add-AppxPackage` 报依赖、签名或权限错误，请先安装系统更新并确认使用了与系统架构匹配的安装包；也可以从 Microsoft Store 或微软官方 WinGet 发布页安装最新版。不要从不可信来源替换这些安装包。
 
+### WinGet 使用国内镜像
+
+在中国大陆网络环境下，如果 WinGet 官方源访问缓慢，可将 `winget` 源切换为中科大镜像。请以管理员身份打开 PowerShell，依次执行：
+
+```powershell
+winget source remove --name winget
+winget source add --name winget --arg https://mirrors.ustc.edu.cn/winget-source
+winget source update --name winget
+winget source list
+```
+
+确认列表中 `winget` 对应的地址为 `https://mirrors.ustc.edu.cn/winget-source`，再执行搜索验证：
+
+```powershell
+winget search --id 7zip.7zip --exact --source winget
+```
+
+能正常返回软件信息即表示该源可用于查询。`msstore` 和 `winget-font` 无需调整。镜像主要加速软件索引访问，安装包仍可能从软件发布者的网站下载，因此不保证安装包下载加速。
+
+若镜像不可用，可移除镜像并恢复官方源；如果镜像添加失败后已没有名为 `winget` 的源，则跳过第一条命令：
+
+```powershell
+winget source remove --name winget
+winget source add --name winget --arg https://cdn.winget.microsoft.com/cache
+winget source update --name winget
+winget source list
+```
+
 ## 隐私与数据
 
 语音识别在本地运行，录音和识别结果不会因识别流程自动上传到云端；但浏览器、音乐、视频、Git 和导航功能会按目标服务的规则发起网络请求。使用 GitHub Token、代理或其他凭据时，请只在可信环境中保存，并避免将凭据提交到项目文件或日志中。
