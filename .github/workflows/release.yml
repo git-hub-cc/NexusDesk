@@ -3,6 +3,12 @@ name: Release Windows application
 on:
   push:
     branches: [master]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '构建的已有版本标签，例如 v0.1.11；仅补充缺失附件'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -21,6 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag || github.sha }}
       - name: Detect version change
         id: version
         uses: actions/github-script@v7
@@ -29,6 +36,16 @@ jobs:
             const fs = require('node:fs');
             const { execFileSync } = require('node:child_process');
             const current = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+            if (context.eventName === 'workflow_dispatch') {
+              const tag = context.payload.inputs.tag;
+              if (tag !== `v${current}` || !/^v\d+\.\d+\.\d+$/.test(tag)) {
+                throw new Error('标签必须为与源码版本一致的 vX.Y.Z。');
+              }
+              await github.rest.git.getRef({ ...context.repo, ref: `tags/${tag}` });
+              core.setOutput('tag', tag);
+              core.setOutput('changed', 'true');
+              return;
+            }
             const before = context.payload.before;
             core.setOutput('changed', 'false');
             if (!before || /^0+$/.test(before)) {
@@ -64,11 +81,18 @@ jobs:
     needs: version
     if: needs.version.outputs.changed == 'true'
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+      - name: Checkout current release tooling
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -80,8 +104,36 @@ jobs:
           rustup toolchain install $channel --profile minimal --component rustfmt --component clippy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: npm ci
+      - name: Install release tooling dependencies
+        run: npm ci --ignore-scripts
+        working-directory: .release-tools
+      - name: Resolve external software
+        id: software
+        run: node .release-tools/scripts/download-full-software.mjs --resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXUSDESK_SOURCE_ROOT: ${{ github.workspace }}
+      - name: Cache verified software downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/software-cache/*.download
+          key: full-software-${{ runner.os }}-${{ steps.software.outputs.cache-key }}
+      - name: Download and prepare external software
+        run: node .release-tools/scripts/download-full-software.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXUSDESK_SOURCE_ROOT: ${{ github.workspace }}
       - name: Build Windows installers
         run: npm run package:windows
+      - name: Build full Windows installer
+        run: npm run package:windows-full
+      - name: Preserve software provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.version.outputs.tag }}-software-provenance
+          path: release/software-lock.json
+          if-no-files-found: warn
       - name: Preserve installers
         uses: actions/upload-artifact@v4
         with:
@@ -94,7 +146,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
-          $installers = @(Get-ChildItem -LiteralPath 'release' -Filter '*.exe' -File | Select-Object -ExpandProperty FullName)
-          if ($installers.Count -ne 2) { throw '应生成轻量版和内置语音模型版两个安装包。' }
+          $version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
+          $installers = @('no-stt', 'stt', 'full') | ForEach-Object {
+            $file = Join-Path 'release' "NexusDesk-$version-$_.exe"
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "缺少安装包：$file" }
+            (Resolve-Path -LiteralPath $file).Path
+          }
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:RELEASE_TAG" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw '补发要求对应 Release 已存在。' }
+            $missing = @($installers | Where-Object { [IO.Path]::GetFileName($_) -notin $release.assets.name })
+            if ($missing.Count -gt 0) {
+              gh release upload $env:RELEASE_TAG @missing
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            exit 0
+          }
           gh release create $env:RELEASE_TAG @installers --target $env:GITHUB_SHA --title "NexusDesk $env:RELEASE_TAG" --generate-notes
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

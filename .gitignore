@@ -1,6 +1,9 @@
 /node_modules
 /dist
 /release
+/.release-tools
+/src-tauri/resources/software/
+/src-tauri/resources/full-installers/
 /patch.md
 /res.md
 /00code.md

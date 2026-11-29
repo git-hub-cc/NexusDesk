@@ -27,7 +27,8 @@ foreach ($package in $packages) {
     }
     $package.sha256 = (Get-FileHash -LiteralPath (Join-Path $destination $package.file) -Algorithm SHA256).Hash
 }
-$packages | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $destination 'packages.json') -Encoding UTF8
+$manifestPath = Join-Path $destination 'packages.json'
+[System.IO.File]::WriteAllText($manifestPath, ($packages | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
 # 压缩包不再展开进入 NSIS 数据块，并预留主程序、模型与运行库所需空间。
 $size = (Get-ChildItem -LiteralPath $destination -File | Measure-Object -Property Length -Sum).Sum
 if ($size -gt 1400MB) { throw '软件安装包超过 1400 MiB，无法安全生成单文件 NSIS 安装包；请减少随包软件。' }

@@ -158,7 +158,7 @@ npm run package:windows-full
 | `git/` | `cmd/git.exe`（完整 PortableGit 目录） |
 | `libreoffice/` | 一个官方 x64 `.msi` 安装包（无需解压后的目录） |
 
-`libreoffice/` 还必须包含且仅包含一个官方 x64 `.msi` 安装包。脚本检查入口文件，将 LibreOffice MSI 和其他五个软件的 ZIP 包嵌入安装程序，不再将完整解压目录交给 NSIS；生成的中间文件位于 `src-tauri/resources/full-installers/`。不自动下载软件，请保留许可证。
+`libreoffice/` 还必须包含且仅包含一个官方 x64 `.msi` 安装包。脚本检查入口文件，将 LibreOffice MSI 和其他五个软件的 ZIP 包嵌入安装程序，不再将完整解压目录交给 NSIS；生成的中间文件位于 `src-tauri/resources/full-installers/`。本地打包默认使用已准备的软件，请保留许可证。也可在安装了 7-Zip 且 `7z` 可通过 PATH 调用的 Windows 环境中，先运行 `node scripts/download-full-software.mjs --resolve`，再运行 `node scripts/download-full-software.mjs` 自动准备软件。
 
 安装 full 版时需要可正常运行的 winget（Microsoft 应用安装程序）。安装器先检查已有随包软件入口，再用 `winget list --id ... --exact` 查询，已安装则跳过；缺失时从随包 MSI 静默安装 LibreOffice，其他软件部署到应用的 `software/` 目录。LibreOffice 安装后再次验证 winget 识别结果。便携软件由 NexusDesk 管理，不注册成 winget 软件；软件管理页会识别这些入口并显示“随包软件”，安装前也会复查，避免再次通过 winget 安装。卸载随包软件仅移除对应目录，权限不足时请求管理员权限；如果系统中还有同名 winget 软件，刷新后会显示它。应用启动时将这些目录加入自身及子进程的 PATH。winget 查询错误或安装失败会中止安装，日志保存在 `%TEMP%/NexusDesk-full-software.log`；LibreOffice 安装日志在同目录 `NexusDesk-LibreOffice.log`。winget 查询可能需要访问软件源，因此不保证完全离线安装。系统安装的 LibreOffice 在卸载 NexusDesk 时保留。Codex、Rust、Python 和 Node.js 仍按需安装。
 
@@ -166,7 +166,13 @@ npm run package:windows-full
 
 ### GitHub 自动发布
 
-推送到 `master` 后，GitHub Actions 会比较本次推送前后 `package.json` 的版本号。版本未变化或对应 `v版本号` Release 已存在时跳过；版本变化时构建 Windows x64 轻量版（`no-stt`）和内置语音模型版（`stt`），构建成功后创建 Release、上传两个安装包并自动生成更新说明。完整版需要本地准备第三方软件，不在自动发布范围内。
+推送到 `master` 后，GitHub Actions 会比较本次推送前后 `package.json` 的版本号。版本未变化或对应 `v版本号` Release 已存在时跳过；版本变化时构建 Windows x64 轻量版（`no-stt`）、内置语音模型版（`stt`）和包含外部软件的完整版（`full`），三个安装包全部构建成功后创建 Release 并自动生成更新说明。
+
+流水线自动读取固定 commit 快照中的 WinGet 清单，选择最新正式版本的 Windows x64 软件包；Git 则从 Git for Windows 的最新正式 Release 选择 PortableGit。源码仅维护软件标识、来源服务和目录规则，不维护外部软件的版本或安装包下载地址。构建时解析地址和 SHA256，校验后解压，软件目录不会提交到仓库。上游缺少兼容格式或校验值时构建失败，不会退回未校验的下载。缓存按六种软件的 SHA256 组合区分；清单变化后重新解析，缓存命中仍验证文件哈希。
+
+每次解析生成 `release/software-lock.json`，记录实际版本、下载地址、SHA256、清单 commit 和来源，作为 Actions 的 `software-provenance` artifact 保存。该记录用于追溯构建内容，不提交到源码；手动补发时会重新解析当前软件版本。完整版仍受软件压缩包总量 1400 MiB 的限制。
+
+为已有 Release 补充附件时，在 Actions 的 `Release Windows application` 中选择 `Run workflow`，在 `tag` 中填写已有版本标签（如 `v0.1.11`）。流水线使用所选标签的应用源码和当前工作流版本的下载工具，构建三个版本，只上传 Release 中缺失的安装包，不覆盖已有附件。首次使用需先将新的工作流和下载工具推送到 GitHub，再从包含这些改动的分支运行。对应标签和 Release 必须已存在。
 
 发布正式版本时，请同步更新 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock` 中的项目版本，再推送到 `master`。自动发布支持 `x.y.z` 格式；首次创建分支的推送没有旧版本可比较，会跳过发布。仅修改其他代码不会创建 Release。
 

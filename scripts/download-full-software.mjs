@@ -1,0 +1,139 @@
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import { appendFile, cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { pipeline } from "node:stream/promises";
+import { parse } from "yaml";
+
+const root = process.env.NEXUSDESK_SOURCE_ROOT || fileURLToPath(new URL("../", import.meta.url));
+const lockPath = join(root, "release/software-lock.json");
+const cache = join(process.env.RUNNER_TEMP || join(root, "release"), "software-cache");
+const packages = [
+  { name: "adb", id: "Google.PlatformTools", entry: "adb.exe", type: "zip" },
+  { name: "scrcpy", id: "Genymobile.scrcpy", entry: "scrcpy.exe", type: "zip" },
+  { name: "ffmpeg", id: "yt-dlp.FFmpeg", entry: "bin/ffmpeg.exe", type: "zip" },
+  { name: "yt-dlp", id: "yt-dlp.yt-dlp", entry: "yt-dlp.exe", type: "portable" },
+  { name: "libreoffice", id: "TheDocumentFoundation.LibreOffice", entry: "libreoffice.msi", type: "msi" },
+];
+
+async function request(url, json = false) {
+  const headers = { "User-Agent": "NexusDesk-release" };
+  if (new URL(url).hostname === "api.github.com" && process.env.GH_TOKEN) {
+    headers.Authorization = `Bearer ${process.env.GH_TOKEN}`;
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, { headers, signal: AbortSignal.timeout(20 * 60 * 1000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
+      return json ? await response.json() : response;
+    } catch (error) {
+      if (attempt === 2) throw error;
+    }
+  }
+}
+
+export function selectInstaller(manifest, type) {
+  const installers = manifest.Installers.map(item => ({ ...manifest, ...item }));
+  const selected = installers.find(item => item.Architecture === "x64" && item.InstallerType === type)
+    || installers.find(item => item.Architecture === "neutral" && item.InstallerType === type);
+  if (!selected || !/^[a-f\d]{64}$/i.test(selected.InstallerSha256)
+      || !selected.InstallerUrl.startsWith("https://")) {
+    throw new Error(`${manifest.PackageIdentifier} 缺少可校验的 Windows x64 ${type} 发行包`);
+  }
+  return selected;
+}
+
+async function resolvePackages() {
+  const snapshot = await request("https://api.github.com/repos/microsoft/winget-pkgs/commits/HEAD", true);
+  const resolved = [];
+  for (const pkg of packages) {
+    const path = `manifests/${pkg.id[0].toLowerCase()}/${pkg.id.replaceAll(".", "/")}`;
+    const base = `https://api.github.com/repos/microsoft/winget-pkgs/contents/${path}`;
+    const versions = (await request(`${base}?ref=${snapshot.sha}`, true))
+      .filter(item => item.type === "dir" && /^(?:\d+(?:\.\d+)*|N-\d+-g[a-f\d]+-\d{8})$/.test(item.name))
+      .sort((a, b) => b.name.localeCompare(a.name, "en", { numeric: true }));
+    if (!versions.length) throw new Error(`${pkg.id} 没有正式发行版本`);
+    const files = await request(`${base}/${encodeURIComponent(versions[0].name)}?ref=${snapshot.sha}`, true);
+    const installerFile = files.find(item => item.name.endsWith(".installer.yaml"));
+    if (!installerFile) throw new Error(`${pkg.id} 缺少安装清单`);
+    const manifest = parse(await (await request(installerFile.download_url)).text());
+    const installer = selectInstaller(manifest, pkg.type);
+    resolved.push({ ...pkg, version: String(manifest.PackageVersion), url: installer.InstallerUrl,
+      sha256: installer.InstallerSha256.toLowerCase(), manifest: installerFile.html_url });
+  }
+  const git = await request("https://api.github.com/repos/git-for-windows/git/releases/latest", true);
+  const asset = git.assets.find(item => /^PortableGit-.*-64-bit\.7z\.exe$/.test(item.name));
+  if (!asset || !/^sha256:[a-f\d]{64}$/i.test(asset.digest || "")) {
+    throw new Error("Git 最新发行缺少带 SHA256 的 x64 PortableGit 资产");
+  }
+  resolved.push({ name: "git", id: "Git.Git", entry: "cmd/git.exe", type: "7z",
+    version: git.tag_name, url: asset.browser_download_url, sha256: asset.digest.slice(7).toLowerCase(),
+    manifest: git.html_url });
+  await mkdir(dirname(lockPath), { recursive: true });
+  await writeFile(lockPath, JSON.stringify({ wingetCommit: snapshot.sha, packages: resolved }, null, 2) + "\n", "utf8");
+  if (process.env.GITHUB_OUTPUT) {
+    const key = createHash("sha256").update(resolved.map(pkg => pkg.sha256).join("\n")).digest("hex");
+    await appendFile(process.env.GITHUB_OUTPUT, `cache-key=${key}\n`, "utf8");
+  }
+  console.log(resolved.map(pkg => `${pkg.name}: ${pkg.version}`).join("\n"));
+}
+
+async function sha256(path) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function findEntries(directory, entry) {
+  const matches = [];
+  if (await stat(join(directory, entry)).then(item => item.isFile()).catch(() => false)) matches.push(directory);
+  for (const child of await readdir(directory, { withFileTypes: true })) {
+    if (child.isDirectory()) matches.push(...await findEntries(join(directory, child.name), entry));
+  }
+  return matches;
+}
+
+async function downloadPackages() {
+  if (process.platform !== "win32") throw new Error("软件准备步骤仅支持 Windows");
+  const lock = JSON.parse(await readFile(lockPath, "utf8"));
+  await mkdir(cache, { recursive: true });
+  for (const pkg of lock.packages) {
+    const archive = join(cache, `${pkg.sha256}.download`);
+    if (await sha256(archive).catch(() => "") !== pkg.sha256) {
+      console.log(`正在下载 ${pkg.name} ${pkg.version}`);
+      const temporary = `${archive}.partial`;
+      const response = await request(pkg.url);
+      await pipeline(response.body, createWriteStream(temporary));
+      if (await sha256(temporary) !== pkg.sha256) throw new Error(`${pkg.name} SHA256 校验失败`);
+      await rename(temporary, archive);
+    }
+    const target = join(root, "src-tauri/resources/software", pkg.name);
+    await rm(target, { recursive: true, force: true });
+    await mkdir(target, { recursive: true });
+    if (pkg.type === "portable" || pkg.type === "msi") {
+      await cp(archive, join(target, pkg.entry));
+    } else {
+      const unpacked = join(cache, `unpacked-${pkg.name}`);
+      await rm(unpacked, { recursive: true, force: true });
+      const result = spawnSync("7z", ["x", archive, `-o${unpacked}`, "-y"], { stdio: "inherit", windowsHide: true });
+      if (result.error || result.status !== 0) throw new Error(`${pkg.name} 解压失败：${result.error || result.status}`);
+      const directories = await findEntries(unpacked, pkg.entry);
+      if (directories.length !== 1) throw new Error(`${pkg.name} 目录结构不符合预期`);
+      await cp(directories[0], target, { recursive: true });
+      await rm(unpacked, { recursive: true, force: true });
+    }
+    console.log(`已准备 ${pkg.name}`);
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    if (process.argv.includes("--resolve")) await resolvePackages();
+    else await downloadPackages();
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  }
+}
