@@ -137,12 +137,15 @@ fn fully_received_file_still_open_by_writer_is_protected_from_cancel_until_final
 #[test]
 fn ranges_cover_each_byte_once() {
     for total in [1, 3, 4, 5, 4_194_305, u32::MAX as u64] {
-        let parts = ranges(total);
-        assert_eq!(parts.first().unwrap().0, 0);
-        assert_eq!(parts.last().unwrap().1, total - 1);
-        assert_eq!(parts.iter().map(|(a, b)| b - a + 1).sum::<u64>(), total);
-        for pair in parts.windows(2) {
-            assert_eq!(pair[0].1 + 1, pair[1].0);
+        for threads in 1..=16 {
+            let parts = ranges(total, threads);
+            assert!(parts.len() <= threads as usize);
+            assert_eq!(parts.first().unwrap().0, 0);
+            assert_eq!(parts.last().unwrap().1, total - 1);
+            assert_eq!(parts.iter().map(|(a, b)| b - a + 1).sum::<u64>(), total);
+            for pair in parts.windows(2) {
+                assert_eq!(pair[0].1 + 1, pair[1].0);
+            }
         }
     }
 }
@@ -162,11 +165,11 @@ fn rejects_wrong_or_unknown_content_ranges() {
 
 // 本地 HTTP 测试服务验证实际的 Range 请求、并发写入、
 // Cookie 转发，以及对返回无效范围的服务器的拒绝处理。
-async fn fixture(mode: &'static str) -> (String, tokio::task::JoinHandle<()>) {
+async fn fixture(mode: &'static str, connections: usize) -> (String, tokio::task::JoinHandle<()>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let barrier = Arc::new(tokio::sync::Barrier::new(4));
+    let barrier = Arc::new(tokio::sync::Barrier::new(connections));
     let task = tokio::spawn(async move {
         loop {
             let (mut socket, _) = listener.accept().await.unwrap();
@@ -233,59 +236,62 @@ async fn fixture(mode: &'static str) -> (String, tokio::task::JoinHandle<()>) {
 
 #[tokio::test]
 async fn downloads_ranges_without_corruption_or_overwriting() {
-    let (url, server) = fixture("valid").await;
-    let root = std::env::temp_dir().join(format!(
-        "nexusdesk-download-test-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    tokio::fs::create_dir_all(&root).await.unwrap();
-    let destination = root.join("file.bin");
-    tokio::fs::write(&destination, b"existing file")
+    for threads in 1..=16 {
+        let (url, server) = fixture("valid", threads as usize).await;
+        let root = std::env::temp_dir().join(format!(
+            "nexusdesk-download-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        tokio::fs::create_dir_all(&root).await.unwrap();
+        let destination = root.join("file.bin");
+        tokio::fs::write(&destination, b"existing file")
+            .await
+            .unwrap();
+        let count = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let received = count.clone();
+        let report = Arc::new(move |bytes, connections| {
+            assert_eq!(connections, threads as usize);
+            received.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+        });
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            parallel_download(
+                &url,
+                "session=test".into(),
+                8193,
+                threads,
+                &destination,
+                "success",
+                report,
+                Arc::new(tokio::sync::Notify::new()),
+            ),
+        )
         .await
+        .unwrap()
         .unwrap();
-    let count = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let received = count.clone();
-    let report = Arc::new(move |bytes, connections| {
-        assert_eq!(connections, 4);
-        received.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
-    });
-    let result = tokio::time::timeout(
-        Duration::from_secs(5),
-        parallel_download(
-            &url,
-            "session=test".into(),
-            8193,
-            &destination,
-            "success",
-            report,
-            Arc::new(tokio::sync::Notify::new()),
-        ),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(
-        tokio::fs::read(&destination).await.unwrap(),
-        b"existing file"
-    );
-    assert_eq!(result.file_name().unwrap(), "file (1).bin");
-    assert_eq!(
-        tokio::fs::read(result).await.unwrap(),
-        (0..8193).map(|n| (n % 251) as u8).collect::<Vec<_>>()
-    );
-    assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 8193);
-    assert!(!root.join(".nexusdesk-success.part").exists());
-    server.abort();
-    tokio::fs::remove_dir_all(root).await.unwrap();
+        assert_eq!(
+            tokio::fs::read(&destination).await.unwrap(),
+            b"existing file"
+        );
+        assert_eq!(result.file_name().unwrap(), "file (1).bin");
+        assert_eq!(
+            tokio::fs::read(result).await.unwrap(),
+            (0..8193).map(|n| (n % 251) as u8).collect::<Vec<_>>()
+        );
+        assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 8193);
+        assert!(!root.join(".nexusdesk-success.part").exists());
+        server.abort();
+        tokio::fs::remove_dir_all(root).await.unwrap();
+    }
 }
 
 #[tokio::test]
 async fn invalid_responses_never_publish_a_partial_file() {
     for mode in ["ignore", "changed", "wrong", "truncated", "missing", "weak"] {
-        let (url, server) = fixture(mode).await;
+        let (url, server) = fixture(mode, 4).await;
         let root = std::env::temp_dir().join(format!(
             "nexusdesk-download-test-{mode}-{}",
             std::time::SystemTime::now()
@@ -298,6 +304,7 @@ async fn invalid_responses_never_publish_a_partial_file() {
             &url,
             "session=test".into(),
             8193,
+            4,
             &root.join("file.bin"),
             mode,
             Arc::new(|_, _| {}),
@@ -322,7 +329,7 @@ async fn invalid_responses_never_publish_a_partial_file() {
 
 #[tokio::test]
 async fn cancellation_stops_ranges_and_removes_temporary_file() {
-    let (url, server) = fixture("valid").await;
+    let (url, server) = fixture("valid", 4).await;
     let root = std::env::temp_dir().join(format!(
         "nexusdesk-download-cancel-{}",
         std::time::SystemTime::now()
@@ -345,6 +352,7 @@ async fn cancellation_stops_ranges_and_removes_temporary_file() {
             &url,
             "session=test".into(),
             8193,
+            4,
             &root.join("file.bin"),
             "cancel",
             report,
@@ -354,15 +362,13 @@ async fn cancellation_stops_ranges_and_removes_temporary_file() {
     .await
     .unwrap();
     assert_eq!(result.unwrap_err(), "下载已取消");
-    assert!(
-        tokio::fs::read_dir(&root)
-            .await
-            .unwrap()
-            .next_entry()
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(tokio::fs::read_dir(&root)
+        .await
+        .unwrap()
+        .next_entry()
+        .await
+        .unwrap()
+        .is_none());
     server.abort();
     tokio::fs::remove_dir_all(root).await.unwrap();
 }

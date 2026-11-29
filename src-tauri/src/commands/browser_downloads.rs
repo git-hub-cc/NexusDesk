@@ -287,9 +287,9 @@ pub fn is_download(label: &str, navigation: u64) -> bool {
         .remove(&(label.into(), navigation))
 }
 
-fn ranges(total: u64) -> Vec<(u64, u64)> {
-    let size = total.div_ceil(4);
-    (0..4)
+fn ranges(total: u64, threads: u64) -> Vec<(u64, u64)> {
+    let size = total.div_ceil(threads.clamp(1, 16));
+    (0..threads.clamp(1, 16))
         .filter_map(|i| {
             let start = i * size;
             (start < total).then_some((start, (start + size).min(total) - 1))
@@ -307,6 +307,7 @@ async fn parallel_download(
     url: &str,
     cookies: String,
     total: u64,
+    threads: u64,
     destination: &std::path::Path,
     id: &str,
     report: Arc<dyn Fn(u64, usize) + Send + Sync>,
@@ -314,6 +315,8 @@ async fn parallel_download(
 ) -> Result<std::path::PathBuf, String> {
     use reqwest::header::*;
     use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+    let parts = ranges(total, threads);
+    let connections = parts.len();
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
@@ -366,9 +369,9 @@ async fn parallel_download(
     let transfer = async {
         file.set_len(total).await.map_err(|e| e.to_string())?;
         drop(file);
-        report(0, 4);
+        report(0, connections);
         let mut tasks = tokio::task::JoinSet::new();
-        for (start, end) in ranges(total) {
+        for (start, end) in parts {
             let request = request.try_clone().ok_or("无法创建分段请求")?;
             let etag = etag.clone();
             let temporary = temporary.clone();
@@ -414,7 +417,7 @@ async fn parallel_download(
                         return Err("分段长度不匹配".into());
                     }
                     file.write_all(&chunk).await.map_err(|e| e.to_string())?;
-                    report(chunk.len() as u64, 4);
+                    report(chunk.len() as u64, connections);
                 }
                 if received != end - start + 1 {
                     return Err("分段下载不完整".into());
@@ -688,7 +691,13 @@ pub fn observe(
                                 let mut p = p.lock().unwrap(); if p.item.state != "downloading" { return; } p.item.received += bytes;
                                 p.item.connections = connections; p.item.message = "正在并发下载".into(); p.publish(&w, bytes == 0);
                             });
-                            parallel_download(&url, cookies, total as u64, &path, &id, report, cancel).await
+                            let threads = crate::core::db::read_global_value("nexusdesk.browser.downloadThreads")
+                                .ok()
+                                .flatten()
+                                .and_then(|value| serde_json::from_str::<u64>(&value).ok())
+                                .filter(|value| (1..=16).contains(value))
+                                .unwrap_or(4);
+                            parallel_download(&url, cookies, total as u64, threads, &path, &id, report, cancel).await
                         }
                         _ => Err("无法读取下载会话".into()),
                     };
