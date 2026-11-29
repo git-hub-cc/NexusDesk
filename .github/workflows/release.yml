@@ -95,7 +95,7 @@ jobs:
           path: .release-tools
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
           cache: npm
       - name: Install Rust toolchain
         shell: pwsh

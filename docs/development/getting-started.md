@@ -8,7 +8,7 @@ icon: code
 
 ## 准备环境
 
-安装 Node.js（22.13+ 的 22.x 或 24+）、Rust（通过 rustup 管理）和 Tauri 对应的系统依赖。项目的 Rust 工具链由根目录 `rust-toolchain.toml` 指定。
+安装 Node.js 26.x、Rust（通过 rustup 管理）和 Tauri 对应的系统依赖。项目的 Rust 工具链由根目录 `rust-toolchain.toml` 指定。
 
 普通 SQLite 随应用编译，不依赖 SQLCipher 或 OpenSSL。
 

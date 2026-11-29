@@ -7,7 +7,9 @@ order: 2
 
 ## 目录与环境
 
-根目录 `docs/` 保存网站内容，`website/` 保存 Astro 网站代码。网站依赖独立安装，要求 Node.js 22.23.4+，推荐 Node.js 24。GitHub Actions 使用 Node.js 24。
+根目录 `docs/` 保存网站内容，`website/` 保存 Astro 网站代码。网站依赖独立安装，要求 Node.js 26.x。GitHub Actions 使用 Node.js 26。
+
+资源准备脚本使用 React 和 Lucide 生成 SVG 图标，相关构建依赖在 `website/package.json` 中独立声明。升级桌面应用的 React、React DOM 或 Lucide 时，同步更新网站依赖及锁文件，保持 React 与 React DOM 的版本一致，并确保网站与桌面应用使用同一版本的 Lucide。
 
 ## 本地预览
 

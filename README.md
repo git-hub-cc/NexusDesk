@@ -6,7 +6,7 @@ NexusDesk 是一个集成代码编辑、文件管理、浏览器、音乐、视�
 
 官网使用 Astro 构建，源内容位于根目录 `docs/`，网站代码位于 `website/`。GitHub Pages 部署地址为 <https://git-hub-cc.github.io/NexusDesk/>（首次部署前需在仓库 Settings → Pages 中将发布源设为 GitHub Actions）。
 
-使用 Node.js 24，在项目根目录运行：
+使用 Node.js 26，在项目根目录运行：
 
 ```powershell
 npm --prefix website ci
@@ -79,7 +79,7 @@ Office 转换需要安装 LibreOffice，可通过应用的软件管理安装，�
 
 ## 开发
 
-需要提前安装 Node.js（22.13+ 的 22.x 版本或 24+）、Rust（通过 rustup 管理）和 Tauri 的系统依赖。普通 SQLite 随应用编译，数据库功能不依赖 SQLCipher 或 OpenSSL。
+需要提前安装 Node.js 26.x、Rust（通过 rustup 管理）和 Tauri 的系统依赖。普通 SQLite 随应用编译，数据库功能不依赖 SQLCipher 或 OpenSSL。
 
 在项目根目录安装依赖：
 
