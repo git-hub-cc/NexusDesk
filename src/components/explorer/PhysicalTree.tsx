@@ -23,8 +23,7 @@ import { useTerminalStore } from "@/stores/terminalStore";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { fsApi, gitApi, videoApi } from "@/utils/api";
 import { findGitTreeLocation } from "@/utils/gitTreeLocation";
-import { documentExtension, isConvertibleDocument } from "@/utils/documentConverter";
-import { isOcrDocument } from "@/utils/documentOcr";
+import { documentExtension, isConvertibleDocument, isOcrDocument } from "@/utils/documentConverter";
 import { useElementSize } from "@/hooks/useElementSize";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
 

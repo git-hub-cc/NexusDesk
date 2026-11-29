@@ -1,11 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { documentExtension } from "./documentConverter";
-
-const extensions = new Set(["pdf", "png", "jpg", "jpeg", "webp", "bmp", "gif"]);
-
-export function isOcrDocument(path: string): boolean {
-    return extensions.has(documentExtension(path));
-}
 
 interface OcrOptions {
     signal: AbortSignal;
