@@ -63,10 +63,7 @@ const features = (
       </div>
       <div class="feature-grid">
         {features.map((feature, index) => (
-          <a
-            class:list={['feature-card', `feature-${index % 4}`]}
-            href={docUrl(feature.id)}
-          >
+          <a class="feature-card" href={docUrl(feature.id)}>
             <span class="feature-icon">
               <Icon name={feature.data.icon} size={25} />
             </span>
@@ -145,7 +142,6 @@ const features = (
       </div>
     </section>
     <section class="download-section container" id="download">
-      <div class="download-glow"></div>
       <p class="eyebrow">MAKE ROOM FOR WHAT MATTERS</p>
       <h2>{data.downloadTitle}</h2>
       <p>{data.downloadDescription}</p>
