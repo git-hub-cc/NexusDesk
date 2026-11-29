@@ -90,7 +90,7 @@ npm install
 启动桌面端开发环境，并打开指定项目目录：
 
 ```powershell
-npm run tauri dev -- -- -- --project "C:\Users\user\Desktop\Final-Debug"
+npm run tauri:dev -- -- -- --project "C:\Users\user\Desktop\Final-Debug"
 ```
 
 可将 `--project` 后的路径替换为需要打开的项目目录。
@@ -115,14 +115,6 @@ npm run build
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 npm test
 npm run test:rust
-```
-
-### 构建
-
-构建桌面端生产版本：
-
-```powershell
-npm run tauri build
 ```
 
 ### Windows 打包

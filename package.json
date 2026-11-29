@@ -16,7 +16,7 @@
     "test:rust": "node scripts/run-rust-tests.mjs",
     "preview": "vite preview",
     "icons": "tauri icon src/assets/nexusdesk.svg",
-    "tauri": "node scripts/tauri.mjs",
+    "tauri:dev": "node scripts/tauri-dev.mjs",
     "package:windows": "node scripts/package-windows.mjs",
     "package:windows-full": "node scripts/package-windows.mjs --full",
     "package:windows-no-stt-model": "node scripts/package-windows.mjs --no-stt-model"

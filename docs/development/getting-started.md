@@ -18,13 +18,13 @@ icon: code
 
 ```powershell
 npm install
-npm run tauri dev
+npm run tauri:dev
 ```
 
 需要启动时打开指定项目，可以使用：
 
 ```powershell
-npm run tauri dev -- -- -- --project "C:\Projects\MyProject"
+npm run tauri:dev -- -- -- --project "C:\Projects\MyProject"
 ```
 
 ## 代码检查
