@@ -104,6 +104,8 @@ jobs:
           rustup toolchain install $channel --profile minimal --component rustfmt --component clippy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: npm ci
+      - name: Verify installer scripts with Windows PowerShell
+        run: node --test tests/fullSoftwareInstaller.test.mjs
       - name: Install release tooling dependencies
         run: npm ci --ignore-scripts
         working-directory: .release-tools

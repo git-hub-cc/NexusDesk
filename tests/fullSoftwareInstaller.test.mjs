@@ -7,6 +7,19 @@ import test from "node:test";
 
 const quote = value => `'${value.replaceAll("'", "''")}'`;
 
+test("installer scripts parse with Windows PowerShell file decoding", { skip: process.platform !== "win32" }, () => {
+  // 使用安装器相同的文件解码方式，显式读取 UTF-8 会掩盖无 BOM 脚本的编码错误。
+  for (const file of ["install-full-software.ps1", "ensure-vc-runtime.ps1"]) {
+    const command = `
+$errors = $null
+[System.Management.Automation.Language.Parser]::ParseFile(${quote(resolve("src-tauri", file))}, [ref]$null, [ref]$errors) | Out-Null
+if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Output $_.Message }; exit 1 }
+`;
+    const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], { encoding: "utf8", timeout: 30000 });
+    assert.equal(result.status, 0, `${file}: ${result.stdout}${result.stderr}`);
+  }
+});
+
 for (const scenario of ["bundled", "system", "missing", "msi-unrecognized"]) {
   test(`full installer: ${scenario}`, { skip: process.platform !== "win32" }, () => {
     const directory = mkdtempSync(join(tmpdir(), "nexusdesk-installer-test-"));
