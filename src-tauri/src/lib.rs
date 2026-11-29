@@ -174,6 +174,7 @@ pub fn run() {
         .manage(commands::android_mirror::MirrorState::default())
         .manage(commands::capture_cmds::CaptureState::default())
         .manage(commands::codex_proxy::CodexProxyState::default())
+        .manage(commands::chat::ChatRequests::default())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if window.label() == speech_input::WINDOW_LABEL {
@@ -313,6 +314,8 @@ pub fn run() {
             commands::codex_settings::codex_settings_save,
             commands::codex_settings::codex_browser_mcp_enable,
             commands::chat::chat_completion,
+            commands::chat::prepare_chat,
+            commands::chat::cancel_chat,
             commands::chat_images::chat_images,
             commands::chat_images::copy_chat_image,
             logging::write_console_logs,

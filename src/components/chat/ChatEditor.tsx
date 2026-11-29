@@ -1,8 +1,11 @@
+import { ReplyCopyButton } from "./ReplyCopyButton";
+import { ChatMarkdown } from "./ChatMarkdown";
+import { useChatAutoScroll } from "./useChatAutoScroll";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { OperationProgress } from "@/components/OperationProgress";
-import { Check, Copy, GitBranch, LoaderCircle, MessageCircle, Pencil, Plus, Save, Send, Settings2, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, Check, GitBranch, LoaderCircle, MessageCircle, Pencil, Plus, Save, Send, Settings2, Trash2, X } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { chatApi, codexSettingsApi, fsApi, type ChatImage, type ChatOverrides, type CodexSettings } from "@/utils/api";
 import { flushGlobalSettings, settingsStorage } from "@/utils/globalSettings";
@@ -43,6 +46,7 @@ export function ChatEditor({ active }: { active: boolean }) {
   const historyRef = useRef(history);
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [composerExpanded, setComposerExpanded] = useState(false);
   const [settings, setSettings] = useState<CodexSettings | null>(null);
   const [overrides, setOverrides] = useState<ChatOverrides>({ format: "responses" });
   const [mode, setMode] = useState<"text" | "image">("text");
@@ -68,7 +72,23 @@ export function ChatEditor({ active }: { active: boolean }) {
   const conversation = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const composerRevision = useRef(0);
-  const conversationScroll = useRef({ top: 0, atBottom: true });
+  const { conversationScroll, following, jumpToBottom } = useChatAutoScroll(conversation, messages, busy);
+  const activeRequest = useRef<{ id: string; cancelled: boolean; ready: boolean } | null>(null);
+  const [textRequest, setTextRequest] = useState(false);
+  const stop = () => {
+    const request = activeRequest.current;
+    if (!request) return;
+    request.cancelled = true;
+    setStage("正在停止");
+    if (request.ready) void chatApi.cancel(request.id).catch(reason => setError(String(reason)));
+  };
+  useEffect(() => () => {
+    const request = activeRequest.current;
+    if (request) {
+      request.cancelled = true;
+      if (request.ready) void chatApi.cancel(request.id).catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     if (!active) return;
@@ -89,30 +109,6 @@ export function ChatEditor({ active }: { active: boolean }) {
       window.removeEventListener("storage", syncHistory);
     };
   }, []);
-  useEffect(() => {
-    const container = conversation.current;
-    if (!container) return;
-    container.scrollTop = container.scrollHeight;
-    conversationScroll.current = { top: container.scrollTop, atBottom: true };
-  }, [messages, busy]);
-  useEffect(() => {
-    const container = conversation.current;
-    if (!container) return;
-    const rememberScroll = () => {
-      const distanceFromBottom = container.scrollHeight - container.clientHeight - container.scrollTop;
-      conversationScroll.current = { top: container.scrollTop, atBottom: distanceFromBottom <= 24 };
-    };
-    const restoreScroll = () => {
-      const saved = conversationScroll.current;
-      requestAnimationFrame(() => { if (saved.atBottom) container.scrollTop = container.scrollHeight; else container.scrollTop = saved.top; });
-    };
-    const observer = new ResizeObserver(restoreScroll);
-    container.addEventListener("scroll", rememberScroll, { passive: true });
-    observer.observe(container);
-    rememberScroll();
-    return () => { container.removeEventListener("scroll", rememberScroll); observer.disconnect(); };
-  }, []);
-
   const updateOverride = (key: keyof ChatOverrides, value: string) => (mode === "image" ? setImageOverrides : setOverrides)(current => ({ ...current, [key]: value || undefined }));
   useEffect(() => {
     dragDepth.current = 0;
@@ -282,20 +278,11 @@ export function ChatEditor({ active }: { active: boolean }) {
     setNotice("已基于此回复创建分支");
     composer.current?.focus();
   };
-  const copyReply = async (message: Message) => {
-    setError("");
-    setNotice("");
-    try {
-      const image = message.images?.[0];
-      if (image) await chatApi.copyImage(image);
-      else await navigator.clipboard.writeText(message.content);
-      setNotice(image ? "图片已复制" : "回复已复制");
-    } catch { setError("复制失败，请检查图片是否可访问或剪贴板是否可用"); }
-  };
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
     const content = input.trim();
     if (!content || busy || imageImportLock.current) return;
+    jumpToBottom();
     const sentRevision = composerRevision.current;
     if (mode === "image") {
       const previousMessages = messages;
@@ -324,20 +311,45 @@ export function ChatEditor({ active }: { active: boolean }) {
     setMessages([...next, { role: "assistant", content: "" }]); setInput(""); setBusy(true); setError(""); setNotice("");
     setStage("正在等待回复");
     const requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`; const assistantIndex = next.length; let reply = ""; let streamFailed = false; let streamError = "";
+    const request = { id: requestId, cancelled: false, ready: false };
+    activeRequest.current = request;
+    setTextRequest(true);
+    let frame = 0;
+    const flush = () => {
+      frame = 0;
+      if (activeRequest.current !== request || request.cancelled) return;
+      setMessages(current => current.map((message, index) => index === assistantIndex ? { ...message, content: reply } : message));
+    };
     const cleanup: (() => void)[] = [];
     try {
-      cleanup.push(await listen<string>(`chat-stream-${requestId}`, event => { if (!event.payload) return; if (!reply) setStage("正在接收回复"); reply += event.payload; setMessages(current => current.map((message, index) => index === assistantIndex ? { ...message, content: reply } : message)); }));
-      cleanup.push(await listen<string>(`chat-stream-error-${requestId}`, event => { streamFailed = true; streamError = event.payload; setError(event.payload); }));
-      await chatApi.complete(requestId, next.slice(-40).map(({ role, content }) => ({ role, content })), overrides);
+      cleanup.push(await listen<string>(`chat-stream-${requestId}`, event => {
+        if (!event.payload || request.cancelled || activeRequest.current !== request) return;
+        if (!reply) setStage("正在接收回复");
+        reply += event.payload;
+        if (!frame) frame = requestAnimationFrame(flush);
+      }));
+      cleanup.push(await listen<string>(`chat-stream-error-${requestId}`, event => {
+        if (request.cancelled || activeRequest.current !== request) return;
+        streamFailed = true; streamError = event.payload; setError(event.payload);
+      }));
+      await chatApi.prepare(requestId);
+      request.ready = true;
+      if (request.cancelled) await chatApi.cancel(requestId);
+      await chatApi.complete(requestId, next.filter(message => message.content.trim()).slice(-40).map(({ role, content }) => ({ role, content })), overrides);
     }
-    catch (reason) { streamFailed = true; streamError = String(reason).replace(/^Error: /, ""); setError(streamError); }
+    catch (reason) { if (!request.cancelled) { streamFailed = true; streamError = String(reason).replace(/^Error: /, ""); setError(streamError); } }
     finally {
+      if (frame) cancelAnimationFrame(frame);
       cleanup.forEach(unlisten => unlisten());
-      if (streamFailed || !reply.trim()) {
+      setMessages(current => current.map((message, index) => index === assistantIndex ? { ...message, content: reply } : message));
+      if (request.cancelled) setNotice("已停止生成");
+      else if ((streamFailed || !reply.trim()) && !reply.trim()) {
         setMessages(previousMessages);
         if (composerRevision.current === sentRevision) setInput(content);
         if (!streamError) setError("AI 未返回有效内容，请检查接口格式后重试");
       }
+      activeRequest.current = null;
+      setTextRequest(false);
       setBusy(false); composer.current?.focus();
     }
   };
@@ -350,8 +362,10 @@ export function ChatEditor({ active }: { active: boolean }) {
     <section className="chat-workspace">
       <header className="chat-header"><div className="chat-heading"><MessageCircle size={16} /><div><h2>对话</h2><p>{requestOverrides.model || settings?.model || "使用 Codex 设置中的模型"}</p></div></div><div className="chat-header-actions"><span className={`chat-config-state ${settings ? "is-ready" : ""}`}><span />{settings ? "配置已读取" : "读取配置中"}</span><button type="button" className="chat-icon-button" title="对话设置" aria-label="对话设置" onClick={() => setShowConfig(value => !value)}><Settings2 size={16} /></button><button type="button" className="chat-icon-button" title="新对话" aria-label="新对话" disabled={(!messages.length && !attachments.length) || busy || readingImages} onClick={() => { setAttachments([]); setMessages([]); setActiveHistoryId(null); setError(""); setNotice(""); composer.current?.focus(); }}><Plus size={16} /></button></div></header>
       {showConfig && <section className="chat-config-panel" aria-label="对话请求设置"><div className="chat-config-title"><strong>请求设置</strong><button type="button" className="chat-icon-button" title="关闭" aria-label="关闭" onClick={() => setShowConfig(false)}><X size={15} /></button></div><label>API 地址<input className="ide-control" value={requestOverrides.api ?? ""} onChange={event => updateOverride("api", event.target.value)} placeholder={settings?.proxyUrl || "留空使用当前 API 地址"} spellCheck={false} /></label><label>API Key<input className="ide-control" type="password" value={requestOverrides.key ?? ""} onChange={event => updateOverride("key", event.target.value)} placeholder="sk-xxxx" autoComplete="new-password" /></label><label>模型<input className="ide-control" value={requestOverrides.model ?? ""} onChange={event => updateOverride("model", event.target.value)} placeholder={settings?.model || "留空使用当前模型"} spellCheck={false} /></label>{mode === "text" && <label>参数格式<select data-allow-native-focus className="ide-control" value={overrides.format ?? "responses"} onChange={event => updateOverride("format", event.target.value)}><option value="responses">Responses（input）</option><option value="chat">Chat Completions（messages）</option></select></label>}{mode === "image" && <label>图片尺寸<select data-allow-native-focus className="ide-control" value={imageSize} onChange={event => setImageSize(event.target.value)}><option value="1024x1024">1024 × 1024（方图）</option><option value="1536x1024">1536 × 1024（横图）</option><option value="1024x1536">1024 × 1536（竖图）</option><option value="auto">自动</option></select></label>}<p className="chat-config-hint">{mode === "image" ? "留空的地址和 Key 使用 Codex 配置。可填写基础地址或完整图片接口地址；支持的尺寸以提供方为准。" : "参数格式仅对后续消息生效。"}</p></section>}
-      <main className="chat-conversation" ref={conversation} aria-live="polite">{!messages.length && <div className="chat-empty"><MessageCircle size={24} /><h3>开始新对话</h3><p>可发送文字，或切换图片模式生成图片、上传参考图进行修改。请求参数可在右上角设置。</p></div>}{messages.map((message, index) => <article key={`${index}-${message.role}`} className={`chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`}><div className="chat-message-label">{message.role === "user" ? "你" : "助手"}</div><p>{message.content}</p>{!!message.images?.length && <div className="chat-images">{message.images.map((image, imageIndex) => <figure key={imageIndex}><button type="button" className="chat-image-preview" title="查看图片" onClick={() => setPreview(image)}><img src={image.url} alt={image.name} loading="lazy" onLoad={() => { const container = conversation.current; if (container && conversationScroll.current.atBottom) container.scrollTop = container.scrollHeight; }} /></button><figcaption><span>{image.name}</span><button type="button" disabled={readingImages} onClick={() => handleUseReference(image)}>用作参考图</button></figcaption></figure>)}</div>}{message.role === "assistant" && message.content && <div className="chat-message-actions"><button type="button" className="chat-icon-button" title="复制回复" aria-label="复制回复" onClick={() => void copyReply(message)}><Copy size={14} /></button><button type="button" className="chat-icon-button" title="保存对话" aria-label="保存对话" disabled={busy} onClick={() => openSaveDialog(index)}><Save size={14} /></button><button type="button" className="chat-icon-button" title="从此处分支" aria-label="从此处分支" disabled={busy} onClick={() => branchAt(index)}><GitBranch size={14} /></button></div>}</article>)}{busy && <OperationProgress label={stage} className="chat-working" elapsedLabel={stage === "正在接收回复" ? "已用时" : "已等待"} />}{(error || notice) && <p className={error ? "chat-error" : "chat-notice"} role={error ? "alert" : "status"}>{error || notice}</p>}</main>
-      <form className={`chat-composer ide-control-shell ${draggingImages ? "is-dragging-images" : ""}`} onSubmit={event => void send(event)}
+      <div className="chat-conversation-area"><main className="chat-conversation" ref={conversation} tabIndex={0} aria-live="polite">{!messages.length && <div className="chat-empty"><MessageCircle size={24} /><h3>开始新对话</h3><p>可发送文字，或切换图片模式生成图片、上传参考图进行修改。请求参数可在右上角设置。</p></div>}{messages.map((message, index) => <article key={`${index}-${message.role}`} className={`chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`}><div className="chat-message-label">{message.role === "user" ? "你" : "助手"}</div><ChatMarkdown content={message.content} />{!!message.images?.length && <div className="chat-images">{message.images.map((image, imageIndex) => <figure key={imageIndex}><button type="button" className="chat-image-preview" title="查看图片" onClick={() => setPreview(image)}><img src={image.url} alt={image.name} loading="lazy" onLoad={() => { const container = conversation.current; if (container && conversationScroll.current.atBottom) container.scrollTop = container.scrollHeight; }} /></button><figcaption><span>{image.name}</span><button type="button" disabled={readingImages} onClick={() => handleUseReference(image)}>用作参考图</button></figcaption></figure>)}</div>}{message.role === "assistant" && message.content && <div className="chat-message-actions"><ReplyCopyButton key={`${activeHistoryId ?? "draft"}-${index}`} content={message.content} image={message.images?.[0]} /><button type="button" className="chat-icon-button" title="保存对话" aria-label="保存对话" disabled={busy} onClick={() => openSaveDialog(index)}><Save size={14} /></button><button type="button" className="chat-icon-button" title="从此处分支" aria-label="从此处分支" disabled={busy} onClick={() => branchAt(index)}><GitBranch size={14} /></button></div>}</article>)}{busy && <OperationProgress label={stage} className="chat-working" elapsedLabel={stage === "正在接收回复" ? "已用时" : "已等待"} />}{(error || notice) && <p className={error ? "chat-error" : "chat-notice"} role={error ? "alert" : "status"}>{error || notice}</p>}</main>
+      {!following && <button type="button" className="chat-jump-bottom" title="回到底部" aria-label="回到底部" onClick={jumpToBottom}><ArrowDownToLine size={18} aria-hidden="true" /></button>}</div>
+      {textRequest && <button type="button" className="chat-stop-generation" onClick={stop}>停止生成</button>}
+      <form className={`chat-composer ide-control-shell ${composerExpanded ? "is-expanded" : ""} ${draggingImages ? "is-dragging-images" : ""}`} onSubmit={event => void send(event)}
         onDragEnter={event => {
           if (!isFileDrag(event)) return;
           event.preventDefault(); event.stopPropagation();
@@ -371,7 +385,7 @@ export function ChatEditor({ active }: { active: boolean }) {
         {draggingImages && <p className="chat-drop-hint" role="status">松开以添加参考图</p>}
         <div className="chat-composer-tools"><select data-allow-native-focus className="ide-control" aria-label="对话模式" value={mode} disabled={readingImages} onChange={event => { composerRevision.current += 1; setMode(event.target.value as "text" | "image"); }}><option value="text">文字对话</option><option value="image">图片生成 / 修改</option></select>{mode === "image" && <><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={event => { void addImages(Array.from(event.target.files ?? [])); event.target.value = ""; }} /><button type="button" className="ide-button ide-button-secondary" disabled={readingImages || attachments.length >= 4} onClick={() => fileInput.current?.click()}>{readingImages ? "读取中…" : "添加参考图"}</button><span>{attachments.length ? "将根据参考图修改" : "输入描述生成图片"} · 支持粘贴或拖入参考图（最多 4 张）</span></>}</div>
         {mode === "image" && !!attachments.length && <div className="chat-attachments">{attachments.map((image, index) => <div key={index}><button type="button" title="查看参考图" onClick={() => setPreview(image)}><img src={image.url} alt={image.name} /></button><button type="button" className="chat-icon-button" aria-label={`移除参考图：${image.name}`} disabled={readingImages} onClick={() => { composerRevision.current += 1; setAttachments(current => current.filter((_, itemIndex) => itemIndex !== index)); }}><X size={12} /></button></div>)}</div>}
-        <textarea ref={composer} onPaste={pasteImages} value={input} onChange={event => { composerRevision.current += 1; setInput(event.target.value); }} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={mode === "image" ? (attachments.length ? "描述如何修改参考图片…" : "描述要生成的图片…") : "发送消息…"} aria-label="消息内容" rows={3} /><div className="chat-composer-footer"><span>Shift + Enter 换行</span><button className="ide-button ide-button-primary" type="submit" title="发送消息" aria-label="发送消息" disabled={busy || readingImages || !input.trim()}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}</button></div></form>
+        <textarea id="chat-message-input" ref={composer} onPaste={pasteImages} value={input} onChange={event => { composerRevision.current += 1; setInput(event.target.value); }} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={mode === "image" ? (attachments.length ? "描述如何修改参考图片…" : "描述要生成的图片…") : "发送消息…"} aria-label="消息内容" rows={3} /><div className="chat-composer-footer"><span>Shift + Enter 换行</span><button type="button" className="chat-composer-toggle" aria-expanded={composerExpanded} aria-controls="chat-message-input" onClick={() => setComposerExpanded(value => !value)}>{composerExpanded ? "折叠" : "展开"}</button><button className="ide-button ide-button-primary" type="submit" title="发送消息" aria-label="发送消息" disabled={busy || readingImages || !input.trim()}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}</button></div></form>
     </section>
     <Dialog.Root open={preview !== null} onOpenChange={open => { if (!open) setPreview(null); }}><DialogShell wide className="chat-image-dialog"><header><Dialog.Title>{preview?.name || "图片预览"}</Dialog.Title><Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close></header><Dialog.Description className="sr-only">查看对话中的图片</Dialog.Description>{preview && <img src={preview.url} alt={preview.name} />}</DialogShell></Dialog.Root>
     <Dialog.Root open={saveOpen} onOpenChange={setSaveOpen}><DialogShell wide className="chat-save-dialog">

@@ -1,6 +1,44 @@
 use futures_util::StreamExt;
 use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Duration;
+use tokio::sync::watch;
+
+#[derive(Default)]
+pub struct ChatRequests(Mutex<HashMap<String, watch::Sender<bool>>>);
+
+#[tauri::command]
+pub fn prepare_chat(
+    request_id: String,
+    state: tauri::State<'_, ChatRequests>,
+) -> Result<(), String> {
+    if request_id.trim().is_empty() || request_id.len() > 128 {
+        return Err("请求标识无效".into());
+    }
+    let mut requests = state.0.lock().map_err(|_| "请求状态不可用")?;
+    if requests.contains_key(&request_id) {
+        return Err("请求已存在".into());
+    }
+    requests.insert(request_id, watch::channel(false).0);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_chat(
+    request_id: String,
+    state: tauri::State<'_, ChatRequests>,
+) -> Result<(), String> {
+    if let Some(sender) = state
+        .0
+        .lock()
+        .map_err(|_| "请求状态不可用")?
+        .get(&request_id)
+    {
+        sender.send_replace(true);
+    }
+    Ok(())
+}
 use tauri::Emitter;
 
 #[derive(Deserialize)]
@@ -42,6 +80,38 @@ fn emit_error(app: &tauri::AppHandle, request_id: &str, message: String) -> Stri
 pub async fn chat_completion(
     app: tauri::AppHandle,
     request_id: String,
+    messages: Vec<ChatMessage>,
+    overrides: Option<ChatOverrides>,
+    state: tauri::State<'_, ChatRequests>,
+) -> Result<(), String> {
+    let mut cancellation = state
+        .0
+        .lock()
+        .map_err(|_| "请求状态不可用")?
+        .get(&request_id)
+        .ok_or("请求尚未准备")?
+        .subscribe();
+    let cancelled = *cancellation.borrow();
+    let result = if cancelled {
+        Ok(())
+    } else {
+        tokio::select! {
+            biased;
+            _ = cancellation.changed() => Ok(()),
+            result = run_completion(app, &request_id, messages, overrides) => result,
+        }
+    };
+    state
+        .0
+        .lock()
+        .map_err(|_| "请求状态不可用")?
+        .remove(&request_id);
+    result
+}
+
+async fn run_completion(
+    app: tauri::AppHandle,
+    request_id: &str,
     messages: Vec<ChatMessage>,
     overrides: Option<ChatOverrides>,
 ) -> Result<(), String> {

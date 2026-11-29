@@ -16,6 +16,9 @@ function harness(mode, busy = false) {
   let resolveRequest;
   let rejectRequest;
   let requests = 0;
+  const activeRequest = { current: null };
+  const listeners = new Map();
+  const frames = new Map();
   const request = new Promise((resolve, reject) => { resolveRequest = resolve; rejectRequest = reject; });
   const setters = Object.fromEntries(Object.keys(state).map(key => [
     `set${key[0].toUpperCase()}${key.slice(1)}`,
@@ -25,11 +28,16 @@ function harness(mode, busy = false) {
     ...state, ...setters, mode, composerRevision: revision, imageImportLock: { current: false },
     setActiveHistoryId() {}, setStage() {}, composer: { current: { focus() {} } },
     imageOverrides: {}, imageSize: "1024x1024", overrides: {},
+    activeRequest, setTextRequest() {}, jumpToBottom() {},
+    requestAnimationFrame: callback => { frames.set(1, callback); return 1; },
+    cancelAnimationFrame: id => frames.delete(id),
     chatApi: {
+      prepare: async () => {},
+      cancel: async () => {},
       images: () => { requests++; return request; },
       complete: () => { requests++; return request; },
     },
-    listen: async () => () => {},
+    listen: async (name, handler) => { listeners.set(name, handler); return () => listeners.delete(name); },
   };
   const send = new Function(...Object.keys(context), `${code}\nreturn send;`)(...Object.values(context));
   return {
@@ -38,8 +46,37 @@ function harness(mode, busy = false) {
     resolve: () => resolveRequest([{ name: "result.png", url: "data:image/png;base64,result" }]),
     reject: () => rejectRequest(new Error("请求失败")),
     requests: () => requests,
+    async ready() { for (let i = 0; i < 10; i++) await Promise.resolve(); },
+    delta(text) { listeners.get(`chat-stream-${activeRequest.current.id}`)?.({ payload: text }); },
+    stop() { activeRequest.current.cancelled = true; },
+    listeners,
   };
 }
+
+test("停止后保留部分回复，忽略迟到内容并清理监听器", async () => {
+  const h = harness("text");
+  const pending = h.send();
+  await h.ready();
+  h.delta("已收到的内容");
+  h.stop();
+  h.delta("迟到内容");
+  h.resolve();
+  await pending;
+  assert.equal(h.state.messages.at(-1).content, "已收到的内容");
+  assert.equal(h.state.notice, "已停止生成");
+  assert.equal(h.state.busy, false);
+  assert.equal(h.listeners.size, 0);
+});
+
+test("未收到首字时停止仍保留本轮用户消息", async () => {
+  const h = harness("text");
+  const pending = h.send();
+  h.stop();
+  h.resolve();
+  await pending;
+  assert.equal(h.state.messages[0].content, "原始请求");
+  assert.equal(h.state.error, "");
+});
 
 test("图片请求完成后保留等待期间准备的文字和参考图", async () => {
   const h = harness("image");
