@@ -42,7 +42,6 @@ struct RowOrder {
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum DatabaseOpen {
-    Locked,
     Ready {
         session: String,
         tables: Vec<String>,
@@ -168,7 +167,7 @@ fn sql_error(error: rusqlite::Error) -> String {
         }
         Some(ErrorCode::ReadOnly) => "数据库为只读。".into(),
         Some(ErrorCode::NotADatabase) => {
-            "无法读取数据库，文件可能已加密、格式不受支持或已损坏。".into()
+            "仅支持未加密的 SQLite 数据库。文件可能已加密、格式不受支持或已损坏；若为加密数据库，请先使用原工具导出未加密的 SQLite 副本，再打开该副本。".into()
         }
         _ => error.to_string(),
     }
@@ -205,34 +204,9 @@ fn tables(connection: &Connection) -> rusqlite::Result<Vec<String>> {
     statement.query_map([], |row| row.get(0))?.collect()
 }
 
-fn open_session(
-    path: &Path,
-    password: Option<&str>,
-    read_only: bool,
-) -> DbResult<Option<(Session, Vec<String>)>> {
+fn open_session(path: &Path, read_only: bool) -> DbResult<(Session, Vec<String>)> {
     let connection = open_connection(path, read_only)?;
-    if let Some(password) = password.filter(|value| !value.is_empty()) {
-        let length = i32::try_from(password.len()).map_err(|_| "密码过长。")?;
-        // SQLCipher 接收密码字节，避免拼接含密码的 SQL。
-        let result = unsafe {
-            rusqlite::ffi::sqlite3_key(connection.handle(), password.as_ptr().cast(), length)
-        };
-        if result != rusqlite::ffi::SQLITE_OK {
-            return Err("无法设置数据库密码。".into());
-        }
-    }
-    let names = match tables(&connection) {
-        Ok(names) => names,
-        Err(error)
-            if error.sqlite_error_code() == Some(ErrorCode::NotADatabase) && password.is_none() =>
-        {
-            return Ok(None);
-        }
-        Err(error) if error.sqlite_error_code() == Some(ErrorCode::NotADatabase) => {
-            return Err("无法解锁数据库。请检查密码，或确认文件格式和版本受支持。".into());
-        }
-        Err(error) => return Err(sql_error(error)),
-    };
+    let names = tables(&connection).map_err(sql_error)?;
     connection
         .execute_batch(
             "PRAGMA trusted_schema = OFF; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;",
@@ -241,7 +215,7 @@ fn open_session(
     let writable = !connection
         .is_readonly(DatabaseName::Main)
         .map_err(sql_error)?;
-    Ok(Some((
+    Ok((
         Session {
             connection,
             writable,
@@ -249,7 +223,7 @@ fn open_session(
             orders: HashMap::new(),
         },
         names,
-    )))
+    ))
 }
 
 fn describe(connection: &Connection, name: &str, writable: bool) -> DbResult<Table> {
@@ -820,21 +794,16 @@ async fn with_session<T: Send + 'static>(
 #[tauri::command]
 pub async fn database_open(
     path: String,
-    password: Option<String>,
     read_only: bool,
     window: Window,
     state: tauri::State<'_, DatabaseState>,
 ) -> DbResult<DatabaseOpen> {
     let label = window.label().to_owned();
     let read_only = read_only || label.starts_with("window-snapshot-");
-    let opened = tauri::async_runtime::spawn_blocking(move || {
-        open_session(Path::new(&path), password.as_deref(), read_only)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    let Some((connection, tables)) = opened else {
-        return Ok(DatabaseOpen::Locked);
-    };
+    let (connection, tables) =
+        tauri::async_runtime::spawn_blocking(move || open_session(Path::new(&path), read_only))
+            .await
+            .map_err(|e| e.to_string())??;
     let session = uuid::Uuid::new_v4().to_string();
     let mut sessions = state.0.lock().map_err(|e| e.to_string())?;
     if window.app_handle().get_window(&label).is_none() {
@@ -913,7 +882,7 @@ mod tests {
             .unwrap()
             .execute_batch("CREATE TABLE records (id INTEGER PRIMARY KEY, name TEXT)")
             .unwrap();
-        let (mut session, _) = open_session(&path, None, false).unwrap().unwrap();
+        let (mut session, _) = open_session(&path, false).unwrap();
         assert_eq!(
             query_sql(
                 &mut session,
@@ -942,7 +911,7 @@ mod tests {
         let result = query_sql(&mut session, "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<1002) SELECT i FROM ids").unwrap();
         assert_eq!(result.rows.len(), 1000);
         assert!(result.truncated);
-        let (mut readonly, _) = open_session(&path, None, true).unwrap().unwrap();
+        let (mut readonly, _) = open_session(&path, true).unwrap();
         assert!(query_sql(&mut readonly, "DELETE FROM records").is_err());
         assert_eq!(
             query_sql(&mut readonly, "SELECT * FROM records")
@@ -965,7 +934,7 @@ mod tests {
                  INSERT INTO \"record list\" SELECT i, 'row ' || i FROM ids;",
             )
             .unwrap();
-        let (mut session, names) = open_session(&path, None, false).unwrap().unwrap();
+        let (mut session, names) = open_session(&path, false).unwrap();
         assert_eq!(names, ["record list"]);
         let first = read_page(&mut session, "record list", 1).unwrap();
         let last = read_page(&mut session, "record list", 999).unwrap();
@@ -1049,7 +1018,7 @@ mod tests {
                  INSERT INTO records VALUES (1, 'first'), (2, 'delete me');",
             )
             .unwrap();
-        let (mut session, _) = open_session(&path, None, false).unwrap().unwrap();
+        let (mut session, _) = open_session(&path, false).unwrap();
         let page = read_page(&mut session, "records", 1).unwrap();
         let delete = || {
             vec![RowDelete {
@@ -1115,7 +1084,7 @@ mod tests {
                  INSERT INTO records SELECT id FROM ids;",
             )
             .unwrap();
-        let (mut session, _) = open_session(&path, None, false).unwrap().unwrap();
+        let (mut session, _) = open_session(&path, false).unwrap();
         let page = read_page(&mut session, "records", 1).unwrap();
         save_rows(
             &mut session,
@@ -1186,29 +1155,30 @@ mod tests {
     }
 
     #[test]
-    fn unlocks_sqlcipher_and_locates_a_composite_primary_key() {
+    fn rejects_unreadable_databases_with_export_instructions_without_modifying_them() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("locked.sqlite");
-        let password = "引号'\"";
+        let path = directory.path().join("encrypted.db");
+        let bytes = vec![0xa5; 4096];
+        std::fs::write(&path, &bytes).unwrap();
+        for read_only in [false, true] {
+            let error = open_session(&path, read_only).err().unwrap();
+            assert!(error.contains("仅支持未加密的 SQLite 数据库"));
+            assert!(error.contains("原工具导出未加密的 SQLite 副本"));
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn locates_a_composite_primary_key() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("composite.sqlite");
         let connection = Connection::open(&path).unwrap();
-        assert_eq!(
-            unsafe {
-                rusqlite::ffi::sqlite3_key(
-                    connection.handle(),
-                    password.as_ptr().cast(),
-                    password.len() as i32,
-                )
-            },
-            rusqlite::ffi::SQLITE_OK
-        );
         connection.execute_batch(
             "CREATE TABLE \"my\"\"table\" (a TEXT, b INTEGER, value TEXT, PRIMARY KEY(a, b)) WITHOUT ROWID;
              INSERT INTO \"my\"\"table\" VALUES ('key', 9223372036854775807, NULL);",
         ).unwrap();
         drop(connection);
-        assert!(open_session(&path, None, false).unwrap().is_none());
-        assert!(open_session(&path, Some("wrong"), false).is_err());
-        let (mut session, names) = open_session(&path, Some(password), false).unwrap().unwrap();
+        let (mut session, names) = open_session(&path, false).unwrap();
         let name = &names[0];
         let mut page = read_page(&mut session, name, 1).unwrap();
         let row = page.rows.pop().unwrap();
@@ -1230,7 +1200,7 @@ mod tests {
             vec![],
         )
         .unwrap();
-        let (mut readonly, _) = open_session(&path, Some(password), true).unwrap().unwrap();
+        let (mut readonly, _) = open_session(&path, true).unwrap();
         let page = read_page(&mut readonly, name, 1).unwrap();
         assert!(page.columns.iter().all(|column| !column.editable));
         assert!(matches!(page.rows[0].cells[2], Cell::Text(ref value) if value.is_empty()));

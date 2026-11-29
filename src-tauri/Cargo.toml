@@ -37,7 +37,7 @@ flate2 = "1"
 zstd = "0.13"
 futures-util = "0.3"
 toml = "0.8"
-rusqlite = { version = "0.31.0", features = ["bundled-sqlcipher-vendored-openssl"] }
+rusqlite = { version = "0.31.0", features = ["bundled"] }
 git2 = "0.18.3"
 notify = "6.1.1"
 tokio = { version = "1.37.0", features = ["full"] }

@@ -25,7 +25,7 @@ export interface DatabaseInsert {
   cells: { column: string; value: EditableDatabaseCell }[];
 }
 
-type DatabaseOpen = { status: "locked" } | { status: "ready"; session: string; tables: string[] };
+type DatabaseOpen = { status: "ready"; session: string; tables: string[] };
 
 export interface DatabaseQuery {
   columns: string[];
@@ -36,7 +36,7 @@ export interface DatabaseQuery {
 
 export const databaseApi = {
   query: (session: string, sql: string) => invoke<DatabaseQuery>("database_query", { session, sql }),
-  open: (path: string, password?: string, readOnly = false) => invoke<DatabaseOpen>("database_open", { path, password, readOnly }),
+  open: (path: string, readOnly = false) => invoke<DatabaseOpen>("database_open", { path, readOnly }),
   tables: (session: string) => invoke<string[]>("database_tables", { session }),
   page: (session: string, table: string, page: number) => invoke<DatabasePage>("database_page", { session, table, page }),
   save: (session: string, table: string, version: string, rows: DatabaseEdit[],

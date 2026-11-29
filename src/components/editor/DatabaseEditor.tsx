@@ -1,7 +1,5 @@
-import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, Database, LockKeyhole, Plus, RefreshCw, Save, Table2, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
-import { DialogShell } from "@/components/DialogShell";
+import { ChevronLeft, ChevronRight, Database, Plus, RefreshCw, Save, Table2, Trash2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import {
   confirmDatabaseChanges, databaseApi, databaseEditors, type DatabaseCell, type DatabaseEdit,
@@ -30,38 +28,6 @@ function ExpandedTextarea({ value, ...props }: ComponentProps<"textarea"> & { va
     className={`${control} min-h-12 max-h-[40vh] w-full min-w-0 resize-y [field-sizing:content]`} />;
 }
 
-function PasswordDialog({ busy, error, onClose, onUnlock }: {
-  busy: boolean; error: string; onClose: () => void; onUnlock: (password: string) => void;
-}) {
-  const [password, setPassword] = useState("");
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!password || busy) return;
-    onUnlock(password);
-    setPassword("");
-  };
-  return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogShell onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => event.preventDefault()}>
-      <Dialog.Title className="border-b border-ide-panel-border px-4 py-3 font-medium">解锁数据库</Dialog.Title>
-      <form onSubmit={submit} className="flex flex-col gap-3 p-4">
-        <Dialog.Description className="text-xs text-gray-400">如果这是 SQLCipher 数据库，请输入密码。</Dialog.Description>
-        <label className="flex flex-col gap-1 text-xs">
-          数据库密码
-          <input className={control} data-allow-native-focus type="password" autoComplete="off" value={password}
-            disabled={busy} onChange={event => setPassword(event.target.value)} />
-        </label>
-        {error && <div role="alert" className="text-xs text-red-400">{error}</div>}
-        <footer className="flex justify-end gap-2">
-          <Dialog.Close className={toolbarButton} disabled={busy}>取消</Dialog.Close>
-          <button type="submit" className="ide-button ide-button-primary rounded px-3 py-1 disabled:opacity-40" disabled={busy || !password}>
-            {busy ? "解锁中…" : "解锁"}
-          </button>
-        </footer>
-      </form>
-    </DialogShell>
-  </Dialog.Root>;
-}
-
 interface CellInput {
   row: string;
   column: number;
@@ -84,8 +50,7 @@ interface Draft {
 }
 
 export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
-  const [status, setStatus] = useState<"opening" | "locked" | "ready" | "error">("opening");
-  const [showPassword, setShowPassword] = useState(false);
+  const [status, setStatus] = useState<"opening" | "ready" | "error">("opening");
   const [tables, setTables] = useState<string[]>([]);
   const [table, setTable] = useState<string | null>(null);
   const [data, setData] = useState<DatabasePage>();
@@ -150,21 +115,15 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
     if (resetScroll) grid.current?.scrollTo(0, 0);
   }
 
-  async function open(password?: string) {
+  async function open() {
     const generation = lifetime.current;
     const success = await run(async () => {
-      const result = await databaseApi.open(tab.path, password, readOnly);
+      const result = await databaseApi.open(tab.path, readOnly);
       if (generation !== lifetime.current) {
         if (result.status === "ready") await databaseApi.close(result.session);
         return;
       }
-      if (result.status === "locked") {
-        setStatus("locked");
-        setShowPassword(true);
-        return;
-      }
       session.current = result.session;
-      setShowPassword(false);
       setStatus("ready");
       setTables(result.tables);
       const firstTable = result.tables[0];
@@ -173,7 +132,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
         await load(result.session, firstTable, 1);
       }
     });
-    if (generation === lifetime.current && !success && password === undefined && !session.current) setStatus("error");
+    if (generation === lifetime.current && !success && !session.current) setStatus("error");
   }
 
   useEffect(() => {
@@ -397,14 +356,11 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
 
   if (status !== "ready") {
     return <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-sm">
-      {status === "opening" ? <span role="status">正在打开数据库…</span> : status === "locked"
-        ? <><LockKeyhole size={20} /><button className={toolbarButton} onClick={() => setShowPassword(true)}>解锁数据库</button></>
+      {status === "opening" ? <span role="status">正在打开数据库…</span>
         : <><div role="alert" className="text-red-400">{error}</div><button className={toolbarButton} onClick={() => {
           setStatus("opening");
           void open();
         }}>重试</button></>}
-      {active && showPassword && <PasswordDialog busy={busy} error={error}
-        onClose={() => { setError(""); setShowPassword(false); }} onUnlock={password => void open(password)} />}
     </div>;
   }
 
