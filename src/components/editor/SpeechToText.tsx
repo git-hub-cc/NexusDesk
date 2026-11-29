@@ -398,7 +398,7 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
 
   return createPortal(<div className="stt-floating" role="region" aria-label="语音转文字">
     <div className="stt-top">
-      <div className="stt-indicator" style={{ boxShadow: `0 0 ${8 + level * 24}px rgba(76,175,130,${.2 + level * .65})` }}><Activity size={16} /></div>
+      <div className="stt-indicator" style={{ boxShadow: `0 0 ${8 + level * 24}px rgba(47,101,202,${.2 + level * .65})` }}><Activity size={16} /></div>
       <div className="stt-status"><strong>{finishing ? "正在完成" : busy ? "正在处理" : paused ? "已暂停" : "语音转文字"}</strong><span title={status} role="status">{status}</span></div>
       <button title="关闭" aria-label="关闭" disabled={isStopping} onClick={() => void stop()}><X size={17} /></button>
     </div>
