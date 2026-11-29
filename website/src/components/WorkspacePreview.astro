@@ -1,189 +1,236 @@
 ---
-import Icon from './Icon.astro';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { Code } from 'astro:components';
+import WorkspaceIcon from './WorkspaceIcon.astro';
 import { base } from '../lib/paths';
+
+const code = (await readFile(resolve('../eslint.config.js'), 'utf8'))
+  .split(/\r?\n/)
+  .slice(0, 38)
+  .join('\n');
+const files = [
+  { name: '.github', icon: 'Folder', folder: true },
+  { name: 'dist', icon: 'FolderClosed', folder: true, color: '#a78b70' },
+  { name: 'docs', icon: 'FolderOpen', folder: true, open: true },
+  {
+    name: 'assets',
+    icon: 'Folder',
+    folder: true,
+    inset: true,
+    color: '#b79ad8',
+  },
+  ...['changelog', 'development', 'features', 'guide'].map((name) => ({
+    name,
+    icon: 'Folder',
+    folder: true,
+    inset: true,
+  })),
+  { name: 'index.md', icon: 'FileText', inset: true, color: '#91b8d9' },
+  {
+    name: 'node_modules',
+    icon: 'FolderClosed',
+    folder: true,
+    color: '#a78b70',
+  },
+  ...['release', 'scripts'].map((name) => ({
+    name,
+    icon: 'Folder',
+    folder: true,
+  })),
+  { name: 'src', icon: 'FolderCode', folder: true, color: '#74b0f4' },
+  { name: 'src-tauri', icon: 'Folder', folder: true },
+  { name: 'tests', icon: 'FolderCheck', folder: true, color: '#85c88a' },
+  { name: 'website', icon: 'Folder', folder: true },
+  ...['.editorconfig', '.gitattributes'].map((name) => ({
+    name,
+    icon: 'File',
+    color: '#9ca3af',
+  })),
+  { name: '.gitignore', icon: 'Settings', color: '#a8a29e' },
+  ...['01合并文件名.py', '02合并文件.py', '03项目代码生成文件.py'].map(
+    (name) => ({ name, icon: 'FileCode', color: '#94bd96' }),
+  ),
+  ...['AGENTS.md', 'README.md'].map((name) => ({
+    name,
+    icon: 'FileText',
+    color: '#91b8d9',
+  })),
+  { name: 'eslint.config.js', icon: 'FileCode', color: '#e8cb69' },
+  { name: 'index.html', icon: 'FileCode', color: '#94bd96' },
+  ...['package-lock.json', 'package.json'].map((name) => ({
+    name,
+    icon: 'FileJson',
+    color: '#d9b864',
+  })),
+  { name: 'postcss.config.js', icon: 'FileCode', color: '#e8cb69' },
+];
 ---
 
-<div class="workspace-visual" aria-label="NexusDesk 工作台界面示意">
-  <div class="workspace-window">
-    <div class="window-bar">
-      <div class="window-dots">
-        <i></i>
-        <i></i>
-        <i></i>
-      </div>
-      <span>
-        <img src={`${base}logo.svg`} width="14" height="14" alt="" /> NexusDesk{' '}
-        <span class="window-path">/ my-workspace</span>
+<figure class="workspace-visual" aria-label="NexusDesk 工作台界面示意">
+  <div class="workspace-window" aria-hidden="true">
+    <div class="workspace-brand">
+      <img src={`${base}logo.svg`} width="13" height="13" alt="" />
+      <strong>NexusDesk</strong>
+      <WorkspaceIcon name="ChevronDown" size={11} />
+    </div>
+    <div class="workspace-titlebar">
+      <span class="workspace-editor-tab active">
+        eslint.config.js <WorkspaceIcon name="X" size={11} />
       </span>
-      <span class="window-controls">— &nbsp; □ &nbsp; ×</span>
+      <span class="workspace-editor-tab">README.md</span>
+      <div class="workspace-tab-tools">
+        {['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'].map(
+          (name) => (
+            <WorkspaceIcon name={name} size={11} />
+          ),
+        )}
+      </div>
+      <div class="workspace-controls">
+        {['Minus', 'Square', 'X'].map((name) => (
+          <WorkspaceIcon name={name} size={11} />
+        ))}
+      </div>
     </div>
-    <div class="workspace-body">
-      <div class="activity-bar">
+    <div class="workspace-activity">
+      <div class="workspace-activity-group">
         <span class="active">
-          <Icon name="grid" size={18} />
+          <WorkspaceIcon name="PanelLeft" />
         </span>
-        <Icon name="search" size={18} />
-        <Icon name="code" size={18} />
-        <Icon name="music" size={18} />
-        <Icon name="mic" size={18} />
-        <span class="activity-bottom">N</span>
+        <span>
+          <WorkspaceIcon name="PanelRight" />
+        </span>
       </div>
-      <div class="file-panel">
-        <div class="panel-heading">
-          工作区 <span>···</span>
-        </div>
-        <div class="folder-label">⌄ &nbsp; my-workspace</div>
-        <div class="file-item">
-          ⌄ &nbsp;<span class="folder-icon">▱</span> src
-        </div>
-        <div class="file-item inset">
-          <b class="react-color">⚛</b> App.tsx
-        </div>
-        <div class="file-item inset selected">
-          <b class="ts-color">TS</b> workspace.ts
-        </div>
-        <div class="file-item inset">
-          <b class="css-color">#</b> styles.css
-        </div>
-        <div class="file-item">
-          <b class="md-color">↓</b> README.md
-        </div>
-        <div class="file-item">
-          <b class="json-color">&#123; &#125;</b> package.json
-        </div>
-        <div class="file-panel-bottom">
-          <span class="status-dot"></span> 所有更改已保存
-        </div>
-      </div>
-      <div class="editor-panel">
-        <div class="editor-tabs">
-          <span class="editor-tab active">
-            <b>TS</b> workspace.ts <small>×</small>
+      <div class="workspace-activity-group">
+        {[
+          'SidebarBottomPanelIcon',
+          'FullWidthBottomPanelIcon',
+          'ScreenshotIcon',
+          'Mic',
+          'Settings',
+        ].map((name) => (
+          <span class:list={[{ active: name === 'FullWidthBottomPanelIcon' }]}>
+            <WorkspaceIcon name={name} />
           </span>
-          <span class="editor-tab">↓ &nbsp; README.md</span>
+        ))}
+      </div>
+    </div>
+    <div class="workspace-files">
+      <div class="workspace-view-switcher">
+        {[
+          ['Folder', '物理'],
+          ['Tags', '逻辑'],
+          ['Network', '图谱'],
+        ].map(([icon, label], index) => (
+          <span class:list={[{ active: index === 0 }]}>
+            <WorkspaceIcon name={icon} size={10} />
+            {label}
+          </span>
+        ))}
+      </div>
+      <div class="workspace-tree">
+        {files.map((file) => (
+          <div
+            class:list={[
+              'workspace-file',
+              {
+                inset: 'inset' in file && file.inset,
+                selected: file.name === 'README.md',
+              },
+            ]}
+          >
+            <span class="workspace-chevron">
+              {'folder' in file && file.folder && (
+                <WorkspaceIcon
+                  name={
+                    'open' in file && file.open ? 'ChevronDown' : 'ChevronRight'
+                  }
+                  size={9}
+                />
+              )}
+            </span>
+            <span
+              class="workspace-file-icon"
+              style={`color:${'color' in file ? file.color : '#d9b864'}`}
+            >
+              <WorkspaceIcon name={file.icon} size={10} />
+            </span>
+            <span>{file.name}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+    <div class="workspace-editor">
+      <Code
+        code={code}
+        lang="javascript"
+        theme={{
+          name: 'nexusdesk',
+          settings: [
+            { settings: { foreground: '#A9B7C6', background: '#292B2D' } },
+            {
+              scope: ['keyword', 'storage'],
+              settings: { foreground: '#CC7832' },
+            },
+            { scope: 'string', settings: { foreground: '#A5C261' } },
+            {
+              scope: ['entity.name.function', 'support.function'],
+              settings: { foreground: '#FFC66D' },
+            },
+            {
+              scope: ['constant', 'entity.name.type'],
+              settings: { foreground: '#B79AD8' },
+            },
+          ],
+        }}
+      />
+    </div>
+    <div class="workspace-terminal">
+      <div class="workspace-terminal-tabs">
+        <span>
+          <WorkspaceIcon name="GitBranch" size={10} />
+          版本控制
+        </span>
+        <span class="active">
+          <WorkspaceIcon name="OpenAIIcon" size={11} />
+          <strong>NexusDesk</strong>
+          <WorkspaceIcon name="X" size={9} />
+        </span>
+        <div class="workspace-terminal-tools">
+          {['Terminal', 'OpenAIIcon', 'CodexBrowserIcon', 'ClipboardCheck'].map(
+            (name) => (
+              <WorkspaceIcon name={name} size={11} />
+            ),
+          )}
         </div>
-        <div class="editor-breadcrumb">
-          src <span>›</span> workspace.ts <span>›</span> createWorkspace
-        </div>
-        <div class="code-editor" aria-hidden="true">
+      </div>
+      <div class="workspace-terminal-body">
+        <p>
+          <span class="terminal-blue">&gt;_</span> <strong>OpenAI Codex</strong>{' '}
+          (v0.172.0)
+        </p>
+        <p>　 ~\Desktop\NexusDesk</p>
+        <p>
+          　 permissions: <span class="terminal-pink">YOLO mode</span>
+        </p>
+        <p class="workspace-terminal-prompt">› Ask Codex to do anything</p>
+        <div class="workspace-terminal-footer">
           <div>
-            <em>1</em>
-            <code>
-              <span class="syntax-purple">import</span> &#123; workspace &#125;{' '}
-              <span class="syntax-purple">from</span>{' '}
-              <span class="syntax-green">'nexusdesk'</span>;
-            </code>
+            <p>
+              GPT-6.1-Sol medium ·{' '}
+              <span class="terminal-yellow">~\Desktop\NexusDesk</span>
+            </p>
+            <p>← for agents · ? for shortcuts</p>
           </div>
-          <div>
-            <em>2</em>
-            <code></code>
-          </div>
-          <div>
-            <em>3</em>
-            <code>
-              <span class="syntax-comment">// 给灵感，一个自在的工作空间</span>
-            </code>
-          </div>
-          <div>
-            <em>4</em>
-            <code>
-              <span class="syntax-purple">const</span> desk ={' '}
-              <span class="syntax-blue">createWorkspace</span>(&#123;
-            </code>
-          </div>
-          <div>
-            <em>5</em>
-            <code>
-              {' '}
-              name: <span class="syntax-green">'My creative space'</span>,
-            </code>
-          </div>
-          <div>
-            <em>6</em>
-            <code> tools: [</code>
-          </div>
-          <div>
-            <em>7</em>
-            <code>
-              {' '}
-              <span class="syntax-green">'editor'</span>,{' '}
-              <span class="syntax-green">'files'</span>,{' '}
-              <span class="syntax-green">'browser'</span>,
-            </code>
-          </div>
-          <div>
-            <em>8</em>
-            <code>
-              {' '}
-              <span class="syntax-green">'music'</span>,{' '}
-              <span class="syntax-green">'voice'</span>
-            </code>
-          </div>
-          <div>
-            <em>9</em>
-            <code> ],</code>
-          </div>
-          <div>
-            <em>10</em>
-            <code>
-              {' '}
-              focus: <span class="syntax-orange">true</span>
-            </code>
-          </div>
-          <div>
-            <em>11</em>
-            <code>&#125;);</code>
-          </div>
-          <div>
-            <em>12</em>
-            <code></code>
-          </div>
-          <div>
-            <em>13</em>
-            <code>
-              desk.<span class="syntax-blue">start</span>();
-              <span class="code-caret"></span>
-            </code>
-          </div>
-        </div>
-        <div class="terminal">
-          <div class="terminal-heading">
-            <span>终端</span>
-            <span>PowerShell &nbsp; ＋</span>
-          </div>
-          <p>
-            <span class="syntax-green">❯</span> npm run dev
-          </p>
-          <p class="terminal-output">
-            <span class="syntax-purple">VITE</span> &nbsp; Ready when you are.
-          </p>
-          <p class="terminal-output">
-            ➜ &nbsp; 工作空间已就绪<span class="terminal-cursor">_</span>
-          </p>
+          <span class="workspace-warning">
+            <WorkspaceIcon name="TriangleAlert" size={10} />
+            <span class="terminal-yellow">1 warning</span> · f2 to view
+          </span>
         </div>
       </div>
     </div>
-    <div class="window-status">
-      <span>⑂ main &nbsp; ✓ 已同步</span>
-      <span>UTF-8 &nbsp; TypeScript &nbsp; ◉ NexusDesk</span>
-    </div>
   </div>
-  <div class="voice-widget">
-    <span class="voice-icon">
-      <Icon name="mic" size={18} />
-    </span>
-    <div>
-      <strong>灵感，随声记录</strong>
-      <span>本地语音识别</span>
-    </div>
-    <div class="waveform" aria-hidden="true">
-      {[12, 23, 16, 32, 22, 38, 18, 28, 14, 24, 11].map((height) => (
-        <i style={`height:${height}px`}></i>
-      ))}
-    </div>
-    <span class="widget-check">
-      <Icon name="check" size={15} />
-    </span>
-  </div>
-  <span class="preview-caption">工作台界面示意 · 实际界面以应用为准</span>
-</div>
+  <figcaption class="preview-caption">
+    NexusDesk 工作台 · 文件、编辑器与 Codex 终端
+  </figcaption>
+</figure>
