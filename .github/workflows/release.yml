@@ -1,0 +1,100 @@
+name: Release Windows application
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.version.outputs.changed }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect version change
+        id: version
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+            const current = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+            const before = context.payload.before;
+            core.setOutput('changed', 'false');
+            if (!before || /^0+$/.test(before)) {
+              core.info('首次推送没有可比较的版本，跳过发布。');
+              return;
+            }
+            const previous = JSON.parse(execFileSync('git', ['show', `${before}:package.json`], { encoding: 'utf8' })).version;
+            if (previous === current) {
+              core.info(`版本仍为 ${current}，跳过发布。`);
+              return;
+            }
+            if (!/^\d+\.\d+\.\d+$/.test(current)) {
+              throw new Error('自动发布仅支持 x.y.z 格式的正式版本号。');
+            }
+            const tag = `v${current}`;
+            try {
+              await github.rest.repos.getReleaseByTag({ ...context.repo, tag });
+              core.info(`${tag} Release 已存在，跳过发布。`);
+              return;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            const tauri = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8')).version;
+            const cargo = fs.readFileSync('src-tauri/Cargo.toml', 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+            const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+            if ([tauri, cargo, lock.version, lock.packages[''].version].some(version => version !== current)) {
+              throw new Error('请同步 package.json、package-lock.json、src-tauri/tauri.conf.json 和 src-tauri/Cargo.toml 的版本号，并更新 Cargo.lock。');
+            }
+            core.setOutput('tag', tag);
+            core.setOutput('changed', 'true');
+
+  release:
+    needs: version
+    if: needs.version.outputs.changed == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Rust toolchain
+        shell: pwsh
+        run: |
+          $channel = (Select-String -LiteralPath 'rust-toolchain.toml' -Pattern '^channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $channel --profile minimal --component rustfmt --component clippy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: npm ci
+      - name: Build Windows installers
+        run: npm run package:windows
+      - name: Preserve installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.version.outputs.tag }}-windows
+          path: release/*.exe
+          if-no-files-found: error
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          $installers = @(Get-ChildItem -LiteralPath 'release' -Filter '*.exe' -File | Select-Object -ExpandProperty FullName)
+          if ($installers.Count -ne 2) { throw '应生成轻量版和内置语音模型版两个安装包。' }
+          gh release create $env:RELEASE_TAG @installers --target $env:GITHUB_SHA --title "NexusDesk $env:RELEASE_TAG" --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

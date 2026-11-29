@@ -164,6 +164,14 @@ npm run package:windows-full
 
 三种安装包统一使用 `NexusDesk` 应用名称与卸载注册信息，包文件名仍区分 `no-stt`、`stt`、`full`。检测到旧版 `NexusDesk-full` 或 `NexusDesk-stt` 时，安装阶段会先卸载旧主程序；没有普通版安装目录时优先沿用旧目录，保留其中的随包软件。迁移失败会中止安装。
 
+### GitHub 自动发布
+
+推送到 `master` 后，GitHub Actions 会比较本次推送前后 `package.json` 的版本号。版本未变化或对应 `v版本号` Release 已存在时跳过；版本变化时构建 Windows x64 轻量版（`no-stt`）和内置语音模型版（`stt`），构建成功后创建 Release、上传两个安装包并自动生成更新说明。完整版需要本地准备第三方软件，不在自动发布范围内。
+
+发布正式版本时，请同步更新 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock` 中的项目版本，再推送到 `master`。自动发布支持 `x.y.z` 格式；首次创建分支的推送没有旧版本可比较，会跳过发布。仅修改其他代码不会创建 Release。
+
+工作流使用仓库自带的 `GITHUB_TOKEN`，无需额外配置个人 Token。构建需要访问 npm、Cargo、GitHub 和 Hugging Face。失败后可在 Actions 中重新运行该次工作流；安装包也会作为 Actions artifact 保留。发布配置位于 `.github/workflows/release.yml`。
+
 ### Windows 旧版本安装 WinGet
 
 Windows 10 及更早版本的 Windows 可能未预装 `winget`。如果开发脚本或依赖安装提示找不到 `winget`，可以在 **PowerShell（建议以管理员身份运行）** 中执行以下脚本。脚本会从 Microsoft、NuGet 和 GitHub 下载 WinGet 及其依赖，因此同样受网络限制影响。
