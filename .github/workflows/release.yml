@@ -150,6 +150,8 @@ jobs:
           path: release/*.exe
           if-no-files-found: error
       - name: Publish GitHub Release
+        # PowerShell 5.1 可能将含中文的 UTF-8 无 BOM 脚本按 ANSI 读取，导致解析错误。
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
