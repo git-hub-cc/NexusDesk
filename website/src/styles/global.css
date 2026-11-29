@@ -275,6 +275,9 @@ kbd {
 }
 .hero h1 span {
   color: var(--accent);
+  background: linear-gradient(105deg, #8b9cff 8%, #b28cff 52%, #ed91c5 100%);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 .hero-description {
   color: var(--muted);
