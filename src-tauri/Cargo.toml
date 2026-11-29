@@ -89,7 +89,8 @@ debug = 1
 
 [profile.release]
 opt-level = 3
-lto = "thin"           # 改为 "thin"，启用并行 LTO，大幅削减链接耗时
-codegen-units = 6     # 开启多核并发生成机器码（根据 CPU 核心数自动调度）
+# 避免 Windows Rust 1.95.0 在发布构建的 LTO 阶段发生访问冲突。
+lto = "off"
+codegen-units = 6
 panic = "abort"
 strip = true
