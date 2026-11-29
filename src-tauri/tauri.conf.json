@@ -42,6 +42,7 @@
   },
   "bundle": {
     "active": true,
+    "license": "Apache-2.0",
     "targets": ["nsis"],
     "fileAssociations": [
       {
@@ -77,6 +78,8 @@
       "icons/icon.ico"
     ],
     "resources": {
+      "../LICENSE": "licenses/NexusDesk-LICENSE.txt",
+      "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
       "resources/ocr/*": "resources/ocr/",
       "resources/runtime/DirectML.dll": "DirectML.dll",
       "resources/stt-runtime/*.dll": "",

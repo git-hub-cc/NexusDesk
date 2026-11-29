@@ -2,6 +2,7 @@
   "name": "nexusdesk",
   "private": true,
   "version": "0.1.18",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": "^26.0.0"

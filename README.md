@@ -2,6 +2,10 @@
 
 NexusDesk 是一个集成代码编辑、文件管理、浏览器、音乐、视频和本地语音识别功能的桌面工作台。项目基于 React、Vite 和 Tauri 构建。
 
+## 许可证
+
+NexusDesk 自有代码采用 [Apache License 2.0](LICENSE)。第三方组件、随包软件、模型及运行库分别遵循其各自许可证，具体见[第三方声明](THIRD_PARTY_NOTICES.md)。本项目许可证不替代第三方许可证，也不授予第三方商标、在线服务或内容的使用权。
+
 ## 项目官网与文档
 
 官网使用 Astro 构建，源内容位于根目录 `docs/`，网站代码位于 `website/`。GitHub Pages 部署地址为 <https://git-hub-cc.github.io/NexusDesk/>（首次部署前需在仓库 Settings → Pages 中将发布源设为 GitHub Actions）。
