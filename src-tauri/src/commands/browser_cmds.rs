@@ -100,8 +100,6 @@ fn trace_browser_result<T, E: std::fmt::Display>(
 // 覆盖浏览器参数时保留 Wry 的默认参数。
 #[cfg(target_os = "windows")]
 const BROWSER_BASE_ARGS: &str = concat!(
-    // Chrome DevTools MCP 通过 WebView2 profile 中的 DevToolsActivePort 连接。
-    "--remote-debugging-port=0 ",
     // 所有网站均允许有声自动播放，无需媒体参与度或用户手势。
     "--autoplay-policy=no-user-gesture-required ",
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
@@ -186,6 +184,7 @@ fn browser_environment_options(automation: bool) -> (&'static str, String) {
     });
     let mut args = args.clone();
     if automation {
+        // Chrome DevTools MCP 仅连接自动化环境的 DevToolsActivePort。
         args.push_str(" --remote-debugging-port=0");
     }
     (mode, args)
