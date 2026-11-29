@@ -413,6 +413,17 @@ kbd {
   display: flex;
   align-items: center;
 }
+.art-feature {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  color: var(--accent);
+}
+.art-feature span {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 1px;
+}
 .feature-link {
   display: flex;
   align-items: center;

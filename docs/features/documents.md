@@ -2,7 +2,7 @@
 title: 文档，随手即阅
 description: 打开 PDF、Word、PowerPoint 和 Excel，在工作区内快速查看资料。
 group: 功能介绍
-order: 2
+order: 9
 featured: true
 icon: document
 ---

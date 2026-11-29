@@ -13,7 +13,20 @@ const documents = defineCollection({
       .optional(),
     featured: z.boolean().default(false),
     icon: z
-      .enum(['code', 'document', 'music', 'mic', 'arrow', 'grid'])
+      .enum([
+        'code',
+        'document',
+        'music',
+        'mic',
+        'arrow',
+        'grid',
+        'folders',
+        'tree',
+        'browser',
+        'chat',
+        'phone',
+        'terminal',
+      ])
       .default('document'),
     eyebrow: z.string().optional(),
     hero: z.string().optional(),

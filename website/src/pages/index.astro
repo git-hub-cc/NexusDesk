@@ -107,7 +107,7 @@ const features = (
                   </div>
                   <b>Ⅱ</b>
                 </div>
-              ) : (
+              ) : feature.data.icon === 'mic' ? (
                 <div class="art-wave">
                   {[
                     14, 24, 38, 22, 48, 66, 35, 54, 72, 42, 60, 32, 48, 25, 38,
@@ -115,6 +115,11 @@ const features = (
                   ].map((height) => (
                     <i style={`height:${height}px`}></i>
                   ))}
+                </div>
+              ) : (
+                <div class="art-feature">
+                  <Icon name={feature.data.icon} size={64} />
+                  <span>{feature.data.title}</span>
                 </div>
               )}
             </div>

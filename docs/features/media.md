@@ -1,8 +1,8 @@
 ---
-title: 给工作一点节奏
-description: 导入本地音乐、管理歌单、观看视频，让日常影音也有自己的位置。
+title: 音乐与视频，随时切换
+description: 在音乐页管理曲库和歌单，在视频页观看内容，让日常影音也有自己的位置。
 group: 功能介绍
-order: 3
+order: 7
 featured: true
 icon: music
 ---

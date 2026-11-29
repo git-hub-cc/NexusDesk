@@ -2,7 +2,7 @@
 title: 说出来，留下来
 description: 使用本地 SenseVoice 模型把语音转换为文字，识别过程在本机完成。
 group: 功能介绍
-order: 4
+order: 10
 featured: true
 icon: mic
 ---

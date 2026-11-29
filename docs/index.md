@@ -7,7 +7,7 @@ heroAccent: 自成一体。
 primaryLabel: 下载 Windows 版
 secondaryLabel: 探索使用指南
 featuresTitle: 工具各有所长，工作自在一处。
-featuresDescription: 从第一行代码，到最后一份文档。将日常需要的工具，连接成顺手的工作流。
+featuresDescription: 跨项目访问文件，用树形图谱梳理思路，在内置浏览器查阅资料，让 Codex 协助操作网页。把开发、浏览、影音与设备操作，放进顺手的工作台。
 downloadTitle: 下一段心流，从这里开始。
 downloadDescription: 选择适合你的 Windows 安装包，开始搭建自己的桌面工作台。
 highlights:
