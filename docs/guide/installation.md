@@ -26,34 +26,6 @@ icon: arrow
 
 轻量版的语音模型下载需要访问 Hugging Face。Word、PowerPoint 和旧版 Excel 的预览依赖 LibreOffice；PDF 和新版 Excel 的预览不依赖它。
 
-## WinGet 使用国内镜像
-
-在中国大陆网络环境下，如果 WinGet 官方源访问缓慢，可将 `winget` 源切换为中科大镜像。请以管理员身份打开 PowerShell，依次执行：
-
-```powershell
-winget source remove --name winget
-winget source add --name winget --arg https://mirrors.ustc.edu.cn/winget-source
-winget source update --name winget
-winget source list
-```
-
-确认列表中 `winget` 对应的地址为 `https://mirrors.ustc.edu.cn/winget-source`，再执行搜索验证：
-
-```powershell
-winget search --id 7zip.7zip --exact --source winget
-```
-
-能正常返回软件信息即表示该源可用于查询。`msstore` 和 `winget-font` 无需调整。镜像主要加速软件索引访问，安装包仍可能从软件发布者的网站下载，因此不保证安装包下载加速。
-
-若镜像不可用，可移除镜像并恢复官方源；如果镜像添加失败后已没有名为 `winget` 的源，则跳过第一条命令：
-
-```powershell
-winget source remove --name winget
-winget source add --name winget --arg https://cdn.winget.microsoft.com/cache
-winget source update --name winget
-winget source list
-```
-
 ## 更新与迁移
 
 三种安装包统一使用 NexusDesk 应用名称与卸载注册信息。检测到旧版 `NexusDesk-full` 或 `NexusDesk-stt` 时，安装阶段会先卸载旧主程序，并尝试沿用旧目录、保留随包软件。迁移失败会中止安装。
