@@ -107,8 +107,6 @@ const BROWSER_BASE_ARGS: &str = concat!(
     // 浏览器会话，该会话可能在身份验证跳转中结束。
     "--persist-session-cookies ",
     "--disable-quic ",
-    "--enable-gpu-rasterization --ignore-gpu-blocklist ",
-    "--disk-cache-size=1073741824"
 );
 
 #[cfg(target_os = "windows")]
