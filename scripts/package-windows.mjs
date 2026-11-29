@@ -86,10 +86,7 @@ try {
   if (full) validateSoftware();
   if (full) {
     await new Promise((resolve, reject) => {
-      const scriptPath = join(root, "scripts", "prepare-full-software.ps1").replaceAll("'", "''");
-      const command = `$content = [System.IO.File]::ReadAllText('${scriptPath}', [System.Text.Encoding]::UTF8); & ([scriptblock]::Create($content))`;
-      const encodedCommand = Buffer.from(command, "utf16le").toString("base64");
-      const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodedCommand], { cwd: root, stdio: "inherit", windowsHide: true });
+      const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(root, "scripts", "prepare-full-software.ps1")], { cwd: root, stdio: "inherit", windowsHide: true });
       child.on("error", reject);
       child.on("exit", code => code === 0 ? resolve() : reject(new Error(`准备完整版本软件包失败：${code}`)));
     });

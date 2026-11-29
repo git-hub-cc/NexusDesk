@@ -1,5 +1,17 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+function Get-Sha256([string]$path) {
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($path)
+    try {
+        return (($sha256.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) -join '')
+    } finally {
+        $stream.Dispose()
+        $sha256.Dispose()
+    }
+}
+
 $root = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { (Get-Location).Path }
 $source = Join-Path $root 'src-tauri\resources\software'
 $destination = Join-Path $root 'src-tauri\resources\full-installers'
@@ -25,7 +37,7 @@ foreach ($package in $packages) {
         Write-Output "Compressing $($package.name)..."
         [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $source $package.name), $archive, [System.IO.Compression.CompressionLevel]::Optimal, $false)
     }
-    $package.sha256 = (Get-FileHash -LiteralPath (Join-Path $destination $package.file) -Algorithm SHA256).Hash
+    $package.sha256 = Get-Sha256 (Join-Path $destination $package.file)
 }
 $manifestPath = Join-Path $destination 'packages.json'
 [System.IO.File]::WriteAllText($manifestPath, ($packages | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
