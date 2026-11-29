@@ -4,6 +4,8 @@ NexusDesk 是一个集成代码编辑、文件管理、浏览器、音乐、视�
 
 ## 许可证
 
+Copyright 2026 git-hub-cc
+
 NexusDesk 自有代码采用 [Apache License 2.0](LICENSE)。第三方组件、随包软件、模型及运行库分别遵循其各自许可证，具体见[第三方声明](THIRD_PARTY_NOTICES.md)。本项目许可证不替代第三方许可证，也不授予第三方商标、在线服务或内容的使用权。
 
 ## 项目官网与文档
