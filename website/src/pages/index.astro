@@ -1,0 +1,176 @@
+---
+import { getCollection, getEntry, render } from 'astro:content';
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import WorkspacePreview from '../components/WorkspacePreview.astro';
+import { docUrl, repository } from '../lib/paths';
+const home = (await getEntry('documents', 'index'))!;
+const { Content } = await render(home);
+const { data } = home;
+const features = (
+  await getCollection('documents', ({ data }) => data.featured)
+).sort((a, b) => a.data.order - b.data.order);
+---
+
+<Base title={data.title} description={data.description}>
+  <main id="main" data-pagefind-body>
+    <section class="hero container">
+      <a class="announcement" href={docUrl('development/getting-started')}>
+        <span class="status-dot"></span> 为专注而构建的桌面工作台{' '}
+        <span class="announcement-arrow">↗</span>
+      </a>
+      <p class="eyebrow hero-eyebrow">{data.eyebrow}</p>
+      <h1 data-pagefind-meta="title">
+        {data.hero}
+        <br />
+        <span>{data.heroAccent}</span>
+      </h1>
+      <p class="hero-description">{data.description}</p>
+      <div class="hero-actions">
+        <a class="button" href={docUrl('guide/installation')}>
+          <Icon name="download" size={18} />
+          {data.primaryLabel}
+        </a>
+        <a class="button button-secondary" href={docUrl('guide/quick-start')}>
+          {data.secondaryLabel}
+          <span>→</span>
+        </a>
+      </div>
+      <p class="hero-note">
+        <span class="tiny-windows">⊞</span> Windows 桌面应用 <span>·</span>{' '}
+        你的工具，你的工作流
+      </p>
+      <WorkspacePreview />
+      <div class="highlights">
+        {data.highlights?.map((item, index) => (
+          <div>
+            <span class="highlight-number">0{index + 1}</span>
+            <div>
+              <strong>{item.label}</strong>
+              <p>{item.text}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+    <section class="features-section container" id="features">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">MADE FOR YOUR FLOW</p>
+          <h2>{data.featuresTitle}</h2>
+        </div>
+        <p>{data.featuresDescription}</p>
+      </div>
+      <div class="feature-grid">
+        {features.map((feature, index) => (
+          <a
+            class:list={['feature-card', `feature-${index % 4}`]}
+            href={docUrl(feature.id)}
+          >
+            <span class="feature-icon">
+              <Icon name={feature.data.icon} size={25} />
+            </span>
+            <span class="feature-number">0{index + 1} / EXPLORE</span>
+            <h3>{feature.data.title}</h3>
+            <p>{feature.data.description}</p>
+            <div class="feature-art" aria-hidden="true">
+              {feature.data.icon === 'code' ? (
+                <div class="art-code">
+                  <span>
+                    <b>const</b> ideas = [];
+                  </span>
+                  <span>
+                    ideas.<i>push</i>(<em>'something great'</em>);
+                  </span>
+                  <span class="art-comment">// 从这里，开始创造。</span>
+                </div>
+              ) : feature.data.icon === 'document' ? (
+                <div class="art-documents">
+                  <span>
+                    PDF<i></i>
+                    <i></i>
+                    <i></i>
+                  </span>
+                  <span>
+                    DOCX<i></i>
+                    <i></i>
+                    <i></i>
+                  </span>
+                  <span>
+                    XLSX<i></i>
+                    <i></i>
+                    <i></i>
+                  </span>
+                </div>
+              ) : feature.data.icon === 'music' ? (
+                <div class="art-player">
+                  <div class="record">
+                    <i></i>
+                  </div>
+                  <div>
+                    <span>YOUR FOCUS MIX</span>
+                    <strong>让思路，跟上节奏。</strong>
+                    <div class="player-line"></div>
+                  </div>
+                  <b>Ⅱ</b>
+                </div>
+              ) : (
+                <div class="art-wave">
+                  {[
+                    14, 24, 38, 22, 48, 66, 35, 54, 72, 42, 60, 32, 48, 25, 38,
+                    18, 12,
+                  ].map((height) => (
+                    <i style={`height:${height}px`}></i>
+                  ))}
+                </div>
+              )}
+            </div>
+            <span class="feature-link">
+              了解更多 <Icon name="arrow" size={18} />
+            </span>
+          </a>
+        ))}
+      </div>
+    </section>
+    <section class="flow-section container">
+      <div class="flow-symbol" aria-hidden="true">
+        <span>N</span>
+        <i></i>
+        <i></i>
+        <i></i>
+      </div>
+      <div class="prose flow-copy">
+        <p class="eyebrow">LESS SWITCHING. MORE CREATING.</p>
+        <Content />
+      </div>
+    </section>
+    <section class="download-section container" id="download">
+      <div class="download-glow"></div>
+      <p class="eyebrow">MAKE ROOM FOR WHAT MATTERS</p>
+      <h2>{data.downloadTitle}</h2>
+      <p>{data.downloadDescription}</p>
+      <div class="hero-actions">
+        <a class="button" href={docUrl('guide/installation')}>
+          <Icon name="download" size={18} />
+          选择安装版本
+        </a>
+        <a
+          class="button button-secondary"
+          href={repository}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <Icon name="github" size={18} />
+          查看源代码
+        </a>
+      </div>
+      <div class="download-options">
+        <span>轻量版</span>
+        <i></i>
+        <span>内置语音模型版</span>
+        <i></i>
+        <span>完整版</span>
+      </div>
+    </section>
+  </main>
+</Base>

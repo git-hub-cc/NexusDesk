@@ -1,0 +1,191 @@
+---
+import Icon from './Icon.astro';
+import { base } from '../lib/paths';
+---
+
+<div class="workspace-visual" aria-label="NexusDesk 工作台界面示意">
+  <div class="orbit orbit-one"></div>
+  <div class="orbit orbit-two"></div>
+  <div class="workspace-window">
+    <div class="window-bar">
+      <div class="window-dots">
+        <i></i>
+        <i></i>
+        <i></i>
+      </div>
+      <span>
+        <img src={`${base}logo.svg`} width="14" height="14" alt="" /> NexusDesk{' '}
+        <span class="window-path">/ my-workspace</span>
+      </span>
+      <span class="window-controls">— &nbsp; □ &nbsp; ×</span>
+    </div>
+    <div class="workspace-body">
+      <div class="activity-bar">
+        <span class="active">
+          <Icon name="grid" size={18} />
+        </span>
+        <Icon name="search" size={18} />
+        <Icon name="code" size={18} />
+        <Icon name="music" size={18} />
+        <Icon name="mic" size={18} />
+        <span class="activity-bottom">N</span>
+      </div>
+      <div class="file-panel">
+        <div class="panel-heading">
+          工作区 <span>···</span>
+        </div>
+        <div class="folder-label">⌄ &nbsp; my-workspace</div>
+        <div class="file-item">
+          ⌄ &nbsp;<span class="folder-icon">▱</span> src
+        </div>
+        <div class="file-item inset">
+          <b class="react-color">⚛</b> App.tsx
+        </div>
+        <div class="file-item inset selected">
+          <b class="ts-color">TS</b> workspace.ts
+        </div>
+        <div class="file-item inset">
+          <b class="css-color">#</b> styles.css
+        </div>
+        <div class="file-item">
+          <b class="md-color">↓</b> README.md
+        </div>
+        <div class="file-item">
+          <b class="json-color">&#123; &#125;</b> package.json
+        </div>
+        <div class="file-panel-bottom">
+          <span class="status-dot"></span> 所有更改已保存
+        </div>
+      </div>
+      <div class="editor-panel">
+        <div class="editor-tabs">
+          <span class="editor-tab active">
+            <b>TS</b> workspace.ts <small>×</small>
+          </span>
+          <span class="editor-tab">↓ &nbsp; README.md</span>
+        </div>
+        <div class="editor-breadcrumb">
+          src <span>›</span> workspace.ts <span>›</span> createWorkspace
+        </div>
+        <div class="code-editor" aria-hidden="true">
+          <div>
+            <em>1</em>
+            <code>
+              <span class="syntax-purple">import</span> &#123; workspace &#125;{' '}
+              <span class="syntax-purple">from</span>{' '}
+              <span class="syntax-green">'nexusdesk'</span>;
+            </code>
+          </div>
+          <div>
+            <em>2</em>
+            <code></code>
+          </div>
+          <div>
+            <em>3</em>
+            <code>
+              <span class="syntax-comment">// 给灵感，一个自在的工作空间</span>
+            </code>
+          </div>
+          <div>
+            <em>4</em>
+            <code>
+              <span class="syntax-purple">const</span> desk ={' '}
+              <span class="syntax-blue">createWorkspace</span>(&#123;
+            </code>
+          </div>
+          <div>
+            <em>5</em>
+            <code>
+              {' '}
+              name: <span class="syntax-green">'My creative space'</span>,
+            </code>
+          </div>
+          <div>
+            <em>6</em>
+            <code> tools: [</code>
+          </div>
+          <div>
+            <em>7</em>
+            <code>
+              {' '}
+              <span class="syntax-green">'editor'</span>,{' '}
+              <span class="syntax-green">'files'</span>,{' '}
+              <span class="syntax-green">'browser'</span>,
+            </code>
+          </div>
+          <div>
+            <em>8</em>
+            <code>
+              {' '}
+              <span class="syntax-green">'music'</span>,{' '}
+              <span class="syntax-green">'voice'</span>
+            </code>
+          </div>
+          <div>
+            <em>9</em>
+            <code> ],</code>
+          </div>
+          <div>
+            <em>10</em>
+            <code>
+              {' '}
+              focus: <span class="syntax-orange">true</span>
+            </code>
+          </div>
+          <div>
+            <em>11</em>
+            <code>&#125;);</code>
+          </div>
+          <div>
+            <em>12</em>
+            <code></code>
+          </div>
+          <div>
+            <em>13</em>
+            <code>
+              desk.<span class="syntax-blue">start</span>();
+              <span class="code-caret"></span>
+            </code>
+          </div>
+        </div>
+        <div class="terminal">
+          <div class="terminal-heading">
+            <span>终端</span>
+            <span>PowerShell &nbsp; ＋</span>
+          </div>
+          <p>
+            <span class="syntax-green">❯</span> npm run dev
+          </p>
+          <p class="terminal-output">
+            <span class="syntax-purple">VITE</span> &nbsp; Ready when you are.
+          </p>
+          <p class="terminal-output">
+            ➜ &nbsp; 工作空间已就绪<span class="terminal-cursor">_</span>
+          </p>
+        </div>
+      </div>
+    </div>
+    <div class="window-status">
+      <span>⑂ main &nbsp; ✓ 已同步</span>
+      <span>UTF-8 &nbsp; TypeScript &nbsp; ◉ NexusDesk</span>
+    </div>
+  </div>
+  <div class="voice-widget">
+    <span class="voice-icon">
+      <Icon name="mic" size={18} />
+    </span>
+    <div>
+      <strong>灵感，随声记录</strong>
+      <span>本地语音识别</span>
+    </div>
+    <div class="waveform" aria-hidden="true">
+      {[12, 23, 16, 32, 22, 38, 18, 28, 14, 24, 11].map((height) => (
+        <i style={`height:${height}px`}></i>
+      ))}
+    </div>
+    <span class="widget-check">
+      <Icon name="check" size={15} />
+    </span>
+  </div>
+  <span class="preview-caption">工作台界面示意 · 实际界面以应用为准</span>
+</div>

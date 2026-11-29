@@ -1,0 +1,71 @@
+---
+title: 维护项目官网
+description: 编辑 Markdown 内容、预览网站和配置 GitHub Pages 部署。
+group: 开发与维护
+order: 2
+---
+
+## 目录与环境
+
+根目录 `docs/` 保存网站内容，`website/` 保存 Astro 网站代码。网站依赖独立安装，要求 Node.js 22.23.4+，推荐 Node.js 24。GitHub Actions 使用 Node.js 24。
+
+## 本地预览
+
+在项目根目录执行：
+
+```powershell
+npm --prefix website ci
+npm --prefix website run dev
+```
+
+按终端输出地址访问 `/NexusDesk/`。开发模式下搜索索引尚未生成，搜索会提示先构建预览。
+
+检查最终效果与全文搜索：
+
+```powershell
+npm --prefix website run build
+npm --prefix website run preview
+```
+
+## 添加文档
+
+在 `docs/` 的相应子目录新建 `.md` 文件，添加 Frontmatter：
+
+```yaml
+---
+title: 文档标题
+description: 一句简洁的内容介绍。
+group: 使用指南
+order: 4
+---
+```
+
+分组可选“功能介绍”“使用指南”“开发与维护”“更新记录”。添加文档后自动生成路由、侧栏和搜索索引。`featured: true` 用于将文档展示为首页功能卡片，`icon` 可选 `code`、`document`、`music`、`mic`、`arrow`、`grid`。
+
+首页文案、亮点和下载区文案在 `docs/index.md` 维护。新增内容会在构建时校验字段。
+
+## 图片和文档链接
+
+图片存放在 `docs/assets/`，构建前复制到网站静态资源目录。Markdown 中使用相对路径以兼容项目子路径部署，例如功能文档引用图片：
+
+```markdown
+![应用界面](../../assets/workspace.webp)
+```
+
+文档互链也使用生成页面之间的相对路径，例如当前页面链接安装说明：
+
+```markdown
+[安装说明](../../guide/installation/)
+```
+
+不要直接链接源文件 `.md`。实际截图就绪后，可替换首页的 `WorkspacePreview.astro` 界面示意组件。
+
+## GitHub Pages
+
+在仓库 Settings → Pages → Build and deployment，将 Source 设置为 **GitHub Actions**。向 `master` 推送网站或文档修改后自动构建部署，PR 仅运行构建检查，也可以在 Actions 中手动运行工作流。
+
+默认站点为 `https://git-hub-cc.github.io/NexusDesk/`。工作流需要 `pages: write` 和 `id-token: write` 权限，并使用 `github-pages` 环境。
+
+若更换仓库或使用自定义域名，在构建环境中设置 `SITE_URL` 和 `BASE_PATH`。例如根域名部署使用 `BASE_PATH=/`。自定义域名还需配置 Pages 域名及 DNS。
+
+构建产物位于 `website/dist/`，不提交到仓库。

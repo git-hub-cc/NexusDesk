@@ -5,3 +5,8 @@
 /res.md
 /00code.md
 /src-tauri/target
+/website/node_modules/
+/website/dist/
+/website/.astro/
+/website/public/logo.svg
+/website/public/assets/

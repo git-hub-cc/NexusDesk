@@ -10,6 +10,7 @@ export default defineConfig([
     'release/**',
     'src-tauri/target/**',
     'tests/fixtures/**',
+    'website/**',
   ]),
   {
     files: ['**/*.{js,mjs,cjs}'],

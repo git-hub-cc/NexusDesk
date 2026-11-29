@@ -1,0 +1,142 @@
+---
+import { getCollection, render } from 'astro:content';
+import type { CollectionEntry } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import Icon from '../../components/Icon.astro';
+import { base, docUrl, repository } from '../../lib/paths';
+
+export async function getStaticPaths() {
+  const entries = await getCollection('documents', ({ id }) => id !== 'index');
+  return entries.map((entry) => ({
+    params: { id: entry.id.replace(/\/index$/, '') },
+    props: { entry },
+  }));
+}
+interface Props {
+  entry: CollectionEntry<'documents'>;
+}
+const { entry } = Astro.props;
+const all = (await getCollection('documents', ({ id }) => id !== 'index')).sort(
+  (a, b) => a.data.order - b.data.order,
+);
+const groups = ['使用指南', '功能介绍', '开发与维护', '更新记录'];
+const ordered = groups.flatMap((group) =>
+  all.filter((item) => item.data.group === group),
+);
+const position = ordered.findIndex((item) => item.id === entry.id);
+const previous = ordered[position - 1];
+const next = ordered[position + 1];
+const { Content, headings } = await render(entry);
+const toc = headings.filter(
+  (heading) => heading.depth === 2 || heading.depth === 3,
+);
+const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
+---
+
+<Base
+  title={`${entry.data.title} · NexusDesk`}
+  description={entry.data.description}
+  document
+>
+  <div class="docs-shell container">
+    <aside class="docs-sidebar" data-pagefind-ignore>
+      <div class="sidebar-label">THE NEXUSDESK GUIDE</div>
+      <a class="sidebar-home" href={base}>
+        ← 返回产品首页
+      </a>
+      <nav aria-label="文档目录">
+        {groups.map((group) => (
+          <section>
+            <h2>{group}</h2>
+            {all
+              .filter((item) => item.data.group === group)
+              .map((item) => (
+                <a
+                  class:list={[
+                    'sidebar-link',
+                    { active: item.id === entry.id },
+                  ]}
+                  href={docUrl(item.id)}
+                  aria-current={item.id === entry.id ? 'page' : undefined}
+                >
+                  {item.data.title}
+                </a>
+              ))}
+          </section>
+        ))}
+      </nav>
+    </aside>
+    <main id="main" class="doc-main" data-pagefind-body>
+      <div class="doc-breadcrumb" data-pagefind-ignore>
+        文档 <span>/</span> {entry.data.group}
+      </div>
+      <h1 data-pagefind-meta="title">{entry.data.title}</h1>
+      <p class="doc-description">{entry.data.description}</p>
+      <details class="mobile-toc" data-pagefind-ignore>
+        <summary>浏览文档目录</summary>
+        <nav aria-label="移动端文档目录">
+          {ordered.map((item) => (
+            <a
+              href={docUrl(item.id)}
+              aria-current={item.id === entry.id ? 'page' : undefined}
+            >
+              {item.data.title}
+            </a>
+          ))}
+        </nav>
+      </details>
+      <article class="prose">
+        <Content />
+      </article>
+      <div class="doc-edit" data-pagefind-ignore>
+        <a
+          href={`${repository}/edit/master/docs/${sourceFile}.md`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          在 GitHub 上编辑此页 <Icon name="arrow" size={14} />
+        </a>
+        <span>一起让指南更完善</span>
+      </div>
+      <nav class="doc-pagination" aria-label="相邻文档" data-pagefind-ignore>
+        {previous ? (
+          <a href={docUrl(previous.id)}>
+            <small>← 上一篇</small>
+            <strong>{previous.data.title}</strong>
+          </a>
+        ) : (
+          <span></span>
+        )}
+        {next && (
+          <a href={docUrl(next.id)}>
+            <small>下一篇 →</small>
+            <strong>{next.data.title}</strong>
+          </a>
+        )}
+      </nav>
+    </main>
+    <aside class="doc-toc" data-pagefind-ignore>
+      <span class="sidebar-label">本页内容</span>
+      <nav aria-label="本页章节">
+        {toc.map((heading) => (
+          <a
+            class:list={[{ 'toc-nested': heading.depth === 3 }]}
+            href={`#${heading.slug}`}
+          >
+            {heading.text}
+          </a>
+        ))}
+      </nav>
+      <a
+        class="toc-help"
+        href={`${repository}/issues`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        遇到问题？
+        <br />
+        <span>在 GitHub 反馈 ↗</span>
+      </a>
+    </aside>
+  </div>
+</Base>

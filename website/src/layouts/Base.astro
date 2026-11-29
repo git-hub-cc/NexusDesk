@@ -1,0 +1,299 @@
+---
+import Icon from '../components/Icon.astro';
+import { base, docUrl, repository } from '../lib/paths';
+import '../styles/global.css';
+interface Props {
+  title: string;
+  description: string;
+  document?: boolean;
+}
+const { title, description, document = false } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0b0d14" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content="zh_CN" />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href={`${base}logo.svg`} />
+    <title>{title}</title>
+    <script is:inline>
+      try {
+        const saved = localStorage.getItem('nexusdesk-theme');
+        if (saved === 'light' || saved === 'dark')
+          document.documentElement.dataset.theme = saved;
+      } catch {}
+    </script>
+  </head>
+  <body class:list={[{ 'document-page': document }]}>
+    <a class="skip-link" href="#main">
+      跳转到正文
+    </a>
+    <header class="site-header" data-pagefind-ignore>
+      <div class="header-inner">
+        <a class="brand" href={base} aria-label="NexusDesk 首页">
+          <img src={`${base}logo.svg`} width="30" height="30" alt="" />
+          <span>
+            NexusDesk<span class="brand-dot">.</span>
+          </span>
+        </a>
+        <nav class="main-nav" id="main-nav" aria-label="主导航">
+          <a href={`${base}#features`}>功能</a>
+          <a
+            href={docUrl('guide/quick-start')}
+            aria-current={document ? 'page' : undefined}
+          >
+            文档
+          </a>
+          <a href={docUrl('changelog/index')}>更新记录</a>
+          <a href={repository} target="_blank" rel="noreferrer">
+            GitHub <Icon name="arrow" size={13} />
+          </a>
+        </nav>
+        <div class="header-actions">
+          <button
+            class="icon-button search-toggle"
+            aria-label="搜索文档"
+            title="搜索文档（Ctrl / ⌘ K）"
+          >
+            <Icon name="search" size={19} />
+            <kbd>⌘ K</kbd>
+          </button>
+          <button
+            class="icon-button theme-toggle"
+            aria-label="切换深浅色主题"
+            title="切换主题"
+          >
+            <Icon name="sun" size={19} />
+          </button>
+          <a
+            class="button button-small header-download"
+            href={docUrl('guide/installation')}
+          >
+            下载 <Icon name="download" size={15} />
+          </a>
+          <button
+            class="icon-button menu-toggle"
+            aria-label="展开主导航"
+            aria-controls="main-nav"
+            aria-expanded="false"
+          >
+            <Icon name="menu" />
+          </button>
+        </div>
+      </div>
+    </header>
+    <slot />
+    <footer class="site-footer" data-pagefind-ignore>
+      <div class="container footer-inner">
+        <div>
+          <a class="brand" href={base}>
+            <img src={`${base}logo.svg`} width="26" height="26" alt="" />
+            NexusDesk<span class="brand-dot">.</span>
+          </a>
+          <p>让工具相连，让思路向前。</p>
+        </div>
+        <div class="footer-links">
+          <a href={docUrl('guide/quick-start')}>使用指南</a>
+          <a href={docUrl('development/getting-started')}>开发文档</a>
+          <a href={repository} target="_blank" rel="noreferrer">
+            GitHub <Icon name="arrow" size={14} />
+          </a>
+        </div>
+      </div>
+      <div class="container footer-bottom">
+        <span>用 React + Tauri 构建的桌面工作台</span>
+        <span>保持专注，保持好奇。</span>
+      </div>
+    </footer>
+    <dialog class="search-dialog" aria-labelledby="search-title">
+      <div class="search-heading">
+        <h2 id="search-title">搜索文档</h2>
+        <button class="search-close" aria-label="关闭搜索">
+          Esc ×
+        </button>
+      </div>
+      <form class="search-form" role="search">
+        <label for="search-input" class="sr-only">
+          输入搜索关键词
+        </label>
+        <Icon name="search" />
+        <input
+          id="search-input"
+          type="search"
+          placeholder="搜索功能、安装方法、常见问题…"
+          autocomplete="off"
+        />
+      </form>
+      <div id="search-results" aria-live="polite">
+        <p class="search-status">输入关键词，探索 NexusDesk。</p>
+      </div>
+    </dialog>
+    <script>
+      import { base } from '../lib/paths';
+      document.querySelector('.theme-toggle')?.addEventListener('click', () => {
+        const theme =
+          document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = theme;
+        try {
+          localStorage.setItem('nexusdesk-theme', theme);
+        } catch {}
+      });
+      const menuButton =
+        document.querySelector<HTMLButtonElement>('.menu-toggle');
+      menuButton?.addEventListener('click', () => {
+        const expanded = menuButton.getAttribute('aria-expanded') !== 'true';
+        menuButton.setAttribute('aria-expanded', String(expanded));
+        document
+          .querySelector('.main-nav')
+          ?.classList.toggle('is-open', expanded);
+      });
+      document.querySelectorAll('.main-nav a').forEach((link) =>
+        link.addEventListener('click', () => {
+          menuButton?.setAttribute('aria-expanded', 'false');
+          document.querySelector('.main-nav')?.classList.remove('is-open');
+        }),
+      );
+
+      const dialog =
+        document.querySelector<HTMLDialogElement>('.search-dialog')!;
+      const input = document.querySelector<HTMLInputElement>('#search-input')!;
+      const results =
+        document.querySelector<HTMLDivElement>('#search-results')!;
+      const openSearch = () => {
+        if (!dialog.open) dialog.showModal();
+        input.focus();
+      };
+      document
+        .querySelector('.search-toggle')
+        ?.addEventListener('click', openSearch);
+      document
+        .querySelector('.search-close')
+        ?.addEventListener('click', () => dialog.close());
+      dialog.addEventListener('click', (event) => {
+        const box = dialog.getBoundingClientRect();
+        if (
+          event.clientX < box.left ||
+          event.clientX > box.right ||
+          event.clientY < box.top ||
+          event.clientY > box.bottom
+        )
+          dialog.close();
+      });
+      document.addEventListener('keydown', (event) => {
+        if (
+          (event.metaKey || event.ctrlKey) &&
+          event.key.toLowerCase() === 'k'
+        ) {
+          event.preventDefault();
+          openSearch();
+        }
+      });
+      document
+        .querySelector('.search-form')
+        ?.addEventListener('submit', (event) => event.preventDefault());
+      let sequence = 0;
+      let timer: ReturnType<typeof setTimeout>;
+      type SearchEntry = {
+        url: string;
+        meta: { title?: string };
+        excerpt: string;
+      };
+      type Pagefind = {
+        search: (
+          query: string,
+        ) => Promise<{ results: { data: () => Promise<SearchEntry> }[] }>;
+      };
+      let pagefind: Promise<Pagefind> | undefined;
+      const status = (message: string) => {
+        const p = document.createElement('p');
+        p.className = 'search-status';
+        p.textContent = message;
+        results.replaceChildren(p);
+      };
+      input.addEventListener('input', () => {
+        clearTimeout(timer);
+        const current = ++sequence;
+        const query = input.value.trim();
+        if (!query) {
+          status('输入关键词，探索 NexusDesk。');
+          return;
+        }
+        timer = setTimeout(async () => {
+          status('正在查找…');
+          try {
+            const modulePath = `${base}pagefind/pagefind.js`;
+            pagefind ??= import(/* @vite-ignore */ modulePath).catch(
+              (error) => {
+                pagefind = undefined;
+                throw error;
+              },
+            );
+            const engine = await pagefind;
+            const matches = await engine.search(query);
+            const entries = await Promise.all(
+              matches.results.slice(0, 8).map((result) => result.data()),
+            );
+            if (current !== sequence) return;
+            if (!entries.length) {
+              status('没有找到结果，试试“安装”“语音”或“文档”。');
+              return;
+            }
+            results.replaceChildren(
+              ...entries.map((entry) => {
+                const link = document.createElement('a');
+                link.className = 'search-result';
+                link.href = entry.url;
+                const title = document.createElement('strong');
+                title.textContent = entry.meta.title || '文档';
+                const excerpt = document.createElement('span');
+                const parsed = new DOMParser().parseFromString(
+                  entry.excerpt,
+                  'text/html',
+                );
+                excerpt.textContent = parsed.body.textContent;
+                link.append(title, excerpt);
+                return link;
+              }),
+            );
+          } catch {
+            if (current === sequence)
+              status(
+                '搜索索引未就绪。请先运行网站 build，再通过 preview 预览；线上可稍后重试。',
+              );
+          }
+        }, 180);
+      });
+
+      document.querySelectorAll<HTMLElement>('.prose pre').forEach((pre) => {
+        const button = document.createElement('button');
+        button.className = 'copy-button';
+        button.textContent = '复制';
+        button.setAttribute('aria-label', '复制代码');
+        button.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(
+              pre.querySelector('code')?.textContent || '',
+            );
+            button.textContent = '已复制';
+          } catch {
+            button.textContent = '复制失败';
+          }
+          setTimeout(() => {
+            button.textContent = '复制';
+          }, 2000);
+        });
+        pre.append(button);
+      });
+    </script>
+  </body>
+</html>

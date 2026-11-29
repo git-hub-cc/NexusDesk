@@ -2,6 +2,26 @@
 
 NexusDesk 是一个集成代码编辑、文件管理、浏览器、音乐、视频和本地语音识别功能的桌面工作台。项目基于 React、Vite 和 Tauri 构建。
 
+## 项目官网与文档
+
+官网使用 Astro 构建，源内容位于根目录 `docs/`，网站代码位于 `website/`。GitHub Pages 部署地址为 <https://git-hub-cc.github.io/NexusDesk/>（首次部署前需在仓库 Settings → Pages 中将发布源设为 GitHub Actions）。
+
+使用 Node.js 24，在项目根目录运行：
+
+```powershell
+npm --prefix website ci
+npm --prefix website run dev
+```
+
+构建并预览包含全文搜索的网站：
+
+```powershell
+npm --prefix website run build
+npm --prefix website run preview
+```
+
+维护与部署说明见 [官网维护文档](docs/development/website.md)。
+
 ## 文本保存
 
 本地文本编辑支持自动保存，并在写入前检查文件是否被其他窗口或程序修改。发生冲突时暂停该文件的自动保存，保留当前编辑内容；可在编辑区提示中查看差异、载入磁盘版本或确认覆盖保存。覆盖保存会按现有本地历史规则保留磁盘版本。载入磁盘版本会丢弃当前未保存的编辑，请先保留需要的内容。

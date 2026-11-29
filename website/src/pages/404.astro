@@ -1,0 +1,23 @@
+---
+import Base from '../layouts/Base.astro';
+import { base, docUrl } from '../lib/paths';
+---
+
+<Base
+  title="页面未找到 · NexusDesk"
+  description="这个页面暂时不在工作区中。返回首页或浏览使用指南。"
+>
+  <main id="main" class="not-found container">
+    <p class="eyebrow">404 / OFF THE WORKSPACE</p>
+    <h1>这条路径，还没有内容。</h1>
+    <p>你可以回到首页，或从使用指南继续探索。</p>
+    <div class="hero-actions">
+      <a class="button" href={base}>
+        返回首页
+      </a>
+      <a class="button button-secondary" href={docUrl('guide/quick-start')}>
+        查看指南 →
+      </a>
+    </div>
+  </main>
+</Base>
