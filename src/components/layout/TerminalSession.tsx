@@ -278,6 +278,31 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     const linkProvider = terminal.registerLinkProvider({
       provideLinks: (lineNumber, callback) => {
         if (terminal.buffer.active.type === 'alternate') { callback([]); return; }
+        const buffer = terminal.buffer.active;
+        const urlLinks: { text: string; range: ILink['range']; url: string }[] = [];
+        const current = buffer.getLine(lineNumber - 1);
+        if (current) {
+          let start = lineNumber - 1;
+          while (start > 0 && buffer.getLine(start)?.isWrapped) start--;
+          let end = lineNumber - 1;
+          while (buffer.getLine(end + 1)?.isWrapped) end++;
+          let text = '';
+          for (let row = start; row <= end; row++) text += buffer.getLine(row)?.translateToString(true) ?? '';
+          const pattern = /https?:\/\/[^\s<>"'`]+/gi;
+          for (const match of text.matchAll(pattern)) {
+            const url = match[0].replace(/[),.;!?\]}]+$/, '');
+            if (!url) continue;
+            const offset = match.index ?? 0;
+            const firstRow = Math.floor(offset / terminal.cols);
+            const lastOffset = offset + url.length - 1;
+            const lastRow = Math.floor(lastOffset / terminal.cols);
+            const targetRow = lineNumber - 1;
+            if (targetRow < start + firstRow || targetRow > start + lastRow) continue;
+            const from = targetRow === start + firstRow ? offset % terminal.cols : 0;
+            const to = targetRow === start + lastRow ? lastOffset % terminal.cols : terminal.cols - 1;
+            urlLinks.push({ text: url, url, range: { start: { x: from + 1, y: targetRow + 1 }, end: { x: to + 1, y: targetRow + 1 } } });
+          }
+        }
         callback(terminalBufferFileLinks(terminal.buffer.active, lineNumber, terminal.cols, !remoteId).map(link => {
           const terminalLink: ILink = {
           text: link.text,
@@ -346,7 +371,27 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
           })().catch(report); },
           };
           return terminalLink;
-        }));
+        }).concat(urlLinks.map(link => {
+          const terminalLink: ILink = {
+            text: link.text,
+            range: link.range,
+            decorations: { underline: false, pointerCursor: false },
+            hover: event => { hoveredLink = terminalLink; updateLinkModifier(event); },
+            leave: () => { if (hoveredLink === terminalLink) hoveredLink = undefined; },
+            activate: event => {
+              if (!event.ctrlKey || event.button !== 0) return;
+              event.preventDefault();
+              try {
+                const url = new URL(link.url);
+                if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+                const state = useWorkspaceStore.getState();
+                const id = `browser:${crypto.randomUUID()}`;
+                state.openTab({ id, path: id, title: url.hostname, browser: { root: state.rootPath ?? '', url: url.href } });
+              } catch { /* 忽略无效网址 */ }
+            },
+          };
+          return terminalLink;
+        })));
       },
     });
     let lastSize = "";
