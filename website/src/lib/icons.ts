@@ -27,6 +27,7 @@ export const workspaceIconNames = [
   'PanelRight',
   'Settings',
   'Mic',
+  'Activity',
   'Folder',
   'FolderOpen',
   'FolderClosed',

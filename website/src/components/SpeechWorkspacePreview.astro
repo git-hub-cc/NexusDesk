@@ -1,0 +1,1168 @@
+---
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import { base } from '../lib/paths';
+
+const folders = [
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'THIRD_PARTY_NOTICES.md',
+  'eslint.config.js',
+  'index.html',
+  'package-lock.json',
+  'package.json',
+  'postcss.config.js',
+  'rust-toolchain.toml',
+  'tailwind.config.js',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+const request = '把欢迎页的标题改成“灵感，从这里开始”，并添加一句简短的介绍。';
+const steps = [
+  '等待开始',
+  '正在聆听',
+  '本地转写',
+  '填入终端',
+  'Codex 修改中',
+  '修改完成',
+];
+---
+
+<figure
+  class="speech-preview"
+  data-phase="0"
+  data-pagefind-ignore
+  aria-label="语音转文字控制 Codex 修改代码的模拟演示"
+>
+  <div class="window" aria-hidden="true">
+    <div class="brand">
+      <img src={`${base}logo.svg`} width="12" height="12" alt="" />
+      <b>NexusDesk</b>
+      <WorkspaceIcon name="ChevronDown" size={9} />
+    </div>
+    <div class="titlebar">
+      <PreviewTools size={11} />
+      <div class="controls">
+        <PreviewWindowControls size={10} />
+      </div>
+    </div>
+    <div class="activity">
+      <div>
+        <b>
+          <WorkspaceIcon name="PanelLeft" size={15} />
+        </b>
+        <b>
+          <WorkspaceIcon name="PanelRight" size={15} />
+        </b>
+      </div>
+      <div>
+        <WorkspaceIcon name="SidebarBottomPanelIcon" size={15} />
+        <b>
+          <WorkspaceIcon name="FullWidthBottomPanelIcon" size={15} />
+        </b>
+        <WorkspaceIcon name="ScreenshotIcon" size={15} />
+        <b>
+          <WorkspaceIcon name="Mic" size={15} />
+        </b>
+        <WorkspaceIcon name="Settings" size={15} />
+      </div>
+    </div>
+    <aside class="files">
+      <div class="views">
+        <b>
+          <WorkspaceIcon name="Folder" size={10} />
+          物理
+        </b>
+        <span>
+          <WorkspaceIcon name="Tags" size={10} />
+          逻辑
+        </span>
+        <span>
+          <WorkspaceIcon name="Network" size={10} />
+          图谱
+        </span>
+      </div>
+      {folders.map((name) => (
+        <div class="file">
+          <WorkspaceIcon name="ChevronRight" size={8} />
+          <span
+            class:list={[
+              'folder',
+              { source: name === 'src', tests: name === 'tests' },
+            ]}
+          >
+            <WorkspaceIcon
+              name={
+                name === 'src'
+                  ? 'FolderCode'
+                  : name === 'tests'
+                    ? 'FolderCheck'
+                    : 'Folder'
+              }
+              size={11}
+            />
+          </span>
+          {name}
+        </div>
+      ))}
+      {files.map((name) => (
+        <div class="file plain">
+          <WorkspaceIcon
+            name={
+              name.endsWith('.json')
+                ? 'FileJson'
+                : name.endsWith('.md')
+                  ? 'FileText'
+                  : 'FileCode'
+            }
+            size={10}
+          />
+          {name}
+        </div>
+      ))}
+    </aside>
+    <div class="editor">
+      <div class="welcome">
+        <strong>NexusDesk</strong>
+        <span>欢迎使用 NexusDesk… 请在左上角打开项目或页面。</span>
+      </div>
+      <div class="code-view">
+        <div class="editor-tab">
+          <WorkspaceIcon name="FileCode" size={11} />
+          Welcome.tsx <span>M</span>
+          <WorkspaceIcon name="X" size={9} />
+        </div>
+        <div class="breadcrumb">src › components › Welcome.tsx</div>
+        <div class="code-lines">
+          <div>
+            <i>1</i>
+            <span>
+              <em>export default function</em> Welcome() {'{'}
+            </span>
+          </div>
+          <div>
+            <i>2</i>
+            <span>
+              {' '}
+              <em>return</em> (
+            </span>
+          </div>
+          <div>
+            <i>3</i>
+            <span>
+              {' '}
+              &lt;<b>main</b> className=<small>"welcome"</small>&gt;
+            </span>
+          </div>
+          <div class="removed">
+            <i>4</i>
+            <span>
+              − &lt;<b>h1</b>&gt;NexusDesk&lt;/<b>h1</b>&gt;
+            </span>
+          </div>
+          <div class="added">
+            <i>4</i>
+            <span>
+              + &lt;<b>h1</b>&gt;灵感，从这里开始&lt;/<b>h1</b>&gt;
+            </span>
+          </div>
+          <div class="added">
+            <i>5</i>
+            <span>
+              + &lt;<b>p</b>&gt;让每个想法，都有开始的地方。&lt;/<b>p</b>&gt;
+            </span>
+          </div>
+          <div>
+            <i>6</i>
+            <span>
+              {' '}
+              &lt;/<b>main</b>&gt;
+            </span>
+          </div>
+          <div>
+            <i>7</i>
+            <span> );</span>
+          </div>
+          <div>
+            <i>8</i>
+            <span>{'}'}</span>
+          </div>
+        </div>
+        <div class="change-summary">
+          <WorkspaceIcon name="CircleCheck" size={11} />
+          Welcome.tsx <span>+2 −1</span>
+        </div>
+      </div>
+    </div>
+    <aside class="capture">
+      <div class="panel-heading">
+        <WorkspaceIcon name="ChevronDown" size={9} />
+        <WorkspaceIcon name="ExternalLink" size={10} />
+        <b>关联</b>
+      </div>
+      <div class="choose">请选择文件</div>
+      <div class="panel-heading">
+        <WorkspaceIcon name="ChevronDown" size={9} />
+        <WorkspaceIcon name="Activity" size={11} />
+        <b>Codex 捕获</b>
+      </div>
+      <div class="request-heading">
+        请求记录 (<span class="request-count">12</span>)
+        <WorkspaceIcon name="Trash2" size={10} />
+      </div>
+      <div class="request-columns">
+        <span>方法</span>
+        <span>URL</span>
+        <span>HTTP</span>
+      </div>
+      {Array.from({ length: 13 }, (_, index) => (
+        <div class:list={['network-row', { 'new-request': index === 0 }]}>
+          <b>POST</b>
+          <span>https://api.chatgpt.com/…</span>
+          <small>200</small>
+        </div>
+      ))}
+    </aside>
+    <div class="terminal">
+      <div class="terminal-tabs">
+        <span>
+          <WorkspaceIcon name="GitBranch" size={10} />
+          版本控制
+        </span>
+        <span>
+          <WorkspaceIcon name="Terminal" size={10} />
+          NexusDesk
+        </span>
+        <b>
+          <WorkspaceIcon name="OpenAIIcon" size={12} />
+          NexusDesk
+          <WorkspaceIcon name="X" size={9} />
+        </b>
+        <WorkspaceIcon name="Terminal" size={10} />
+        <WorkspaceIcon name="ClipboardCheck" size={10} />
+      </div>
+      <div class="terminal-body">
+        <div class="terminal-intro">
+          <strong>
+            <span>›_</span> OpenAI Codex
+          </strong>{' '}
+          (v0.172.0)
+          <br />
+          　~\Desktop\NexusDesk
+          <br />
+          permissions: <span class="purple">YOLO mode</span>
+        </div>
+        <div class="input-line">
+          › <span class="input-text">Ask Codex to do anything</span>
+          <span class="caret"></span>
+        </div>
+        <div class="codex-work">
+          <p>• 我会更新欢迎页标题，并补充一句介绍。</p>
+          <div class="working">• 正在修改 src/components/Welcome.tsx…</div>
+          <div class="done">
+            <span>✓</span> 已修改 Welcome.tsx <span>+2 −1</span>
+            <br />
+            <small>已更新标题和介绍文案。</small>
+          </div>
+        </div>
+        <div class="terminal-hint">
+          GPT-6.1-Sol medium · ~\Desktop\NexusDesk
+          <br />← for agents · ? for shortcuts
+        </div>
+      </div>
+    </div>
+    <div class="speech-float">
+      <div class="speech-top">
+        <span class="indicator">
+          <WorkspaceIcon name="Activity" size={15} />
+        </span>
+        <div>
+          <strong>语音转文字</strong>
+          <span class="speech-status">准备就绪，点击下方播放演示</span>
+        </div>
+        <span class="close">
+          <WorkspaceIcon name="X" size={12} />
+        </span>
+      </div>
+      <div class="waveform">
+        {Array.from({ length: 25 }, (_, i) => {
+          const shape = Math.abs(Math.sin(i * 0.67) * Math.cos(i * 0.19));
+          return (
+            <i
+              style={`--bar:${4 + shape * 20}px;--delay:${i * -0.08}s;opacity:${0.35 + shape * 0.65}`}
+            ></i>
+          );
+        })}
+      </div>
+      <div class="microphone">
+        <span>麦克风</span>
+        <span class="device">
+          Microphone (AB13X USB Audio)
+          <WorkspaceIcon name="ChevronDown" size={9} />
+        </span>
+        <span class="level">1%</span>
+      </div>
+      <div class="speech-actions">
+        <span>
+          <WorkspaceIcon name="Pause" size={10} />
+          暂停
+        </span>
+      </div>
+    </div>
+  </div>
+  <figcaption>
+    <span>
+      说出想法，让代码开始改变。
+      <small>本地语音转写 → 填入终端 → 提交 Codex · 全程为模拟演示</small>
+    </span>
+    <button type="button" class="play">
+      <WorkspaceIcon name="Play" size={13} />
+      <span>播放演示</span>
+    </button>
+  </figcaption>
+  <ol class="progress" aria-hidden="true">
+    {steps.map((step, index) => (
+      <li data-step={index}>
+        <i></i>
+        {step}
+      </li>
+    ))}
+  </ol>
+  <span class="sr-only" role="status" aria-live="polite"></span>
+</figure>
+
+<script define:vars={{ request }}>
+  document.querySelectorAll('.speech-preview').forEach((preview) => {
+    if (preview.dataset.ready) return;
+    preview.dataset.ready = 'true';
+    const button = preview.querySelector('.play');
+    const label = button.querySelector('span');
+    const status = preview.querySelector('[role="status"]');
+    const speechStatus = preview.querySelector('.speech-status');
+    const input = preview.querySelector('.input-text');
+    const level = preview.querySelector('.level');
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let timer;
+    let started = 0;
+    let previousPhase = -1;
+    const messages = [
+      '准备就绪，点击下方播放演示',
+      '正在聆听：把欢迎页的标题改成…',
+      '正在本地识别语音…',
+      '已转写，自动填入当前输入位置',
+      '已模拟按下 Enter，交给 Codex',
+      '转写完成，可以继续说话',
+    ];
+    const render = (elapsed) => {
+      const phase =
+        elapsed < 1800
+          ? 1
+          : elapsed < 2800
+            ? 2
+            : elapsed < 4600
+              ? 3
+              : elapsed < 6800
+                ? 4
+                : 5;
+      preview.dataset.phase = String(phase);
+      speechStatus.textContent = messages[phase];
+      level.textContent =
+        phase === 1
+          ? `${28 + Math.round(Math.abs(Math.sin(elapsed / 170)) * 46)}%`
+          : '1%';
+      input.textContent =
+        phase < 3
+          ? 'Ask Codex to do anything'
+          : phase === 3
+            ? request.slice(
+                0,
+                Math.floor(((elapsed - 2800) / 1400) * request.length),
+              )
+            : request;
+      preview.querySelector('.request-count').textContent =
+        phase >= 4 ? '13' : '12';
+      preview.querySelector('.new-request small').textContent =
+        phase === 4 ? '…' : '200';
+      if (previousPhase !== phase) {
+        status.textContent = messages[phase];
+        previousPhase = phase;
+      }
+      preview
+        .querySelectorAll('[data-step]')
+        .forEach((step) =>
+          step.classList.toggle('active', Number(step.dataset.step) <= phase),
+        );
+      if (phase === 5) {
+        clearInterval(timer);
+        button.disabled = false;
+        label.textContent = '重播演示';
+        status.textContent =
+          '演示完成：语音已转为文字并提交给 Codex，欢迎页标题和介绍已模拟修改。';
+      }
+    };
+    button.addEventListener('click', () => {
+      clearInterval(timer);
+      started = performance.now();
+      previousPhase = -1;
+      button.disabled = true;
+      label.textContent = '正在演示…';
+      if (motion.matches) {
+        render(7000);
+        return;
+      }
+      render(0);
+      timer = setInterval(() => render(performance.now() - started), 60);
+    });
+    motion.addEventListener('change', () => {
+      if (motion.matches && button.disabled) render(7000);
+    });
+    window.addEventListener('pagehide', () => clearInterval(timer), {
+      once: true,
+    });
+  });
+</script>
+
+<style>
+  .speech-preview {
+    container-type: inline-size;
+    margin: 26px 0 36px;
+  }
+  .window {
+    position: relative;
+    display: grid;
+    grid-template-columns: 28px 21% minmax(0, 1fr) 18%;
+    grid-template-rows: 28px minmax(0, 1fr) 180px;
+    width: 100%;
+    aspect-ratio: 1.5;
+    overflow: hidden;
+    border: 1px solid #3c3e42;
+    border-radius: 7px;
+    background: #2b2c30;
+    color: #aeb8c6;
+    font:
+      10px/1.5 'Segoe UI',
+      'Microsoft YaHei',
+      sans-serif;
+    box-shadow: 0 16px 40px #0002;
+  }
+  .brand,
+  .titlebar,
+  .controls,
+  .views,
+  .views > *,
+  .file,
+  .panel-heading,
+  .request-heading,
+  .terminal-tabs,
+  .terminal-tabs > *,
+  .editor-tab,
+  .speech-top,
+  .microphone,
+  .device,
+  .speech-actions > span,
+  .change-summary {
+    display: flex;
+    align-items: center;
+  }
+  .brand {
+    grid-column: 1 / 3;
+    gap: 6px;
+    padding: 0 8px;
+    color: #e4e9f2;
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .brand b {
+    font-size: inherit;
+  }
+  .titlebar {
+    grid-column: 3 / 5;
+    gap: 12px;
+    padding: 0 8px;
+    border-bottom: 1px solid #202225;
+  }
+  .controls {
+    margin-left: auto;
+    gap: 15px;
+  }
+  .activity {
+    grid-row: 2 / 4;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 0;
+    border-right: 1px solid #202225;
+  }
+  .activity > div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .activity b {
+    display: flex;
+    padding: 5px;
+    border-radius: 4px;
+    background: #3067cb;
+    color: #ccdcff;
+  }
+  .files {
+    min-height: 0;
+    overflow: hidden;
+    border-right: 1px solid #202225;
+  }
+  .views {
+    height: 27px;
+    gap: 7px;
+    padding: 0 5px;
+    border-bottom: 1px solid #202225;
+    white-space: nowrap;
+    font-size: 9px;
+  }
+  .views > * {
+    gap: 3px;
+  }
+  .views b {
+    background: #3067cb;
+    color: white;
+    padding: 1px 4px;
+    border-radius: 2px;
+  }
+  .file {
+    height: 20px;
+    gap: 4px;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  .file :global(svg) {
+    flex-shrink: 0;
+  }
+  .folder {
+    display: flex;
+    color: #d3b363;
+  }
+  .source,
+  .plain :global(svg) {
+    color: #8fb5d6;
+  }
+  .tests {
+    color: #98bd83;
+  }
+  .plain {
+    padding-left: 18px;
+  }
+  .editor {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .welcome {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 9px;
+    padding: 12px;
+    text-align: center;
+    color: #707c8e;
+  }
+  .welcome strong {
+    font-size: 25px;
+    font-weight: 400;
+  }
+  .welcome > span {
+    font-size: 8px;
+  }
+  .capture {
+    min-height: 0;
+    overflow: hidden;
+    border-left: 1px solid #202225;
+    font-size: 8px;
+  }
+  .panel-heading {
+    height: 27px;
+    gap: 4px;
+    padding: 0 7px;
+    border-bottom: 1px solid #202225;
+    color: #e2e7ef;
+    white-space: nowrap;
+  }
+  .choose {
+    padding: 6px 15px;
+    color: #748093;
+    border-bottom: 1px solid #202225;
+  }
+  .request-heading {
+    justify-content: space-between;
+    padding: 5px 7px;
+    border-bottom: 1px solid #202225;
+    white-space: nowrap;
+  }
+  .request-columns,
+  .network-row {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) 22px;
+    gap: 4px;
+    align-items: center;
+    height: 24px;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  .request-columns {
+    color: #718096;
+    font-size: 7px;
+  }
+  .network-row b {
+    font-size: 7px;
+    font-weight: 400;
+    color: #76c4ef;
+  }
+  .network-row > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 7px;
+    color: #cbd6e5;
+  }
+  .network-row small {
+    font-size: 7px;
+    color: #73d68a;
+  }
+  .new-request {
+    display: none;
+  }
+  [data-phase='4'] .new-request,
+  [data-phase='5'] .new-request {
+    display: grid;
+  }
+  .terminal {
+    grid-column: 2 / 5;
+    min-height: 0;
+    overflow: hidden;
+    border-top: 1px solid #202225;
+    font:
+      9px/1.6 Consolas,
+      'Microsoft YaHei',
+      monospace;
+    color: #e2e7ef;
+  }
+  .terminal-tabs {
+    height: 26px;
+    gap: 12px;
+    white-space: nowrap;
+    border-bottom: 1px solid #202225;
+    color: #a2a9b5;
+  }
+  .terminal-tabs > span,
+  .terminal-tabs > b {
+    gap: 5px;
+    height: 100%;
+    padding: 0 8px;
+    font-weight: 400;
+  }
+  .terminal-tabs > b {
+    background: #24262a;
+    color: white;
+  }
+  .terminal-body {
+    padding: 12px;
+    padding-right: 258px;
+  }
+  .terminal-intro {
+    white-space: nowrap;
+  }
+  .terminal-intro strong > span {
+    color: #7bb8f2;
+  }
+  .purple {
+    color: #ca9fe9;
+  }
+  .input-line {
+    margin-top: 16px;
+    min-height: 15px;
+  }
+  .caret {
+    display: inline-block;
+    width: 5px;
+    height: 10px;
+    background: #abb9ca;
+    margin-left: 3px;
+    vertical-align: middle;
+  }
+  .terminal-hint {
+    margin-top: 12px;
+    font-size: 8px;
+    color: #9dbac3;
+  }
+  .codex-work {
+    display: none;
+  }
+  .codex-work p {
+    margin: 8px 0;
+  }
+  .done {
+    display: none;
+  }
+  .done span {
+    color: #9cd69b;
+  }
+  .done small {
+    color: #a7b1bf;
+    font-size: 8px;
+  }
+  .speech-float {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    width: 228px;
+    padding: 9px;
+    border: 1px solid #454950;
+    border-radius: 6px;
+    background: #202226;
+    box-shadow: 0 8px 24px #0006;
+    color: #e8ecef;
+  }
+  .speech-top {
+    gap: 7px;
+    margin-bottom: 8px;
+  }
+  .indicator {
+    display: grid;
+    place-items: center;
+    flex: 0 0 26px;
+    height: 26px;
+    color: #2f65ca;
+    background: #2f65ca26;
+    border-radius: 50%;
+  }
+  .speech-top > div {
+    min-width: 0;
+    flex: 1;
+  }
+  .speech-top strong {
+    display: block;
+    font-size: 10px;
+  }
+  .speech-status {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 8px;
+    color: #aeb3bd;
+  }
+  .close {
+    display: flex;
+    padding: 4px;
+    border: 1px solid #484e59;
+    border-radius: 4px;
+    background: #30343b;
+  }
+  .waveform {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 29px;
+    margin-bottom: 8px;
+    border: 1px solid #354052;
+    border-radius: 4px;
+    background: #171b22;
+  }
+  .waveform i {
+    width: 2px;
+    height: 4px;
+    border-radius: 3px;
+    background: #2f65ca;
+  }
+  .microphone {
+    gap: 5px;
+    color: #aeb3bd;
+    font-size: 8px;
+    white-space: nowrap;
+  }
+  .device {
+    justify-content: space-between;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    gap: 4px;
+    padding: 2px 4px;
+    background: #2b2c30;
+    border-radius: 2px;
+    font-size: 7px;
+  }
+  .device :global(svg) {
+    flex-shrink: 0;
+  }
+  .speech-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 5px;
+  }
+  .speech-actions > span {
+    gap: 5px;
+    padding: 3px 6px;
+    border: 1px solid #484e59;
+    border-radius: 3px;
+    background: #30343b;
+    font-size: 8px;
+  }
+  .code-view {
+    display: none;
+    height: 100%;
+  }
+  .editor-tab {
+    width: fit-content;
+    height: 27px;
+    gap: 6px;
+    padding: 0 10px;
+    background: #232428;
+    color: #dce4ee;
+  }
+  .editor-tab > span {
+    color: #d4b872;
+  }
+  .breadcrumb {
+    padding: 6px 10px;
+    font-size: 8px;
+    color: #7e8b9e;
+    white-space: nowrap;
+  }
+  .code-lines {
+    font:
+      9px/21px Consolas,
+      'Microsoft YaHei',
+      monospace;
+  }
+  .code-lines > div {
+    display: flex;
+    white-space: pre;
+    height: 21px;
+  }
+  .code-lines i {
+    flex: 0 0 27px;
+    text-align: center;
+    font-style: normal;
+    color: #7d8593;
+  }
+  .code-lines em {
+    font-style: normal;
+    color: #c89be8;
+  }
+  .code-lines b {
+    font-weight: 400;
+    color: #7fbbdf;
+  }
+  .code-lines small {
+    font-size: inherit;
+    color: #d7b78e;
+  }
+  .removed {
+    background: #b7444423;
+    color: #e4a3a3;
+  }
+  .added {
+    background: #48a46b24;
+    color: #a5d8ae;
+  }
+  .change-summary {
+    gap: 6px;
+    padding: 9px 10px;
+    font-size: 8px;
+    color: #94cda4;
+    white-space: nowrap;
+  }
+  .change-summary span {
+    margin-left: auto;
+  }
+  figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 13px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  figcaption small {
+    display: block;
+    margin-top: 4px;
+    color: var(--subtle);
+    font-size: 10px;
+  }
+  .play {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    min-width: 110px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .play:hover {
+    border-color: #638af2;
+  }
+  .play:focus-visible {
+    outline: 2px solid #638af2;
+    outline-offset: 3px;
+  }
+  .play:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+  .progress {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    list-style: none;
+    padding: 0;
+    margin: 14px 0 0;
+    font-size: 9px;
+    color: var(--subtle);
+  }
+  .progress li {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .progress i {
+    height: 4px;
+    width: 4px;
+    border-radius: 50%;
+    background: var(--line);
+  }
+  .progress .active {
+    color: var(--muted);
+  }
+  .progress .active i {
+    background: #638af2;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  [data-phase='1'] .waveform i {
+    height: var(--bar);
+    animation: wave 0.48s ease-in-out var(--delay) infinite alternate;
+  }
+  [data-phase='1'] .indicator {
+    box-shadow: 0 0 14px #2f65ca77;
+  }
+  [data-phase='4'] .terminal-intro,
+  [data-phase='5'] .terminal-intro,
+  [data-phase='4'] .terminal-hint,
+  [data-phase='5'] .terminal-hint {
+    display: none;
+  }
+  [data-phase='4'] .input-line,
+  [data-phase='5'] .input-line {
+    margin-top: 0;
+    padding: 5px 7px;
+    background: #3a3b40;
+  }
+  [data-phase='4'] .codex-work,
+  [data-phase='5'] .codex-work {
+    display: block;
+  }
+  [data-phase='4'] .welcome,
+  [data-phase='5'] .welcome {
+    display: none;
+  }
+  [data-phase='4'] .code-view,
+  [data-phase='5'] .code-view {
+    display: block;
+  }
+  [data-phase='5'] .working,
+  [data-phase='5'] .caret {
+    display: none;
+  }
+  [data-phase='5'] .done {
+    display: block;
+  }
+  @keyframes wave {
+    to {
+      transform: scaleY(0.3);
+    }
+  }
+  @container (min-width: 850px) {
+    .window {
+      grid-template-rows: 28px minmax(0, 1fr) 200px;
+    }
+    .welcome strong {
+      font-size: 31px;
+    }
+    .code-lines {
+      font-size: 10px;
+      line-height: 23px;
+    }
+    .code-lines > div {
+      height: 23px;
+    }
+  }
+  @container (max-width: 650px) {
+    .window {
+      grid-template-columns: 26px 23% minmax(0, 1fr);
+      aspect-ratio: 1.2;
+    }
+    .capture {
+      display: none;
+    }
+    .titlebar {
+      grid-column: 3;
+    }
+    .terminal {
+      grid-column: 2 / 4;
+    }
+    .views > span {
+      display: none;
+    }
+    .terminal-tabs {
+      gap: 6px;
+    }
+    .terminal-tabs > span:first-child {
+      display: none;
+    }
+    .speech-float {
+      top: 64px;
+      bottom: auto;
+      width: min(228px, 57%);
+    }
+    .terminal-body {
+      padding-right: 12px;
+    }
+    [data-phase='4'] .speech-float,
+    [data-phase='5'] .speech-float {
+      top: auto;
+      bottom: 10px;
+    }
+    [data-phase='4'] .terminal-body,
+    [data-phase='5'] .terminal-body {
+      padding-right: 258px;
+    }
+    .welcome {
+      justify-content: flex-end;
+      padding-bottom: 14px;
+    }
+    .welcome > span {
+      display: none;
+    }
+  }
+  @container (max-width: 420px) {
+    .window {
+      aspect-ratio: 0.82;
+      grid-template-columns: 25px 24% minmax(0, 1fr);
+      grid-template-rows: 28px minmax(0, 1fr) 205px;
+    }
+    .brand {
+      gap: 4px;
+      padding: 0 5px;
+      font-size: 8px;
+    }
+    .brand :global(svg),
+    .controls,
+    .terminal-tabs > span {
+      display: none;
+    }
+    .titlebar {
+      gap: 10px;
+    }
+    .speech-float {
+      right: 8px;
+      top: 72px;
+      width: 57%;
+    }
+    .speech-top {
+      gap: 4px;
+    }
+    .indicator {
+      flex-basis: 20px;
+      height: 20px;
+    }
+    .microphone > span:first-child {
+      display: none;
+    }
+    .device {
+      font-size: 6px;
+    }
+    .file {
+      font-size: 9px;
+    }
+    .terminal-tabs {
+      gap: 8px;
+    }
+    .terminal-body {
+      padding: 9px;
+    }
+    [data-phase='4'] .terminal-body,
+    [data-phase='5'] .terminal-body {
+      padding-right: 9px;
+    }
+    [data-phase='4'] .speech-float,
+    [data-phase='5'] .speech-float {
+      width: 57%;
+      top: auto;
+      bottom: 8px;
+    }
+    .codex-work {
+      padding-right: 0;
+    }
+    .codex-work p {
+      margin: 6px 0;
+    }
+    .working,
+    .done {
+      max-width: 36%;
+      font-size: 8px;
+      overflow-wrap: anywhere;
+    }
+    .code-lines {
+      font-size: 8px;
+    }
+    .code-lines i {
+      flex-basis: 20px;
+    }
+    figcaption {
+      align-items: flex-end;
+      font-size: 11px;
+    }
+    .play {
+      min-width: 94px;
+      padding: 7px 8px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-phase='1'] .waveform i {
+      animation: none;
+    }
+  }
+</style>
