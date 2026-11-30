@@ -1,0 +1,731 @@
+---
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import { base } from '../lib/paths';
+
+const groups = [
+  { name: '核心语气', children: ['讽刺', '学究气', '热情', '冷酷'] },
+  { name: '修辞偏好', children: ['隐喻', '类比', '双关'] },
+  { name: '词汇复杂度', children: ['晦涩', '市井俚语'] },
+  { name: '正式程度', children: ['正式', '口语化'] },
+  { name: '信息密度', children: ['高浓缩', '松散发散'] },
+  { name: '高频起手式', children: ['事实上', '显然', '哎呀'] },
+  { name: '特定称呼', children: ['人类', '朋友', '碳基生物', '阁下'] },
+  { name: '常用语气词', children: ['啧', '哈', '嗯哼', '啊咧'] },
+  { name: '标点偏好', children: ['波浪号', '省略号', '无标点'] },
+  { name: '表情符号', children: ['无Emoji', '颜文字', '特定Emoji'] },
+  { name: '段落排版', children: ['严格列表', '短句换行', '大段文字'] },
+  {
+    name: '语言切换',
+    children: ['中英混用', '方言俚语', '行话黑话', '引经据典'],
+  },
+];
+const repeated = new Set(['热情', '信息密度', '语言切换', '第一性原理']);
+const rows: { name: string; depth: number; branch?: boolean }[] = [
+  { name: '语言认知与互动机制', depth: 0, branch: true },
+  { name: '语言风格与词汇习惯', depth: 1, branch: true },
+];
+for (const [index, group] of groups.entries()) {
+  if (index === 0) rows.push({ name: '口吻与修辞', depth: 2, branch: true });
+  if (index === 5)
+    rows.push({ name: '口头禅与标志性用语', depth: 2, branch: true });
+  if (index === 8) rows.push({ name: '标点与排版', depth: 2, branch: true });
+  rows.push({ name: group.name, depth: 3, branch: true });
+  rows.push(...group.children.map((name) => ({ name, depth: 4 })));
+}
+rows.push({ name: '认知风格与解题逻辑', depth: 1, branch: true });
+rows.push(
+  ...[
+    '分析框架',
+    '第一性原理',
+    '经验主义',
+    '直觉驱动',
+    '系统性思考',
+    '批判性思维',
+    '归纳演绎',
+    '表达结构',
+  ].map((name) => ({ name, depth: 2 })),
+);
+const topics = [
+  { name: '口吻与修辞', y: 310, first: 0, last: 5 },
+  { name: '口头禅与标志性用语', y: 845, first: 5, last: 8 },
+  { name: '标点与排版', y: 1220, first: 8, last: 12 },
+];
+const positions = [
+  90, 260, 395, 505, 615, 760, 900, 1060, 1170, 1290, 1420, 1550,
+];
+---
+
+<figure class="tree-preview" data-pagefind-ignore>
+  <div class="tree-window" aria-hidden="true">
+    <header>
+      <div class="brand">
+        <img src={`${base}logo.svg`} width="14" height="14" alt="" />
+        <strong>NexusDesk</strong>
+        <WorkspaceIcon name="ChevronDown" size={10} />
+      </div>
+      <div class="tab">
+        <span>▱</span> 语言认知与互动… <WorkspaceIcon name="X" size={11} />
+      </div>
+      <div class="second-tab">
+        <WorkspaceIcon name="Network" size={12} /> 思路成树，关联…
+      </div>
+      <div class="tools">
+        {['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'].map(
+          (name) => (
+            <WorkspaceIcon name={name} size={12} />
+          ),
+        )}
+      </div>
+      <div class="controls">
+        {['Minus', 'Square', 'X'].map((name) => (
+          <WorkspaceIcon name={name} size={11} />
+        ))}
+      </div>
+    </header>
+    <aside class="activity">
+      <div>
+        <span class="active">
+          <WorkspaceIcon name="PanelLeft" />
+        </span>
+        <span>
+          <WorkspaceIcon name="PanelRight" />
+        </span>
+      </div>
+      <div>
+        {[
+          'SidebarBottomPanelIcon',
+          'FullWidthBottomPanelIcon',
+          'ScreenshotIcon',
+          'Mic',
+          'Settings',
+        ].map((name) => (
+          <span>
+            <WorkspaceIcon name={name} />
+          </span>
+        ))}
+      </div>
+    </aside>
+    <aside class="sidebar">
+      <div class="views">
+        <span>
+          <WorkspaceIcon name="Folder" size={11} />
+          物理
+        </span>
+        <span>
+          <WorkspaceIcon name="Tags" size={11} />
+          逻辑
+        </span>
+        <span class="active">
+          <WorkspaceIcon name="Network" size={11} />
+          图谱
+        </span>
+      </div>
+      <div class="files">
+        <div class="file-row">
+          <WorkspaceIcon name="ChevronDown" size={10} />
+          <WorkspaceIcon name="FolderOpen" size={12} />
+          人格类型
+        </div>
+        <div class="file-row selected">
+          <WorkspaceIcon name="ChevronDown" size={10} />
+          <WorkspaceIcon name="FileText" size={12} />
+          语言认知与互动机制.tree
+        </div>
+        {rows.slice(0, 29).map((row) => (
+          <div
+            class:list={['file-row', { focus: row.name === '修辞偏好' }]}
+            style={`padding-left:${14 + row.depth * 11}px`}
+          >
+            <WorkspaceIcon
+              name={row.branch ? 'ChevronDown' : 'Minus'}
+              size={9}
+            />
+            <span>{row.name}</span>
+            {repeated.has(row.name) && <em>×2</em>}
+          </div>
+        ))}
+        <div class="file-row">
+          <WorkspaceIcon name="ChevronRight" size={10} />
+          <WorkspaceIcon name="FileText" size={12} />
+          身份世界观与心理特征.tree
+        </div>
+        {[
+          '前端组件',
+          '图片',
+          '开发',
+          '思考方式',
+          '提示词',
+          '流程文档',
+          '网页设计',
+        ].map((name) => (
+          <div class="file-row">
+            <WorkspaceIcon name="ChevronRight" size={10} />
+            <WorkspaceIcon name="Folder" size={12} />
+            {name}
+          </div>
+        ))}
+      </div>
+    </aside>
+    <div class="editor-toolbar">
+      <span>语言认知与互动机制.tree</span>
+      <div>
+        <span>‹›</span>
+        <WorkspaceIcon name="PanelRight" size={13} />
+      </div>
+    </div>
+    <div class="source">
+      {rows.map((row, index) => (
+        <div
+          class:list={[
+            'source-row',
+            { 'source-focus': row.name === '修辞偏好' },
+          ]}
+        >
+          <span class="line-number">{index + 1}</span>
+          <span style={`padding-left:${row.depth * 12}px`}>
+            {row.name}
+            {repeated.has(row.name) && <em> ×2</em>}
+          </span>
+        </div>
+      ))}
+    </div>
+    <div class="canvas">
+      <div class="map">
+        <svg class="edges" width="850" height="1700" viewBox="0 0 850 1700">
+          {topics.map((topic) => (
+            <>
+              <path d={`M 155 650 C 210 650 175 ${topic.y} 230 ${topic.y}`} />
+              {groups.slice(topic.first, topic.last).map((group, local) => {
+                const index = topic.first + local;
+                const y = positions[index];
+                return (
+                  <>
+                    <path
+                      d={`M 365 ${topic.y} C 425 ${topic.y} 395 ${y} 450 ${y}`}
+                    />
+                    {group.children.map((_, child) => {
+                      const childY =
+                        y + (child - (group.children.length - 1) / 2) * 36;
+                      return (
+                        <path
+                          d={`M 530 ${y} C 565 ${y} 565 ${childY} 595 ${childY}`}
+                        />
+                      );
+                    })}
+                  </>
+                );
+              })}
+            </>
+          ))}
+        </svg>
+        <span class="node root" style="left:5px;top:638px">
+          语言风格与词汇习惯
+        </span>
+        {topics.map((topic) => (
+          <span class="node topic" style={`left:230px;top:${topic.y - 10}px`}>
+            {topic.name}
+          </span>
+        ))}
+        {groups.map((group, index) => (
+          <>
+            <span
+              class:list={[
+                'node',
+                'group',
+                { 'selected-node': group.name === '修辞偏好' },
+              ]}
+              style={`left:450px;top:${positions[index] - 10}px`}
+            >
+              {group.name}
+              {repeated.has(group.name) && <em> ×2</em>}
+            </span>
+            {group.children.map((name, child) => (
+              <span
+                class:list={[
+                  'node',
+                  'leaf',
+                  { 'related-node': name === '热情' },
+                ]}
+                style={`left:605px;top:${positions[index] + (child - (group.children.length - 1) / 2) * 36 - 10}px`}
+              >
+                {name}
+                {repeated.has(name) && <em> ×2</em>}
+              </span>
+            ))}
+          </>
+        ))}
+        <div class="relation">
+          <span>热情</span>
+          <i></i>
+          <span>
+            身份世界观与心理特征.tree
+            <br />
+            <b>情感表达 / 热情</b>
+          </span>
+        </div>
+      </div>
+      <div class="zoom">
+        <span>＋</span>
+        <span>−</span>
+        <span>⛶</span>
+        <WorkspaceIcon name="Square" size={10} />
+      </div>
+      <div class="minimap">
+        <svg viewBox="0 0 140 100">
+          <path d="M10 80Q30 80 40 50T70 20M40 50Q60 50 80 50M40 50Q60 70 80 80" />
+          {Array.from({ length: 23 }, (_, i) => (
+            <path d={`M${75 + (i % 3) * 14} ${5 + i * 4}h9`} />
+          ))}
+          <rect x="55" y="4" width="65" height="60" />
+        </svg>
+      </div>
+    </div>
+  </div>
+  <figcaption>
+    <span class="animation-status" role="status" aria-live="polite">
+      缩进成树，同名节点串联思路
+    </span>
+    <button type="button">
+      <span aria-hidden="true">▶</span> 演示关联
+    </button>
+  </figcaption>
+</figure>
+
+<style>
+  .tree-preview {
+    margin: 28px 0 34px;
+    container-type: inline-size;
+  }
+  .tree-window {
+    --sidebar: clamp(170px, 25cqw, 240px);
+    --source: clamp(150px, 21cqw, 210px);
+    position: relative;
+    width: 100%;
+    height: clamp(340px, 75cqw, 900px);
+    overflow: hidden;
+    border: 1px solid #414346;
+    border-radius: 8px;
+    background: #292b2d;
+    color: #a9b7c6;
+    font:
+      11px/1.4 'Segoe UI',
+      sans-serif;
+    box-shadow: 0 18px 44px #0002;
+  }
+  header {
+    height: 32px;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid #202224;
+    white-space: nowrap;
+  }
+  .brand {
+    width: calc(var(--sidebar) + 34px);
+    padding-left: 12px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #e3e6eb;
+  }
+  .tab,
+  .second-tab {
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 12px;
+    border-right: 1px solid #202224;
+  }
+  .tab {
+    background: #202224;
+    color: #e3e6eb;
+  }
+  .tab > span {
+    color: #facc15;
+  }
+  .second-tab {
+    color: #64a0da;
+  }
+  .tools,
+  .controls {
+    display: flex;
+    gap: 13px;
+    padding: 0 12px;
+  }
+  .controls {
+    margin-left: auto;
+  }
+  .activity {
+    position: absolute;
+    top: 32px;
+    bottom: 0;
+    width: 34px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border-right: 1px solid #202224;
+  }
+  .activity span {
+    display: grid;
+    place-items: center;
+    height: 29px;
+    margin: 3px;
+    border-radius: 4px;
+  }
+  .active,
+  .selected,
+  .focus {
+    background: #2e61c4;
+    color: #e4eeff;
+  }
+  .sidebar {
+    position: absolute;
+    top: 32px;
+    bottom: 0;
+    left: 34px;
+    width: var(--sidebar);
+    overflow: hidden;
+    border-right: 1px solid #202224;
+  }
+  .views {
+    height: 31px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-bottom: 1px solid #202224;
+    padding: 0 6px;
+  }
+  .views > span {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 2px;
+  }
+  .files {
+    padding: 5px;
+  }
+  .file-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    overflow: hidden;
+    white-space: nowrap;
+    border-radius: 2px;
+  }
+  .file-row :global(svg) {
+    flex-shrink: 0;
+  }
+  em {
+    color: #facc15;
+    font-size: 10px;
+    font-style: normal;
+  }
+  .editor-toolbar {
+    position: absolute;
+    left: calc(var(--sidebar) + 34px);
+    right: 0;
+    top: 32px;
+    height: 31px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    border-bottom: 1px solid #202224;
+    color: #8d98a7;
+    font-size: 10px;
+  }
+  .editor-toolbar > div {
+    display: flex;
+    gap: 15px;
+    align-items: center;
+  }
+  .source {
+    position: absolute;
+    left: calc(var(--sidebar) + 34px);
+    top: 63px;
+    bottom: 0;
+    width: var(--source);
+    overflow: hidden;
+    border-right: 3px solid #3f4144;
+    padding-top: 4px;
+  }
+  .source-row {
+    height: 20px;
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .line-number {
+    width: 28px;
+    flex-shrink: 0;
+    padding-right: 7px;
+    text-align: right;
+    color: #686c70;
+    font-size: 10px;
+  }
+  .source-focus {
+    background: #343638;
+  }
+  .canvas {
+    position: absolute;
+    left: calc(var(--sidebar) + var(--source) + 34px);
+    top: 63px;
+    right: 0;
+    bottom: 0;
+    overflow: hidden;
+    background-color: #121212;
+    background-image: radial-gradient(#303030 0.7px, transparent 0.7px);
+    background-size: 20px 20px;
+  }
+  .map {
+    zoom: 0.8;
+    position: absolute;
+    left: -100px;
+    top: 30px;
+    width: 850px;
+    height: 1700px;
+    transform-origin: 0 0;
+  }
+  .edges {
+    position: absolute;
+    overflow: visible;
+  }
+  .edges path {
+    fill: none;
+    stroke: #60a5fa;
+    stroke-width: 1;
+    stroke-opacity: 0.35;
+  }
+  .node {
+    position: absolute;
+    white-space: nowrap;
+    color: #c4d5e8;
+    font-size: 12px;
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .topic,
+  .group {
+    color: #eef4fa;
+  }
+  .root {
+    font-weight: 700;
+    font-size: 15px;
+    border-bottom: 1px solid #60a5fa;
+  }
+  .zoom {
+    position: absolute;
+    bottom: 12px;
+    left: 10px;
+    display: grid;
+    justify-items: center;
+    background: #292b2d;
+    color: #eee;
+    width: 23px;
+  }
+  .zoom > span {
+    height: 23px;
+    font-size: 17px;
+  }
+  .zoom :global(svg) {
+    margin: 5px;
+  }
+  .minimap {
+    position: absolute;
+    bottom: 12px;
+    right: 12px;
+    width: 110px;
+    height: 85px;
+    background: #292929;
+    padding: 6px;
+  }
+  .minimap svg {
+    width: 100%;
+    height: 100%;
+  }
+  .minimap path {
+    fill: none;
+    stroke: #609ad3;
+    stroke-width: 2;
+    opacity: 0.6;
+  }
+  .minimap rect {
+    fill: #1118;
+    stroke: #8ba0b7;
+    stroke-width: 1;
+  }
+  .relation {
+    position: absolute;
+    left: 610px;
+    top: 125px;
+    display: flex;
+    gap: 15px;
+    align-items: center;
+    opacity: 0;
+    color: #c4d5e8;
+    font-size: 11px;
+  }
+  .relation > span {
+    padding: 9px;
+    background: #222b39;
+    border: 1px solid #60a5fa;
+    border-radius: 4px;
+  }
+  .relation i {
+    width: 55px;
+    height: 1px;
+    background: #60a5fa;
+  }
+  .relation b {
+    font-weight: 400;
+    color: #facc15;
+  }
+  figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    color: var(--text-muted, #7d8490);
+    font-size: 12px;
+  }
+  button {
+    flex-shrink: 0;
+    border: 1px solid #526f9d;
+    border-radius: 6px;
+    padding: 8px 12px;
+    background: #315fba;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #3c70d0;
+  }
+  button:focus-visible {
+    outline: 2px solid #74b0f4;
+    outline-offset: 3px;
+  }
+  button:disabled {
+    opacity: 0.7;
+    cursor: wait;
+  }
+  .running .map {
+    animation: pan-map 5s ease-in-out both;
+  }
+  .running .related-node {
+    animation: highlight 5s both;
+  }
+  .running .relation {
+    animation: reveal 5s both;
+  }
+  .running .source-focus,
+  .running .focus {
+    animation: highlight 5s both;
+  }
+  @keyframes pan-map {
+    0%,
+    15% {
+      transform: translate(0, 0);
+    }
+    55%,
+    100% {
+      transform: translate(-330px, 40px);
+    }
+  }
+  @keyframes highlight {
+    0%,
+    20% {
+      box-shadow: none;
+    }
+    35%,
+    100% {
+      background: #29456a;
+      box-shadow: 0 0 0 1px #60a5fa;
+      color: white;
+    }
+  }
+  @keyframes reveal {
+    0%,
+    60% {
+      opacity: 0;
+    }
+    80%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @container (max-width:600px) {
+    .source {
+      display: none;
+    }
+    .canvas {
+      left: calc(var(--sidebar) + 34px);
+    }
+    .tools,
+    .second-tab,
+    .controls {
+      display: none;
+    }
+    .map {
+      left: -170px;
+      top: 25px;
+    }
+    .minimap {
+      width: 75px;
+      height: 60px;
+    }
+    .editor-toolbar > span {
+      visibility: hidden;
+    }
+    .running .map {
+      animation-name: pan-small;
+    }
+  }
+  @keyframes pan-small {
+    0%,
+    15% {
+      transform: translate(0, 0);
+    }
+    55%,
+    100% {
+      transform: translate(-400px, 30px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .running .map,
+    .running .related-node,
+    .running .relation,
+    .running .source-focus,
+    .running .focus {
+      animation-duration: 0.01s;
+    }
+  }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>('.tree-preview').forEach((preview) => {
+    const button = preview.querySelector<HTMLButtonElement>('button')!;
+    const status = preview.querySelector<HTMLElement>('.animation-status')!;
+    button.addEventListener('click', () => {
+      preview.classList.remove('running');
+      void preview.offsetWidth;
+      preview.classList.add('running');
+      button.disabled = true;
+      status.textContent = '定位节点 → 查看同名节点 → 展开跨文件关联';
+      window.setTimeout(
+        () => {
+          button.disabled = false;
+          button.innerHTML = '<span aria-hidden="true">↻</span> 重播演示';
+          status.textContent = '热情 ×2 · 同名节点连接不同文件中的思路';
+        },
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 20
+          : 5100,
+      );
+    });
+  });
+</script>
