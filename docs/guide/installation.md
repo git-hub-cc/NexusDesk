@@ -24,6 +24,8 @@ icon: arrow
 
 **OCR 模型**用于本地图片文字识别，三个版本均已内置，安装后无需额外下载即可使用。包含 PP-OCRv4 文字检测模型、文字识别模型、方向分类模型及词表，可单独下载：
 
+操作步骤见[截图、文字识别与贴图](../../features/screenshot/)。
+
 - [文字检测模型（ch_PP-OCRv4_det_infer.onnx）](https://github.com/git-hub-cc/NexusDesk/raw/refs/heads/master/src-tauri/resources/ocr/ch_PP-OCRv4_det_infer.onnx)
 - [文字识别模型（ch_PP-OCRv4_rec_infer.onnx）](https://github.com/git-hub-cc/NexusDesk/raw/refs/heads/master/src-tauri/resources/ocr/ch_PP-OCRv4_rec_infer.onnx)
 - [方向分类模型（cls.onnx）](https://github.com/git-hub-cc/NexusDesk/raw/refs/heads/master/src-tauri/resources/ocr/cls.onnx)
