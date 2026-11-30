@@ -36,14 +36,18 @@ function fingerprint(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function fence(text: string): string {
+function fence(text: string, language = "text"): string {
   const length = Math.max(3, ...[...text.matchAll(/`+/g)].map(match => match[0].length + 1));
   const marker = "`".repeat(length);
-  return `${marker}text\n${text}\n${marker}`;
+  return `${marker}${language}\n${text}\n${marker}`;
 }
 
-function indentInteraction(text: string): string {
-  return text.split(/\r?\n/).map(line => line ? `> ${line}` : ">").join("\n");
+function toolLanguage(name: unknown, text: string): string {
+  const tool = String(name ?? "").toLowerCase();
+  if (/exec|shell|terminal|powershell/.test(tool) || /\$[a-z_]+\s*=|Get-ChildItem|Write-Output/i.test(text)) return "powershell";
+  if (/python/.test(tool)) return "python";
+  if (/node|javascript|typescript/.test(tool)) return "javascript";
+  return "text";
 }
 
 function contentText(value: unknown): string {
@@ -74,7 +78,8 @@ function renderItem(value: unknown, names: Map<string, string>): string {
     const command = args.cmd ?? args.command ?? args.code;
     const text = typeof command === "string" ? command
       : typeof decoded === "string" ? decoded : JSON.stringify(decoded, null, 2) ?? "无参数";
-    return `**AI → 程序 · ${String(item.name ?? "未知工具").replace(/[\r\n*<>]/g, "")}**\n\n${fence(text)}`;
+    const name = String(item.name ?? "未知工具").replace(/[\r\n*<>]/g, "");
+    return `**AI → 程序 · ${name}**\n\n${fence(text, toolLanguage(item.name, text))}`;
   }
   if (isResult(item.type)) {
     const text = typeof item.output === "string" ? item.output
@@ -165,7 +170,7 @@ export function exportCodexMarkdown(
           const text = renderItem(value, names);
           if (text) {
             if (!turn) { lines.push("### 自动续接（用户请求未捕获）", ""); turn++; }
-            lines.push(indentInteraction(text), "");
+            lines.push(text, "");
           }
         }
       });
@@ -173,12 +178,12 @@ export function exportCodexMarkdown(
       const model = typeof body.model === "string" ? ` · ${body.model.replace(/[\r\n]/g, " ")}` : "";
       const network = request.metricsUnavailable ? "耗时未记录" : `网络 ${request.timeMs} ms`;
       const operation = operations[request.id]?.timeMs;
-      lines.push(indentInteraction(`*交互 ${requestIndex + 1}${model} · ${network}${operation != null ? ` · 工具续接 ${operation} ms` : ""}*`), "");
+      lines.push(`> *交互 ${requestIndex + 1}${model} · ${network}${operation != null ? ` · 工具续接 ${operation} ms` : ""}*`, "");
       for (const value of output) {
         const key = fingerprint(value);
         seen.set(key, (seen.get(key) ?? 0) + 1);
         const text = renderItem(value, names);
-        if (text) lines.push(indentInteraction(text), "");
+        if (text) lines.push(text, "");
       }
       const notices = [
         request.inFlight ? "响应接收中，内容尚未完整" : "",
@@ -187,7 +192,7 @@ export function exportCodexMarkdown(
         request.streamState === "closed" ? "客户端关闭响应" : "",
         request.streamState === "unconfirmed" ? "响应完成未确认" : "",
       ].filter(Boolean);
-      if (notices.length) lines.push(indentInteraction(notices.join("；")), "");
+      if (notices.length) lines.push(`> ${notices.join("；")}`, "");
     });
   });
   return lines.join("\n").trimEnd() + "\n";
