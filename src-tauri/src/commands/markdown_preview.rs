@@ -13,6 +13,7 @@ struct Patterns {
     safe_tag: Regex,
     safe_attribute: Regex,
     image: Regex,
+    codex_image: Regex,
     link: Regex,
     inline_code: Regex,
     bold_asterisk: Regex,
@@ -39,6 +40,7 @@ fn patterns() -> &'static Patterns {
     PATTERNS.get_or_init(|| Patterns {
         safe_tag: Regex::new(r"(?i)&lt;(\/?)((?:table|thead|tbody|tfoot|tr|th|td|p|div|span|a|br|hr|strong|em|details|del|summary|u|kbd|sub|sup))(.*?)&gt;").unwrap(),
         safe_attribute: Regex::new(r"(?i)\s+(id|name|class|title|href)=(?:&quot;([^&]*)&quot;|&#39;([^&]*)&#39;|([^\s>]+))").unwrap(),
+        codex_image: Regex::new(r#"(?i)^\s*<image\s+name=([^>]*?)\s+path="([^"]+)"\s*>\s*$"#).unwrap(),
         image: Regex::new(r#"!\[([^\]]*)\]\((\S+?)(?:\s+(?:&quot;([^&]*?)&quot;|&#39;([^&]*?)&#39;|"([^"]*)"|'([^']*)'))?\)"#).unwrap(),
         link: Regex::new(r#"\[([^\]]+)\]\((\S+?)(?:\s+(?:&quot;([^&]*?)&quot;|&#39;([^&]*?)&#39;|"([^"]*)"|'([^']*)'))?\)"#).unwrap(),
         inline_code: Regex::new(r"`([^`]+)`").unwrap(),
@@ -72,8 +74,12 @@ fn render(markdown: &str) -> String {
     let mut code: Option<(String, Vec<String>)> = None;
     let mut table: Option<Vec<Vec<String>>> = None;
     let mut skip_table_delimiter = false;
+    let mut skip_image_until = 0;
 
     for (index, line) in lines.iter().enumerate() {
+        if index < skip_image_until {
+            continue;
+        }
         if skip_table_delimiter {
             skip_table_delimiter = false;
             continue;
@@ -94,6 +100,28 @@ fn render(markdown: &str) -> String {
             flush_table(&mut output, &mut table);
             code = Some((fence[1].to_string(), Vec::new()));
             continue;
+        }
+
+        if let Some(image) = patterns().codex_image.captures(line) {
+            if let Some(end) = lines[index + 1..]
+                .iter()
+                .position(|candidate| candidate.trim().eq_ignore_ascii_case("</image>"))
+            {
+                let source = &image[2];
+                if is_windows_absolute_path(source) || safe_url(source, true).is_some() {
+                    flush_paragraph(&mut output, &mut paragraph);
+                    flush_list(&mut output, &mut list);
+                    flush_quote(&mut output, &mut quote);
+                    flush_table(&mut output, &mut table);
+                    output.push(format!(
+                        "<p><img src=\"{}\" alt=\"{}\"></p>",
+                        escape_html(source),
+                        escape_html(&image[1])
+                    ));
+                    skip_image_until = index + end + 2;
+                    continue;
+                }
+            }
         }
 
         if line.trim().is_empty() {
@@ -494,6 +522,14 @@ fn safe_url(value: &str, image: bool) -> Option<String> {
     None
 }
 
+fn is_windows_absolute_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+}
+
 fn has_scheme(value: &str) -> bool {
     let Some((scheme, _)) = value.split_once(':') else {
         return false;
@@ -652,4 +688,24 @@ fn add_external_link_attributes(html: &str) -> String {
             r#"<a href="$1" target="_blank" rel="noopener noreferrer">"#,
         )
         .into_owned()
+}
+
+#[cfg(test)]
+mod codex_image_tests {
+    use super::render;
+
+    #[test]
+    fn renders_codex_image_and_preserves_fenced_code() {
+        let input = "<image name=[Image #1] path=\"C:\\Temp\\cat.png\">\n\n[??]\n\n</image>\n\n```text\n<image name=[Image #1] path=\"C:\\Temp\\cat.png\">\n```";
+        let html = render(input);
+        assert!(html.contains("<img src=\"C:\\Temp\\cat.png\" alt=\"[Image #1]\">"));
+        assert!(!html.contains("[??]"));
+        assert!(html.contains("&lt;image name="));
+    }
+
+    #[test]
+    fn rejects_unsafe_and_unclosed_images() {
+        assert!(!render("<image name=x path=\"javascript:alert(1)\">\n</image>").contains("<img"));
+        assert!(!render("<image name=x path=\"cat.png\">").contains("<img"));
+    }
 }
