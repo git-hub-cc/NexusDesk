@@ -1,0 +1,673 @@
+---
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import { base } from '../lib/paths';
+
+const pythonFiles = [
+  '01合并文件名.py',
+  '02合并文件.py',
+  '03项目代码生成文件.py',
+];
+const folders = [
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  ...pythonFiles,
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'THIRD_PARTY_NOTICES.md',
+  'eslint.config.js',
+  'index.html',
+  'package-lock.json',
+  'package.json',
+  'postcss.config.js',
+  'rust-toolchain.toml',
+  'tailwind.config.js',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+const appearance = (name: string) => {
+  if (name.endsWith('.py') || name.endsWith('.html'))
+    return ['FileCode', '#94bd96'];
+  if (name.endsWith('.md')) return ['FileText', '#91b8d9'];
+  if (name.endsWith('.json') || name.endsWith('.js'))
+    return ['FileJson', '#d9b864'];
+  if (name === '.gitignore' || name.endsWith('.toml'))
+    return ['Settings', '#a8a29e'];
+  return ['File', '#9ca3af'];
+};
+---
+
+<figure class="logical-preview" data-pagefind-ignore>
+  <div class="logical-window" aria-hidden="true">
+    <header>
+      <div class="brand">
+        <img src={`${base}logo.svg`} width="14" height="14" alt="" />
+        <strong>NexusDesk</strong>
+        <WorkspaceIcon name="ChevronDown" size={11} />
+      </div>
+      <div class="tools">
+        {['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'].map(
+          (name) => (
+            <WorkspaceIcon name={name} size={12} />
+          ),
+        )}
+      </div>
+      <div class="controls">
+        {['Minus', 'Square', 'X'].map((name) => (
+          <WorkspaceIcon name={name} size={11} />
+        ))}
+      </div>
+    </header>
+    <aside class="activity">
+      <div>
+        <span class="active">
+          <WorkspaceIcon name="PanelLeft" />
+        </span>
+        <span>
+          <WorkspaceIcon name="PanelRight" />
+        </span>
+      </div>
+      <div>
+        {[
+          'SidebarBottomPanelIcon',
+          'FullWidthBottomPanelIcon',
+          'ScreenshotIcon',
+          'Mic',
+          'Settings',
+        ].map((name) => (
+          <span>
+            <WorkspaceIcon name={name} />
+          </span>
+        ))}
+      </div>
+    </aside>
+    <aside class="sidebar">
+      <div class="views">
+        <span class="physical-tab">
+          <WorkspaceIcon name="Folder" size={11} />
+          物理
+        </span>
+        <span class="logical-tab">
+          <WorkspaceIcon name="Tags" size={11} />
+          逻辑
+        </span>
+        <span>
+          <WorkspaceIcon name="Network" size={11} />
+          图谱
+        </span>
+      </div>
+      <div class="tree physical-tree">
+        {folders.map((name) => (
+          <div class="row folder">
+            <WorkspaceIcon name="ChevronRight" size={9} />
+            <span
+              style={`color:${name === 'src' ? '#74b0f4' : name === 'tests' ? '#85c88a' : '#d9b864'}`}
+            >
+              <WorkspaceIcon
+                name={
+                  name === 'src'
+                    ? 'FolderCode'
+                    : name === 'tests'
+                      ? 'FolderCheck'
+                      : 'Folder'
+                }
+                size={12}
+              />
+            </span>
+            {name}
+          </div>
+        ))}
+        {files.map((name) => (
+          <div class:list={['row', 'file', { python: name.endsWith('.py') }]}>
+            <span style={`color:${appearance(name)[1]}`}>
+              <WorkspaceIcon name={appearance(name)[0]} size={12} />
+            </span>
+            {name}
+          </div>
+        ))}
+      </div>
+      <div class="tree logical-tree">
+        <div class="row category">
+          <WorkspaceIcon name="ChevronDown" size={9} />
+          <span class="gold">
+            <WorkspaceIcon name="FolderOpen" size={12} />
+          </span>
+          常用脚本
+        </div>
+        <div class="linked-files">
+          {pythonFiles.map((name) => (
+            <div class="row linked">
+              <span class="green">
+                <WorkspaceIcon name="FileCode" size={12} />
+              </span>
+              {name}
+            </div>
+          ))}
+        </div>
+        {['项目资料', '参考文档', '工作笔记'].map((name) => (
+          <div class="row">
+            <WorkspaceIcon name="ChevronRight" size={9} />
+            <span class="gold">
+              <WorkspaceIcon name="Folder" size={12} />
+            </span>
+            {name}
+          </div>
+        ))}
+      </div>
+    </aside>
+    <div class="welcome">
+      <strong>NexusDesk</strong>
+      <span>欢迎使用 NexusDesk… 请在左上角打开项目或页面。</span>
+    </div>
+    <div class="drag-bundle">
+      <svg width="18" height="22" viewBox="0 0 18 22">
+        <path d="M2 1v17l4-5 4 8 3-2-4-7h7Z" fill="white" stroke="#17191c" />
+      </svg>
+      <div>
+        <WorkspaceIcon name="FileCode" size={13} />
+        <span>3 个 Python 文件</span>
+        <b>+</b>
+      </div>
+    </div>
+    <div class="success">✓ 已加入 3 个文件 · 各项目均可访问</div>
+  </div>
+  <figcaption>
+    <span class="animation-status" role="status" aria-live="polite">
+      从物理文件树，整理到逻辑分区
+    </span>
+    <button type="button" class="play-animation">
+      <span aria-hidden="true">▶</span> 演示拖拽
+    </button>
+  </figcaption>
+</figure>
+
+<style>
+  .logical-tree {
+    visibility: hidden;
+  }
+  .linked-files {
+    visibility: hidden;
+  }
+  .file {
+    padding-left: 14px;
+  }
+  .linked {
+    padding-left: 22px;
+  }
+  .gold {
+    color: #d9b864;
+  }
+  .green {
+    color: #94bd96;
+  }
+  .row {
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .row > span {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .welcome {
+    position: absolute;
+    inset: 32px 0 0 calc(var(--sidebar) + 35px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: #697586;
+    text-align: center;
+    padding: 16px;
+  }
+  .welcome strong {
+    font-size: clamp(18px, 4cqw, 34px);
+    font-weight: 400;
+  }
+  .logical-preview {
+    margin: 28px 0 34px;
+    container-type: inline-size;
+  }
+  .logical-window {
+    position: relative;
+    width: 100%;
+    height: clamp(310px, 73cqw, 760px);
+    overflow: hidden;
+    border: 1px solid #414346;
+    border-radius: 8px;
+    background: #292b2d;
+    color: #a9b7c6;
+    font:
+      11px/1.4 'Segoe UI',
+      sans-serif;
+    box-shadow: 0 18px 44px #0002;
+    --sidebar: clamp(180px, 32cqw, 260px);
+  }
+  header {
+    height: 32px;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid #202224;
+    gap: 14px;
+  }
+  .brand {
+    width: calc(var(--sidebar) + 34px);
+    flex-shrink: 0;
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    padding-left: 12px;
+    color: #e3e6eb;
+  }
+  .tools,
+  .controls {
+    display: flex;
+    gap: 15px;
+    align-items: center;
+  }
+  .controls {
+    margin-left: auto;
+    padding-right: 12px;
+  }
+  .activity {
+    position: absolute;
+    top: 32px;
+    bottom: 0;
+    width: 34px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border-right: 1px solid #202224;
+  }
+  .activity span {
+    display: grid;
+    place-items: center;
+    height: 30px;
+    margin: 3px;
+    border-radius: 4px;
+  }
+  .active {
+    color: #bcd7ff;
+    background: #315fba;
+  }
+  .sidebar {
+    position: absolute;
+    left: 34px;
+    top: 32px;
+    bottom: 0;
+    width: var(--sidebar);
+    border-right: 1px solid #202224;
+    overflow: hidden;
+  }
+  .views {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 32px;
+    border-bottom: 1px solid #202224;
+    padding: 0 5px;
+  }
+  .views > span {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 5px;
+    white-space: nowrap;
+    border-radius: 2px;
+  }
+  .physical-tab {
+    color: #fff;
+    background: #315fba;
+  }
+  .tree {
+    position: absolute;
+    inset: 37px 4px 0;
+    overflow: hidden;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 20px;
+    white-space: nowrap;
+    overflow: hidden;
+    padding: 0 4px;
+    border-radius: 2px;
+  }
+  .row > span {
+    display: flex;
+    flex-shrink: 0;
+  }
+  .file {
+    padding-left: 18px;
+  }
+  .green {
+    color: #94bd96;
+  }
+  .gold {
+    color: #d9b864;
+  }
+  .logical-tree {
+    visibility: hidden;
+  }
+  .linked {
+    padding-left: 21px;
+    color: #d9e7f8;
+  }
+  .linked-files {
+    display: none;
+  }
+  .welcome {
+    position: absolute;
+    left: calc(var(--sidebar) + 34px);
+    right: 0;
+    top: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+    padding: 16px;
+    color: #697586;
+  }
+  .welcome strong {
+    font-size: clamp(19px, 4cqw, 30px);
+    font-weight: 400;
+  }
+  .welcome span {
+    font-size: 10px;
+  }
+  .drag-bundle {
+    position: absolute;
+    left: 90px;
+    top: 335px;
+    z-index: 3;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .drag-bundle > div {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: -3px 0 0 14px;
+    padding: 7px 10px;
+    border: 1px solid #638ccc;
+    border-radius: 4px;
+    background: #324a70;
+    box-shadow: 0 5px 15px #0005;
+    color: white;
+  }
+  .drag-bundle b {
+    color: #a8e9b0;
+  }
+  .success {
+    position: absolute;
+    left: calc(var(--sidebar) + 50px);
+    right: 16px;
+    bottom: 20px;
+    color: #a8d4ac;
+    font-size: 11px;
+    opacity: 0;
+  }
+  figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    font-size: 12px;
+    color: var(--text-muted, #7d8490);
+  }
+  button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+    border: 1px solid #526f9d;
+    border-radius: 6px;
+    padding: 8px 12px;
+    background: #315fba;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #3c70d0;
+  }
+  button:focus-visible {
+    outline: 2px solid #74b0f4;
+    outline-offset: 3px;
+  }
+  button:disabled {
+    opacity: 0.7;
+    cursor: wait;
+  }
+  .running .python {
+    animation: select-files 5s both;
+  }
+  .running .drag-bundle {
+    animation: drag-files 5s both;
+  }
+  .running .physical-tree {
+    animation: hide-physical 5s both;
+  }
+  .running .logical-tree {
+    animation: show-logical 5s both;
+  }
+  .running .physical-tab {
+    animation: inactive-tab 5s both;
+  }
+  .running .logical-tab {
+    animation: active-tab 5s both;
+  }
+  .running .category {
+    animation: drop-target 5s both;
+  }
+  .running .linked-files {
+    display: block;
+    animation: show-logical 5s both;
+    animation-delay: 1.3s;
+  }
+  .running .success {
+    animation: completed 5s both;
+  }
+  @keyframes select-files {
+    0%,
+    8% {
+      background: transparent;
+    }
+    15%,
+    100% {
+      background: #315fba;
+      color: white;
+    }
+  }
+  @keyframes drag-files {
+    0%,
+    16% {
+      opacity: 0;
+      transform: translate(0, 0);
+    }
+    23% {
+      opacity: 1;
+      transform: translate(0, 0);
+    }
+    48%,
+    62% {
+      opacity: 1;
+      transform: translate(0, -290px);
+    }
+    78% {
+      opacity: 1;
+      transform: translate(10px, -247px);
+    }
+    84%,
+    100% {
+      opacity: 0;
+      transform: translate(10px, -247px);
+    }
+  }
+  @keyframes hide-physical {
+    0%,
+    55% {
+      visibility: visible;
+    }
+    56%,
+    100% {
+      visibility: hidden;
+    }
+  }
+  @keyframes show-logical {
+    0%,
+    55% {
+      visibility: hidden;
+    }
+    56%,
+    100% {
+      visibility: visible;
+    }
+  }
+  @keyframes inactive-tab {
+    0%,
+    55% {
+      background: #315fba;
+      color: white;
+    }
+    56%,
+    100% {
+      background: transparent;
+      color: #a9b7c6;
+    }
+  }
+  @keyframes active-tab {
+    0%,
+    47% {
+      background: transparent;
+    }
+    48%,
+    100% {
+      background: #315fba;
+      color: white;
+    }
+  }
+  @keyframes drop-target {
+    0%,
+    62% {
+      background: transparent;
+    }
+    68%,
+    84% {
+      background: #314c70;
+      box-shadow: inset 0 0 0 1px #74b0f4;
+    }
+    90%,
+    100% {
+      background: transparent;
+    }
+  }
+  @keyframes completed {
+    0%,
+    86% {
+      opacity: 0;
+    }
+    94%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @container (max-width: 480px) {
+    .folder:nth-child(n + 5) {
+      display: none;
+    }
+    .tools {
+      display: none;
+    }
+    .drag-bundle {
+      top: 215px;
+    }
+    .running .drag-bundle {
+      animation-name: drag-small;
+    }
+    .welcome span {
+      display: none;
+    }
+    .success {
+      left: 45px;
+      bottom: 12px;
+      padding: 6px;
+      background: #292b2d;
+    }
+  }
+  @keyframes drag-small {
+    0%,
+    16% {
+      opacity: 0;
+      transform: translate(0, 0);
+    }
+    23% {
+      opacity: 1;
+      transform: translate(0, 0);
+    }
+    48%,
+    62% {
+      opacity: 1;
+      transform: translate(0, -170px);
+    }
+    78% {
+      opacity: 1;
+      transform: translate(10px, -127px);
+    }
+    84%,
+    100% {
+      opacity: 0;
+      transform: translate(10px, -127px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .running .drag-bundle {
+      display: none;
+    }
+    .running * {
+      animation-duration: 0.01s !important;
+      animation-delay: 0s !important;
+    }
+  }
+</style>
+
+<script>
+  document
+    .querySelectorAll<HTMLElement>('.logical-preview')
+    .forEach((preview) => {
+      const button = preview.querySelector<HTMLButtonElement>('button')!;
+      const status = preview.querySelector<HTMLElement>('.animation-status')!;
+      button.addEventListener('click', () => {
+        preview.classList.remove('running');
+        void preview.offsetWidth;
+        preview.classList.add('running');
+        button.disabled = true;
+        status.textContent = '选中 3 个文件 → 拖入逻辑分区 → 加入常用脚本';
+        const duration = window.matchMedia('(prefers-reduced-motion: reduce)')
+          .matches
+          ? 20
+          : 6400;
+        window.setTimeout(() => {
+          button.disabled = false;
+          button.innerHTML = '<span aria-hidden="true">↻</span> 重播演示';
+          status.textContent = '已关联 3 个文件，原文件保留在物理目录中';
+        }, duration);
+      });
+    });
+</script>

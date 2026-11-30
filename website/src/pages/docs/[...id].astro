@@ -4,6 +4,7 @@ import type { CollectionEntry } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import Icon from '../../components/Icon.astro';
 import GitWorkspacePreview from '../../components/GitWorkspacePreview.astro';
+import LogicalWorkspacePreview from '../../components/LogicalWorkspacePreview.astro';
 import { base, docUrl, repository } from '../../lib/paths';
 
 export async function getStaticPaths() {
@@ -76,6 +77,9 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
       <h1 data-pagefind-meta="title">{entry.data.title}</h1>
       <p class="doc-description">{entry.data.description}</p>
       {entry.id === 'features/workspace' && <GitWorkspacePreview />}
+      {entry.id === 'features/logical-partitions' && (
+        <LogicalWorkspacePreview />
+      )}
       <details class="mobile-toc" data-pagefind-ignore>
         <summary>浏览文档目录</summary>
         <nav aria-label="移动端文档目录">
