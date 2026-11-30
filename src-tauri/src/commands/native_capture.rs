@@ -875,6 +875,8 @@ impl ApplicationHandler<Message> for CaptureApp {
                         .and_then(|mut clipboard| clipboard.set_text(o.color_text()))
                     {
                         log::error!("Copy screenshot color: {error}");
+                    } else {
+                        self.cancel();
                     }
                 } else if o.rect.is_some()
                     && !o.dragging

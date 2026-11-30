@@ -179,6 +179,15 @@ pub(crate) fn complete(
             .map_err(|e| e.to_string())?;
             std::fs::rename(&temporary_metadata, path.with_extension("json"))
                 .map_err(|e| e.to_string())?;
+            let clipboard_path = if matches!(action, "copy" | "copy_pin") {
+                // 独立保存剪贴板文件，避免后续截图覆盖待粘贴的内容。
+                let clipboard_path =
+                    path.with_file_name(format!("screenshot-{}.webp", uuid::Uuid::new_v4()));
+                std::fs::copy(&path, &clipboard_path).map_err(|e| e.to_string())?;
+                Some(clipboard_path)
+            } else {
+                None
+            };
             let _ = app
                 .state::<CaptureState>()
                 .proxy
@@ -219,14 +228,9 @@ pub(crate) fn complete(
                     Ok(Some(String::new()))
                 }
                 _ => {
+                    let path = clipboard_path.ok_or("Invalid capture copy action")?;
                     arboard::Clipboard::new()
-                        .and_then(|mut c| {
-                            c.set_image(arboard::ImageData {
-                                width: image.width() as usize,
-                                height: image.height() as usize,
-                                bytes: std::borrow::Cow::Owned(image.into_raw()),
-                            })
-                        })
+                        .and_then(|mut clipboard| clipboard.set().file_list(&[path]))
                         .map_err(|e| e.to_string())?;
                     Ok(Some(String::new()))
                 }
