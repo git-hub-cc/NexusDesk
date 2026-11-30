@@ -3,6 +3,8 @@ import vm from "node:vm";
 import ts from "typescript";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
 
 const inspection = { exports: {} };
 function load(path, context) {
@@ -26,6 +28,32 @@ const request = (id, input, output = [], extra = {}) => ({
   responseMessage: JSON.stringify({ id: `r${id}`, output }), ...extra,
 });
 const occurrences = (text, fragment) => text.split(fragment).length - 1;
+
+test("automatic interactions render indented while user requests stay at the outer level", () => {
+  const prompt = user("检查项目");
+  const tool = call("c1", "Write-Output 'first'\nWrite-Output 'second'");
+  const first = request(1, [prompt], [assistant("执行检查\n\n- 检查一\n- 检查二"), tool]);
+  const next = request(2, [prompt, tool, result("c1", "完整结果\n".repeat(30))], [assistant("检查完成")], { truncated: true });
+  const final = request(3, [...JSON.parse(next.requestMessage).input, assistant("检查完成"), user("下一项")], [assistant("开始下一项")]);
+  const markdown = exportCodexMarkdown([first, next, final]);
+  const tree = unified().use(remarkParse).parse(markdown);
+  const quotes = tree.children.filter(node => node.type === "blockquote");
+  function descendants(node) {
+    return [node, ...(node.children ?? []).flatMap(descendants)];
+  }
+  assert.equal(tree.children.filter(node => node.type === "heading" && node.depth === 3).length, 2);
+  assert.ok(tree.children.some(node => node.type === "paragraph" && node.children.some(child => child.value === "检查项目")));
+  assert.ok(tree.children.some(node => node.type === "paragraph" && node.children.some(child => child.value === "下一项")));
+  assert.equal(tree.children.some(node => node.type === "code" || node.type === "list"), false);
+  const indented = quotes.flatMap(descendants);
+  assert.ok(indented.some(node => node.type === "list"));
+  assert.ok(indented.some(node => node.type === "code" && node.value === "Write-Output 'first'\nWrite-Output 'second'"));
+  assert.ok(indented.some(node => node.type === "code" && node.value === "完整结果\n".repeat(30)));
+  assert.ok(indented.some(node => node.type === "html" && node.value.includes("<details>")));
+  for (const line of markdown.split("\n")) {
+    if (/AI|程序 →|交互 \d|捕获报文已截断/.test(line)) assert.ok(line.startsWith("> "), line);
+  }
+});
 
 const historyAssistant = text => ({ role: "assistant", content: [{ type: "input_text", text }] });
 const annotatedAssistant = text => ({ ...assistant(text), id: "message-id", status: "completed",
@@ -155,7 +183,7 @@ test("custom tools preserve commands, use safe fences and collapse long results"
   const first = request(1, [user("修改")], [tool]);
   const next = request(2, [user("修改"), tool, { type: "custom_tool_call_output", call_id: "c1", output: "x".repeat(900) }]);
   const markdown = exportCodexMarkdown([first, next]);
-  assert.match(markdown, /````text\n\*\*\* Begin Patch/);
+  assert.match(markdown, /> ````text\n> \*\*\* Begin Patch/);
   assert.match(markdown, /<summary>展开执行结果（900 字符）<\/summary>/);
   assert.match(markdown, new RegExp("x".repeat(900)));
 });

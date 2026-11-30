@@ -42,6 +42,10 @@ function fence(text: string): string {
   return `${marker}text\n${text}\n${marker}`;
 }
 
+function indentInteraction(text: string): string {
+  return text.split(/\r?\n/).map(line => line ? `> ${line}` : ">").join("\n");
+}
+
 function contentText(value: unknown): string {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return "";
@@ -161,7 +165,7 @@ export function exportCodexMarkdown(
           const text = renderItem(value, names);
           if (text) {
             if (!turn) { lines.push("### 自动续接（用户请求未捕获）", ""); turn++; }
-            lines.push(text, "");
+            lines.push(indentInteraction(text), "");
           }
         }
       });
@@ -169,12 +173,12 @@ export function exportCodexMarkdown(
       const model = typeof body.model === "string" ? ` · ${body.model.replace(/[\r\n]/g, " ")}` : "";
       const network = request.metricsUnavailable ? "耗时未记录" : `网络 ${request.timeMs} ms`;
       const operation = operations[request.id]?.timeMs;
-      lines.push(`*交互 ${requestIndex + 1}${model} · ${network}${operation != null ? ` · 工具续接 ${operation} ms` : ""}*`, "");
+      lines.push(indentInteraction(`*交互 ${requestIndex + 1}${model} · ${network}${operation != null ? ` · 工具续接 ${operation} ms` : ""}*`), "");
       for (const value of output) {
         const key = fingerprint(value);
         seen.set(key, (seen.get(key) ?? 0) + 1);
         const text = renderItem(value, names);
-        if (text) lines.push(text, "");
+        if (text) lines.push(indentInteraction(text), "");
       }
       const notices = [
         request.inFlight ? "响应接收中，内容尚未完整" : "",
@@ -183,7 +187,7 @@ export function exportCodexMarkdown(
         request.streamState === "closed" ? "客户端关闭响应" : "",
         request.streamState === "unconfirmed" ? "响应完成未确认" : "",
       ].filter(Boolean);
-      if (notices.length) lines.push(`> ${notices.join("；")}`, "");
+      if (notices.length) lines.push(indentInteraction(notices.join("；")), "");
     });
   });
   return lines.join("\n").trimEnd() + "\n";
