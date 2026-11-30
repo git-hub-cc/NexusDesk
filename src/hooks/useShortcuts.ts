@@ -1,10 +1,8 @@
 import { useEffect, useRef } from "react";
-import { useLayoutStore } from "@/stores/layoutStore";
 import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
 import { showError } from "@/utils/dialogs";
 
 export const useShortcuts = (openSearch: () => void, openRecent: () => void) => {
-  const { toggleLeftSidebar } = useLayoutStore();
   const lastShiftPress = useRef<number>(0);
 
   useEffect(() => {
@@ -33,12 +31,6 @@ export const useShortcuts = (openSearch: () => void, openRecent: () => void) => 
         lastShiftPress.current = now;
       } else if (e.key !== "Shift") {
         lastShiftPress.current = 0;
-      }
-
-      if (mod && e.shiftKey && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        openSearch();
-        return;
       }
 
       if (e.altKey && !mod && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -70,11 +62,6 @@ export const useShortcuts = (openSearch: () => void, openRecent: () => void) => 
         }
       }
 
-      if ((e.altKey || e.metaKey) && e.key === "1") {
-        e.preventDefault();
-        toggleLeftSidebar();
-      }
-
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
         e.preventDefault();
         openRecent();
@@ -83,5 +70,5 @@ export const useShortcuts = (openSearch: () => void, openRecent: () => void) => 
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [toggleLeftSidebar, openSearch, openRecent]);
+  }, [openSearch, openRecent]);
 };
