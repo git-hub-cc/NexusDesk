@@ -316,14 +316,23 @@ pub fn stage_many(repo_path: &str, paths: &[String], staged: bool) -> Result<(),
         }
     }
     if !staged {
-        let parent = match repo.head() {
-            Ok(head) => Some(head.peel_to_commit().map_err(|e| e.to_string())?),
-            Err(e) if matches!(e.code(), ErrorCode::UnbornBranch | ErrorCode::NotFound) => None,
-            Err(e) => return Err(e.to_string()),
-        };
-        return repo
-            .reset_default(parent.as_ref().map(|c| c.as_object()), paths.iter())
-            .map_err(|e| e.to_string());
+        let mut original = git2::Index::new().map_err(|e| e.to_string())?;
+        if let Some(tree) = head_tree(&repo)? {
+            original.read_tree(&tree).map_err(|e| e.to_string())?;
+        }
+        // 按完整路径恢复索引，避免方括号等字符被解释为匹配模式。
+        for path in paths {
+            if let Some(entry) = original.get_path(Path::new(path), 0) {
+                index.add(&entry).map_err(|e| e.to_string())?;
+            } else {
+                match index.remove_path(Path::new(path)) {
+                    Ok(()) => (),
+                    Err(e) if e.code() == ErrorCode::NotFound => (),
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+        }
+        return index.write().map_err(|e| e.to_string());
     }
     let workdir = repo.workdir().ok_or("Bare repository")?;
     for path in paths {
@@ -1197,17 +1206,17 @@ pub fn revert_file(repo_path: &str, path: &str) -> Result<(), String> {
         .as_ref()
         .filter(|tree| tree.get_path(Path::new(path)).is_ok())
     {
-        let mut opts = git2::build::CheckoutBuilder::new();
-        let mut literal = String::new();
-        for ch in path.chars() {
-            if matches!(ch, '*' | '?' | '[' | ']' | '\\') {
-                literal.push('\\');
-            }
-            literal.push(ch);
-        }
-        opts.force().path(literal);
-        repo.checkout_tree(tree.as_object(), Some(&mut opts))
-            .map_err(|e| e.to_string())?;
+        // git2 在 Windows 上会把转义反斜杠转换成路径分隔符，改用字面路径检出。
+        git_output_bytes(
+            repo.workdir().ok_or("Bare repository")?,
+            &[
+                "--literal-pathspecs",
+                "checkout",
+                &tree.id().to_string(),
+                "--",
+                path,
+            ],
+        )?;
     } else if target.symlink_metadata().is_ok() {
         std::fs::remove_file(&target).map_err(|e| e.to_string())?;
     }

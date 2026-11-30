@@ -5,6 +5,73 @@ use std::path::Path;
 mod tests {
     use super::*;
     #[test]
+    fn bracket_paths_revert_and_undo_without_changing_neighbors() {
+        for path in ["[.id].astro", "[...id].astro", "[docs]/[id].astro"] {
+            for staged in [false, true] {
+                let f = Fixture::new();
+                let target = f.0.join(path);
+                std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+                std::fs::write(&target, "original\n").unwrap();
+                f.write("neighbor\n");
+                stage_many(f.path(), &[path.into(), "note.md".into()], true).unwrap();
+                commit(f.path(), "initial").unwrap();
+                std::fs::write(&target, "edited\n").unwrap();
+                if staged {
+                    stage(f.path(), path, true).unwrap();
+                    std::fs::write(&target, "working\n").unwrap();
+                }
+                f.write("neighbor staged\n");
+                stage(f.path(), "note.md", true).unwrap();
+                revert_files(f.path(), &[path.into()]).unwrap();
+                assert_eq!(std::fs::read_to_string(&target).unwrap(), "original\n");
+                assert_eq!(index_text(f.path(), path).unwrap().0, "original\n");
+                assert_eq!(
+                    index_text(f.path(), "note.md").unwrap().0,
+                    "neighbor staged\n"
+                );
+                undo_revert(f.path()).unwrap();
+                assert_eq!(
+                    std::fs::read_to_string(&target).unwrap(),
+                    if staged { "working\n" } else { "edited\n" }
+                );
+                assert_eq!(
+                    index_text(f.path(), path).unwrap().0,
+                    if staged { "edited\n" } else { "original\n" }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn unstage_bracket_path_preserves_matching_neighbor_and_worktree() {
+        let f = Fixture::new();
+        let paths = ["[id].astro".to_owned(), "i.astro".to_owned()];
+        for path in &paths {
+            std::fs::write(f.0.join(path), "original\n").unwrap();
+        }
+        stage_many(f.path(), &paths, true).unwrap();
+        commit(f.path(), "initial").unwrap();
+        for path in &paths {
+            std::fs::write(f.0.join(path), "edited\n").unwrap();
+        }
+        stage_many(f.path(), &paths, true).unwrap();
+        stage(f.path(), &paths[0], false).unwrap();
+        assert_eq!(index_text(f.path(), &paths[0]).unwrap().0, "original\n");
+        assert_eq!(index_text(f.path(), &paths[1]).unwrap().0, "edited\n");
+        assert_eq!(
+            std::fs::read_to_string(f.0.join(&paths[0])).unwrap(),
+            "edited\n"
+        );
+        std::fs::remove_file(f.0.join(&paths[0])).unwrap();
+        revert_files(f.path(), &paths[..1]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(f.0.join(&paths[0])).unwrap(),
+            "original\n"
+        );
+        assert_eq!(index_text(f.path(), &paths[1]).unwrap().0, "edited\n");
+    }
+
+    #[test]
     fn index_text_edit_preserves_worktree_and_rejects_stale_versions() {
         let f = Fixture::new();
         f.write("initial\n");
