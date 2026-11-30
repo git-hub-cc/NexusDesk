@@ -205,8 +205,8 @@ export function exportCodexMarkdown(
         metricsUnavailable: Boolean(request.metricsUnavailable),
         operationState: operation?.state ?? null, operationReason: operation?.reason ?? null,
       };
-      lines.push("> 关联诊断：", ">", "> ```json",
-        ...JSON.stringify(diagnostic, null, 2).split("\n").map(line => `> ${line}`), "> ```", "");
+      lines.push("> 关联诊断：", "", "```json",
+        ...JSON.stringify(diagnostic, null, 2).split("\n"), "```", "");
       for (const value of output) {
         const key = fingerprint(value);
         seen.set(key, (seen.get(key) ?? 0) + 1);

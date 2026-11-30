@@ -212,6 +212,8 @@ test("export includes safe endpoint and continuation diagnostics for unmatched r
   assert.match(markdown, /"sessionId": "a"/);
   assert.match(markdown, /"responseId": "r1"/);
   assert.match(markdown, /"callIds":/);
+  assert.match(markdown, /> 关联诊断：\n\n```json\n\{\n  "requestId"/);
+  assert.doesNotMatch(markdown, /> ```json|>   "requestId"/);
   assert.match(markdown, /捕获报文已截断，无法可靠关联续接/);
   assert.doesNotMatch(markdown, /secret|private/);
 });
