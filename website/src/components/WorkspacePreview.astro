@@ -7,7 +7,7 @@ import { base } from '../lib/paths';
 
 const code = (await readFile(resolve('../eslint.config.js'), 'utf8'))
   .split(/\r?\n/)
-  .slice(0, 38)
+  .slice(0, 76)
   .join('\n');
 const files = [
   { name: '.github', icon: 'Folder', folder: true },
@@ -38,10 +38,57 @@ const files = [
     icon: 'Folder',
     folder: true,
   })),
-  { name: 'src', icon: 'FolderCode', folder: true, color: '#74b0f4' },
-  { name: 'src-tauri', icon: 'Folder', folder: true },
+  {
+    name: 'src',
+    icon: 'FolderCode',
+    folder: true,
+    open: true,
+    color: '#74b0f4',
+  },
+  ...[
+    'assets',
+    'components',
+    'hooks',
+    'stores',
+    'types',
+    'utils',
+    'workers',
+  ].map((name) => ({ name, icon: 'Folder', folder: true, inset: true })),
+  ...[
+    'App.css',
+    'App.tsx',
+    'main.tsx',
+    'native-menu.css',
+    'native-menu.html',
+    'vite-env.d.ts',
+  ].map((name) => ({ name, icon: 'FileCode', inset: true, color: '#74b0f4' })),
+  { name: 'src-tauri', icon: 'FolderOpen', folder: true, open: true },
+  ...[
+    'capabilities',
+    'gen',
+    'icons',
+    'resources',
+    'src',
+    'target',
+    'tests',
+  ].map((name) => ({ name, icon: 'Folder', folder: true, inset: true })),
   { name: 'tests', icon: 'FolderCheck', folder: true, color: '#85c88a' },
-  { name: 'website', icon: 'Folder', folder: true },
+  { name: 'website', icon: 'FolderOpen', folder: true, open: true },
+  ...['public', 'scripts', 'src'].map((name) => ({
+    name,
+    icon: 'Folder',
+    folder: true,
+    inset: true,
+  })),
+  { name: '.prettierignore', icon: 'File', inset: true, color: '#9ca3af' },
+  { name: '.prettierrc.json', icon: 'FileJson', inset: true, color: '#d9b864' },
+  { name: 'astro.config.mjs', icon: 'FileCode', inset: true, color: '#e8cb69' },
+  ...['package-lock.json', 'package.json', 'tsconfig.json'].map((name) => ({
+    name,
+    icon: 'FileJson',
+    inset: true,
+    color: '#d9b864',
+  })),
   ...['.editorconfig', '.gitattributes'].map((name) => ({
     name,
     icon: 'File',
