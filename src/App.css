@@ -292,6 +292,9 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .music-track-main { display: flex; flex-direction: row; align-items: center; min-width: 0; gap: 10px; text-align: left; }
 .music-track-main strong { overflow: hidden; color: #e5e7eb; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .music-track-main span, .music-track-album { overflow: hidden; color: #858a94; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.music-track-album[role="button"] { cursor: pointer; }
+.music-track-album[role="button"]:hover, .music-track-album[role="button"]:focus-visible { color: #c5d3ee; text-decoration: underline; }
+.music-track-album[role="button"]:focus-visible { outline: 1px solid #8bb9ff; outline-offset: 2px; }
 .music-track-row.is-current .music-track-main strong { color: #c5d3ee; }
 .music-track-duration { color: #888d96; font-family: Consolas, monospace; font-size: 10px; }
 .music-row-action { display: grid; place-items: center; width: 26px; height: 28px; color: #92969e; border-radius: 4px; }

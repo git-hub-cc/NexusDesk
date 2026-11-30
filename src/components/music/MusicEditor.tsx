@@ -129,6 +129,25 @@ export function MusicEditor({ active }: { active: boolean }) {
   }, [volume]);
 
 
+  const searchOnline = async (term: string) => {
+    const normalizedTerm = term.trim();
+    if (!normalizedTerm) return;
+    const generation = ++searchGeneration.current;
+    pageRequest.current = null;
+    setLoadingMore(false); setPageError(""); setSearchTerm(normalizedTerm);
+    if (trackListRef.current) trackListRef.current.scrollTop = 0;
+    setBusy(true); setError(""); setNotice("");
+    setLoadingMore(false);
+    setResults([]); setSearchOffset(0); setHasMore(false);
+    try {
+      const page = await searchGDStudio(normalizedTerm, 0);
+      if (generation !== searchGeneration.current) return;
+      setResults(page); setSearchOffset(page.length); setHasMore(page.length === SEARCH_PAGE_SIZE);
+    }
+    catch (reason) { if (generation === searchGeneration.current) { setError(String(reason)); setResults([]); } }
+    finally { if (generation === searchGeneration.current) setBusy(false); }
+  };
+
   const search = async (event: React.FormEvent) => {
     event.preventDefault();
     const term = query.trim();
@@ -138,21 +157,7 @@ export function MusicEditor({ active }: { active: boolean }) {
       if (trackListRef.current) trackListRef.current.scrollTop = 0;
       return;
     }
-    if (!term) return;
-    const generation = ++searchGeneration.current;
-    pageRequest.current = null;
-    setLoadingMore(false); setPageError(""); setSearchTerm(term);
-    if (trackListRef.current) trackListRef.current.scrollTop = 0;
-    setBusy(true); setError(""); setNotice("");
-    setLoadingMore(false);
-    setResults([]); setSearchOffset(0); setHasMore(false);
-    try {
-      const page = await searchGDStudio(term, 0);
-      if (generation !== searchGeneration.current) return;
-      setResults(page); setSearchOffset(page.length); setHasMore(page.length === SEARCH_PAGE_SIZE);
-    }
-    catch (reason) { if (generation === searchGeneration.current) { setError(String(reason)); setResults([]); } }
-    finally { if (generation === searchGeneration.current) setBusy(false); }
+    await searchOnline(term);
   };
 
   const loadMore = useCallback(async () => {
@@ -261,6 +266,14 @@ export function MusicEditor({ active }: { active: boolean }) {
       try { await audio.current.play(); setPlaying(true); }
       catch { setError("无法播放当前歌曲"); }
     } else { audio.current.pause(); setPlaying(false); }
+  };
+
+  const searchAlbum = (album: string) => {
+    const term = album.trim();
+    if (!term) return;
+    setTab("online");
+    setQuery(term);
+    void searchOnline(term);
   };
 
   const playNext = (direction: -1 | 1) => {
@@ -422,11 +435,12 @@ export function MusicEditor({ active }: { active: boolean }) {
               if (missing || (event.target as Element).closest(".music-row-action")) return;
               setSelection({ tab, id: track.id });
               trackListRef.current?.focus({ preventScroll: true });
-              void playTrack(track, visibleTracks, tab === "online" ? "online" : "local");
+              if (isCurrent) void togglePlayback();
+              else void playTrack(track, visibleTracks, tab === "online" ? "online" : "local");
             }}>
               <span className="music-track-index" aria-hidden="true">{isCurrent ? <span className={`music-playing-bars ${playing ? "" : "is-paused"}`}><i /><i /><i /></span> : <><span>{String(index + 1).padStart(2, "0")}</span><Play size={14} /></>}</span>
               <div className="music-track-main"><span className="music-row-cover">{track.coverPath ? <img src={convertFileSrc(track.coverPath)} alt="" /> : <Music2 size={14} />}</span><span className="music-row-copy"><strong>{track.title}</strong><span>{missing ? "本地文件已删除" : track.artist}</span></span></div>
-              <span className="music-track-album music-album-col" title={track.album}>{track.album}</span>
+              <span className="music-track-album music-album-col" title={`点击搜索专辑“${track.album}”`} aria-label={`搜索专辑：${track.album}`} role="button" tabIndex={0} onClick={event => { event.stopPropagation(); searchAlbum(track.album); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); searchAlbum(track.album); } }}>{track.album}</span>
               <span className="music-track-duration">{track.duration ? formatTime(track.duration / 1000) : "--:--"}</span>
               {isLocal ? <div className="music-row-actions"><button type="button" title="打开所在目录并选中音频文件" aria-label={`打开 ${track.title} 所在目录并选中音频文件`} className="music-row-action" disabled={!track.path} onClick={() => { if (track.path) void revealItemInDir(track.path).catch(reason => setError(String(reason))); }}><FolderOpen size={14} /></button><button type="button" title="删除歌曲" aria-label="删除歌曲" className="music-row-action" onClick={() => setConfirmDialog({ kind: "track", track })}><Trash2 size={14} /></button></div> : tab.startsWith("playlist:") ? <span className="music-local-mark">{missing ? "已删除" : "本地"}</span> : <button type="button" title={downloadedIds.has(track.id) ? "已下载" : "下载歌曲"} aria-label={downloadedIds.has(track.id) ? "已下载" : "下载歌曲"} className={`music-row-action ${downloadedIds.has(track.id) ? "is-done" : ""}`} disabled={downloading.has(track.id) || downloadedIds.has(track.id)} onClick={() => void download(track)}>{downloadedIds.has(track.id) ? <CircleCheck size={15} /> : downloading.has(track.id) ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />}</button>}
             </div></ContextMenu.Trigger>
