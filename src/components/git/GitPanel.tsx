@@ -350,6 +350,12 @@ function RepositoryPanel({ root }: { root: string }) {
         }, true, "正在撤销文件回退");
     }
     const operationsPending = busy || pending.size > 0;
+    const selectedStats = files.filter(file => file.staged).reduce((total, file) => ({
+        count: total.count + 1,
+        additions: total.additions + file.additions,
+        deletions: total.deletions + file.deletions,
+        binary: total.binary + Number(file.binary),
+    }), { count: 0, additions: 0, deletions: 0, binary: 0 });
     const resizeColumns = (index: 0 | 1, clientX: number) => {
         const bounds = columnsRef.current?.getBoundingClientRect();
         if (!bounds || bounds.width <= 4) return;
@@ -409,6 +415,14 @@ function RepositoryPanel({ root }: { root: string }) {
                     {!revisionFiles.length && <p className="text-gray-400">此提交没有文件差异</p>}
                     <GitFileTree key={revision.id} files={revisionFiles} renderFile={(file, name) => <button className={`flex items-center gap-2 text-left w-full py-1 ${file.status === "新增" ? "text-green-400" : file.status === "删除" ? "text-red-400" : "text-blue-400"}`} title={file.path} onClick={() => void run(() => openRevisionFile(file.path), false, "正在读取历史差异")}><span className="truncate">{name}</span><span className="shrink-0">{file.status}</span></button>} />
                 </> : <>
+                    {isRepository && <div role="status" aria-live="polite" className="mb-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums" title="统计已勾选文件在暂存区中相对 HEAD 的文本行数；二进制文件不计入行数">
+                        <span className="text-gray-400">已勾选 {selectedStats.count} 个文件</span>
+                        {pending.size > 0 ? <span className="text-gray-400">正在更新行数…</span> : <>
+                            <span className="text-green-400">新增 +{selectedStats.additions} 行</span>
+                            <span className="text-red-400">删除 -{selectedStats.deletions} 行</span>
+                            {selectedStats.binary > 0 && <span className="text-gray-400">{selectedStats.binary} 个二进制文件不计行数</span>}
+                        </>}
+                    </div>}
                     {!files.length && (isRepository === false ? <div className="flex flex-col items-start gap-2 text-sm text-gray-400">
                         <span>当前项目尚未初始化 Git 仓库。</span>
                         <button type="button" disabled={operationsPending} onClick={() => void initializeRepository()} className="rounded bg-ide-accent px-3 py-1.5 text-white disabled:opacity-50">{busy ? "正在初始化..." : "初始化 Git"}</button>

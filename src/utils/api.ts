@@ -181,7 +181,7 @@ export const fsApi = {
     createPhysicalDir: (path: string): Promise<void> => invoke("create_physical_dir", { path }),
 };
 
-export interface GitFileStatus { path: string; worktreePath: string; staged: boolean; unstaged: boolean; conflict: boolean; status: string }
+export interface GitFileStatus { path: string; worktreePath: string; staged: boolean; unstaged: boolean; conflict: boolean; status: string; additions: number; deletions: number; binary: boolean }
 export interface GitLogEntry { id: string; parents: string[]; message: string; author: string; time: number; refs: string[]; pushed: boolean; recoveryPatch: boolean; isHead: boolean }
 export interface GitRevisionChange { path: string; status: string }
 export interface GitSettings { remote: string; token: string }

@@ -18,6 +18,9 @@ pub struct FileStatus {
     pub unstaged: bool,
     pub conflict: bool,
     pub status: String,
+    pub additions: usize,
+    pub deletions: usize,
+    pub binary: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -224,6 +227,9 @@ pub fn status_snapshot(repo_path: &str) -> Result<StatusSnapshot, String> {
                     "修改"
                 }
                 .into(),
+                additions: 0,
+                deletions: 0,
+                binary: false,
             });
         }
         let tree_entry = {
@@ -248,6 +254,40 @@ pub fn status_snapshot(repo_path: &str) -> Result<StatusSnapshot, String> {
             }
         };
         snapshot.tree.push(tree_entry);
+    }
+    if snapshot.files.iter().any(|file| file.staged) {
+        let tree = head_tree(&repo)?;
+        let diff = repo
+            .diff_tree_to_index(tree.as_ref(), None, None)
+            .map_err(|error| error.to_string())?;
+        let mut counts = std::collections::HashMap::new();
+        for (index, delta) in diff.deltas().enumerate() {
+            let path = delta.new_file().path().or_else(|| delta.old_file().path());
+            let Some(path) = path.and_then(Path::to_str) else {
+                continue;
+            };
+            let patch = git2::Patch::from_diff(&diff, index).map_err(|error| error.to_string())?;
+            let (additions, deletions, binary) = if let Some(patch) = patch {
+                let (_, additions, deletions) =
+                    patch.line_stats().map_err(|error| error.to_string())?;
+                (additions, deletions, patch.delta().flags().is_binary())
+            } else {
+                (
+                    0,
+                    0,
+                    diff.get_delta(index)
+                        .is_some_and(|delta| delta.flags().is_binary()),
+                )
+            };
+            counts.insert(path.to_owned(), (additions, deletions, binary));
+        }
+        for file in &mut snapshot.files {
+            if let Some(&(additions, deletions, binary)) = counts.get(&file.path) {
+                file.additions = additions;
+                file.deletions = deletions;
+                file.binary = binary;
+            }
+        }
     }
     Ok(snapshot)
 }

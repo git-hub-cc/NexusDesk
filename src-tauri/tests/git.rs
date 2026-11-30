@@ -5,6 +5,45 @@ use std::path::Path;
 mod tests {
     use super::*;
     #[test]
+    fn selected_line_counts_follow_index_and_clear_on_unstage() {
+        let f = Fixture::new();
+        f.write("first\nsecond\n");
+        stage(f.path(), "note.md", true).unwrap();
+        let files = get_status(f.path()).unwrap();
+        assert_eq!((files[0].additions, files[0].deletions), (2, 0));
+        commit(f.path(), "initial").unwrap();
+        f.write("first\nreplacement\nextra");
+        stage(f.path(), "note.md", true).unwrap();
+        f.write("unstaged\n");
+        let files = get_status(f.path()).unwrap();
+        assert!(files[0].staged && files[0].unstaged);
+        assert_eq!((files[0].additions, files[0].deletions), (2, 1));
+        stage(f.path(), "note.md", false).unwrap();
+        let files = get_status(f.path()).unwrap();
+        assert_eq!((files[0].additions, files[0].deletions), (0, 0));
+        std::fs::remove_file(f.0.join("note.md")).unwrap();
+        stage(f.path(), "note.md", true).unwrap();
+        let files = get_status(f.path()).unwrap();
+        assert_eq!((files[0].additions, files[0].deletions), (0, 2));
+    }
+
+    #[test]
+    fn selected_line_counts_exclude_binary_and_handle_literal_paths() {
+        let f = Fixture::new();
+        std::fs::write(f.0.join("[中文].txt"), "one\ntwo").unwrap();
+        std::fs::write(f.0.join("binary.dat"), [0, 1, 2, 0, 10]).unwrap();
+        stage_many(f.path(), &["[中文].txt".into(), "binary.dat".into()], true).unwrap();
+        let files = get_status(f.path()).unwrap();
+        let text = files.iter().find(|file| file.path == "[中文].txt").unwrap();
+        assert_eq!((text.additions, text.deletions, text.binary), (2, 0, false));
+        let binary = files.iter().find(|file| file.path == "binary.dat").unwrap();
+        assert_eq!(
+            (binary.additions, binary.deletions, binary.binary),
+            (0, 0, true)
+        );
+    }
+
+    #[test]
     fn bracket_paths_revert_and_undo_without_changing_neighbors() {
         for path in ["[.id].astro", "[...id].astro", "[docs]/[id].astro"] {
             for staged in [false, true] {
