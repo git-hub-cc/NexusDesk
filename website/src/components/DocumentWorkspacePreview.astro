@@ -37,11 +37,11 @@ const outline = [
         <strong>NexusDesk</strong>
         <WorkspaceIcon name="ChevronDown" size={11} />
       </div>
-      <div class="tab">
+      <div class="tab document-tab">
         <WorkspaceIcon name="FileText" size={12} /> 文档，随手即阅{' '}
         <span>×</span>
       </div>
-      <div class="tab active-tab">
+      <div class="tab active-tab pdf-tab">
         <WorkspaceIcon name="FileText" size={12} /> 保险代理人培训手册.pdf{' '}
         <span>×</span>
       </div>
@@ -83,10 +83,17 @@ const outline = [
               size={12}
             />
             <span>{name}</span>
+            {i === 2 && (
+              <span class="demo-cursor">
+                <WorkspaceIcon name="MousePointer2" size={20} />
+                <i></i>
+              </span>
+            )}
           </div>
         ))}
       </div>
     </aside>
+    <div class="reader-empty">从左侧选择文档，即可在新标签页中预览</div>
     <main class="reader">
       <div class="reader-toolbar">
         <span>文档预览 · 只读</span>
@@ -122,7 +129,7 @@ const outline = [
   </div>
   <PreviewDemoControls buttonClass="play">
     <span class="status" role="status" aria-live="polite">
-      正在预览《保险代理人培训手册》
+      点击播放，演示打开保险代理人培训手册.pdf
     </span>
   </PreviewDemoControls>
 </figure>
@@ -173,6 +180,23 @@ const outline = [
   .active-tab {
     background: #202124;
     color: #f4f5f7;
+  }
+  .document-tab {
+    background: #202124;
+    color: #f4f5f7;
+  }
+  .pdf-tab,
+  .reader {
+    visibility: hidden;
+  }
+  .reader-empty {
+    position: absolute;
+    inset: 35px 0 0 calc(var(--sidebar) + 35px);
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    color: #87909c;
+    text-align: center;
   }
   .tab span {
     margin-left: 15px;
@@ -250,8 +274,28 @@ const outline = [
     color: #91b8d9;
   }
   .selected {
-    background: #315fba;
-    color: #fff;
+    position: relative;
+    overflow: visible;
+  }
+  .demo-cursor {
+    position: absolute;
+    left: 65%;
+    top: 10px;
+    z-index: 2;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .demo-cursor :global(svg) {
+    color: white;
+    fill: #202124;
+    filter: drop-shadow(0 1px 2px #0008);
+  }
+  .demo-cursor i {
+    position: absolute;
+    inset: -8px;
+    border: 2px solid #8ab4ff;
+    border-radius: 50%;
+    opacity: 0;
   }
   .open {
     color: #f2c96d;
@@ -347,11 +391,95 @@ const outline = [
     text-align: center;
   }
 
+  .running .pdf-tab,
+  .running .reader {
+    animation: reveal-document 3.6s steps(1, end) both;
+  }
+  .running .document-tab {
+    animation: deactivate-document 3.6s steps(1, end) both;
+  }
+  .running .reader-empty {
+    animation: hide-empty 3.6s steps(1, end) both;
+  }
+  .running .demo-cursor {
+    animation: file-click 3.6s ease both;
+  }
+  .running .demo-cursor i {
+    animation: click-ring 3.6s ease both;
+  }
   .running .paper {
-    animation: paper-focus 2.4s ease both;
+    animation: paper-focus 3.6s ease both;
   }
   .running .selected {
-    animation: select-file 2.4s ease both;
+    animation: select-file 3.6s ease both;
+  }
+  @keyframes reveal-document {
+    0% {
+      visibility: hidden;
+    }
+    55%,
+    100% {
+      visibility: visible;
+    }
+  }
+  @keyframes hide-empty {
+    0% {
+      visibility: visible;
+    }
+    55%,
+    100% {
+      visibility: hidden;
+    }
+  }
+  @keyframes deactivate-document {
+    0% {
+      background: #202124;
+      color: #f4f5f7;
+    }
+    55%,
+    100% {
+      background: transparent;
+      color: #bdc5d1;
+    }
+  }
+  @keyframes file-click {
+    0% {
+      visibility: visible;
+      opacity: 0;
+      transform: translate(90px, 100px);
+    }
+    15% {
+      opacity: 1;
+      transform: translate(90px, 100px);
+    }
+    38%,
+    65% {
+      visibility: visible;
+      opacity: 1;
+      transform: translate(0, 0);
+    }
+    75%,
+    100% {
+      visibility: hidden;
+      opacity: 0;
+      transform: translate(0, 0);
+    }
+  }
+  @keyframes click-ring {
+    0%,
+    40% {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+    46% {
+      opacity: 1;
+      transform: scale(0.6);
+    }
+    58%,
+    100% {
+      opacity: 0;
+      transform: scale(1.5);
+    }
   }
   .running .status {
     animation: status-pulse 2.4s ease both;
@@ -431,15 +559,17 @@ const outline = [
         void preview.offsetWidth;
         preview.classList.add('running');
         setDemoState(button, 'busy');
-        status.textContent = '正在打开保险代理人培训手册…';
+        status.textContent =
+          '正在点击左侧保险代理人培训手册.pdf，并在新标签页中打开…';
         window.setTimeout(
           () => {
             setDemoState(button, 'done');
-            status.textContent = '已打开文档，当前为只读预览';
+            status.textContent =
+              '已在新标签页打开保险代理人培训手册.pdf，当前为只读预览';
           },
           window.matchMedia('(prefers-reduced-motion: reduce)').matches
             ? 0
-            : 2500,
+            : 3600,
         );
       });
     });
