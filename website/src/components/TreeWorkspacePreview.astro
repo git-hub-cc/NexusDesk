@@ -23,7 +23,7 @@ const groups = [
     children: ['中英混用', '方言俚语', '行话黑话', '引经据典'],
   },
 ];
-const repeated = new Set(['热情', '信息密度', '语言切换', '第一性原理']);
+const repeated = new Set(['冷酷', '信息密度', '语言切换', '第一性原理']);
 const rows: { name: string; depth: number; branch?: boolean }[] = [
   { name: '语言认知与互动机制', depth: 0, branch: true },
   { name: '语言风格与词汇习惯', depth: 1, branch: true },
@@ -114,7 +114,7 @@ const positions = [
         </div>
         {rows.slice(0, 29).map((row) => (
           <div
-            class:list={['file-row', { focus: row.name === '修辞偏好' }]}
+            class:list={['file-row', { focus: row.name === '冷酷' }]}
             style={`padding-left:${12 + row.depth * 10}px`}
           >
             {row.branch ? (
@@ -160,7 +160,7 @@ const positions = [
         <div
           class:list={[
             'source-row',
-            { 'source-focus': row.name === '修辞偏好' },
+            { 'source-focus': row.name === '冷酷' },
           ]}
         >
           <span class="line-number">{index + 1}</span>
@@ -226,7 +226,7 @@ const positions = [
                 class:list={[
                   'node',
                   'leaf',
-                  { 'related-node': name === '热情' },
+                  { 'related-node': name === '冷酷' },
                 ]}
                 style={`left:605px;top:${positions[index] + (child - (group.children.length - 1) / 2) * 36 - 10}px`}
               >
@@ -236,15 +236,6 @@ const positions = [
             ))}
           </>
         ))}
-        <div class="relation">
-          <span>热情</span>
-          <i></i>
-          <span>
-            身份世界观与心理特征.tree
-            <br />
-            <b>情感表达 / 热情</b>
-          </span>
-        </div>
       </div>
       <div class="zoom">
         <span>＋</span>
@@ -533,41 +524,11 @@ const positions = [
     stroke: #8ba0b7;
     stroke-width: 1;
   }
-  .relation {
-    position: absolute;
-    left: 610px;
-    top: 125px;
-    display: flex;
-    gap: 15px;
-    align-items: center;
-    opacity: 0;
-    color: #c4d5e8;
-    font-size: 11px;
-  }
-  .relation > span {
-    padding: 9px;
-    background: #222b39;
-    border: 1px solid #60a5fa;
-    border-radius: 4px;
-  }
-  .relation i {
-    width: 55px;
-    height: 1px;
-    background: #60a5fa;
-  }
-  .relation b {
-    font-weight: 400;
-    color: #facc15;
-  }
-
   .running .map {
     animation: pan-map 5s ease-in-out both;
   }
   .running .related-node {
     animation: highlight 5s both;
-  }
-  .running .relation {
-    animation: reveal 5s both;
   }
   .running .source-focus,
   .running .focus {
@@ -593,16 +554,6 @@ const positions = [
       background: #29456a;
       box-shadow: 0 0 0 1px #60a5fa;
       color: white;
-    }
-  }
-  @keyframes reveal {
-    0%,
-    60% {
-      opacity: 0;
-    }
-    80%,
-    100% {
-      opacity: 1;
     }
   }
   @container (max-width:600px) {
@@ -651,7 +602,6 @@ const positions = [
   @media (prefers-reduced-motion: reduce) {
     .running .map,
     .running .related-node,
-    .running .relation,
     .running .source-focus,
     .running .focus {
       animation-duration: 0.01s;
@@ -674,7 +624,7 @@ const positions = [
         () => {
           button.disabled = false;
           setDemoState(button, 'done');
-          status.textContent = '热情 ×2 · 同名节点连接不同文件中的思路';
+          status.textContent = '冷酷 ×2 · 同名节点连接不同文件中的思路';
         },
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
           ? 20
