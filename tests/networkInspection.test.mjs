@@ -342,3 +342,18 @@ test("capture distinguishes waiting, rejected continuation, missing result and u
   assert.equal(confirmed.operations[1].state, 'confirmed');
   assert.equal(confirmed.operations[1].reason, undefined);
 });
+
+test("confirmed continuation preserves its matching evidence across stream updates and eviction", () => {
+  const source = captureRequest(1);
+  const next = continuation(2, 1);
+  let capture = updateCapture(updateCapture({ items: [], operations: {} }, source), next);
+  const proof = capture.operations[source.id];
+  assert.equal(proof.continuationRequestId, next.id);
+  assert.equal(proof.responseEndedAt, source.startedAt + source.timeMs);
+  assert.equal(proof.continuationStartedAt, next.startedAt);
+  assert.equal(proof.matchBasis, 'response_id');
+  assert.equal(proof.matchedCallIds.length, 1);
+  capture = updateCapture(capture, { ...source, responseBytes: 500 });
+  assert.equal(capture.operations[source.id].continuationRequestId, next.id);
+  assert.deepEqual(capture.operations[source.id].matchedCallIds, proof.matchedCallIds);
+});

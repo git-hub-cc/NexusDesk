@@ -698,6 +698,12 @@ pub async fn start_terminal(
         let _watchdog = watch_terminal_operation(&id, "startup");
         log::info!(target: "terminal", "session startup begin id={id} owner={}", window.label());
         let is_codex = command.to_ascii_lowercase().contains("codex");
+        if is_codex {
+            super::codex_diagnostics::event("terminal.codex_launch", serde_json::json!({
+                "terminalId": id, "owner": window.label(), "cwd": cwd,
+                "codexHome": std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from),
+            }));
+        }
         let command = resolve_terminal_command(&command, cwd.as_deref())?;
         #[cfg(windows)]
         enforce_utf8_console();

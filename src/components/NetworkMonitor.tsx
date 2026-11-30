@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Download, Trash2, X } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -6,10 +6,11 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { type NetworkRequest } from "@/utils/networkMonitor";
 import { NetworkInspector } from "./NetworkInspector";
-import { type CaptureState, updateCapture } from "@/utils/networkInspection";
+import { asRecord, inspectMessage, responseItems, type CaptureState, updateCapture } from "@/utils/networkInspection";
 import { OperationTime } from "./OperationTime";
-import { watchCodexProxy } from "@/utils/codexProxy";
+import { recordCodexDiagnostic, watchCodexProxy } from "@/utils/codexProxy";
 import { exportCodexMarkdown } from "@/utils/codexExport";
+import { flushConsoleLogs } from "@/utils/logging";
 
 const size = (value: number) => value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : `${(value / 1048576).toFixed(1)} MB`;
 
@@ -33,6 +34,44 @@ export const NetworkMonitor: React.FC = () => {
   const [copyStatus, setCopyStatus] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState("");
+  const [exportingLogs, setExportingLogs] = useState(false);
+  const loggedOperations = useRef(new Map<number, string>());
+  const exportLogs = async () => {
+    setExportingLogs(true);
+    setExportStatus("");
+    try {
+      const path = await save({
+        title: "导出 Codex 诊断日志",
+        defaultPath: `codex-logs-${new Date().toISOString().replace(/[:.]/g, "-")}.zip`,
+        filters: [{ name: "ZIP", extensions: ["zip"] }],
+      });
+      if (!path) return;
+      await flushConsoleLogs();
+      const sessionIds = new Set<string>();
+      const callIds = new Set<string>();
+      for (const item of items) {
+        const body = inspectMessage(item.requestMessage).json;
+        const sessionId = asRecord(body.client_metadata).session_id;
+        if (typeof sessionId === "string") sessionIds.add(sessionId);
+        for (const value of [...(Array.isArray(body.input) ? body.input : []), ...responseItems(inspectMessage(item.responseMessage)).map(output => output.value)]) {
+          const id = asRecord(value).call_id;
+          if (typeof id === "string") callIds.add(id);
+        }
+      }
+      const result = await invoke<{ fileCount: number; sessionCount: number; warnings: string[] }>("codex_export_logs", {
+        path,
+        context: {
+          startedAt: items.length ? Math.min(...items.map(item => item.startedAt)) : null,
+          sessionIds: [...sessionIds], callIds: [...callIds],
+          requestReport: exportCodexMarkdown(items, operations),
+          correlations: operationSummaries(items, operations),
+        },
+      });
+      setExportStatus(`已导出 ${result.fileCount} 个日志文件，包含 ${result.sessionCount} 个 Codex 会话${result.warnings.length ? `；${result.warnings.length} 项缺失或异常详见压缩包 manifest.json` : ""}`);
+    } catch (error) {
+      setExportStatus(`日志导出失败：${String(error)}`);
+    } finally { setExportingLogs(false); }
+  };
   const exportRequests = async () => {
     setExporting(true);
     setExportStatus("");
@@ -64,11 +103,25 @@ export const NetworkMonitor: React.FC = () => {
     setCapture(current => updateCapture(current, item));
     setSelected(current => current?.id === item.id ? item : current);
   }), []);
+  useEffect(() => {
+    for (const summary of operationSummaries(items, operations)) {
+      const serialized = JSON.stringify(summary);
+      if (loggedOperations.current.get(summary.requestId) !== serialized) {
+        loggedOperations.current.set(summary.requestId, serialized);
+        recordCodexDiagnostic("continuation.updated", summary);
+      }
+    }
+    const retained = new Set(items.map(item => item.id));
+    for (const id of loggedOperations.current.keys()) {
+      if (!retained.has(id)) loggedOperations.current.delete(id);
+    }
+  }, [items, operations]);
   return <div className="group/panel flex flex-col h-full w-full bg-ide-panel-bg">
     <div className="flex items-center gap-1 pl-6 pr-2 py-1 border-b border-ide-panel-border text-xs font-semibold">
       请求记录 <span className="text-gray-500 font-normal">({items.length})</span>
-      <button type="button" title="导出当前记录为 Markdown，按用户请求整理并去除重复历史" aria-label="导出请求" disabled={!items.length || exporting} onClick={() => void exportRequests()} className="ml-auto flex items-center gap-1 p-1 text-gray-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exporting ? "导出中…" : "导出请求"}</span></button>
-      <button type="button" title="清空记录" onClick={() => { setCapture({ items: [], operations: {} }); setSelected(null); setExportStatus(""); }} className="p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
+      <button type="button" title="导出当前记录为 Markdown，按用户请求整理并去除重复历史" aria-label="导出请求" disabled={!items.length || exporting || exportingLogs} onClick={() => void exportRequests()} className="ml-auto flex items-center gap-1 p-1 text-gray-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exporting ? "导出中…" : "导出请求"}</span></button>
+      <button type="button" title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP" aria-label="导出日志" disabled={!isTauri() || exporting || exportingLogs} onClick={() => void exportLogs()} className="flex items-center gap-1 p-1 text-gray-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exportingLogs ? "汇总中…" : "导出日志"}</span></button>
+      <button type="button" title="清空面板记录，保留已落盘的诊断日志" onClick={() => { recordCodexDiagnostic("capture.cleared", { requestIds: items.map(item => item.id) }); setCapture({ items: [], operations: {} }); setSelected(null); setExportStatus(""); }} className="p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
     </div>
     {exportStatus && <div role="status" className="px-2 py-1 text-xs text-gray-400 break-all">{exportStatus}</div>}
     <div className="flex-1 min-h-0 overflow-auto text-[11px]">
@@ -102,3 +155,17 @@ export const NetworkMonitor: React.FC = () => {
     </Dialog.Root>
   </div>;
 };
+
+function operationSummaries(items: NetworkRequest[], operations: CaptureState["operations"]) {
+  return items.flatMap(item => {
+    const operation = operations[item.id];
+    if (!operation) return [];
+    return [{
+      requestId: item.id, state: operation.state, reason: operation.reason,
+      timeMs: operation.timeMs, callIds: operation.calls.map(call => call.id),
+      continuationRequestId: operation.continuationRequestId, matchedCallIds: operation.matchedCallIds,
+      responseEndedAt: operation.responseEndedAt, continuationStartedAt: operation.continuationStartedAt,
+      matchBasis: operation.matchBasis,
+    }];
+  });
+}

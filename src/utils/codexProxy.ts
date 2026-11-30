@@ -30,21 +30,41 @@ export function watchCodexProxy(onRequest: (request: NetworkRequest) => void) {
   let cursor: number | undefined;
   const requests = new Map<number, string>();
   let timer: ReturnType<typeof setTimeout>;
+  let failures = 0;
   const poll = async () => {
     try {
       const batch = await invoke<ProxyBatch>("codex_proxy_requests", { cursor: cursor ?? null });
       if (stopped) return;
+      if (failures) {
+        recordCodexDiagnostic("capture.poll_recovered", { failures, cursor: batch.cursor });
+        failures = 0;
+      }
       cursor = batch.cursor;
       for (const request of batch.requests) {
         const requestMessage = request.requestMessage ?? requests.get(request.id) ?? "";
+        if (!requestMessage) recordCodexDiagnostic("capture.missing_request", { requestId: request.id, cursor });
         requests.delete(request.id);
         requests.set(request.id, requestMessage);
         onRequest({ ...request, requestMessage, id: -(1_000_000_000_000 + request.id), source: "codex", captureMode: "proxy" });
       }
       while (requests.size > 12) requests.delete(requests.keys().next().value!);
-    } catch { /* 下次轮询继续读取。 */ }
+    } catch (error) {
+      if (!stopped) {
+        failures++;
+        if (failures === 1 || failures % 20 === 0) {
+          recordCodexDiagnostic("capture.poll_failed", { failures, cursor, error: String(error) });
+        }
+      }
+    }
     if (!stopped) timer = setTimeout(() => void poll(), 500);
   };
   void poll();
   return () => { stopped = true; clearTimeout(timer); requests.clear(); };
+}
+
+export function recordCodexDiagnostic(kind: string, details: unknown) {
+  if (!isTauri()) return;
+  void invoke("codex_diagnostic_event", { kind, details }).catch(error => {
+    console.warn("Codex 诊断事件记录失败", kind, String(error));
+  });
 }

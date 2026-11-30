@@ -1,10 +1,16 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
+let flushPendingLogs: () => Promise<void> = async () => {};
+
+export function flushConsoleLogs() {
+  return flushPendingLogs();
+}
+
 // 保留原生控制台输出，同时将长度受限的队列转发到磁盘。
 if (isTauri()) {
   type Entry = { level: string; message: string };
   const queue: Entry[] = [];
-  let sending = false;
+  let pending: Promise<void> | undefined;
   const originalError = console.error.bind(console);
   let lastHeartbeat = performance.now();
   let lastLongTaskLog = 0;
@@ -54,14 +60,18 @@ if (isTauri()) {
     });
     observer.observe({ type: "longtask", buffered: true });
   }
-  async function flush() {
-    if (sending || queue.length === 0) return;
-    sending = true;
+  function flush(): Promise<void> {
+    if (pending) return pending;
+    if (queue.length === 0) return Promise.resolve();
     const entries = queue.splice(0, 100);
-    try { await invoke("write_console_logs", { entries }); }
-    catch (error) { originalError("Cannot write console logs:", error); }
-    finally { sending = false; }
+    pending = invoke<void>("write_console_logs", { entries })
+      .catch(error => { originalError("Cannot write console logs:", error); })
+      .finally(() => { pending = undefined; });
+    return pending;
   }
+  flushPendingLogs = async () => {
+    while (pending || queue.length) await flush();
+  };
   window.setInterval(() => void flush(), 250);
   window.addEventListener("pagehide", () => void flush());
   enqueue("info", ["Webview started", window.location.href]);

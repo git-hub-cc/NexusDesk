@@ -124,6 +124,30 @@ pub struct ConsoleEntry {
     message: String,
 }
 
+pub(crate) fn active_log_paths() -> Vec<PathBuf> {
+    let Some(logger) = LOGGER.get() else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    if let Ok(days) = std::fs::read_dir(&logger.root) {
+        for day in days.flatten() {
+            if let Ok(entries) = std::fs::read_dir(day.path()) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if (name.starts_with("rust-") || name.starts_with("console-"))
+                        && name.contains(&logger.session)
+                        && name.ends_with(".log")
+                    {
+                        files.push(entry.path());
+                    }
+                }
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
 #[tauri::command]
 pub fn write_console_logs(entries: Vec<ConsoleEntry>) -> Result<(), String> {
     let logger = LOGGER.get().ok_or("Logger is not initialized")?;

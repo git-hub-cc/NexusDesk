@@ -1,3 +1,4 @@
+use super::codex_diagnostics;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -9,6 +10,7 @@ use axum::{
 use futures_util::{Stream, StreamExt, stream};
 use reqwest::Url;
 use serde::Serialize;
+use serde_json::json;
 use std::{
     collections::{HashMap, VecDeque},
     pin::Pin,
@@ -308,6 +310,13 @@ fn captured_body(bytes: &[u8], total_bytes: u64, encoding: Option<&str>) -> (Str
 }
 
 fn push_capture(store: &CaptureStore, mut request: CodexProxyRequest) -> i64 {
+    let archive_kind = if request.id == 0 {
+        Some("request.started")
+    } else if !request.in_flight {
+        Some("request.finished")
+    } else {
+        None
+    };
     if request.id == 0 {
         request.id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
     }
@@ -323,12 +332,31 @@ fn push_capture(store: &CaptureStore, mut request: CodexProxyRequest) -> i64 {
         .filter(|item| Arc::ptr_eq(&item.request_message, &request.request_message))
         .map_or(request.revision, |item| item.request_revision);
     store.next_id.store(request.revision, Ordering::Relaxed);
+    if let Some(kind) = archive_kind {
+        codex_diagnostics::capture(&request, request.request_message.clone(), kind);
+    }
     items.retain(|item| item.id != id);
     items.push_back(request);
     while items.len() > MAX_RECORDS {
-        items.pop_front();
+        if let Some(removed) = items.pop_front() {
+            codex_diagnostics::event(
+                "capture.evicted",
+                json!({ "requestId": removed.id, "inFlight": removed.in_flight }),
+            );
+        }
     }
     id
+}
+
+pub(super) fn archive_current(state: &CodexProxyState) {
+    let items = state
+        .captures
+        .requests
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    for item in items.iter() {
+        codex_diagnostics::capture(item, item.request_message.clone(), "request.snapshot");
+    }
 }
 
 fn response_error(status: StatusCode, message: &str) -> Response<Body> {
@@ -398,13 +426,25 @@ async fn send_upstream(
     uri: &axum::http::Uri,
     headers: &HeaderMap,
     body: bytes::Bytes,
+    request_id: i64,
 ) -> Result<ForwardedResponse, String> {
     let routing = tauri::async_runtime::spawn_blocking(super::codex_settings::api_routing)
         .await
         .map_err(|_| "无法读取降级设置")??;
-    send_routed(runtime, method, target, uri, headers, body, &routing).await
+    send_routed_traced(
+        runtime,
+        method,
+        target,
+        uri,
+        headers,
+        body,
+        &routing,
+        Some(request_id),
+    )
+    .await
 }
 
+#[cfg(test)]
 async fn send_routed(
     runtime: &ProxyRuntime,
     method: &axum::http::Method,
@@ -414,6 +454,30 @@ async fn send_routed(
     body: bytes::Bytes,
     routing: &super::codex_settings::ApiRouting,
 ) -> Result<ForwardedResponse, String> {
+    send_routed_traced(runtime, method, target, uri, headers, body, routing, None).await
+}
+
+async fn send_routed_traced(
+    runtime: &ProxyRuntime,
+    method: &axum::http::Method,
+    target: &Url,
+    uri: &axum::http::Uri,
+    headers: &HeaderMap,
+    body: bytes::Bytes,
+    routing: &super::codex_settings::ApiRouting,
+    request_id: Option<i64>,
+) -> Result<ForwardedResponse, String> {
+    let route_id = uuid::Uuid::new_v4().to_string();
+    let body_hash = blake3::hash(&body).to_hex().to_string();
+    let route_started = Instant::now();
+    codex_diagnostics::event(
+        "route.started",
+        json!({
+            "requestId": request_id, "routeId": route_id, "bodyHash": body_hash, "target": safe_url(target),
+            "timeoutFallback": routing.timeout_fallback, "errorFallback": routing.error_fallback,
+            "timeoutSeconds": routing.timeout_seconds, "errorLimit": routing.error_limit,
+        }),
+    );
     let primary = routing
         .profiles
         .iter()
@@ -467,6 +531,29 @@ async fn send_routed(
             )?),
             None => body.clone(),
         };
+        let attempt_started = Instant::now();
+        let (diagnostic_body, diagnostic_truncated) = captured_body(
+            &payload[..payload.len().min(MAX_CAPTURE_BYTES)],
+            payload.len() as u64,
+            if backup.is_some() {
+                None
+            } else {
+                headers
+                    .get(header::CONTENT_ENCODING)
+                    .and_then(|value| value.to_str().ok())
+            },
+        );
+        codex_diagnostics::event(
+            "route.attempt",
+            json!({
+                "requestId": request_id, "routeId": route_id, "bodyHash": body_hash,
+                "destination": safe_url(&destination), "backupIndex": index, "retry": errors,
+                "elapsedMs": route_started.elapsed().as_millis() as u64,
+                "payloadHash": blake3::hash(&payload).to_hex().to_string(),
+                "payloadBytes": payload.len(), "truncated": diagnostic_truncated,
+                "requestSummary": codex_diagnostics::summarize_request(&diagnostic_body),
+            }),
+        );
         let mut outgoing = runtime
             .client
             .request(method.clone(), destination.clone())
@@ -519,6 +606,14 @@ async fn send_routed(
         };
         match result {
             Ok((response, first_chunk)) => {
+                codex_diagnostics::event(
+                    "route.response",
+                    json!({
+                        "requestId": request_id, "routeId": route_id, "destination": safe_url(&destination), "backupIndex": index,
+                        "status": response.status().as_u16(), "elapsedMs": attempt_started.elapsed().as_millis() as u64,
+                        "firstChunkBytes": first_chunk.as_ref().map_or(0, |chunk| chunk.len()),
+                    }),
+                );
                 if eligible
                     && routing.error_fallback
                     && index + 1 < count
@@ -547,6 +642,13 @@ async fn send_routed(
                         profile.model
                     ));
                 }
+                codex_diagnostics::event(
+                    "route.selected",
+                    json!({
+                        "requestId": request_id, "routeId": route_id, "destination": safe_url(&destination),
+                        "backupIndex": index, "elapsedMs": route_started.elapsed().as_millis() as u64,
+                    }),
+                );
                 return Ok(ForwardedResponse {
                     response,
                     first_chunk,
@@ -555,6 +657,13 @@ async fn send_routed(
                 });
             }
             Err((timed_out, error)) => {
+                codex_diagnostics::event(
+                    "route.failed",
+                    json!({
+                        "requestId": request_id, "routeId": route_id, "destination": safe_url(&destination), "backupIndex": index,
+                        "timedOut": timed_out, "error": error, "elapsedMs": attempt_started.elapsed().as_millis() as u64,
+                    }),
+                );
                 attempts.push_str(&format!("\n[{}：{}]", safe_url(&destination), error));
                 if !eligible || index + 1 == count {
                     return Err(attempts);
@@ -649,36 +758,44 @@ async fn forward_request(
             in_flight: true,
         },
     );
+    codex_diagnostics::event(
+        "request.accepted",
+        json!({
+            "requestId": request_id, "bodyHash": blake3::hash(&body).to_hex().to_string(),
+            "url": shown_url, "requestBytes": request_bytes,
+        }),
+    );
 
-    let forwarded = match send_upstream(&runtime, &method, &target, &uri, &headers, body).await {
-        Ok(response) => response,
-        Err(error) => {
-            let elapsed = started.elapsed().as_millis() as u64;
-            let response_message = format!("502 Bad Gateway\r\n\r\n{error}");
-            push_capture(
-                &runtime.captures,
-                CodexProxyRequest {
-                    id: request_id,
-                    revision: 0,
-                    request_revision: 0,
-                    url: shown_url,
-                    method: method_text,
-                    status: Some(502),
-                    started_at,
-                    time_ms: elapsed,
-                    failed: true,
-                    stream_state: "error".into(),
-                    request_bytes,
-                    response_bytes: 0,
-                    request_message,
-                    response_message,
-                    truncated: request_truncated,
-                    in_flight: false,
-                },
-            );
-            return response_error(StatusCode::BAD_GATEWAY, &error.to_string());
-        }
-    };
+    let forwarded =
+        match send_upstream(&runtime, &method, &target, &uri, &headers, body, request_id).await {
+            Ok(response) => response,
+            Err(error) => {
+                let elapsed = started.elapsed().as_millis() as u64;
+                let response_message = format!("502 Bad Gateway\r\n\r\n{error}");
+                push_capture(
+                    &runtime.captures,
+                    CodexProxyRequest {
+                        id: request_id,
+                        revision: 0,
+                        request_revision: 0,
+                        url: shown_url,
+                        method: method_text,
+                        status: Some(502),
+                        started_at,
+                        time_ms: elapsed,
+                        failed: true,
+                        stream_state: "error".into(),
+                        request_bytes,
+                        response_bytes: 0,
+                        request_message,
+                        response_message,
+                        truncated: request_truncated,
+                        in_flight: false,
+                    },
+                );
+                return response_error(StatusCode::BAD_GATEWAY, &error.to_string());
+            }
+        };
 
     shown_url = safe_url(&forwarded.target);
     if !forwarded.attempts.is_empty() {
@@ -720,8 +837,33 @@ async fn forward_request(
         if state.finished {
             return None;
         }
-        match state.stream.next().await {
+        let next = loop {
+            match tokio::time::timeout(std::time::Duration::from_secs(15), state.stream.next())
+                .await
+            {
+                Ok(next) => break next,
+                Err(_) => {
+                    codex_diagnostics::event(
+                        "stream.waiting",
+                        json!({
+                            "requestId": state.id, "elapsedMs": state.started.elapsed().as_millis() as u64,
+                            "responseBytes": state.response_bytes,
+                        }),
+                    );
+                }
+            }
+        };
+        match next {
             Some(Ok(chunk)) => {
+                if state.response_bytes == 0 {
+                    codex_diagnostics::event(
+                        "stream.first_chunk",
+                        json!({
+                            "requestId": state.id, "elapsedMs": state.started.elapsed().as_millis() as u64,
+                            "bytes": chunk.len(),
+                        }),
+                    );
+                }
                 state.response_bytes += chunk.len() as u64;
                 let remaining = MAX_CAPTURE_BYTES.saturating_sub(state.response_body.len());
                 let keep = remaining.min(chunk.len());
@@ -834,6 +976,13 @@ fn response_state(
 
 impl ResponseCapture {
     fn complete(&mut self, error: Option<&str>) {
+        codex_diagnostics::event(
+            "stream.finished",
+            json!({
+                "requestId": self.id, "elapsedMs": self.started.elapsed().as_millis() as u64,
+                "responseBytes": self.response_bytes, "error": error,
+            }),
+        );
         self.finished = true;
         self.publish(error);
     }
@@ -906,6 +1055,10 @@ pub async fn codex_proxy_start(
         .await
         .map_err(|error| error.to_string())??;
     let proxy_base_url = ensure_proxy(&state, upstream).await?;
+    codex_diagnostics::event(
+        "proxy.prepared",
+        json!({ "providerId": provider_id, "proxyBaseUrl": proxy_base_url }),
+    );
     Ok(CaptureRoute {
         proxy_base_url,
         provider_id,

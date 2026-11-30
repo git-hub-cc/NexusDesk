@@ -9,6 +9,11 @@ export type OperationDetails = {
   calls: { id: string; name: string; command: string }[];
   state?: "waiting" | "unmatched" | "unavailable" | "confirmed";
   reason?: string;
+  continuationRequestId?: number;
+  matchedCallIds?: string[];
+  responseEndedAt?: number;
+  continuationStartedAt?: number;
+  matchBasis?: "response_id" | "input_prefix";
 };
 
 type NetworkRequest = import("./networkMonitor").NetworkRequest;
@@ -24,7 +29,7 @@ export function updateCapture(state: CaptureState, item: NetworkRequest): Captur
   for (const request of candidates) {
     const calls = responseCalls(request);
     if (calls.length) {
-      operations[request.id] = { timeMs: operations[request.id]?.timeMs ?? null, calls };
+      operations[request.id] = { ...operations[request.id], timeMs: operations[request.id]?.timeMs ?? null, calls };
     }
   }
   // 续接记录可能先于前序响应的最终更新到达，更新任意一端时均重新关联。
@@ -33,6 +38,7 @@ export function updateCapture(state: CaptureState, item: NetworkRequest): Captur
     if (!details) continue;
     const previous = operations[details.sourceRequestId];
     operations[details.sourceRequestId] = {
+      ...(previous?.timeMs !== null && previous?.timeMs !== undefined ? previous : details),
       timeMs: previous?.timeMs ?? details.timeMs,
       calls: previous?.calls ?? details.calls,
     };
@@ -114,6 +120,11 @@ export function operationDetails(
   return {
     timeMs: Math.max(0, current.startedAt - previous.startedAt - previous.timeMs),
     calls: calls.filter(call => results.has(call.id)),
+    continuationRequestId: current.id,
+    matchedCallIds: calls.filter(call => results.has(call.id)).map(call => call.id),
+    responseEndedAt: previous.startedAt + previous.timeMs,
+    continuationStartedAt: current.startedAt,
+    matchBasis: typeof body.previous_response_id === "string" ? "response_id" : "input_prefix",
   };
 }
 

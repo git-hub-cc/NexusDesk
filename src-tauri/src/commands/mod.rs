@@ -23,6 +23,7 @@ pub mod browser_passwords;
 pub mod chat;
 pub mod chat_images;
 pub mod clipboard_cmds;
+pub mod codex_diagnostics;
 pub mod codex_proxy;
 pub mod codex_settings;
 pub mod graph_cmds;

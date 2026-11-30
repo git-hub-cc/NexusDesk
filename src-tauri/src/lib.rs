@@ -310,6 +310,8 @@ pub fn run() {
             commands::stt_cmds::stt_cancel,
             commands::codex_proxy::codex_proxy_start,
             commands::codex_proxy::codex_proxy_requests,
+            commands::codex_diagnostics::codex_export_logs,
+            commands::codex_diagnostics::codex_diagnostic_event,
             commands::codex_settings::codex_settings_read,
             commands::codex_settings::codex_settings_save,
             commands::codex_settings::codex_browser_mcp_enable,

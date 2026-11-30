@@ -34,6 +34,7 @@ test('Codex launches prepare capture while preserving the executable and existin
 test('proxy polling preserves metrics and updates a stable ID as a stream completes', async () => {
   const calls = [], items = [];
   const monitor = setup(async (command, args) => {
+    if (command === 'codex_diagnostic_event') return;
     calls.push([command, args.cursor]);
     return { cursor: calls.length, requests: [{ id: 7, status: 200,
       requestBytes: 123, responseBytes: calls.length * 10, timeMs: 50, inFlight: calls.length === 1 }] };
@@ -102,4 +103,25 @@ test('browser preview and other terminal tools do not start a capture proxy', as
   monitor.watchCodexProxy(() => assert.fail())();
   assert.equal(await monitor.prepareCodexLaunch('codex'), 'codex');
   assert.equal(await setup(() => assert.fail('proxy invocation')).prepareCodexLaunch('echo codex'), 'echo codex');
+});
+
+test('poll failures are recorded once per interval and recovery retains the request cursor', async () => {
+  const events = [];
+  let polls = 0;
+  const monitor = setup(async (command, args) => {
+    if (command === 'codex_diagnostic_event') { events.push(args); return; }
+    polls++;
+    if (polls < 3) throw new Error('IPC unavailable');
+    return { cursor: 9, requests: [] };
+  });
+  const stop = monitor.watchCodexProxy(() => assert.fail());
+  await tick();
+  for (let index = 0; index < 2; index++) {
+    const [key, poll] = [...monitor.timers.entries()][0];
+    monitor.timers.delete(key); poll(); await tick();
+  }
+  assert.deepEqual(events.map(event => event.kind), ['capture.poll_failed', 'capture.poll_recovered']);
+  assert.equal(events[1].details.failures, 2);
+  assert.equal(events[1].details.cursor, 9);
+  stop();
 });

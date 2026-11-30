@@ -99,6 +99,13 @@
     "windows": false
   },
   {
+    "source": "commands/codex_diagnostics.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/codex_diagnostics/tests.rs",
+    "windows": false
+  },
+  {
     "source": "commands/codex_settings.rs",
     "scope": null,
     "module": "tests",

@@ -204,6 +204,11 @@ export function exportCodexMarkdown(
         truncated: Boolean(request.truncated), inFlight: Boolean(request.inFlight),
         metricsUnavailable: Boolean(request.metricsUnavailable),
         operationState: operation?.state ?? null, operationReason: operation?.reason ?? null,
+        continuationRequestId: operation?.continuationRequestId ?? null,
+        matchedCallIds: operation?.matchedCallIds ?? [],
+        responseEndedAt: operation?.responseEndedAt ?? null,
+        continuationStartedAt: operation?.continuationStartedAt ?? null,
+        matchBasis: operation?.matchBasis ?? null,
       };
       lines.push("> 关联诊断：", "", "```json",
         ...JSON.stringify(diagnostic, null, 2).split("\n"), "```", "");

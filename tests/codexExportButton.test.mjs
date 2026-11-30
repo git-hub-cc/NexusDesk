@@ -20,6 +20,7 @@ function monitor({ empty = false, path = "C:\\export.md", error = false } = {}) 
   const dependencies = {
     react: {
       useEffect() {},
+      useRef(initial) { return { current: initial }; },
       useState(initial) {
         const index = cursor++;
         if (!(index in state)) state[index] = index === 0 ? { items, operations: {} } : initial;
@@ -31,13 +32,15 @@ function monitor({ empty = false, path = "C:\\export.md", error = false } = {}) 
     "@tauri-apps/api/core": { isTauri: () => true, invoke: async (command, args) => {
       if (error) throw new Error("磁盘写入失败");
       writes.push({ command, args });
+      if (command === "codex_export_logs") return { fileCount: 8, sessionCount: 1, warnings: [] };
     } },
     "@radix-ui/react-dialog": { Root: "div", Title: "h2", Close: "button", Description: "p" },
     "@/components/DialogShell": { DialogShell: "div" },
     "./NetworkInspector": { NetworkInspector: "div" },
-    "@/utils/networkInspection": {},
+    "@/utils/networkInspection": { asRecord: value => value ?? {}, inspectMessage: () => ({ json: {} }), responseItems: () => [] },
     "./OperationTime": { OperationTime: "span" },
     "@/utils/codexProxy": {},
+    "@/utils/logging": { flushConsoleLogs: async () => {} },
     "@/utils/codexExport": { exportCodexMarkdown: records => `# Codex 请求记录\n\n${records.length} 条请求\n` },
   };
   const context = { exports: {}, require: name => name in dependencies ? dependencies[name] : require(name) };
@@ -52,9 +55,14 @@ function monitor({ empty = false, path = "C:\\export.md", error = false } = {}) 
   return {
     writes, dialogs,
     button: () => [...nodes(render())].find(node => node.props?.["aria-label"] === "导出请求"),
+    logButton: () => [...nodes(render())].find(node => node.props?.["aria-label"] === "导出日志"),
     status: () => [...nodes(render())].find(node => node.props?.role === "status" && typeof node.props.children === "string" && node.props.children)?.props.children,
     async export() {
       this.button().props.onClick();
+      await new Promise(resolve => setImmediate(resolve));
+    },
+    async exportLogs() {
+      this.logButton().props.onClick();
       await new Promise(resolve => setImmediate(resolve));
     },
   };
@@ -71,6 +79,29 @@ test("export button disables empty capture and saves Markdown through the native
   assert.match(view.writes[0].args.content, /^# Codex 请求记录/);
   assert.equal(view.status(), "已导出 1 条请求");
   assert.equal(view.button().props.disabled, false);
+});
+
+test("log export remains available with an empty panel and saves a ZIP through the backend", async () => {
+  const view = monitor({ empty: true, path: "C:\\logs.zip" });
+  assert.equal(view.logButton().props.disabled, false);
+  await view.exportLogs();
+  assert.equal(view.dialogs[0].filters[0].extensions[0], "zip");
+  assert.match(view.dialogs[0].defaultPath, /^codex-logs-.*\.zip$/);
+  assert.equal(view.writes[0].command, "codex_export_logs");
+  assert.equal(view.writes[0].args.context.startedAt, null);
+  assert.equal(view.writes[0].args.path, "C:\\logs.zip");
+  assert.match(view.status(), /8 个日志文件.*1 个 Codex 会话/);
+});
+
+test("log export cancellation and failure leave the button available", async () => {
+  const canceled = monitor({ path: null });
+  await canceled.exportLogs();
+  assert.equal(canceled.writes.length, 0);
+  assert.equal(canceled.logButton().props.disabled, false);
+  const failed = monitor({ error: true });
+  await failed.exportLogs();
+  assert.match(failed.status(), /日志导出失败.*磁盘写入失败/);
+  assert.equal(failed.logButton().props.disabled, false);
 });
 
 test("canceling export does not write and a write failure is visible and retryable", async () => {
