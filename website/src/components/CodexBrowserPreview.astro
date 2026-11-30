@@ -169,15 +169,12 @@ const results = [
           </nav>
           <div class="search-main">
             <div class="baidu-logo">
-              Bai
-              <span class="paw">
-                <i></i>
-                <i></i>
-                <i></i>
-                <i></i>
-                <b>du</b>
-              </span>
-              百度
+              <img
+                src={`${base}baidu-logo.png`}
+                width="202"
+                height="66"
+                alt="百度"
+              />
             </div>
             <div class="searchbox">
               <span class="placeholder">搜索你感兴趣的内容</span>
@@ -540,53 +537,15 @@ const results = [
   }
   .baidu-logo {
     display: flex;
-    align-items: baseline;
     justify-content: center;
     height: 60px;
-    color: #e60000;
-    font-size: 32px;
-    font-weight: 750;
-    letter-spacing: -1.5px;
   }
-  .paw {
-    position: relative;
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    width: 39px;
-    height: 31px;
-    margin: 0 2px;
-    border-radius: 55% 55% 35% 35%;
-    background: #2932e1;
-    color: white;
-    font-size: 23px;
-    letter-spacing: -1px;
-  }
-  .paw i {
-    position: absolute;
-    width: 9px;
-    height: 14px;
-    top: -12px;
-    border-radius: 50%;
-    background: #2932e1;
-  }
-  .paw i:nth-child(1) {
-    left: -3px;
-    top: -5px;
-    transform: rotate(-20deg);
-  }
-  .paw i:nth-child(2) {
-    left: 8px;
-    top: -19px;
-  }
-  .paw i:nth-child(3) {
-    right: 8px;
-    top: -19px;
-  }
-  .paw i:nth-child(4) {
-    right: -3px;
-    top: -5px;
-    transform: rotate(20deg);
+  .baidu-logo img {
+    display: block;
+    width: 145px;
+    max-width: 100%;
+    height: auto;
+    align-self: flex-start;
   }
   .searchbox {
     position: relative;
