@@ -1,0 +1,1393 @@
+---
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import { base } from '../lib/paths';
+
+const folders = [
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'package.json',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+const categories = [
+  '我的导航',
+  '🎒 K12教育',
+  '🎓 升学与职业考试',
+  '▣ 编程与IT技术',
+  '英语与语言学习',
+  '🎨 设计与创意软件',
+  '📚 知识课程与电子书',
+  '🎬 影音与壁纸素材',
+  '🛠 系统与办公工具',
+  'GitHub 开源项目与工具',
+];
+const sites = [
+  'NexusDesk',
+  '哔哩哔哩',
+  'WebAssembly',
+  'Microsoft Learn',
+  '灵感',
+  '识别bgm',
+  '字幕工具',
+  '语音',
+  'Wan AI',
+];
+const flows = [
+  {
+    id: 'search',
+    title: '在工作台内搜索',
+    description: '选择百度，输入“今日新闻”，直接在浏览器标签页查看搜索结果。',
+    steps: ['打开导航', '输入今日新闻', '百度搜索结果'],
+  },
+  {
+    id: 'extension',
+    title: '从商店安装扩展',
+    description:
+      '打开扩展管理，前往 Chrome 应用商店，安装 AdGuard 广告拦截器。',
+    steps: ['扩展管理', '前往 Chrome 应用商店', '安装广告拦截器'],
+  },
+];
+---
+
+<div class="browser-previews" data-pagefind-ignore>
+  {flows.map((flow, index) => (
+    <figure class:list={['browser-preview', flow.id]}>
+      <figcaption>
+        <div>
+          <span class="number">0{index + 1}</span>
+          <strong>{flow.title}</strong>
+        </div>
+        <p>{flow.description}</p>
+      </figcaption>
+      <input class="pause" type="checkbox" id={`pause-browser-${flow.id}`} />
+      <label class="pause-label" for={`pause-browser-${flow.id}`}>
+        <span class="playing">Ⅱ 暂停动画</span>
+        <span class="paused">▷ 继续播放</span>
+      </label>
+      <div class="window" aria-hidden="true">
+        <div class="browser-brand">
+          <img src={`${base}logo.svg`} width="12" height="12" alt="" />
+          <b>NexusDesk</b>
+          <WorkspaceIcon name="ChevronDown" size={9} />
+        </div>
+        <div class="titlebar">
+          <span class="tab">
+            <WorkspaceIcon name="Compass" size={10} /> 导航{' '}
+            <WorkspaceIcon name="X" size={9} />
+          </span>
+          <span class="secondary-tab">◎ 极简浏览，也能…</span>
+          <div class="tools">
+            <PreviewTools size={10} />
+          </div>
+          <div class="controls">
+            <PreviewWindowControls size={9} />
+          </div>
+        </div>
+        <div class="activity">
+          <div>
+            <b>
+              <WorkspaceIcon name="PanelLeft" size={14} />
+            </b>
+            <WorkspaceIcon name="PanelRight" size={14} />
+          </div>
+          <div>
+            <WorkspaceIcon name="Mic" size={13} />
+            <WorkspaceIcon name="Settings" size={13} />
+          </div>
+        </div>
+        <aside class="files">
+          <div class="views">
+            <b>▱ 物理</b>
+            <span>♧ 逻辑</span>
+            <span>♧ 图谱</span>
+          </div>
+          {folders.map((name) => (
+            <div class="file">
+              <WorkspaceIcon name="ChevronRight" size={8} />
+              <span class="folder">
+                <WorkspaceIcon name="Folder" size={10} />
+              </span>
+              {name}
+            </div>
+          ))}
+          {files.map((name) => (
+            <div class="file plain">
+              <WorkspaceIcon name="FileText" size={10} />
+              {name}
+            </div>
+          ))}
+        </aside>
+        <div class="browser">
+          <div class="toolbar">
+            <WorkspaceIcon name="KeyRound" size={11} />
+            <span class="puzzle">
+              <WorkspaceIcon name="Puzzle" size={12} />
+              {flow.id === 'extension' && (
+                <span class="toolbar-cursor">
+                  <WorkspaceIcon name="MousePointer2" size={18} />
+                </span>
+              )}
+            </span>
+            <WorkspaceIcon name="ArrowLeft" size={11} />
+            <WorkspaceIcon name="ArrowRight" size={11} />
+            <WorkspaceIcon name="RotateCw" size={11} />
+            <div class="address">
+              <WorkspaceIcon name="Globe" size={10} />
+              <span class="initial-address">输入网址，例如 example.com</span>
+              <span class="final-address">
+                {flow.id === 'search'
+                  ? 'https://www.baidu.com/s?wd=今日新闻'
+                  : 'https://chromewebstore.google.com/detail/adguard'}
+              </span>
+            </div>
+          </div>
+          <div class="viewport">
+            <div class="navigation scene">
+              <aside class="categories">
+                {categories.map((category, categoryIndex) => (
+                  <div class:list={[{ selected: categoryIndex === 0 }]}>
+                    {category}
+                  </div>
+                ))}
+              </aside>
+              <div class="navigation-main">
+                <div class="shortcuts">
+                  AI　 <b>⌕ 搜索</b>　◉ 导航　 ▰ 网盘　 ▣ 视频
+                  <br />
+                  漫画　 工作　 电子书　 工具　 翻译
+                </div>
+                <div class="searchbox">
+                  <WorkspaceIcon name="Search" size={13} />
+                  {flow.id === 'search' ? (
+                    <>
+                      <span class="placeholder">搜索网络内容…</span>
+                      <span class="typed">今日新闻</span>
+                    </>
+                  ) : (
+                    <span>搜索网络内容…</span>
+                  )}
+                  <WorkspaceIcon name="ExternalLink" size={11} />
+                </div>
+                <div class="engines">
+                  <span>☑ 百度</span>　□ 必应　 □ 夸克　 □ Yandex
+                </div>
+                <h4>
+                  我的导航 <small>＋ 新增网站</small>
+                </h4>
+                <div class="site-grid">
+                  {sites.map((site) => (
+                    <div>
+                      <span class="site-name">
+                        <WorkspaceIcon name="Globe" size={14} />
+                        {site}
+                      </span>
+                      <small>常用网站与在线工具</small>
+                    </div>
+                  ))}
+                </div>
+                <h4>🎒 K12教育</h4>
+                <div class="site-grid">
+                  {[
+                    '全版本电子课本合集',
+                    '初中各科复习资料',
+                    '小学乐乐课堂',
+                  ].map((site) => (
+                    <div>
+                      <span class="site-name">📘 {site}</span>
+                      <small>学习资料与课程资源</small>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {flow.id === 'search' ? (
+              <div class="results scene">
+                <div class="baidu-head">
+                  <b>
+                    百度<span>一下</span>
+                  </b>
+                  <div>
+                    今日新闻 <span>百度一下</span>
+                  </div>
+                </div>
+                <div class="result-tabs">
+                  网页　 <b>资讯</b>　视频　图片　知道　更多
+                </div>
+                <p class="result-note">以下为搜索流程示意，非实时新闻</p>
+                {[
+                  '今日新闻 · 国内外热点速览',
+                  '今日要闻：关注社会、科技与生活',
+                  '新闻资讯 · 查看更多热点报道',
+                ].map((title, resultIndex) => (
+                  <div class="result">
+                    <h4>{title}</h4>
+                    <p>浏览今日新闻与热点资讯，查看相关报道和更多内容。</p>
+                    <small>新闻资讯　·　示例结果 {resultIndex + 1}</small>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <div class="extension-overlay scene">
+                  <div class="extension-dialog">
+                    <header>
+                      Chrome 扩展管理 <WorkspaceIcon name="X" size={11} />
+                    </header>
+                    <div class="dialog-body">
+                      <p>
+                        前往商店选择扩展。Chrome 商店点击“添加至
+                        Chrome”，Microsoft Edge 扩展详情页点击“获取”即可安装。
+                      </p>
+                      <div class="store-link chrome-link">
+                        <WorkspaceIcon name="ExternalLink" size={11} />{' '}
+                        前往Chrome应用商店
+                      </div>
+                      <div class="store-link">
+                        <WorkspaceIcon name="ExternalLink" size={11} />{' '}
+                        前往Microsoft Edge扩展
+                      </div>
+                      <small>
+                        支持范围取决于 WebView2，部分 Chrome API 可能不可用。
+                      </small>
+                      <h4>
+                        已安装扩展 <small>刷新列表</small>
+                      </h4>
+                      {[
+                        'Microsoft Clipboard Extension',
+                        'Microsoft Edge PDF Viewer',
+                      ].map((name) => (
+                        <div class="installed-row">
+                          {name}
+                          <small>
+                            已启用 <span>内置扩展</span>
+                          </small>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div class="store scene">
+                  <div class="store-header">
+                    <WorkspaceIcon name="ShoppingBag" size={15} />
+                    <b>Chrome 应用商店</b>
+                    <span>⌕ 搜索扩展程序和主题</span>
+                  </div>
+                  <div class="store-nav">
+                    探索　 <b>扩展程序</b>　主题
+                  </div>
+                  <div class="store-content">
+                    <div class="product">
+                      <div class="shield">
+                        <WorkspaceIcon name="ShieldCheck" size={42} />
+                      </div>
+                      <div>
+                        <h4>AdGuard 广告拦截器</h4>
+                        <small>Adguard Software Limited</small>
+                      </div>
+                    </div>
+                    <div class="rating">精选　 4.5 ★　 隐私与安全</div>
+                    <div class="install">
+                      <span class="install-ready">添加至 Chrome</span>
+                      <span class="install-busy">正在安装…</span>
+                      <span class="install-done">✓ 已添加至 NexusDesk</span>
+                    </div>
+                    <div class="store-art">
+                      <WorkspaceIcon name="ShieldCheck" size={64} />
+                      <div>
+                        <strong>更清爽的浏览体验</strong>
+                        <p>拦截广告，减少干扰</p>
+                      </div>
+                    </div>
+                    <h4 class="overview">概述</h4>
+                    <p>AdGuard 广告拦截器，帮助拦截网页广告与弹窗。</p>
+                    <div class="success">
+                      <WorkspaceIcon name="CircleCheck" size={16} />
+                      <span>安装完成，可在扩展管理中查看与设置。</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+            <div class="cursor">
+              <WorkspaceIcon name="MousePointer2" size={18} />
+              <i></i>
+            </div>
+          </div>
+        </div>
+      </div>
+      <ol class="steps" aria-label={`${flow.title}步骤`}>
+        {flow.steps.map((step, stepIndex) => (
+          <li>
+            <span>{stepIndex + 1}</span>
+            {step}
+          </li>
+        ))}
+      </ol>
+      <p class="simulation-note">
+        界面与操作为动画模拟{flow.id === 'search' ? '，新闻内容仅作示意' : ''}。
+      </p>
+    </figure>
+  ))}
+</div>
+
+<style>
+  .browser-preview {
+    position: relative;
+    container-type: inline-size;
+    margin: 28px 0 36px;
+  }
+  figcaption {
+    padding-right: 100px;
+    margin-bottom: 14px;
+  }
+  figcaption > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  figcaption strong {
+    font-size: 16px;
+  }
+  .number {
+    color: var(--subtle);
+    font: 12px monospace;
+  }
+  figcaption p {
+    color: var(--subtle);
+    font-size: 12px;
+    line-height: 1.7;
+    margin: 8px 0 0;
+  }
+  .pause {
+    position: absolute;
+    right: 0;
+    top: 4px;
+    width: 90px;
+    height: 26px;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 2;
+  }
+  .pause-label {
+    position: absolute;
+    right: 0;
+    top: 4px;
+    border: 1px solid var(--subtle);
+    border-radius: 5px;
+    padding: 4px 9px;
+    font-size: 11px;
+    color: var(--subtle);
+    cursor: pointer;
+  }
+  .paused {
+    display: none;
+  }
+  .pause:checked + label .playing {
+    display: none;
+  }
+  .pause:checked + label .paused {
+    display: inline;
+  }
+  .pause:focus-visible + label {
+    outline: 2px solid #568aff;
+    outline-offset: 4px;
+  }
+  .pause:checked ~ .window *,
+  .pause:checked ~ .steps li {
+    animation-play-state: paused;
+  }
+  .window {
+    --duration: 14s;
+    display: grid;
+    grid-template-columns: 24px 20% minmax(0, 1fr);
+    grid-template-rows: 27px minmax(0, 1fr);
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    border: 1px solid #43464c;
+    border-radius: 4px;
+    background: #292b2d;
+    color: #aeb7c6;
+    box-shadow: 0 16px 48px #0003;
+    font:
+      9px/1.5 'Segoe UI',
+      'Microsoft YaHei',
+      sans-serif;
+  }
+  .window * {
+    box-sizing: border-box;
+  }
+  .window :global(svg) {
+    flex-shrink: 0;
+  }
+  .browser-brand,
+  .titlebar,
+  .tools,
+  .controls,
+  .toolbar,
+  .address,
+  .file,
+  .site-name {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .browser-brand {
+    grid-column: 1 / 3;
+    padding-left: 8px;
+  }
+  .titlebar {
+    border-bottom: 1px solid #202225;
+    gap: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: #242528;
+    padding: 7px 10px;
+    color: #fff;
+  }
+  .secondary-tab {
+    padding: 0 10px;
+  }
+  .tools {
+    color: #9298a4;
+    padding: 0 10px;
+  }
+  .controls {
+    margin-left: auto;
+    gap: 12px;
+    padding: 0 8px;
+  }
+  .activity {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 7px 0;
+    border-right: 1px solid #202225;
+  }
+  .activity > div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 15px;
+  }
+  .activity b {
+    background: #2f65ca;
+    color: #cfddff;
+    border-radius: 4px;
+    padding: 4px;
+    display: flex;
+  }
+  .files {
+    overflow: hidden;
+    border-right: 1px solid #202225;
+  }
+  .views {
+    display: flex;
+    gap: 7px;
+    padding: 5px;
+    border-bottom: 1px solid #202225;
+    white-space: nowrap;
+    margin-bottom: 4px;
+  }
+  .views b {
+    color: white;
+    background: #2f65ca;
+    padding: 1px 3px;
+  }
+  .file {
+    height: 18px;
+    gap: 4px;
+    padding: 0 5px;
+    white-space: nowrap;
+  }
+  .folder {
+    color: #d9b864;
+    display: flex;
+  }
+  .plain {
+    padding-left: 17px;
+  }
+  .browser {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .toolbar {
+    flex-shrink: 0;
+    height: 29px;
+    gap: 9px;
+    padding: 3px 6px;
+    border-bottom: 1px solid #202225;
+  }
+  .puzzle {
+    display: flex;
+    position: relative;
+  }
+  .toolbar-cursor {
+    position: absolute;
+    z-index: 2;
+    left: 4px;
+    top: 5px;
+    opacity: 0;
+    animation: toolbar-click var(--duration) infinite;
+    filter: drop-shadow(0 1px 2px #000a);
+  }
+  .toolbar-cursor :global(svg) {
+    fill: white;
+    stroke: #222;
+  }
+  @keyframes toolbar-click {
+    0%,
+    4%,
+    12%,
+    100% {
+      opacity: 0;
+      transform: translate(12px, 10px);
+    }
+    7%,
+    11% {
+      opacity: 1;
+      transform: translate(0, 0);
+    }
+    9% {
+      opacity: 1;
+      transform: scale(0.8);
+    }
+  }
+  .address {
+    height: 22px;
+    flex: 1;
+    border: 1px solid #1e2022;
+    border-radius: 3px;
+    padding: 0 6px;
+    color: #8eb2d4;
+    overflow: hidden;
+    white-space: nowrap;
+    position: relative;
+  }
+  .final-address {
+    display: none;
+  }
+  .viewport {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: #242629;
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .navigation {
+    display: grid;
+    grid-template-columns: 23% minmax(0, 1fr);
+  }
+  .categories {
+    padding: 5px;
+    border-right: 1px solid #414346;
+    background: #292b2d;
+    overflow: hidden;
+  }
+  .categories > div {
+    padding: 6px 4px;
+    white-space: nowrap;
+    font-size: 8px;
+  }
+  .categories .selected {
+    background: #383d47;
+    color: #8cb6ff;
+    border-radius: 3px;
+  }
+  .navigation-main {
+    padding: 15px;
+    overflow: hidden;
+  }
+  .shortcuts {
+    line-height: 2.8;
+    white-space: nowrap;
+    font-size: 8px;
+  }
+  .shortcuts b {
+    background: #3979ed;
+    padding: 3px 6px;
+    color: white;
+    border-radius: 3px;
+  }
+  .searchbox {
+    margin: 10px 0 5px;
+    border: 1px solid #45474b;
+    border-radius: 5px;
+    height: 31px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #9fbbd9;
+  }
+  .searchbox > :global(svg:last-child) {
+    margin-left: auto;
+  }
+  .engines {
+    font-size: 7px;
+    white-space: nowrap;
+  }
+  .engines > span {
+    color: #a8c7fa;
+  }
+  h4 {
+    margin: 14px 0 8px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .navigation h4 {
+    padding-bottom: 5px;
+    border-bottom: 1px solid #383b40;
+    color: white;
+  }
+  h4 small {
+    float: right;
+    font-size: 7px;
+    font-weight: 400;
+  }
+  .site-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .site-grid > div {
+    padding: 9px 6px;
+    border: 1px solid #3a3c41;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .site-name {
+    color: #f0f1f3;
+    white-space: nowrap;
+    font-size: 8px;
+  }
+  .site-grid small {
+    display: block;
+    margin-top: 6px;
+    color: #91959c;
+    white-space: nowrap;
+    font-size: 7px;
+  }
+  .typed {
+    width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    animation: typing var(--duration) infinite;
+  }
+  .placeholder {
+    animation: placeholder var(--duration) infinite;
+  }
+  .results {
+    background: white;
+    color: #333;
+    padding: 20px 24px;
+    opacity: 0;
+    animation: results var(--duration) infinite;
+  }
+  .baidu-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .baidu-head > b {
+    color: #2932e1;
+    font-size: 20px;
+    white-space: nowrap;
+  }
+  .baidu-head > b > span {
+    color: #e4393c;
+    font-size: 13px;
+  }
+  .baidu-head > div {
+    display: flex;
+    justify-content: space-between;
+    flex: 1;
+    border: 1px solid #4662f7;
+    border-radius: 5px;
+    padding-left: 8px;
+    line-height: 28px;
+  }
+  .baidu-head > div > span {
+    background: #4662f7;
+    color: white;
+    padding: 0 9px;
+  }
+  .result-tabs {
+    color: #777;
+    border-bottom: 1px solid #eee;
+    padding: 12px 0 7px;
+  }
+  .result-tabs b {
+    color: #315efb;
+  }
+  .result-note {
+    color: #999;
+    font-size: 8px;
+  }
+  .result {
+    margin: 18px 0;
+  }
+  .result h4 {
+    color: #2440b4;
+    font-size: 12px;
+    margin: 0 0 6px;
+  }
+  .result p {
+    margin: 0 0 4px;
+    line-height: 1.8;
+  }
+  .result small {
+    color: #9198a5;
+  }
+  .extension-overlay {
+    background: #0007;
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    animation: dialog var(--duration) infinite;
+  }
+  .extension-dialog {
+    width: 84%;
+    background: #292b2d;
+    border: 1px solid #36383c;
+    border-radius: 6px;
+    box-shadow: 0 10px 30px #0006;
+  }
+  .extension-dialog header {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px;
+    border-bottom: 1px solid #1f2124;
+  }
+  .dialog-body {
+    padding: 10px;
+  }
+  .dialog-body p {
+    margin: 0 0 10px;
+    font-size: 8px;
+  }
+  .store-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid #1f2124;
+    margin-bottom: 8px;
+    border-radius: 3px;
+  }
+  .dialog-body > small {
+    font-size: 7px;
+    display: block;
+  }
+  .dialog-body h4 {
+    border-top: 1px solid #1f2124;
+    padding-top: 9px;
+    margin-top: 10px;
+    color: #aeb7c6;
+  }
+  .installed-row {
+    border: 1px solid #1f2124;
+    border-radius: 3px;
+    padding: 7px;
+    margin-top: 5px;
+    color: #eceef1;
+    font-size: 8px;
+  }
+  .installed-row small {
+    display: block;
+    color: #9ca3af;
+    font-size: 7px;
+  }
+  .installed-row small span {
+    float: right;
+  }
+  .store {
+    background: #fff;
+    color: #202124;
+    opacity: 0;
+    animation: store var(--duration) infinite;
+  }
+  .store-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 12px;
+    font-size: 12px;
+  }
+  .store-header > span {
+    margin-left: auto;
+    background: #f0f3f9;
+    border-radius: 20px;
+    padding: 6px 16px;
+    font-size: 8px;
+    color: #5f6368;
+  }
+  .store-nav {
+    padding: 0 14px 9px;
+    border-bottom: 1px solid #f1f3f4;
+  }
+  .store-nav b {
+    color: #0655d9;
+  }
+  .store-content {
+    position: relative;
+    padding: 16px 24px;
+  }
+  .product {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .shield {
+    color: #65b37a;
+    display: flex;
+  }
+  .product h4 {
+    margin: 0 0 4px;
+    font-size: 15px;
+    color: #202124;
+  }
+  .product small {
+    color: #0655d9;
+    font-size: 8px;
+  }
+  .rating {
+    color: #34794a;
+    font-size: 8px;
+    margin: 10px 0;
+  }
+  .install {
+    display: inline-grid;
+    background: #0655d9;
+    color: white;
+    border-radius: 20px;
+    padding: 6px 14px;
+    font-size: 9px;
+  }
+  .install > span {
+    grid-area: 1 / 1;
+  }
+  .install-ready {
+    animation: ready var(--duration) infinite;
+  }
+  .install-busy {
+    opacity: 0;
+    animation: busy var(--duration) infinite;
+  }
+  .install-done {
+    opacity: 0;
+    animation: done var(--duration) infinite;
+  }
+  .store-art {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    color: #30744e;
+    background: linear-gradient(120deg, #e5f4df, #d2eaf7);
+    padding: 18px 10px;
+    margin-top: 16px;
+    border-radius: 5px;
+  }
+  .store-art strong {
+    font-size: 16px;
+  }
+  .store-art p {
+    font-size: 10px;
+  }
+  .overview {
+    margin-top: 14px;
+    font-size: 13px;
+  }
+  .success {
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 10px;
+    border: 1px solid #a5d6b1;
+    border-radius: 5px;
+    color: #236238;
+    background: #e8f5eb;
+    opacity: 0;
+    animation: done var(--duration) infinite;
+  }
+  .cursor {
+    position: absolute;
+    left: 64%;
+    top: 72%;
+    color: white;
+    filter: drop-shadow(0 1px 2px #000a);
+    animation: search-cursor var(--duration) infinite;
+  }
+  .cursor :global(svg) {
+    fill: #fff;
+    stroke: #222;
+  }
+  .cursor i {
+    position: absolute;
+    left: -7px;
+    top: -7px;
+    width: 24px;
+    height: 24px;
+    border: 2px solid #75a7ff;
+    border-radius: 50%;
+    opacity: 0;
+    animation: search-click var(--duration) infinite;
+  }
+  .extension .cursor {
+    animation-name: extension-cursor;
+  }
+  .extension .cursor i {
+    animation-name: extension-click;
+  }
+  .steps {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    list-style: none;
+    padding: 0;
+    margin: 16px 0 8px;
+  }
+  .steps li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--subtle);
+    font-size: 11px;
+  }
+  .steps li > span {
+    display: grid;
+    place-items: center;
+    width: 19px;
+    height: 19px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+  .simulation-note {
+    color: var(--subtle);
+    font-size: 10px;
+    margin: 0;
+  }
+  .search .initial-address {
+    animation: initial-search var(--duration) infinite;
+  }
+  .search .final-address {
+    display: inline;
+    position: absolute;
+    left: 23px;
+    background: #292b2d;
+    opacity: 0;
+    animation: results var(--duration) infinite;
+  }
+  .extension .initial-address {
+    animation: initial-store var(--duration) infinite;
+  }
+  .extension .final-address {
+    display: inline;
+    position: absolute;
+    left: 23px;
+    background: #292b2d;
+    opacity: 0;
+    animation: store var(--duration) infinite;
+  }
+  @keyframes typing {
+    0%,
+    13% {
+      width: 0;
+    }
+    19% {
+      width: 1em;
+    }
+    24% {
+      width: 2em;
+    }
+    29% {
+      width: 3em;
+    }
+    34%,
+    100% {
+      width: 4em;
+    }
+  }
+  @keyframes placeholder {
+    0%,
+    12% {
+      width: auto;
+      opacity: 1;
+    }
+    13%,
+    100% {
+      width: 0;
+      opacity: 0;
+    }
+  }
+  @keyframes results {
+    0%,
+    43% {
+      opacity: 0;
+      visibility: hidden;
+    }
+    45%,
+    96% {
+      opacity: 1;
+      visibility: visible;
+    }
+    100% {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+  @keyframes initial-search {
+    0%,
+    43%,
+    100% {
+      opacity: 1;
+    }
+    45%,
+    96% {
+      opacity: 0;
+    }
+  }
+  @keyframes initial-store {
+    0%,
+    39%,
+    100% {
+      opacity: 1;
+    }
+    41%,
+    96% {
+      opacity: 0;
+    }
+  }
+  @keyframes dialog {
+    0%,
+    11% {
+      opacity: 0;
+      visibility: hidden;
+    }
+    13%,
+    38% {
+      opacity: 1;
+      visibility: visible;
+    }
+    40%,
+    100% {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+  @keyframes store {
+    0%,
+    39% {
+      opacity: 0;
+      visibility: hidden;
+    }
+    41%,
+    96% {
+      opacity: 1;
+      visibility: visible;
+    }
+    100% {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+  @keyframes ready {
+    0%,
+    65% {
+      opacity: 1;
+    }
+    66%,
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes busy {
+    0%,
+    65% {
+      opacity: 0;
+    }
+    66%,
+    77% {
+      opacity: 1;
+    }
+    78%,
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes done {
+    0%,
+    77% {
+      opacity: 0;
+    }
+    79%,
+    96% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes search-cursor {
+    0%,
+    5% {
+      left: 64%;
+      top: 72%;
+      opacity: 0;
+    }
+    10%,
+    36% {
+      left: 52%;
+      top: 85px;
+      opacity: 1;
+    }
+    42% {
+      left: 87%;
+      top: 85px;
+      opacity: 1;
+    }
+    48%,
+    93% {
+      left: 54%;
+      top: 45%;
+      opacity: 0;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes search-click {
+    0%,
+    10%,
+    15%,
+    40%,
+    45%,
+    100% {
+      opacity: 0;
+      transform: scale(0.7);
+    }
+    12%,
+    42% {
+      opacity: 1;
+      transform: scale(1.3);
+    }
+  }
+  @keyframes extension-cursor {
+    0% {
+      left: 60%;
+      top: 75%;
+      opacity: 0;
+    }
+    7%,
+    11% {
+      left: 7%;
+      top: -19px;
+      opacity: 1;
+    }
+    18%,
+    30% {
+      left: 50%;
+      top: calc(50% - 60px);
+      opacity: 1;
+    }
+    41% {
+      left: 50%;
+      top: calc(50% - 60px);
+      opacity: 0;
+    }
+    55%,
+    66% {
+      left: 22%;
+      top: 174px;
+      opacity: 1;
+    }
+    72%,
+    100% {
+      left: 30%;
+      top: 53%;
+      opacity: 0;
+    }
+  }
+  @keyframes extension-click {
+    0%,
+    7%,
+    12%,
+    28%,
+    33%,
+    63%,
+    68%,
+    100% {
+      opacity: 0;
+      transform: scale(0.7);
+    }
+    9%,
+    30%,
+    65% {
+      opacity: 1;
+      transform: scale(1.3);
+    }
+  }
+  @container (max-width: 600px) {
+    .window {
+      grid-template-columns: 21px 19% minmax(0, 1fr);
+      aspect-ratio: 4 / 3;
+    }
+    .views {
+      gap: 4px;
+      font-size: 7px;
+    }
+    .views > span,
+    .secondary-tab,
+    .controls {
+      display: none;
+    }
+    .navigation {
+      grid-template-columns: 19% minmax(0, 1fr);
+    }
+    .categories {
+      padding: 2px;
+    }
+    .categories > div {
+      font-size: 7px;
+    }
+    .navigation-main {
+      padding: 8px;
+    }
+    .site-grid {
+      gap: 4px;
+    }
+    .site-grid > div {
+      padding: 7px 4px;
+    }
+    .store-content {
+      padding: 12px;
+    }
+    .store-header {
+      font-size: 10px;
+    }
+    .store-header > span {
+      display: none;
+    }
+    .product h4 {
+      font-size: 12px;
+    }
+    .store-art {
+      gap: 8px;
+      padding: 12px 6px;
+    }
+    .store-art strong {
+      font-size: 12px;
+    }
+    .extension-dialog {
+      width: 94%;
+    }
+    .dialog-body {
+      padding: 7px;
+    }
+    .results {
+      padding: 16px 12px;
+    }
+    .baidu-head {
+      gap: 5px;
+    }
+    .baidu-head > b {
+      font-size: 15px;
+    }
+    .baidu-head > b > span {
+      display: none;
+    }
+    .steps {
+      flex-wrap: wrap;
+    }
+  }
+  @container (max-width: 380px) {
+    .window {
+      grid-template-columns: 20px minmax(0, 1fr);
+      aspect-ratio: 1 / 1;
+    }
+    .browser-brand {
+      grid-column: 1 / 2;
+      padding: 3px;
+    }
+    .browser-brand b,
+    .browser-brand :global(svg),
+    .files,
+    .categories {
+      display: none;
+    }
+    .navigation {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .steps li {
+      font-size: 10px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .window *,
+    .steps li {
+      animation: none !important;
+    }
+    .pause,
+    .pause-label,
+    .toolbar-cursor,
+    .cursor,
+    .initial-address,
+    .placeholder,
+    .install-ready,
+    .install-busy {
+      display: none;
+    }
+    .results,
+    .store,
+    .success,
+    .install-done,
+    .search .final-address,
+    .extension .final-address {
+      opacity: 1;
+      visibility: visible;
+    }
+    .typed {
+      width: 4em;
+    }
+    .extension-overlay {
+      visibility: hidden;
+    }
+  }
+</style>
