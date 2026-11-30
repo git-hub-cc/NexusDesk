@@ -23,6 +23,11 @@ export const iconPaths = {
 } as const;
 
 export const workspaceIconNames = [
+  'Database',
+  'Table2',
+  'Save',
+  'RefreshCw',
+  'ChevronLeft',
   'Code',
   'Eye',
   'Columns2',

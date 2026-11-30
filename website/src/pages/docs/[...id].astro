@@ -15,6 +15,7 @@ import AndroidMirrorPreview from '../../components/AndroidMirrorPreview.astro';
 import MediaWorkspacePreview from '../../components/MediaWorkspacePreview.astro';
 import DocumentWorkspacePreview from '../../components/DocumentWorkspacePreview.astro';
 import HttpWorkspacePreview from '../../components/HttpWorkspacePreview.astro';
+import DatabaseWorkspacePreview from '../../components/DatabaseWorkspacePreview.astro';
 import { base, docUrl, repository } from '../../lib/paths';
 
 export async function getStaticPaths() {
@@ -95,6 +96,7 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
       {entry.id === 'features/media' && <MediaWorkspacePreview />}
       {entry.id === 'features/documents' && <DocumentWorkspacePreview />}
       {entry.id === 'features/http' && <HttpWorkspacePreview />}
+      {entry.id === 'features/database' && <DatabaseWorkspacePreview />}
       {entry.id === 'features/workspace' && <GitWorkspacePreview />}
       {entry.id === 'features/tree-graphs' && <TreeWorkspacePreview />}
       {entry.id === 'features/logical-partitions' && (

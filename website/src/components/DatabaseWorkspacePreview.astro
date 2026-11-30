@@ -1,0 +1,687 @@
+---
+import PreviewActivity from './PreviewActivity.astro';
+import PreviewDemoControls from './PreviewDemoControls.astro';
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import { base } from '../lib/paths';
+
+const folders = [
+  '.asset',
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  '01合并文件名.py',
+  '02合并文件.py',
+  '03项目代码生成文件.py',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'THIRD_PARTY_NOTICES.md',
+  'eslint.config.js',
+  'index.html',
+  'nexus.db',
+  'nexus.db-shm',
+  'nexus.db-wal',
+  'package-lock.json',
+  'package.json',
+  'postcss.config.js',
+  'rust-toolchain.toml',
+  'tailwind.config.js',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'vite.config.ts',
+];
+const tables = [
+  'colors',
+  'file_meta',
+  'global_settings',
+  'graph_categories',
+  'graph_files',
+  'links',
+  'local_history',
+  'local_history_heads',
+  'logical_copies',
+  'logical_folders',
+  'logical_hidden',
+  'logical_refs',
+  'migration_state',
+  'terminal_history',
+];
+---
+
+<figure
+  class="database-preview"
+  data-phase="0"
+  data-pagefind-ignore
+  aria-label="SQLite 数据库查看与编辑模拟预览"
+>
+  <div class="window" aria-hidden="true">
+    <div class="brand preview-brand-common">
+      <img src={`${base}logo.svg`} width="12" height="12" alt="" />
+      <b>NexusDesk</b>
+      <WorkspaceIcon name="ChevronDown" size={9} />
+    </div>
+    <div class="titlebar">
+      <div class="tab">
+        nexus.db <WorkspaceIcon name="X" size={10} />
+      </div>
+      <PreviewTools />
+      <div class="window-controls">
+        <PreviewWindowControls />
+      </div>
+    </div>
+    <div class="activity">
+      <PreviewActivity />
+    </div>
+    <aside class="files">
+      <div class="views">
+        <b>
+          <WorkspaceIcon name="Folder" size={10} />
+          物理
+        </b>
+        <span>
+          <WorkspaceIcon name="Tags" size={10} />
+          逻辑
+        </span>
+        <span>
+          <WorkspaceIcon name="Network" size={10} />
+          图谱
+        </span>
+      </div>
+      <div class="tree">
+        {folders.map((name) => (
+          <div class="file">
+            <WorkspaceIcon name="ChevronRight" size={8} />
+            <span class="folder">
+              <WorkspaceIcon
+                name={
+                  name === 'src'
+                    ? 'FolderCode'
+                    : name === 'tests'
+                      ? 'FolderCheck'
+                      : 'Folder'
+                }
+                size={11}
+              />
+            </span>
+            {name}
+          </div>
+        ))}
+        {files.map((name) => (
+          <div
+            class:list={['file', 'plain', { selected: name === 'nexus.db' }]}
+          >
+            <span class:list={['file-icon', { database: name === 'nexus.db' }]}>
+              <WorkspaceIcon
+                name={
+                  name === 'nexus.db'
+                    ? 'Database'
+                    : name.endsWith('.md')
+                      ? 'FileText'
+                      : name.endsWith('.json')
+                        ? 'FileJson'
+                        : name.endsWith('.py')
+                          ? 'FileCode'
+                          : 'File'
+                }
+                size={11}
+              />
+            </span>
+            {name}
+          </div>
+        ))}
+      </div>
+    </aside>
+    <section class="database-editor">
+      <aside class="tables">
+        <div class="heading">
+          <WorkspaceIcon name="Database" size={11} />表
+        </div>
+        <div class="table-list">
+          {tables.map((name, i) => (
+            <div class:list={['table-name', { current: i === 0 }]}>
+              <WorkspaceIcon name="Table2" size={10} />
+              <span>{name}</span>
+            </div>
+          ))}
+        </div>
+      </aside>
+      <div class="data-panel">
+        <div class="toolbar">
+          <span class="table-title">colors</span>
+          <span class="tool">SQL 会话</span>
+          <span class="tool save">
+            <WorkspaceIcon name="Save" size={10} />
+            保存
+          </span>
+          <span class="tool">
+            <WorkspaceIcon name="RefreshCw" size={10} />
+            刷新
+          </span>
+        </div>
+        <div class="grid-viewport">
+          <table>
+            <colgroup>
+              <col class="actions-col" />
+              <col class="number-col" />
+              <col class="value-col" />
+              <col class="value-col" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>操作</th>
+                <th>行号</th>
+                <th>category</th>
+                <th>color</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="first-row">
+                <td>
+                  <div class="row-actions">
+                    <WorkspaceIcon name="Plus" size={11} />
+                    <WorkspaceIcon name="Trash2" size={11} />
+                  </div>
+                </td>
+                <td class="number">1</td>
+                <td class="category">
+                  <div class="cell-edit">
+                    <div class="type-select">
+                      文本
+                      <WorkspaceIcon name="ChevronDown" size={10} />
+                    </div>
+                    <div class="textarea">
+                      <span class="original">办公文档</span>
+                      <span class="replacement">项目文档</span>
+                    </div>
+                    <div class="confirm">
+                      取消 <span>确定</span>
+                    </div>
+                  </div>
+                  <span class="cell-value">项目文档</span>
+                </td>
+                <td>#facc15</td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="row-actions">
+                    <WorkspaceIcon name="Plus" size={11} />
+                    <WorkspaceIcon name="Trash2" size={11} />
+                  </div>
+                </td>
+                <td class="number">2</td>
+                <td>用户手册</td>
+                <td>#facc15</td>
+              </tr>
+              <tr>
+                <td class="number">
+                  <WorkspaceIcon name="Plus" size={11} />
+                </td>
+                <td></td>
+                <td></td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="saved">
+            <WorkspaceIcon name="CircleCheck" size={11} />
+            修改已保存
+          </div>
+        </div>
+        <div class="pagination">
+          <span>共 2 条</span>
+          <div>
+            <i>‹</i>
+            <em>1</em> / 1 <i>›</i>
+            <span>每页 200 条</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <PreviewDemoControls>
+    <span class="demo-message">双击单元格，选择类型并编辑内容。</span>
+    <small>模拟演示：编辑文本 → 确认修改 → 保存记录</small>
+  </PreviewDemoControls>
+</figure>
+
+<script>
+  import { setDemoState } from '../lib/preview-demo';
+  document
+    .querySelectorAll<HTMLElement>('.database-preview')
+    .forEach((preview) => {
+      if (preview.dataset.ready) return;
+      preview.dataset.ready = 'true';
+      const button = preview.querySelector<HTMLButtonElement>('.demo-button')!;
+      const message = preview.querySelector<HTMLElement>('.demo-message')!;
+      let timer: ReturnType<typeof setInterval> | undefined;
+      let elapsed = 0;
+      let started = 0;
+      const render = (time: number) => {
+        const phase = time < 1400 ? 1 : time < 2900 ? 2 : time < 4300 ? 3 : 4;
+        preview.dataset.phase = String(phase);
+        message.textContent = [
+          '双击单元格，进入文本编辑。',
+          '将“办公文档”修改为“项目文档”。',
+          '已确认单元格修改，等待保存。',
+          '已保存记录，修改写入数据库。',
+        ][phase - 1];
+      };
+      button.addEventListener('click', () => {
+        if (button.dataset.demoState === 'playing') {
+          elapsed += performance.now() - started;
+          clearInterval(timer);
+          setDemoState(button, 'paused');
+          return;
+        }
+        if (button.dataset.demoState !== 'paused') elapsed = 0;
+        started = performance.now();
+        setDemoState(button, 'playing');
+        render(elapsed);
+        timer = setInterval(() => {
+          const time = elapsed + performance.now() - started;
+          render(time);
+          if (time >= 5300) {
+            clearInterval(timer);
+            setDemoState(button, 'done');
+          }
+        }, 80);
+      });
+      document.addEventListener(
+        'astro:before-swap',
+        () => clearInterval(timer),
+        { once: true },
+      );
+    });
+</script>
+
+<style>
+  .database-preview {
+    container-type: inline-size;
+    min-width: 0;
+    margin: 24px 0 30px;
+  }
+  .window {
+    display: grid;
+    grid-template-columns: 28px 168px minmax(0, 1fr);
+    grid-template-rows: 27px minmax(0, 1fr);
+    width: 100%;
+    aspect-ratio: 1.7;
+    overflow: hidden;
+    border: 1px solid #43464c;
+    border-radius: 4px;
+    background: #292b2e;
+    color: #b1bac8;
+    box-shadow: 0 16px 48px #0003;
+    font:
+      9px/1.4 'Segoe UI',
+      'Microsoft YaHei',
+      sans-serif;
+  }
+  .window *,
+  .window *::before {
+    box-sizing: border-box;
+  }
+  .window > *,
+  .database-editor > *,
+  .data-panel > * {
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .window :global(svg) {
+    flex-shrink: 0;
+  }
+  .brand,
+  .titlebar,
+  .tab,
+  .views,
+  .views > *,
+  .file,
+  .heading,
+  .table-name,
+  .toolbar,
+  .tool,
+  .row-actions,
+  .type-select,
+  .pagination,
+  .pagination > div,
+  .saved {
+    display: flex;
+    align-items: center;
+  }
+  .brand {
+    grid-column: 1/3;
+    padding-left: 9px;
+  }
+  .titlebar {
+    gap: 9px;
+    border-bottom: 1px solid #202225;
+    white-space: nowrap;
+  }
+  .tab {
+    justify-content: space-between;
+    gap: 25px;
+    height: 100%;
+    padding: 0 9px;
+    background: #202124;
+    color: white;
+  }
+  .window-controls {
+    margin-left: auto;
+    padding-right: 7px;
+  }
+  .activity {
+    display: flex;
+    padding: 5px 3px;
+    border-right: 1px solid #202225;
+  }
+  .files {
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid #202225;
+  }
+  .views {
+    flex: 0 0 29px;
+    gap: 9px;
+    padding: 0 5px;
+    border-bottom: 1px solid #202225;
+    white-space: nowrap;
+  }
+  .views > * {
+    gap: 3px;
+  }
+  .views b {
+    background: #3266c7;
+    padding: 2px 4px;
+    font-weight: 400;
+    color: white;
+  }
+  .tree {
+    overflow: hidden;
+    padding: 4px 4px 0;
+  }
+  .file {
+    height: 19px;
+    gap: 4px;
+    padding: 0 2px;
+    white-space: nowrap;
+  }
+  .folder {
+    color: #d4b96b;
+    display: flex;
+  }
+  .plain {
+    padding-left: 14px;
+  }
+  .file-icon {
+    display: flex;
+    color: #a1adbc;
+  }
+  .file-icon.database {
+    color: #e8bd55;
+  }
+  .selected {
+    background: #3062c4;
+    border-radius: 2px;
+  }
+  .database-editor {
+    display: grid;
+    grid-template-columns: 113px minmax(0, 1fr);
+  }
+  .tables {
+    border-right: 1px solid #202225;
+    display: flex;
+    flex-direction: column;
+  }
+  .heading {
+    flex: 0 0 29px;
+    gap: 6px;
+    padding: 0 9px;
+    border-bottom: 1px solid #202225;
+  }
+  .table-list {
+    overflow: hidden;
+    padding-top: 4px;
+  }
+  .table-name {
+    height: 22px;
+    gap: 6px;
+    padding: 0 9px;
+    white-space: nowrap;
+  }
+  .table-name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .current {
+    color: #4489ff;
+  }
+  .data-panel {
+    display: grid;
+    grid-template-rows: 29px minmax(0, 1fr) 28px;
+  }
+  .toolbar {
+    gap: 5px;
+    padding: 0 7px;
+    border-bottom: 1px solid #202225;
+    white-space: nowrap;
+  }
+  .table-title {
+    flex: 1;
+    min-width: 0;
+  }
+  .tool {
+    gap: 3px;
+    padding: 3px 5px;
+    background: #354253;
+    border: 1px solid #526683;
+    border-radius: 2px;
+    color: #d6e6ff;
+  }
+  .save {
+    opacity: 0.4;
+  }
+  .grid-viewport {
+    position: relative;
+  }
+  .window table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    width: 336px;
+    margin: 0;
+    font: inherit;
+  }
+  .actions-col,
+  .number-col {
+    width: 42px;
+  }
+  .value-col {
+    width: 126px;
+  }
+  .window th,
+  .window td {
+    height: 23px;
+    border: 1px solid #202225;
+    padding: 4px 6px;
+    text-align: left;
+    font-weight: 400;
+    white-space: nowrap;
+  }
+  .window th {
+    color: #b7cbea;
+  }
+  .window th:first-child,
+  .window th:nth-child(2),
+  .window td.number {
+    text-align: center;
+  }
+  .number {
+    color: #7b8492;
+  }
+  .row-actions {
+    justify-content: center;
+    gap: 8px;
+    color: #8c9ca9;
+  }
+  .cell-edit {
+    padding: 0;
+  }
+  .type-select {
+    justify-content: space-between;
+    padding: 3px 7px;
+    border: 1px solid #202225;
+    border-radius: 3px;
+    margin-bottom: 3px;
+  }
+  .textarea {
+    height: 38px;
+    padding: 4px;
+    border: 1px solid #3478ed;
+    border-radius: 3px;
+    color: #c4d6f0;
+    position: relative;
+  }
+  .textarea::after {
+    content: '';
+    position: absolute;
+    bottom: 2px;
+    right: 2px;
+    width: 5px;
+    height: 5px;
+    border-right: 1px solid #808999;
+    transform: skewY(-40deg);
+  }
+  .confirm {
+    text-align: right;
+    margin-top: 3px;
+  }
+  .confirm span {
+    color: #438aff;
+    margin-left: 4px;
+  }
+  .replacement,
+  .cell-value {
+    display: none;
+  }
+  .pagination {
+    justify-content: space-between;
+    padding: 0 8px;
+    border-top: 1px solid #202225;
+    white-space: nowrap;
+  }
+  .pagination > div {
+    gap: 6px;
+  }
+  .pagination i,
+  .pagination em {
+    font-style: normal;
+    padding: 1px 6px;
+    background: #2c323c;
+    border: 1px solid #3b4555;
+    border-radius: 3px;
+  }
+  .pagination i {
+    opacity: 0.5;
+  }
+  .saved {
+    display: none;
+    gap: 5px;
+    padding: 8px;
+    color: #85c994;
+  }
+  [data-phase='2'] .original {
+    display: none;
+  }
+  [data-phase='2'] .replacement {
+    display: inline;
+  }
+  [data-phase='2'] .confirm span {
+    background: #315d9a;
+  }
+  [data-phase='3'] .cell-edit,
+  [data-phase='4'] .cell-edit {
+    display: none;
+  }
+  [data-phase='3'] .cell-value,
+  [data-phase='4'] .cell-value {
+    display: inline;
+  }
+  [data-phase='3'] .category {
+    background: #364635;
+  }
+  [data-phase='3'] .save {
+    opacity: 1;
+    background: #315fba;
+  }
+  [data-phase='4'] .saved {
+    display: flex;
+  }
+  @container (max-width: 620px) {
+    .window {
+      grid-template-columns: 25px 120px minmax(0, 1fr);
+    }
+    .database-editor {
+      grid-template-columns: 88px minmax(0, 1fr);
+    }
+    .views {
+      gap: 4px;
+      font-size: 8px;
+      padding-inline: 3px;
+    }
+    .views > * {
+      gap: 2px;
+    }
+    .table-name {
+      padding-inline: 6px;
+      gap: 4px;
+    }
+    .toolbar {
+      padding-inline: 4px;
+      gap: 3px;
+    }
+    .tool {
+      padding: 3px;
+      font-size: 8px;
+    }
+    .pagination > div > span {
+      display: none;
+    }
+  }
+  @container (max-width: 420px) {
+    .window {
+      grid-template-columns: 24px 92px minmax(0, 1fr);
+    }
+    .database-editor {
+      grid-template-columns: 65px minmax(0, 1fr);
+    }
+    .views {
+      gap: 2px;
+    }
+    .views > span :global(svg) {
+      display: none;
+    }
+    .brand {
+      padding-left: 5px;
+    }
+    .toolbar .table-title {
+      display: none;
+    }
+    .toolbar {
+      gap: 2px;
+    }
+  }
+</style>
