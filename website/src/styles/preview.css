@@ -82,33 +82,9 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 3px;
   border-right: 1px solid var(--preview-border);
   color: #9298a4;
-}
-.workspace-activity-group {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.workspace-activity-group > span {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: 23px;
-  border-radius: 5px;
-}
-.workspace-activity-group > .active {
-  background: #2f65ca;
-  color: #c8dbff;
-}
-.workspace-activity-group > .active::before {
-  position: absolute;
-  left: -3px;
-  width: 1px;
-  height: 13px;
-  background: #8bb9ff;
-  content: '';
+  padding: 4px 2px;
 }
 .workspace-files {
   min-height: 0;
@@ -327,9 +303,6 @@
   .workspace-titlebar {
     overflow: hidden;
   }
-  .workspace-activity-group > span {
-    height: 22px;
-  }
   .workspace-view-switcher {
     gap: 0;
     font-size: 7px;
@@ -398,14 +371,12 @@
   .workspace-file.selected:hover {
     background: #3972d6;
   }
-  .workspace-activity-group > span:hover,
   .workspace-view-switcher > span:hover,
   .workspace-editor-tab:hover,
   .workspace-terminal-tabs > span:hover {
     background: #414650;
     color: #fff;
   }
-  .workspace-tab-tools > svg:hover,
   .workspace-controls > svg:hover,
   .workspace-terminal-tools > svg:hover {
     color: #fff;

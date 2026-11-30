@@ -1,0 +1,71 @@
+---
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import type { IconName } from '../lib/icons';
+
+interface Props {
+  activeIcons?: readonly IconName[];
+}
+const { activeIcons = ['PanelLeft'] } = Astro.props;
+const groups: readonly (readonly IconName[])[] = [
+  ['PanelLeft', 'PanelRight'],
+  [
+    'SidebarBottomPanelIcon',
+    'FullWidthBottomPanelIcon',
+    'ScreenshotIcon',
+    'Mic',
+    'Settings',
+  ],
+];
+---
+
+<div class="preview-activity" aria-hidden="true">
+  {groups.map((icons) => (
+    <div class="preview-activity-group">
+      {icons.map((name) => (
+        <span
+          class:list={[
+            'preview-activity-button',
+            { active: activeIcons.includes(name) },
+          ]}
+        >
+          <WorkspaceIcon name={name} size={14} />
+        </span>
+      ))}
+    </div>
+  ))}
+</div>
+
+<style>
+  .preview-activity {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 0;
+  }
+  .preview-activity-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+  .preview-activity-button {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 23px;
+    border-radius: 4px;
+  }
+  .active {
+    background: var(--activity-active-background, #3064c9);
+    color: var(--activity-active-color, #dce8ff);
+  }
+  @media (hover: hover) {
+    .preview-activity-button:hover {
+      background: #414650;
+      color: #fff;
+    }
+  }
+</style>

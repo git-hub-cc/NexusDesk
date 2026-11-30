@@ -1,4 +1,5 @@
 ---
+import PreviewActivity from './PreviewActivity.astro';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Code } from 'astro:components';
@@ -139,34 +140,16 @@ const files = [
       </span>
       <span class="workspace-editor-tab">README.md</span>
       <div class="workspace-tab-tools">
-        <PreviewTools size={11} />
+        <PreviewTools />
       </div>
       <div class="workspace-controls">
         <PreviewWindowControls size={11} />
       </div>
     </div>
     <div class="workspace-activity">
-      <div class="workspace-activity-group">
-        <span class="active">
-          <WorkspaceIcon name="PanelLeft" />
-        </span>
-        <span>
-          <WorkspaceIcon name="PanelRight" />
-        </span>
-      </div>
-      <div class="workspace-activity-group">
-        {[
-          'SidebarBottomPanelIcon',
-          'FullWidthBottomPanelIcon',
-          'ScreenshotIcon',
-          'Mic',
-          'Settings',
-        ].map((name) => (
-          <span class:list={[{ active: name === 'FullWidthBottomPanelIcon' }]}>
-            <WorkspaceIcon name={name} />
-          </span>
-        ))}
-      </div>
+      <PreviewActivity
+        activeIcons={['PanelLeft', 'FullWidthBottomPanelIcon']}
+      />
     </div>
     <div class="workspace-files">
       <div class="workspace-view-switcher">

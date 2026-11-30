@@ -1,4 +1,6 @@
 ---
+import PreviewTools from './PreviewTools.astro';
+import PreviewActivity from './PreviewActivity.astro';
 import PreviewDemoControls from './PreviewDemoControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
 import { base } from '../lib/paths';
@@ -93,6 +95,9 @@ const fileIcon = (name: string) =>
           <WorkspaceIcon name="Globe" size={10} /> 安卓屏幕，接入…
         </span>
       </div>
+      <div class="am-tools">
+        <PreviewTools />
+      </div>
       <div class="am-window-controls">
         <WorkspaceIcon name="Minus" size={10} />
         <WorkspaceIcon name="Square" size={9} />
@@ -101,22 +106,7 @@ const fileIcon = (name: string) =>
     </header>
 
     <aside class="am-activity">
-      <span class="am-activity-active">
-        <WorkspaceIcon name="PanelLeft" size={16} />
-      </span>
-      <span>
-        <WorkspaceIcon name="PanelRight" size={15} />
-      </span>
-      <span class="am-activity-spacer"></span>
-      <span>
-        <WorkspaceIcon name="ScreenshotIcon" size={15} />
-      </span>
-      <span>
-        <WorkspaceIcon name="Mic" size={15} />
-      </span>
-      <span>
-        <WorkspaceIcon name="Settings" size={15} />
-      </span>
+      <PreviewActivity />
     </aside>
 
     <aside class="am-project-pane">
@@ -365,6 +355,7 @@ const fileIcon = (name: string) =>
     font-weight: 600;
   }
   .am-tabs {
+    overflow: hidden;
     min-width: 0;
   }
   .am-tab {
@@ -382,9 +373,16 @@ const fileIcon = (name: string) =>
   .am-tab-active svg:last-child {
     margin-left: 8px;
   }
+  .am-tools {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 0 8px;
+  }
   .am-window-controls {
-    gap: 17px;
     margin-left: auto;
+    flex-shrink: 0;
+    gap: 17px;
     padding: 0 12px;
     color: #b9bdc4;
   }
@@ -393,25 +391,9 @@ const fileIcon = (name: string) =>
     grid-row: 2 / 4;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 5px 2px;
     border-right: 1px solid var(--am-line);
     color: var(--am-muted);
-  }
-  .am-activity > span:not(.am-activity-spacer) {
-    display: grid;
-    width: 20px;
-    height: 23px;
-    place-items: center;
-    border-radius: 4px;
-  }
-  .am-activity .am-activity-active {
-    color: #dce8ff;
-    background: #3064c9;
-  }
-  .am-activity-spacer {
-    flex: 1;
+    padding: 4px 2px;
   }
   .am-project-pane {
     grid-column: 2;

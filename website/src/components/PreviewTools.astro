@@ -2,15 +2,30 @@
 import WorkspaceIcon from './WorkspaceIcon.astro';
 import type { IconName } from '../lib/icons';
 interface Props {
-  size?: number;
   icons?: readonly IconName[];
 }
 const {
-  size = 12,
   icons = ['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'],
 } = Astro.props;
 ---
 
-{icons.map((name) => (
-  <WorkspaceIcon name={name} size={size} />
-))}
+<span class="preview-tools">
+  {icons.map((name) => (
+    <WorkspaceIcon name={name} size={11} />
+  ))}
+</span>
+
+<style>
+  .preview-tools {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 8px;
+  }
+  @media (hover: hover) {
+    .preview-tools :global(svg:hover) {
+      background: #ffffff18;
+      color: #fff;
+    }
+  }
+</style>

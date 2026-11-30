@@ -1,4 +1,5 @@
 ---
+import PreviewActivity from './PreviewActivity.astro';
 import PreviewDemoControls from './PreviewDemoControls.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
@@ -91,23 +92,14 @@ const flows = [
           </span>
           <span class="secondary-tab">◎ 极简浏览，也能…</span>
           <div class="tools">
-            <PreviewTools size={10} />
+            <PreviewTools />
           </div>
           <div class="controls">
             <PreviewWindowControls size={9} />
           </div>
         </div>
         <div class="activity">
-          <div>
-            <b>
-              <WorkspaceIcon name="PanelLeft" size={14} />
-            </b>
-            <WorkspaceIcon name="PanelRight" size={14} />
-          </div>
-          <div>
-            <WorkspaceIcon name="Mic" size={13} />
-            <WorkspaceIcon name="Settings" size={13} />
-          </div>
+          <PreviewActivity />
         </div>
         <aside class="files">
           <div class="views">
@@ -445,22 +437,8 @@ const flows = [
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    align-items: center;
-    padding: 7px 0;
     border-right: 1px solid #202225;
-  }
-  .activity > div {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 15px;
-  }
-  .activity b {
-    background: #2f65ca;
-    color: #cfddff;
-    border-radius: 4px;
-    padding: 4px;
-    display: flex;
+    padding: 4px 2px;
   }
   .files {
     overflow: hidden;

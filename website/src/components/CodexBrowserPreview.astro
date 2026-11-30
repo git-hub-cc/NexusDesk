@@ -1,4 +1,5 @@
 ---
+import PreviewActivity from './PreviewActivity.astro';
 import PreviewDemoControls from './PreviewDemoControls.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
@@ -69,28 +70,16 @@ const results = [
         <WorkspaceIcon name="X" size={9} />
       </span>
       <div class="tools">
-        <PreviewTools size={10} />
+        <PreviewTools />
       </div>
       <div class="controls">
         <PreviewWindowControls size={10} />
       </div>
     </div>
     <div class="activity">
-      <div>
-        <b>
-          <WorkspaceIcon name="PanelLeft" size={14} />
-        </b>
-        <WorkspaceIcon name="PanelRight" size={14} />
-      </div>
-      <div>
-        <WorkspaceIcon name="SidebarBottomPanelIcon" size={14} />
-        <b>
-          <WorkspaceIcon name="FullWidthBottomPanelIcon" size={14} />
-        </b>
-        <WorkspaceIcon name="ScreenshotIcon" size={14} />
-        <WorkspaceIcon name="Mic" size={14} />
-        <WorkspaceIcon name="Settings" size={14} />
-      </div>
+      <PreviewActivity
+        activeIcons={['PanelLeft', 'FullWidthBottomPanelIcon']}
+      />
     </div>
     <aside class="files">
       <div class="views">
@@ -400,7 +389,9 @@ const results = [
     overflow: hidden;
   }
   .titlebar > span {
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
     gap: 7px;
     padding: 0 9px;
     height: 100%;
@@ -416,6 +407,7 @@ const results = [
     color: #55b4dd;
   }
   .tools {
+    flex-shrink: 0;
     gap: 9px;
     padding: 0 10px;
   }
@@ -429,22 +421,8 @@ const results = [
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    align-items: center;
     border-right: 1px solid #202225;
-    padding: 6px 0;
-  }
-  .activity > div {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 14px;
-  }
-  .activity b {
-    display: flex;
-    padding: 5px;
-    background: #3067cb;
-    color: #d2e1ff;
-    border-radius: 4px;
+    padding: 4px 2px;
   }
   .files {
     min-height: 0;
@@ -1079,7 +1057,6 @@ const results = [
     }
     .views > span,
     .doc-tab,
-    .tools,
     .controls {
       display: none;
     }

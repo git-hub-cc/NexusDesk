@@ -118,18 +118,8 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 4px 2px;
   border-right: 1px solid #202225;
-}
-.wp-activity > div {
-  display: grid;
-  gap: 4px;
-}
-.wp-activity span {
-  height: 25px;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
+  padding: 4px 2px;
 }
 .wp-active {
   background: #3064c9;

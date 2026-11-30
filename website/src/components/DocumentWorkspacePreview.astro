@@ -1,4 +1,5 @@
 ---
+import PreviewActivity from './PreviewActivity.astro';
 import PreviewDemoControls from './PreviewDemoControls.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
@@ -44,22 +45,11 @@ const outline = [
         <WorkspaceIcon name="FileText" size={12} /> 保险代理人培训手册.pdf{' '}
         <span>×</span>
       </div>
-      <PreviewTools size={11} />
+      <PreviewTools />
       <PreviewWindowControls size={10} />
     </header>
     <aside class="activity">
-      <span class="active">
-        <WorkspaceIcon name="PanelLeft" />
-      </span>
-      <span>
-        <WorkspaceIcon name="PanelRight" />
-      </span>
-      <span>
-        <WorkspaceIcon name="ScreenshotIcon" />
-      </span>
-      <span>
-        <WorkspaceIcon name="Settings" />
-      </span>
+      <PreviewActivity />
     </aside>
     <aside class="sidebar">
       <div class="views">
@@ -203,21 +193,8 @@ const outline = [
     width: 35px;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding-top: 8px;
     border-right: 1px solid #202224;
-  }
-  .activity span {
-    display: grid;
-    place-items: center;
-    width: 27px;
-    height: 29px;
-    border-radius: 4px;
-  }
-  .activity .active {
-    background: #315fba;
-    color: #fff;
+    padding: 4px 2px;
   }
   .sidebar {
     position: absolute;
@@ -412,9 +389,6 @@ const outline = [
     }
   }
   @container (max-width:600px) {
-    .topbar :global(.preview-tools) {
-      display: none;
-    }
     .tab {
       max-width: 180px;
       overflow: hidden;

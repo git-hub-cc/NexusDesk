@@ -1,4 +1,5 @@
 ---
+import PreviewActivity from './PreviewActivity.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
@@ -105,28 +106,16 @@ const message =
           <WorkspaceIcon name="Compass" size={10} /> NexusDesk · 让…
         </span>
         <div class="git-tools">
-          <PreviewTools size={10} />
+          <PreviewTools />
         </div>
         <div class="git-controls">
           <PreviewWindowControls size={10} />
         </div>
       </div>
       <div class="git-activity">
-        <div>
-          <b>
-            <WorkspaceIcon name="PanelLeft" />
-          </b>
-          <WorkspaceIcon name="PanelRight" />
-        </div>
-        <div>
-          <WorkspaceIcon name="SidebarBottomPanelIcon" />
-          <b>
-            <WorkspaceIcon name="FullWidthBottomPanelIcon" />
-          </b>
-          <WorkspaceIcon name="ScreenshotIcon" />
-          <WorkspaceIcon name="Mic" />
-          <WorkspaceIcon name="Settings" />
-        </div>
+        <PreviewActivity
+          activeIcons={['PanelLeft', 'FullWidthBottomPanelIcon']}
+        />
       </div>
       <aside class="git-files">
         <div class="git-views">
@@ -417,22 +406,9 @@ const message =
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 4px 2px;
     border-right: 1px solid var(--edge);
     color: #9298a4;
-  }
-  .git-activity > div {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 14px;
-  }
-  .git-activity b {
-    display: flex;
-    padding: 3px;
-    background: #2f65ca;
-    color: #c8dbff;
-    border-radius: 4px;
+    padding: 4px 2px;
   }
   .git-files {
     overflow: hidden;
@@ -755,7 +731,6 @@ const message =
       background: #414650;
       color: #fff;
     }
-    .git-tools > :global(svg:hover),
     .git-controls > :global(svg:hover),
     .git-activity :global(svg:hover) {
       color: #fff;

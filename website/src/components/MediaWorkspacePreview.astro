@@ -1,4 +1,5 @@
 ---
+import PreviewActivity from './PreviewActivity.astro';
 import PreviewDemoControls from './PreviewDemoControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
 import PreviewTools from './PreviewTools.astro';
@@ -122,29 +123,14 @@ const cover = (index: number) =>
         </button>
       </div>
       <div class="mp-tools" aria-hidden="true">
-        <PreviewTools size={10} />
+        <PreviewTools />
       </div>
       <div class="mp-window-controls" aria-hidden="true">
         <PreviewWindowControls size={9} />
       </div>
     </header>
     <aside class="mp-activity" aria-hidden="true">
-      <span class="mp-active">
-        <WorkspaceIcon name="PanelLeft" size={16} />
-      </span>
-      <span>
-        <WorkspaceIcon name="PanelRight" size={15} />
-      </span>
-      <i></i>
-      <span>
-        <WorkspaceIcon name="ScreenshotIcon" size={15} />
-      </span>
-      <span>
-        <WorkspaceIcon name="Mic" size={15} />
-      </span>
-      <span>
-        <WorkspaceIcon name="Settings" size={15} />
-      </span>
+      <PreviewActivity />
     </aside>
     <aside class="mp-project" aria-hidden="true">
       <div class="mp-project-tabs">
