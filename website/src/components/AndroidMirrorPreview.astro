@@ -1,0 +1,1024 @@
+---
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import { base } from '../lib/paths';
+
+const projectFolders = [
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const projectFiles = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  '01合并文件名.py',
+  '02合并文件.py',
+  '03项目代码生成文件.py',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'THIRD_PARTY_NOTICES.md',
+  'eslint.config.js',
+  'index.html',
+  'package-lock.json',
+  'package.json',
+  'postcss.config.js',
+  'rust-toolchain.toml',
+  'tailwind.config.js',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+const remoteFolders = [
+  '.xlDownload',
+  'Alarms',
+  'Android',
+  'Audiobooks',
+  'DCIM',
+  'Documents',
+  'Download',
+  'MIUI',
+  'Movies',
+  'Music',
+  'Notifications',
+  'Pictures',
+  'Podcasts',
+  'ReadRap',
+  'Recordings',
+  'Ringtones',
+  'Xiaomi',
+  'apminsight',
+  'backups',
+  'com.miui.voiceassist',
+  'sogou',
+  '同步',
+];
+const remoteFiles = [
+  '.imei.txt',
+  '.wps_preloaded_2.txt',
+  'BV1WqpL6kEbN.mp4',
+  'readgap-window.xml',
+];
+const folderIcon = (name: string) =>
+  name === 'src' ? 'FolderCode' : name === 'tests' ? 'FolderCheck' : 'Folder';
+const fileIcon = (name: string) =>
+  name.endsWith('.md')
+    ? 'FileText'
+    : name.endsWith('.json')
+      ? 'FileJson'
+      : 'FileCode';
+---
+
+<figure class="android-mirror-preview" data-state="idle" data-pagefind-ignore>
+  <div class="am-window" aria-hidden="true">
+    <header class="am-titlebar">
+      <div class="am-brand">
+        <img src={`${base}logo.svg`} width="12" height="12" alt="" />
+        <strong>NexusDesk</strong>
+        <WorkspaceIcon name="ChevronDown" size={9} />
+      </div>
+      <div class="am-tabs">
+        <span class="am-tab am-tab-active">
+          <WorkspaceIcon name="Smartphone" size={11} /> 安卓投屏{' '}
+          <WorkspaceIcon name="X" size={9} />
+        </span>
+        <span class="am-tab">
+          <WorkspaceIcon name="Globe" size={10} /> 安卓屏幕，接入…
+        </span>
+      </div>
+      <div class="am-window-controls">
+        <WorkspaceIcon name="Minus" size={10} />
+        <WorkspaceIcon name="Square" size={9} />
+        <WorkspaceIcon name="X" size={10} />
+      </div>
+    </header>
+
+    <aside class="am-activity">
+      <span class="am-activity-active">
+        <WorkspaceIcon name="PanelLeft" size={16} />
+      </span>
+      <span>
+        <WorkspaceIcon name="PanelRight" size={15} />
+      </span>
+      <span class="am-activity-spacer"></span>
+      <span>
+        <WorkspaceIcon name="ScreenshotIcon" size={15} />
+      </span>
+      <span>
+        <WorkspaceIcon name="Mic" size={15} />
+      </span>
+      <span>
+        <WorkspaceIcon name="Settings" size={15} />
+      </span>
+    </aside>
+
+    <aside class="am-project-pane">
+      <div class="am-project-tabs">
+        <span class="am-project-tab">
+          <WorkspaceIcon name="Folder" size={10} /> 物理
+        </span>
+        <span>
+          <WorkspaceIcon name="Tags" size={10} /> 逻辑
+        </span>
+        <span>
+          <WorkspaceIcon name="Network" size={10} /> 图谱
+        </span>
+      </div>
+      <div class="am-project-tree">
+        {projectFolders.map((name) => (
+          <div class="am-project-row">
+            <WorkspaceIcon name="ChevronRight" size={9} />
+            <WorkspaceIcon name={folderIcon(name)} size={11} />
+            <span>{name}</span>
+          </div>
+        ))}
+        {projectFiles.map((name) => (
+          <div class="am-project-row am-project-file">
+            <span class="am-chevron-spacer"></span>
+            <WorkspaceIcon name={fileIcon(name)} size={11} />
+            <span>{name}</span>
+          </div>
+        ))}
+      </div>
+    </aside>
+
+    <section class="am-device-pane">
+      <div class="am-device-toolbar">
+        <span class="am-device-name">
+          <WorkspaceIcon name="Smartphone" size={12} /> 2604ERK1EC · KZZL5DCY9P7{' '}
+          <WorkspaceIcon name="ChevronDown" size={9} />
+        </span>
+        <WorkspaceIcon name="RotateCw" size={12} />
+        <span class="am-wifi-label">切换到 Wi-Fi</span>
+        <span class="am-resolution">
+          1440px <WorkspaceIcon name="ChevronDown" size={9} />
+        </span>
+        <span class="am-quality">
+          自动直连 <WorkspaceIcon name="ChevronDown" size={9} />
+        </span>
+        <span class="am-disconnect">断开</span>
+        <div class="am-device-actions">
+          <WorkspaceIcon name="ArrowLeft" size={12} />
+          <WorkspaceIcon name="House" size={12} />
+          <WorkspaceIcon name="Square" size={11} />
+          <WorkspaceIcon name="Power" size={12} />
+          <WorkspaceIcon name="Maximize" size={12} />
+          <span class="am-files-tool">
+            <WorkspaceIcon name="FolderOpen" size={12} /> 文件管理
+          </span>
+        </div>
+      </div>
+      <div class="am-screen-stage">
+        <span class="am-fps">10 FPS</span>
+        <div class="am-phone-screen">
+          <img
+            class="am-home-image"
+            src={`${base}assets/previews/android-home.webp`}
+            alt="来自应用截图的安卓主屏幕"
+            width="562"
+            height="1218"
+          />
+          <span class="am-touch-ring"></span>
+          <WorkspaceIcon name="MousePointer2" size={17} />
+          <div class="am-files-app">
+            <div class="am-phone-status">
+              <span>4:58</span>
+              <span>5G　●●●　72%</span>
+            </div>
+            <header>
+              <WorkspaceIcon name="ArrowLeft" size={12} />
+              <strong>文件管理</strong>
+              <WorkspaceIcon name="Search" size={12} />
+            </header>
+            <div class="am-storage-card">
+              <b>手机存储</b>
+              <span>已使用 84.6 GB / 256 GB</span>
+              <i>
+                <span></span>
+              </i>
+            </div>
+            <div class="am-file-categories">
+              <span>
+                ▧<small>图片</small>
+              </span>
+              <span>
+                ▷<small>视频</small>
+              </span>
+              <span>
+                ♫<small>音频</small>
+              </span>
+              <span>
+                ▤<small>文档</small>
+              </span>
+            </div>
+            <b class="am-recent-label">最近文件</b>
+            <div class="am-recent-file">
+              <WorkspaceIcon name="FileText" size={12} />
+              <span>
+                readgap-window.xml<small>刚刚 · 24 KB</small>
+              </span>
+              <WorkspaceIcon name="ChevronRight" size={9} />
+            </div>
+            <div class="am-recent-file">
+              <WorkspaceIcon name="FileCode" size={12} />
+              <span>
+                项目说明.txt<small>昨天 · 8 KB</small>
+              </span>
+              <WorkspaceIcon name="ChevronRight" size={9} />
+            </div>
+            <div class="am-phone-nav">
+              <span>最近</span>
+              <span>分类</span>
+              <span>存储</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="am-remote-pane">
+      <div class="am-remote-heading">
+        <strong>文件管理</strong>
+        <WorkspaceIcon name="X" size={12} />
+      </div>
+      <div class="am-path-bar">
+        <WorkspaceIcon name="ArrowUp" size={11} />
+        <span>/sdcard</span>
+        <b>打开</b>
+        <WorkspaceIcon name="RotateCw" size={11} />
+        <WorkspaceIcon name="FolderPlus" size={11} />
+      </div>
+      <div class="am-remote-list">
+        {remoteFolders.map((name) => (
+          <div class="am-remote-row">
+            <WorkspaceIcon name="ChevronRight" size={9} />
+            <WorkspaceIcon name="Folder" size={11} />
+            <span>{name}</span>
+          </div>
+        ))}
+        {remoteFiles.map((name) => (
+          <div class="am-remote-row am-remote-file">
+            <span class="am-chevron-spacer"></span>
+            <WorkspaceIcon
+              name={name.endsWith('.mp4') ? 'Video' : 'FileText'}
+              size={11}
+            />
+            <span>{name}</span>
+          </div>
+        ))}
+      </div>
+      <div class="am-remote-footer">拖入手机文件夹可移动；拖到本地可下载</div>
+    </aside>
+
+    <footer class="am-status">
+      <span>KZZL5DCY9P7HWKMJ · 664 × 1440 · 自适应</span>
+      <span>声音由电脑播放</span>
+    </footer>
+  </div>
+  <figcaption class="am-caption">
+    <span class="am-caption-status" role="status" aria-live="polite">
+      安卓主屏幕 · 文件管理与设备控制接入同一工作台
+    </span>
+    <button class="am-open-files" type="button">
+      <WorkspaceIcon name="MousePointer2" size={14} />
+      <span>演示点击</span>
+    </button>
+  </figcaption>
+  <p class="am-note">
+    Astro + CSS 预览 · 主屏幕取自应用截图，点击后的文件管理画面为模拟演示。
+  </p>
+</figure>
+
+<style>
+  .android-mirror-preview {
+    --am-line: #202225;
+    --am-panel: #292b2d;
+    --am-muted: #9298a4;
+    container-type: inline-size;
+    min-width: 0;
+    margin: 28px 0 34px;
+  }
+  .am-window,
+  .am-window * {
+    box-sizing: border-box;
+  }
+  .am-window {
+    display: grid;
+    grid-template-columns: 25px minmax(132px, 22%) minmax(0, 1fr) minmax(
+        132px,
+        18%
+      );
+    grid-template-rows: 25px minmax(0, 1fr) 18px;
+    width: 100%;
+    aspect-ratio: 1.68;
+    overflow: hidden;
+    border: 1px solid #43464c;
+    border-radius: 4px;
+    background: var(--am-panel);
+    color: #aeb7c6;
+    box-shadow: 0 14px 40px #0003;
+    font:
+      8px/1.35 'Segoe UI',
+      'Microsoft YaHei',
+      sans-serif;
+  }
+  .am-window svg {
+    flex: 0 0 auto;
+  }
+  .am-titlebar {
+    grid-column: 1 / -1;
+    display: flex;
+    min-width: 0;
+    align-items: stretch;
+    border-bottom: 1px solid var(--am-line);
+    background: #292b2d;
+  }
+  .am-brand,
+  .am-tabs,
+  .am-tab,
+  .am-window-controls,
+  .am-project-tabs,
+  .am-project-tabs > span,
+  .am-device-toolbar,
+  .am-device-name,
+  .am-device-actions,
+  .am-files-tool,
+  .am-remote-heading,
+  .am-path-bar,
+  .am-remote-row,
+  .am-project-row,
+  .am-status {
+    display: flex;
+    align-items: center;
+  }
+  .am-brand {
+    flex: 0 0 22%;
+    gap: 5px;
+    padding-left: 9px;
+    color: #e0e2e6;
+  }
+  .am-brand strong {
+    font-size: 8px;
+    font-weight: 600;
+  }
+  .am-tabs {
+    min-width: 0;
+  }
+  .am-tab {
+    gap: 6px;
+    min-width: 0;
+    padding: 0 10px;
+    border-right: 1px solid var(--am-line);
+    color: var(--am-muted);
+    white-space: nowrap;
+  }
+  .am-tab-active {
+    color: #e0e2e6;
+    background: #242629;
+  }
+  .am-tab-active svg:last-child {
+    margin-left: 8px;
+  }
+  .am-window-controls {
+    gap: 17px;
+    margin-left: auto;
+    padding: 0 12px;
+    color: #b9bdc4;
+  }
+  .am-activity {
+    grid-column: 1;
+    grid-row: 2 / 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 2px;
+    border-right: 1px solid var(--am-line);
+    color: var(--am-muted);
+  }
+  .am-activity > span:not(.am-activity-spacer) {
+    display: grid;
+    width: 20px;
+    height: 23px;
+    place-items: center;
+    border-radius: 4px;
+  }
+  .am-activity .am-activity-active {
+    color: #dce8ff;
+    background: #3064c9;
+  }
+  .am-activity-spacer {
+    flex: 1;
+  }
+  .am-project-pane {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border-right: 1px solid var(--am-line);
+  }
+  .am-project-tabs {
+    height: 25px;
+    gap: 3px;
+    padding: 0 4px;
+    border-bottom: 1px solid var(--am-line);
+    white-space: nowrap;
+  }
+  .am-project-tabs > span {
+    gap: 3px;
+    padding: 3px 4px;
+  }
+  .am-project-tab {
+    color: white;
+    background: #315fba;
+    border-radius: 2px;
+  }
+  .am-project-tree {
+    height: calc(100% - 25px);
+    overflow: hidden;
+    padding: 6px 3px;
+  }
+  .am-project-row {
+    gap: 4px;
+    height: 17px;
+    min-width: 0;
+    overflow: hidden;
+    padding-right: 4px;
+    white-space: nowrap;
+  }
+  .am-project-row > svg:first-child {
+    margin-left: 1px;
+    color: #7c8491;
+  }
+  .am-project-row > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .am-project-file {
+    padding-left: 14px;
+  }
+  .am-project-row > svg:nth-child(2) {
+    color: #d9b864;
+  }
+  .am-project-file > svg:nth-child(2) {
+    color: #91b8d9;
+  }
+  .am-chevron-spacer {
+    width: 9px;
+    flex: 0 0 9px;
+  }
+  .am-device-pane {
+    grid-column: 3;
+    grid-row: 2;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .am-device-toolbar {
+    flex: 0 0 25px;
+    gap: 10px;
+    min-width: 0;
+    padding: 0 7px;
+    border-bottom: 1px solid var(--am-line);
+    color: #c0c6d0;
+    white-space: nowrap;
+  }
+  .am-device-name {
+    gap: 5px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .am-device-name svg:last-child {
+    color: var(--am-muted);
+  }
+  .am-wifi-label {
+    color: #70a9ff;
+  }
+  .am-resolution,
+  .am-quality {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    color: #9aa2ae;
+  }
+  .am-disconnect {
+    color: #e1a6a6;
+  }
+  .am-device-actions {
+    gap: 8px;
+    margin-left: auto;
+    color: #a9b2bf;
+  }
+  .am-files-tool {
+    gap: 4px;
+    padding: 4px 6px;
+    border-radius: 3px;
+    background: #3168cb;
+    color: white;
+  }
+  .am-screen-stage {
+    position: relative;
+    display: grid;
+    min-height: 0;
+    flex: 1;
+    place-items: center;
+    overflow: hidden;
+    background: #292b2d;
+  }
+  .am-fps {
+    position: absolute;
+    z-index: 1;
+    top: 7px;
+    left: 7px;
+    padding: 4px 7px;
+    border-radius: 3px;
+    background: #090a0be0;
+    color: white;
+    font: 9px/1 monospace;
+  }
+  .am-phone-screen {
+    position: relative;
+    height: 100%;
+    max-width: 100%;
+    overflow: hidden;
+    aspect-ratio: 562 / 1218;
+    background: #789fbd;
+    box-shadow: 0 2px 10px #0004;
+  }
+  .am-home-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .am-phone-screen > svg {
+    position: absolute;
+    z-index: 3;
+    left: 38%;
+    top: 65%;
+    color: #fff;
+    opacity: 0;
+    filter: drop-shadow(0 1px 2px #000b);
+  }
+  .am-touch-ring {
+    position: absolute;
+    z-index: 2;
+    left: 38.2%;
+    top: 65.2%;
+    width: 12%;
+    aspect-ratio: 1;
+    border: 1px solid #fff;
+    border-radius: 50%;
+    background: #ffffff55;
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  .am-files-app {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 3% 5% 4%;
+    background: #f4f6fa;
+    color: #252b36;
+    font-size: clamp(5px, 0.92cqw, 9px);
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  .am-phone-status {
+    display: flex;
+    flex: 0 0 6%;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.88em;
+    font-weight: 600;
+  }
+  .am-files-app > header {
+    display: flex;
+    flex: 0 0 12%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid #e1e5ec;
+  }
+  .am-files-app > header strong {
+    font-size: 1.18em;
+  }
+  .am-storage-card {
+    display: grid;
+    gap: 3px;
+    margin-top: 5%;
+    padding: 7%;
+    border-radius: 8px;
+    background: white;
+    box-shadow: 0 1px 6px #23314a10;
+  }
+  .am-storage-card > span {
+    color: #7f8998;
+    font-size: 0.84em;
+  }
+  .am-storage-card > i {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 5px;
+    background: #e8edf4;
+  }
+  .am-storage-card > i > span {
+    display: block;
+    width: 34%;
+    height: 100%;
+    border-radius: inherit;
+    background: #5798f5;
+  }
+  .am-file-categories {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    margin: 6% 0;
+    color: #5385cf;
+    text-align: center;
+    font-size: 1.45em;
+  }
+  .am-file-categories span {
+    display: grid;
+    place-items: center;
+    gap: 3px;
+    padding: 5px 1px;
+    border-radius: 5px;
+    background: white;
+  }
+  .am-file-categories small {
+    color: #515c6c;
+    font-size: 0.48em;
+  }
+  .am-recent-label {
+    margin-bottom: 2%;
+    font-size: 0.95em;
+  }
+  .am-recent-file {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    align-items: center;
+    gap: 5px;
+    border-top: 1px solid #e7eaf0;
+    color: #5489d6;
+  }
+  .am-recent-file > span {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    color: #343c49;
+    white-space: nowrap;
+  }
+  .am-recent-file small {
+    color: #8c95a2;
+    font-size: 0.78em;
+  }
+  .am-recent-file > svg:last-child {
+    color: #9ca4af;
+  }
+  .am-phone-nav {
+    display: flex;
+    flex: 0 0 9%;
+    align-items: end;
+    justify-content: space-around;
+    padding-bottom: 1%;
+    border-top: 1px solid #e1e5ec;
+    color: #6486b7;
+    font-size: 0.78em;
+  }
+  .am-remote-pane {
+    grid-column: 4;
+    grid-row: 2;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+    border-left: 1px solid #1f2022;
+  }
+  .am-remote-heading {
+    flex: 0 0 25px;
+    justify-content: space-between;
+    padding: 0 7px;
+    border-bottom: 1px solid var(--am-line);
+    color: #d8dbe1;
+    font-size: 9px;
+  }
+  .am-remote-heading svg {
+    color: #bcc1ca;
+  }
+  .am-path-bar {
+    flex: 0 0 25px;
+    gap: 4px;
+    padding: 0 4px;
+    white-space: nowrap;
+  }
+  .am-path-bar > span {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    padding: 3px 5px;
+    border: 1px solid #1e2022;
+    border-radius: 3px;
+    color: #dbe0ea;
+  }
+  .am-path-bar b {
+    color: #d4d9e1;
+    font-size: 8px;
+    font-weight: 400;
+  }
+  .am-remote-list {
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+    padding: 2px 3px;
+  }
+  .am-remote-row {
+    gap: 4px;
+    height: 21px;
+    overflow: hidden;
+    padding: 0 3px;
+    color: #b8c0cb;
+    white-space: nowrap;
+  }
+  .am-remote-row > svg:first-child {
+    color: #87909c;
+  }
+  .am-remote-row > svg:nth-child(2) {
+    color: #d7b966;
+  }
+  .am-remote-row > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .am-remote-file > svg:nth-child(2) {
+    color: #aeb9ca;
+  }
+  .am-remote-footer {
+    flex: 0 0 22px;
+    overflow: hidden;
+    padding: 4px;
+    border-top: 1px solid var(--am-line);
+    color: #818995;
+    font-size: 7px;
+  }
+  .am-status {
+    grid-column: 2 / -1;
+    grid-row: 3;
+    justify-content: space-between;
+    gap: 8px;
+    overflow: hidden;
+    padding: 0 7px;
+    border-top: 1px solid var(--am-line);
+    color: #737b87;
+    font-size: 7px;
+    white-space: nowrap;
+  }
+  .am-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    color: var(--subtle, #7d8490);
+    font-size: 11px;
+  }
+  .am-caption-status {
+    min-width: 0;
+  }
+  .am-open-files {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 12px;
+    border: 1px solid #526f9d;
+    border-radius: 6px;
+    background: #315fba;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+  }
+  .am-open-files:hover {
+    background: #3c70d0;
+  }
+  .am-open-files:focus-visible {
+    outline: 2px solid #74b0f4;
+    outline-offset: 3px;
+  }
+  .am-note {
+    margin: 8px 0 0;
+    color: var(--subtle);
+    font-size: 10px;
+  }
+  .android-mirror-preview[data-state='done'] .am-files-app {
+    opacity: 1;
+    transform: none;
+  }
+  .android-mirror-preview[data-state='playing'] .am-phone-screen > svg {
+    animation: am-pointer-tap 2.6s both;
+  }
+  .android-mirror-preview[data-state='playing'] .am-touch-ring {
+    animation: am-touch 2.6s both;
+  }
+  .android-mirror-preview[data-state='playing'] .am-files-app {
+    animation: am-open-app 2.6s both;
+  }
+  @keyframes am-pointer-tap {
+    0%,
+    12% {
+      opacity: 0;
+      transform: translate(32px, 32px);
+    }
+    28%,
+    46% {
+      opacity: 1;
+      transform: translate(0, 0);
+    }
+    52%,
+    100% {
+      opacity: 0;
+      transform: translate(0, 0) scale(0.88);
+    }
+  }
+  @keyframes am-touch {
+    0%,
+    34% {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(0.3);
+    }
+    43% {
+      opacity: 0.8;
+      transform: translate(-50%, -50%) scale(1.15);
+    }
+    53%,
+    100% {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(1.8);
+    }
+  }
+  @keyframes am-open-app {
+    0%,
+    55% {
+      opacity: 0;
+      transform: translateY(10px) scale(0.98);
+    }
+    75%,
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @container (max-width: 620px) {
+    .am-window {
+      grid-template-columns: 22px minmax(104px, 22%) minmax(0, 1fr) minmax(
+          112px,
+          19%
+        );
+    }
+    .am-brand {
+      flex-basis: 22%;
+      padding-left: 5px;
+    }
+    .am-tab {
+      gap: 4px;
+      padding-inline: 6px;
+    }
+    .am-window-controls {
+      gap: 9px;
+      padding-inline: 7px;
+    }
+    .am-device-toolbar {
+      gap: 6px;
+      padding-inline: 5px;
+    }
+    .am-device-name {
+      max-width: 42%;
+    }
+    .am-quality,
+    .am-wifi-label,
+    .am-resolution,
+    .am-disconnect {
+      display: none;
+    }
+    .am-device-actions {
+      gap: 5px;
+    }
+    .am-project-tabs {
+      gap: 0;
+      padding-inline: 2px;
+    }
+    .am-project-tabs > span {
+      gap: 2px;
+      padding-inline: 2px;
+    }
+    .am-project-row {
+      gap: 2px;
+    }
+    .am-remote-row {
+      gap: 2px;
+      padding-inline: 1px;
+    }
+    .am-remote-heading {
+      padding-inline: 4px;
+    }
+  }
+  @container (max-width: 470px) {
+    .am-window {
+      grid-template-columns: 20px minmax(88px, 24%) minmax(0, 1fr) 104px;
+      grid-template-rows: 23px minmax(0, 1fr) 17px;
+    }
+    .am-brand {
+      flex-basis: 21%;
+      gap: 3px;
+    }
+    .am-tabs .am-tab:nth-child(2),
+    .am-window-controls,
+    .am-wifi-label,
+    .am-disconnect,
+    .am-device-actions > svg:not(:last-of-type) {
+      display: none;
+    }
+    .am-device-name {
+      max-width: none;
+      font-size: 7px;
+    }
+    .am-resolution {
+      font-size: 7px;
+    }
+    .am-device-actions {
+      gap: 3px;
+    }
+    .am-device-actions > svg:last-of-type {
+      display: block;
+    }
+    .am-files-tool {
+      padding: 3px;
+      font-size: 7px;
+    }
+    .am-project-tabs > span:nth-child(n + 2) {
+      display: none;
+    }
+    .am-remote-footer {
+      font-size: 6px;
+    }
+    .am-status span:last-child {
+      display: none;
+    }
+    .am-caption {
+      font-size: 10px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .android-mirror-preview[data-state='playing'] .am-phone-screen > svg,
+    .android-mirror-preview[data-state='playing'] .am-touch-ring,
+    .android-mirror-preview[data-state='playing'] .am-files-app {
+      animation-duration: 0.01ms;
+    }
+  }
+</style>
+
+<script>
+  document
+    .querySelectorAll<HTMLElement>('.android-mirror-preview')
+    .forEach((preview) => {
+      const button =
+        preview.querySelector<HTMLButtonElement>('.am-open-files')!;
+      const label = button.querySelector('span')!;
+      const status = preview.querySelector<HTMLElement>('.am-caption-status')!;
+      let timer = 0;
+      button.addEventListener('click', () => {
+        window.clearTimeout(timer);
+        preview.dataset.state = 'idle';
+        void preview.offsetWidth;
+        preview.dataset.state = 'playing';
+        label.textContent = '正在打开…';
+        status.textContent = '点击手机上的「文件管理」图标';
+        timer = window.setTimeout(
+          () => {
+            preview.dataset.state = 'done';
+            label.textContent = '重新演示';
+            status.textContent = '已打开文件管理 · 电脑端继续浏览 /sdcard';
+          },
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 100
+            : 2700,
+        );
+      });
+    });
+</script>
