@@ -18,15 +18,21 @@ icon: grid
 
 熟悉编辑区后，可查阅[快捷键与编辑效率](../shortcuts/)，使用文件搜索、行编辑和格式化等操作。
 
+项目文件较多时，可使用[搜索与最近文件](../../features/search/)快速定位内容；需要连接服务器时，从顶部项目菜单[打开 SFTP](../../features/remote-files/)。
+
 ## 3. 查看参考资料
 
 在文件树中打开 PDF、Office 文档，或把本地文件拖入应用窗口。Office 格式需要的转换依赖见文档预览介绍。
+
+编写项目说明可参考[Markdown 写作与预览](../../features/markdown/)。本地 SQLite 文件支持[表格编辑与 SQL 查询](../../features/database/)，表格修改需要手动保存。找回之前的文本可使用[本地历史与恢复](../../features/workspace/#本地历史与恢复)。
 
 需要摘录屏幕内容时，可使用[截图与 OCR](../../features/screenshot/)复制图片或提取文字。项目中的 [HTTP 文件](../../features/http/)和 [HTML 文件](../../features/html/)也有专门的调试与预览入口。
 
 ## 4. 配置常用工具
 
 按需使用终端、Git、浏览器、音乐和视频功能。通过应用的软件管理准备相关依赖；在线功能需要相应站点可访问。
+
+常用网页可加入[我的导航](../../features/web-pages/)，也可配置云同步保存导航与分区配置。需要文字交流或生成图片时，查看[AI 对话与图片](../../features/chat/)；连接手机前，按[安卓投屏指南](../../features/android-mirror/)准备 USB 调试授权。
 
 ## 5. 使用本地语音识别
 
