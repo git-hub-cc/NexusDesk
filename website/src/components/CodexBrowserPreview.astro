@@ -1,0 +1,1231 @@
+---
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import { base } from '../lib/paths';
+
+const folders = [
+  'assets',
+  'changelog',
+  'development',
+  'features',
+  'guide',
+  'node_modules',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitignore',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'index.html',
+  'package-lock.json',
+  'package.json',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+const topics = [
+  '周末城市漫步灵感清单',
+  '把阳台变成迷你花园',
+  '一份适合专注的音乐合集',
+  '用代码记录生活的小创意',
+  '图书馆里的春日阅读计划',
+  '一起探索夜空中的星座',
+  '手作咖啡的入门小技巧',
+  '给桌面换一种清爽配色',
+  '寻找身边的自然博物馆',
+  '从今天开始整理灵感笔记',
+];
+const results = [
+  '城市漫步指南 · 发现街角的小美好',
+  '周末步行路线：公园、书店与咖啡馆',
+  '出发前的城市漫步准备清单',
+];
+---
+
+<figure
+  class="codex-preview"
+  data-pagefind-ignore
+  aria-label="Codex 操作内置网页的交互演示，所有内容均为示例数据"
+>
+  <div class="window" aria-hidden="true">
+    <div class="brand">
+      <img src={`${base}logo.svg`} width="12" height="12" alt="" />
+      <b>NexusDesk</b>
+      <WorkspaceIcon name="ChevronDown" size={9} />
+    </div>
+    <div class="titlebar">
+      <span class="doc-tab">
+        <WorkspaceIcon name="Globe" size={10} /> 让 Codex 协助…
+      </span>
+      <span class="active-tab">
+        <WorkspaceIcon name="Globe" size={10} /> 百度一下，你就知道{' '}
+        <WorkspaceIcon name="X" size={9} />
+      </span>
+      <div class="tools">
+        <PreviewTools size={10} />
+      </div>
+      <div class="controls">
+        <PreviewWindowControls size={10} />
+      </div>
+    </div>
+    <div class="activity">
+      <div>
+        <b>
+          <WorkspaceIcon name="PanelLeft" size={14} />
+        </b>
+        <WorkspaceIcon name="PanelRight" size={14} />
+      </div>
+      <div>
+        <WorkspaceIcon name="SidebarBottomPanelIcon" size={14} />
+        <b>
+          <WorkspaceIcon name="FullWidthBottomPanelIcon" size={14} />
+        </b>
+        <WorkspaceIcon name="ScreenshotIcon" size={14} />
+        <WorkspaceIcon name="Mic" size={14} />
+        <WorkspaceIcon name="Settings" size={14} />
+      </div>
+    </div>
+    <aside class="files">
+      <div class="views">
+        <b>
+          <WorkspaceIcon name="Folder" size={10} /> 物理
+        </b>
+        <span>
+          <WorkspaceIcon name="Tags" size={10} /> 逻辑
+        </span>
+        <span>
+          <WorkspaceIcon name="Network" size={10} /> 图谱
+        </span>
+      </div>
+      {['cover-sample.webp', 'weekend-notes.md', 'route-draft.md'].map(
+        (name) => (
+          <div class="file nested">
+            <WorkspaceIcon name="FileText" size={10} />
+            {name}
+          </div>
+        ),
+      )}
+      {folders.map((name) => (
+        <div class="file">
+          <WorkspaceIcon name="ChevronRight" size={8} />
+          <span class="folder">
+            <WorkspaceIcon
+              name={
+                name === 'src'
+                  ? 'FolderCode'
+                  : name === 'tests'
+                    ? 'FolderCheck'
+                    : 'Folder'
+              }
+              size={11}
+            />
+          </span>
+          {name}
+        </div>
+      ))}
+      {files.map((name) => (
+        <div class="file plain">
+          <WorkspaceIcon
+            name={
+              name.endsWith('.json')
+                ? 'FileJson'
+                : name.endsWith('.md')
+                  ? 'FileText'
+                  : 'FileCode'
+            }
+            size={10}
+          />
+          {name}
+        </div>
+      ))}
+    </aside>
+    <div class="browser">
+      <div class="toolbar">
+        {[
+          'KeyRound',
+          'Puzzle',
+          'House',
+          'ArrowLeft',
+          'ArrowRight',
+          'RotateCw',
+        ].map((name) => (
+          <WorkspaceIcon name={name} size={11} />
+        ))}
+        <div class="address">
+          <WorkspaceIcon name="Globe" size={10} />
+          <span class="home-address">https://www.baidu.com/</span>
+          <span class="result-address">
+            https://www.baidu.com/s?wd=周末城市漫步
+          </span>
+        </div>
+      </div>
+      <div class="network">
+        网络请求 · <span class="before">0</span>
+        <span class="after">8</span>
+      </div>
+      <div class="viewport">
+        <div class="home scene">
+          <nav class="baidu-nav">
+            <span>新闻　hao123　地图　贴吧　视频　图片　网盘　更多</span>
+            <span>
+              设置　 <b>登录</b>
+            </span>
+          </nav>
+          <div class="search-main">
+            <div class="baidu-logo">
+              Bai
+              <span class="paw">
+                <i></i>
+                <i></i>
+                <i></i>
+                <i></i>
+                <b>du</b>
+              </span>
+              百度
+            </div>
+            <div class="searchbox">
+              <span class="placeholder">搜索你感兴趣的内容</span>
+              <span class="typed">周末城市漫步</span>
+              <div class="search-actions">
+                <WorkspaceIcon name="Mic" size={14} />
+                <WorkspaceIcon name="Plus" size={14} />
+                <b>百度一下</b>
+              </div>
+            </div>
+            <div class="ai-hint">
+              ✦ 灵感助手　让每一个小想法，都有新的可能 ›
+            </div>
+            <div class="hot-heading">
+              <strong>
+                百度<span>热搜</span>
+              </strong>
+              <small>↻ 换一换</small>
+            </div>
+            <div class="topics">
+              {topics.map((topic, index) => (
+                <div>
+                  <em>{index + 1}</em>
+                  <span>{topic}</span>
+                  {index === 0 && <small>热</small>}
+                </div>
+              ))}
+            </div>
+          </div>
+          <footer>
+            关于百度　 About Baidu　 使用前必读　 帮助中心　 ·　 示例页面
+          </footer>
+        </div>
+        <div class="results scene">
+          <header>
+            <strong>
+              百度<span>一下</span>
+            </strong>
+            <div>
+              周末城市漫步 <b>百度一下</b>
+            </div>
+          </header>
+          <div class="result-nav">
+            <b>网页</b>　资讯　视频　图片　地图　更多
+          </div>
+          <small class="result-count">为你找到以下示例内容</small>
+          {results.map((title, index) => (
+            <div class="result">
+              <h4>{title}</h4>
+              <p>
+                慢下来，发现熟悉城市里的新风景。精选步行路线与出行灵感，开启轻松的周末探索。
+              </p>
+              <small>walk.example.com　·　示例内容 {index + 1}</small>
+            </div>
+          ))}
+          <div class="related">
+            <b>相关搜索</b>
+            <span>城市步行路线　　 周末出行灵感　　 街区摄影指南</span>
+          </div>
+        </div>
+        <span class="cursor">
+          <WorkspaceIcon name="MousePointer2" size={20} />
+          <i></i>
+        </span>
+      </div>
+    </div>
+    <div class="terminal">
+      <div class="terminal-tabs">
+        <span>
+          <WorkspaceIcon name="GitBranch" size={10} /> 版本控制
+        </span>
+        <span>
+          <WorkspaceIcon name="Terminal" size={10} /> NexusDesk
+        </span>
+        <b>
+          <WorkspaceIcon name="CodexBrowserIcon" size={12} /> Codex · 网页{' '}
+          <WorkspaceIcon name="X" size={9} />
+        </b>
+        <WorkspaceIcon name="Plus" size={10} />
+        <WorkspaceIcon name="OpenAIIcon" size={11} />
+        <WorkspaceIcon name="ClipboardCheck" size={10} />
+      </div>
+      <div class="terminal-body">
+        <div class="prompt">
+          › 打开百度，搜索“周末城市漫步”，整理适合周末的步行路线。
+        </div>
+        <p>• 我会在当前绑定的网页中搜索，并查看结果。</p>
+        <div class="tool-call">
+          <span>•</span> nexusdesk-browser.navigate_page{' '}
+          <small>{'({ url: "https://www.baidu.com/" })'}</small>
+        </div>
+        <div class="waiting">
+          › 等待执行网页任务<span class="caret"></span>
+        </div>
+        <div class="execution">
+          <div>
+            <span>•</span> nexusdesk-browser.evaluate_script
+          </div>
+          <small>　 输入搜索词「周末城市漫步」，点击「百度一下」。</small>
+        </div>
+        <div class="completion">
+          <p>• 已完成搜索。找到城市漫步指南、周末路线与出行准备清单。</p>
+          <small>Worked for 6s</small>
+          <div>
+            › 继续描述你的网页任务<span class="caret"></span>
+          </div>
+        </div>
+      </div>
+      <div class="terminal-status">
+        Codex · 网页 <span>当前网页已连接 · 示例会话</span>
+      </div>
+    </div>
+  </div>
+  <figcaption>
+    <span>
+      描述任务，在工作台内查看网页操作结果。
+      <small>界面、搜索结果与会话均为模拟数据。</small>
+    </span>
+    <button type="button" class="play">
+      <WorkspaceIcon name="Play" size={13} />
+      <span>播放演示</span>
+    </button>
+    <span class="sr-only" role="status" aria-live="polite"></span>
+  </figcaption>
+</figure>
+
+<script>
+  document
+    .querySelectorAll<HTMLElement>('.codex-preview')
+    .forEach((preview) => {
+      const button = preview.querySelector<HTMLButtonElement>('.play')!;
+      const label = button.querySelector('span')!;
+      const status = preview.querySelector<HTMLElement>('[role="status"]')!;
+      const reducedMotion = window.matchMedia(
+        '(prefers-reduced-motion: reduce)',
+      );
+      const finish = () => {
+        preview.classList.add('finished');
+        button.disabled = false;
+        label.textContent = '重播演示';
+        status.textContent = '演示完成，已展示模拟搜索结果。';
+      };
+      button.addEventListener('click', () => {
+        preview.classList.remove('playing', 'finished');
+        void preview.offsetWidth;
+        preview.classList.add('playing');
+        button.disabled = true;
+        label.textContent = '正在演示…';
+        status.textContent = '正在输入搜索词并搜索网页。';
+        if (reducedMotion.matches) finish();
+      });
+      reducedMotion.addEventListener('change', () => {
+        if (reducedMotion.matches && preview.classList.contains('playing'))
+          finish();
+      });
+      preview
+        .querySelector('.completion')!
+        .addEventListener('animationend', finish);
+    });
+</script>
+
+<style>
+  .codex-preview {
+    container-type: inline-size;
+    margin: 26px 0 36px;
+  }
+  .window {
+    display: grid;
+    grid-template-columns: 28px 20% minmax(0, 1fr);
+    grid-template-rows: 29px minmax(0, 1fr) 180px;
+    width: 100%;
+    aspect-ratio: 1.5;
+    overflow: hidden;
+    border: 1px solid #3c3e42;
+    border-radius: 7px;
+    background: #2b2c30;
+    color: #aeb8c6;
+    font:
+      10px/1.5 'Segoe UI',
+      'Microsoft YaHei',
+      sans-serif;
+    box-shadow: 0 16px 40px #0002;
+  }
+  .brand,
+  .titlebar,
+  .titlebar > span,
+  .tools,
+  .controls,
+  .views,
+  .views > *,
+  .file,
+  .toolbar,
+  .address,
+  .terminal-tabs,
+  .terminal-tabs > *,
+  .search-actions {
+    display: flex;
+    align-items: center;
+  }
+  .brand {
+    grid-column: 1 / 3;
+    padding: 0 8px;
+    gap: 6px;
+    color: #e4e9f2;
+  }
+  .brand b {
+    font-size: inherit;
+  }
+  .titlebar {
+    border-bottom: 1px solid #202225;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .titlebar > span {
+    flex-shrink: 0;
+    gap: 7px;
+    padding: 0 9px;
+    height: 100%;
+  }
+  .doc-tab {
+    color: #82b2d9;
+  }
+  .active-tab {
+    background: #232428;
+    color: #fff;
+  }
+  .active-tab :global(svg:first-child) {
+    color: #55b4dd;
+  }
+  .tools {
+    gap: 9px;
+    padding: 0 10px;
+  }
+  .controls {
+    margin-left: auto;
+    gap: 12px;
+    padding: 0 8px;
+  }
+  .activity {
+    grid-row: 2 / 4;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    border-right: 1px solid #202225;
+    padding: 6px 0;
+  }
+  .activity > div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .activity b {
+    display: flex;
+    padding: 5px;
+    background: #3067cb;
+    color: #d2e1ff;
+    border-radius: 4px;
+  }
+  .files {
+    min-height: 0;
+    overflow: hidden;
+    border-right: 1px solid #202225;
+  }
+  .views {
+    height: 27px;
+    gap: 7px;
+    padding: 0 5px;
+    border-bottom: 1px solid #202225;
+    white-space: nowrap;
+    font-size: 9px;
+  }
+  .views > * {
+    gap: 3px;
+  }
+  .views b {
+    background: #3067cb;
+    padding: 1px 4px;
+    color: white;
+    border-radius: 2px;
+  }
+  .file {
+    height: 20px;
+    gap: 4px;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  .file > :global(svg) {
+    flex-shrink: 0;
+  }
+  .folder {
+    display: flex;
+    color: #d3b363;
+  }
+  .nested {
+    padding-left: 23px;
+    color: #b5a1cd;
+  }
+  .plain {
+    padding-left: 18px;
+  }
+  .plain > :global(svg) {
+    color: #8fb5d6;
+  }
+  .browser {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .toolbar {
+    height: 28px;
+    flex-shrink: 0;
+    gap: 9px;
+    padding: 0 7px;
+    border-bottom: 1px solid #202225;
+  }
+  .toolbar > :global(svg) {
+    flex-shrink: 0;
+  }
+  .address {
+    min-width: 0;
+    flex: 1;
+    gap: 6px;
+    height: 21px;
+    padding: 0 6px;
+    border: 1px solid #202225;
+    border-radius: 3px;
+    color: #d6deeb;
+    white-space: nowrap;
+    overflow: hidden;
+    font-size: 9px;
+  }
+  .result-address,
+  .after {
+    display: none;
+  }
+  .network {
+    height: 18px;
+    flex-shrink: 0;
+    padding: 1px 7px;
+    font-size: 8px;
+    color: #7990aa;
+  }
+  .viewport {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: white;
+    color: #222;
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .baidu-nav {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 15px;
+    white-space: nowrap;
+    font-size: 8px;
+  }
+  .baidu-nav b {
+    background: #4e6ef2;
+    color: white;
+    border-radius: 12px;
+    padding: 4px 10px;
+    font-weight: 400;
+  }
+  .search-main {
+    width: 76%;
+    max-width: 660px;
+    margin: 22px auto 0;
+  }
+  .baidu-logo {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    height: 60px;
+    color: #e60000;
+    font-size: 32px;
+    font-weight: 750;
+    letter-spacing: -1.5px;
+  }
+  .paw {
+    position: relative;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    width: 39px;
+    height: 31px;
+    margin: 0 2px;
+    border-radius: 55% 55% 35% 35%;
+    background: #2932e1;
+    color: white;
+    font-size: 23px;
+    letter-spacing: -1px;
+  }
+  .paw i {
+    position: absolute;
+    width: 9px;
+    height: 14px;
+    top: -12px;
+    border-radius: 50%;
+    background: #2932e1;
+  }
+  .paw i:nth-child(1) {
+    left: -3px;
+    top: -5px;
+    transform: rotate(-20deg);
+  }
+  .paw i:nth-child(2) {
+    left: 8px;
+    top: -19px;
+  }
+  .paw i:nth-child(3) {
+    right: 8px;
+    top: -19px;
+  }
+  .paw i:nth-child(4) {
+    right: -3px;
+    top: -5px;
+    transform: rotate(20deg);
+  }
+  .searchbox {
+    position: relative;
+    height: 64px;
+    padding: 8px 11px;
+    border: 1px solid #7674ff;
+    border-radius: 14px;
+    box-shadow: 0 5px 15px #557cff09;
+    font-size: 10px;
+  }
+  .placeholder {
+    color: #9298a5;
+  }
+  .typed {
+    display: none;
+    white-space: nowrap;
+    overflow: hidden;
+    width: 0;
+  }
+  .search-actions {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    gap: 12px;
+  }
+  .search-actions b {
+    padding: 6px 13px;
+    border-radius: 10px;
+    background: linear-gradient(120deg, #3467ff, #9867ff);
+    color: white;
+    font-weight: 500;
+  }
+  .ai-hint {
+    width: fit-content;
+    margin: 18px auto 30px;
+    padding: 4px 9px;
+    border-radius: 14px;
+    background: #f5f6fa;
+    color: #5268dc;
+    font-size: 8px;
+    white-space: nowrap;
+  }
+  .hot-heading {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .hot-heading strong {
+    font-style: italic;
+    font-size: 10px;
+  }
+  .hot-heading strong span {
+    color: #ed4a39;
+  }
+  .hot-heading small {
+    color: #969ca5;
+    font-size: 8px;
+  }
+  .topics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-template-rows: repeat(5, 25px);
+    column-gap: 22px;
+  }
+  .topics > div {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .topics em {
+    width: 9px;
+    flex-shrink: 0;
+    font-style: normal;
+    color: #9298a5;
+  }
+  .topics > div:nth-child(-n + 3) em {
+    color: #f25e33;
+  }
+  .topics > div > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topics small {
+    background: #ff812c;
+    color: white;
+    border-radius: 2px;
+    padding: 0 2px;
+    font-size: 7px;
+  }
+  footer {
+    margin-top: 24px;
+    width: 100%;
+    text-align: center;
+    color: #b9bbc1;
+    font-size: 7px;
+    white-space: nowrap;
+  }
+  .results {
+    visibility: hidden;
+    opacity: 0;
+    background: #fff;
+    padding: 18px 22px;
+  }
+  .results header {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    white-space: nowrap;
+  }
+  .results header > strong {
+    color: #2932e1;
+    font-size: 21px;
+  }
+  .results header > strong span {
+    color: #e60000;
+    font-size: 14px;
+  }
+  .results header > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    border: 1px solid #4e6ef2;
+    border-radius: 6px;
+    padding-left: 9px;
+  }
+  .results header b {
+    padding: 7px 10px;
+    color: #fff;
+    background: #4e6ef2;
+    font-weight: 400;
+  }
+  .result-nav {
+    border-bottom: 1px solid #eceef3;
+    color: #777;
+    padding: 12px 0 8px;
+    margin-bottom: 8px;
+  }
+  .result-nav b {
+    color: #4e6ef2;
+  }
+  .result-count,
+  .result small {
+    color: #9198a3;
+    font-size: 8px;
+  }
+  .result {
+    margin-top: 18px;
+    max-width: 440px;
+  }
+  .result h4 {
+    margin: 0 0 5px;
+    color: #2440b4;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .result p {
+    margin: 0 0 4px;
+    font-size: 9px;
+    line-height: 1.8;
+  }
+  .related {
+    display: grid;
+    gap: 9px;
+    margin-top: 22px;
+    font-size: 9px;
+    color: #2440b4;
+  }
+  .related b {
+    color: #333;
+  }
+  .cursor {
+    position: absolute;
+    left: 45%;
+    top: 70%;
+    opacity: 0;
+    filter: drop-shadow(0 1px 2px #0006);
+  }
+  .cursor :global(svg) {
+    fill: white;
+    stroke: #25282e;
+  }
+  .cursor i {
+    position: absolute;
+    left: -9px;
+    top: -9px;
+    width: 26px;
+    height: 26px;
+    border: 2px solid #6f92ff;
+    border-radius: 50%;
+    opacity: 0;
+  }
+  .terminal {
+    grid-column: 2 / 4;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-top: 1px solid #202225;
+    overflow: hidden;
+    font:
+      9px/1.6 Consolas,
+      'Microsoft YaHei',
+      monospace;
+    color: #e3e6ed;
+  }
+  .terminal-tabs {
+    flex-shrink: 0;
+    height: 26px;
+    border-bottom: 1px solid #202225;
+    gap: 12px;
+    white-space: nowrap;
+    color: #a2a9b5;
+  }
+  .terminal-tabs > span,
+  .terminal-tabs > b {
+    gap: 5px;
+    padding: 0 8px;
+    height: 100%;
+    font-weight: 400;
+  }
+  .terminal-tabs > b {
+    color: white;
+    background: #24262a;
+    border-top: 1px solid #537bd3;
+  }
+  .terminal-body {
+    padding: 7px 9px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .prompt {
+    padding: 4px 7px;
+    background: #414245;
+    color: #fff;
+  }
+  .terminal-body p {
+    margin: 6px 0;
+  }
+  .tool-call {
+    color: #dce9fc;
+    white-space: nowrap;
+  }
+  .tool-call span,
+  .execution span {
+    color: #a8df65;
+  }
+  .tool-call small {
+    color: #9ca9bc;
+    font-size: 8px;
+  }
+  .waiting {
+    margin-top: 14px;
+  }
+  .caret {
+    display: inline-block;
+    width: 5px;
+    height: 10px;
+    margin-left: 4px;
+    background: #aeb9cb;
+    vertical-align: middle;
+  }
+  .execution,
+  .completion {
+    display: none;
+  }
+  .execution small,
+  .completion small {
+    font-size: 8px;
+    color: #9ca9bc;
+  }
+  .completion > div {
+    margin-top: 8px;
+  }
+  .terminal-status {
+    flex-shrink: 0;
+    padding: 3px 9px;
+    font-size: 8px;
+    color: #c7d4e8;
+  }
+  .terminal-status > span {
+    float: right;
+    color: #8fbda3;
+  }
+  figcaption {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-top: 13px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  figcaption small {
+    display: block;
+    margin-top: 4px;
+    color: var(--subtle);
+    font-size: 10px;
+  }
+  .play {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex-shrink: 0;
+    min-width: 110px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .play:hover {
+    border-color: #638af2;
+  }
+  .play:focus-visible {
+    outline: 2px solid #638af2;
+    outline-offset: 3px;
+  }
+  .play:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .playing .placeholder,
+  .playing .waiting {
+    display: none;
+  }
+  .playing .typed {
+    display: block;
+    animation: typing 6s steps(6, end) forwards;
+  }
+  .playing .cursor {
+    animation: cursor 6s forwards;
+  }
+  .playing .cursor i {
+    animation: click 6s forwards;
+  }
+  .playing .results {
+    animation: reveal-results 6s forwards;
+  }
+  .playing .execution {
+    display: block;
+    margin-top: 6px;
+    animation: reveal-execution 6s forwards;
+  }
+  .playing .completion {
+    display: block;
+    animation: reveal-completion 6s forwards;
+  }
+  .playing .home-address,
+  .playing .before {
+    display: none;
+  }
+  .playing .result-address,
+  .playing .after {
+    display: inline;
+  }
+  .finished .cursor {
+    display: none;
+  }
+  .finished .results {
+    animation: none;
+    opacity: 1;
+    visibility: visible;
+  }
+  .finished .execution,
+  .finished .completion {
+    animation: none;
+    opacity: 1;
+  }
+  @keyframes typing {
+    0%,
+    15% {
+      width: 0;
+    }
+    45%,
+    100% {
+      width: 6em;
+    }
+  }
+  @keyframes cursor {
+    0% {
+      opacity: 0;
+      left: 45%;
+      top: 70%;
+    }
+    12%,
+    43% {
+      opacity: 1;
+      left: 27%;
+      top: 133px;
+    }
+    53%,
+    60% {
+      opacity: 1;
+      left: 80%;
+      top: 156px;
+    }
+    68%,
+    100% {
+      opacity: 0;
+      left: 80%;
+      top: 156px;
+    }
+  }
+  @keyframes click {
+    0%,
+    53%,
+    62%,
+    100% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    57% {
+      opacity: 1;
+      transform: scale(1.3);
+    }
+  }
+  @keyframes reveal-results {
+    0%,
+    64% {
+      opacity: 0;
+      visibility: hidden;
+    }
+    70%,
+    100% {
+      opacity: 1;
+      visibility: visible;
+    }
+  }
+  @keyframes reveal-execution {
+    0%,
+    12% {
+      opacity: 0;
+    }
+    16%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes reveal-completion {
+    0%,
+    75% {
+      opacity: 0;
+    }
+    82%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @container (min-width: 850px) {
+    .window {
+      grid-template-rows: 29px minmax(0, 1fr) 205px;
+    }
+    .search-main {
+      margin-top: 40px;
+    }
+    .playing .cursor {
+      animation-name: cursor-wide;
+    }
+  }
+  @keyframes cursor-wide {
+    0% {
+      opacity: 0;
+      left: 45%;
+      top: 70%;
+    }
+    12%,
+    43% {
+      opacity: 1;
+      left: 27%;
+      top: 151px;
+    }
+    53%,
+    60% {
+      opacity: 1;
+      left: 80%;
+      top: 174px;
+    }
+    68%,
+    100% {
+      opacity: 0;
+      left: 80%;
+      top: 174px;
+    }
+  }
+  @container (max-width: 600px) {
+    .window {
+      grid-template-columns: 24px 20% minmax(0, 1fr);
+      aspect-ratio: 1.1;
+    }
+    .views > span,
+    .doc-tab,
+    .tools,
+    .controls {
+      display: none;
+    }
+    .brand {
+      padding: 0 5px;
+      gap: 4px;
+      font-size: 9px;
+    }
+    .toolbar {
+      gap: 6px;
+    }
+    .toolbar > :global(svg:nth-child(-n + 3)) {
+      display: none;
+    }
+    .baidu-nav {
+      padding: 12px 8px;
+      font-size: 7px;
+    }
+    .baidu-nav > span:first-child {
+      overflow: hidden;
+    }
+    .baidu-nav > span:last-child {
+      display: none;
+    }
+    .search-main {
+      width: 86%;
+    }
+    .topics {
+      column-gap: 10px;
+      font-size: 8px;
+    }
+    .ai-hint {
+      font-size: 7px;
+    }
+    .results {
+      padding: 16px 12px;
+    }
+    .results header {
+      gap: 8px;
+    }
+    .results header > strong {
+      font-size: 16px;
+    }
+    .results header > strong span {
+      display: none;
+    }
+    .result {
+      margin-top: 12px;
+    }
+    .result h4 {
+      font-size: 10px;
+    }
+    .terminal-tabs {
+      gap: 6px;
+    }
+    .terminal-tabs > span:first-child {
+      display: none;
+    }
+    figcaption {
+      font-size: 11px;
+    }
+  }
+  @container (max-width: 380px) {
+    .window {
+      grid-template-columns: 24px minmax(0, 1fr);
+      aspect-ratio: 0.8;
+    }
+    .brand {
+      grid-column: 1;
+      padding: 5px;
+    }
+    .brand b,
+    .brand :global(svg),
+    .files {
+      display: none;
+    }
+    .terminal {
+      grid-column: 2;
+    }
+    .terminal-tabs > span {
+      display: none;
+    }
+    .terminal-status > span {
+      display: none;
+    }
+    figcaption {
+      align-items: flex-end;
+    }
+    .play {
+      min-width: 94px;
+      padding: 7px 8px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .playing .typed,
+    .playing .results,
+    .playing .execution,
+    .playing .completion {
+      animation-duration: 1ms;
+      animation-delay: 0s;
+    }
+    .playing .cursor {
+      display: none;
+    }
+  }
+</style>

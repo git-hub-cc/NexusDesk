@@ -7,6 +7,7 @@ import GitWorkspacePreview from '../../components/GitWorkspacePreview.astro';
 import LogicalWorkspacePreview from '../../components/LogicalWorkspacePreview.astro';
 import TreeWorkspacePreview from '../../components/TreeWorkspacePreview.astro';
 import BrowserWorkspacePreview from '../../components/BrowserWorkspacePreview.astro';
+import CodexBrowserPreview from '../../components/CodexBrowserPreview.astro';
 import WebPagesPreview from '../../components/WebPagesPreview.astro';
 import AndroidMirrorPreview from '../../components/AndroidMirrorPreview.astro';
 import MediaWorkspacePreview from '../../components/MediaWorkspacePreview.astro';
@@ -82,6 +83,7 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
       <h1 data-pagefind-meta="title">{entry.data.title}</h1>
       <p class="doc-description">{entry.data.description}</p>
       {entry.id === 'features/browser' && <BrowserWorkspacePreview />}
+      {entry.id === 'features/codex-browser' && <CodexBrowserPreview />}
       {entry.id === 'features/web-pages' && <WebPagesPreview />}
       {entry.id === 'features/android-mirror' && <AndroidMirrorPreview />}
       {entry.id === 'features/media' && <MediaWorkspacePreview />}
