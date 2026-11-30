@@ -196,22 +196,6 @@ const appearance = (name: string) => {
     display: inline-flex;
     flex-shrink: 0;
   }
-  .welcome {
-    position: absolute;
-    inset: 32px 0 0 calc(var(--sidebar) + 35px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    color: #697586;
-    text-align: center;
-    padding: 16px;
-  }
-  .welcome strong {
-    font-size: clamp(18px, 4cqw, 34px);
-    font-weight: 400;
-  }
   .logical-preview {
     margin: 28px 0 34px;
     container-type: inline-size;
@@ -337,12 +321,11 @@ const appearance = (name: string) => {
   }
   .welcome {
     position: absolute;
-    left: calc(var(--sidebar) + 34px);
-    right: 0;
-    top: 50%;
+    inset: 32px 0 0 calc(var(--sidebar) + 34px);
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 12px;
     text-align: center;
     padding: 16px;
