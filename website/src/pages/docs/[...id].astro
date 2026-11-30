@@ -9,6 +9,7 @@ import TreeWorkspacePreview from '../../components/TreeWorkspacePreview.astro';
 import BrowserWorkspacePreview from '../../components/BrowserWorkspacePreview.astro';
 import CodexBrowserPreview from '../../components/CodexBrowserPreview.astro';
 import SpeechWorkspacePreview from '../../components/SpeechWorkspacePreview.astro';
+import ScreenshotPreview from '../../components/ScreenshotPreview.astro';
 import WebPagesPreview from '../../components/WebPagesPreview.astro';
 import AndroidMirrorPreview from '../../components/AndroidMirrorPreview.astro';
 import MediaWorkspacePreview from '../../components/MediaWorkspacePreview.astro';
@@ -87,6 +88,7 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
       {entry.id === 'features/browser' && <BrowserWorkspacePreview />}
       {entry.id === 'features/codex-browser' && <CodexBrowserPreview />}
       {entry.id === 'features/speech' && <SpeechWorkspacePreview />}
+      {entry.id === 'features/screenshot' && <ScreenshotPreview />}
       {entry.id === 'features/web-pages' && <WebPagesPreview />}
       {entry.id === 'features/android-mirror' && <AndroidMirrorPreview />}
       {entry.id === 'features/media' && <MediaWorkspacePreview />}

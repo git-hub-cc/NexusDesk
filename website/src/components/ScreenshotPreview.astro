@@ -1,0 +1,731 @@
+---
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import PreviewDemoControls from './PreviewDemoControls.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
+import PreviewActivity from './PreviewActivity.astro';
+import PreviewTools from './PreviewTools.astro';
+import { base } from '../lib/paths';
+
+const folders = [
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'THIRD_PARTY_NOTICES.md',
+  'eslint.config.js',
+  'index.html',
+  'package-lock.json',
+  'package.json',
+  'postcss.config.js',
+  'rust-toolchain.toml',
+  'tailwind.config.js',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+const text = [
+  '框选屏幕上的文字',
+  '在本机识别，无需上传',
+  '复制后，继续你的工作',
+];
+// 图标笔画与 native_capture.rs 的原生工具栏保持一致。
+const actions = [
+  {
+    label: '文字识别',
+    path: 'M0 4V0H4M12 0H16V4M0 12V16H4M12 16H16V12M4 6H12M4 10H12',
+  },
+  { label: '复制图片', path: 'M5 5H15V16H5ZM1 11V1H11' },
+  { label: '保存图片', path: 'M8 0V11M4 7L8 11L12 7M1 12V16H15V12' },
+  { label: '取消', path: 'M2 2L14 14M2 14L14 2' },
+];
+---
+
+<figure
+  class="capture-preview"
+  data-phase="0"
+  data-pagefind-ignore
+  aria-label="截图、文字识别与贴图模拟预览"
+>
+  <div class="window" aria-hidden="true">
+    <header>
+      <span class="brand preview-app-brand preview-brand-common">
+        <img src={`${base}logo.svg`} width="13" height="13" alt="" />
+        <b>NexusDesk</b>
+        <WorkspaceIcon name="ChevronDown" size={9} />
+      </span>
+      <span class="tab">
+        <WorkspaceIcon name="FileText" size={12} /> README.md{' '}
+        <WorkspaceIcon name="X" size={10} />
+      </span>
+      <span class="tools">
+        <PreviewTools />
+      </span>
+      <span class="window-controls">
+        <PreviewWindowControls />
+      </span>
+    </header>
+    <div class="workspace">
+      <nav class="activity">
+        <PreviewActivity activeIcons={['PanelLeft', 'ScreenshotIcon']} />
+      </nav>
+      <aside class="files">
+        <div class="views">
+          <b>
+            <WorkspaceIcon name="Folder" size={10} />
+            物理
+          </b>
+          <span>
+            <WorkspaceIcon name="Tags" size={10} />
+            逻辑
+          </span>
+          <span>
+            <WorkspaceIcon name="Network" size={10} />
+            图谱
+          </span>
+        </div>
+        {folders.map((name) => (
+          <div class="file">
+            <WorkspaceIcon name="ChevronRight" size={8} />
+            <span
+              class:list={[
+                'folder',
+                { source: name === 'src', tests: name === 'tests' },
+              ]}
+            >
+              <WorkspaceIcon
+                name={
+                  name === 'src'
+                    ? 'FolderCode'
+                    : name === 'tests'
+                      ? 'FolderCheck'
+                      : 'Folder'
+                }
+                size={11}
+              />
+            </span>
+            <span class="filename">{name}</span>
+          </div>
+        ))}
+        {files.map((name) => (
+          <div
+            class:list={['file', 'plain', { selected: name === 'README.md' }]}
+          >
+            <WorkspaceIcon
+              name={
+                name.endsWith('.json')
+                  ? 'FileJson'
+                  : name.endsWith('.md')
+                    ? 'FileText'
+                    : 'FileCode'
+              }
+              size={10}
+            />
+            <span class="filename">{name}</span>
+          </div>
+        ))}
+      </aside>
+      <div class="editor">
+        <div class="breadcrumb">NexusDesk / README.md</div>
+        <h3>NexusDesk</h3>
+        <p class="intro">让灵感与资料，在同一个工作台相遇。</p>
+        <div class="source-text">
+          <b>截图与文字识别</b>
+          {text.map((line) => (
+            <p>{line}</p>
+          ))}
+        </div>
+        <div class="more">
+          <b>保持专注，随手记录</b>
+          <p>截图、提取文字、贴在桌面上参考。</p>
+          <p>从收集资料到整理想法，让工作顺畅衔接。</p>
+        </div>
+      </div>
+    </div>
+    <div class="selection">
+      <span class="dimensions">298 × 263 px</span>
+      {Array.from({ length: 8 }, (_, i) => (
+        <i class={`handle h${i}`} />
+      ))}
+      <div class="scan-line"></div>
+      <div class="toolbar">
+        {actions.map((action, i) => (
+          <span class:list={['action', `action-${i}`]}>
+            <svg
+              width="16"
+              height="16"
+              viewBox="-1 -1 18 18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1"
+            >
+              <path d={action.path} />
+            </svg>
+            <span>{action.label}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+    <div class="result">
+      <span>文字识别 · 已复制</span>
+      {text.map((line) => (
+        <p>{line}</p>
+      ))}
+    </div>
+    <div class="pin">
+      <div class="pin-title">
+        贴图 <small>F3 隐藏 · 拖动移动</small>
+      </div>
+      <b>截图与文字识别</b>
+      {text.map((line) => (
+        <p>{line}</p>
+      ))}
+    </div>
+    <div class="key-hint">F3</div>
+    <div class="pointer">
+      <svg width="20" height="24" viewBox="0 0 20 24">
+        <path d="M2 2v18l5-5 4 8 3-2-4-8h7Z" fill="#e7edf5" stroke="#17202c" />
+      </svg>
+    </div>
+    <footer>
+      README.md <span>UTF-8　 Markdown</span>
+    </footer>
+  </div>
+  <PreviewDemoControls buttonClass="play">
+    <span class="status">框选屏幕区域，复制、识别，再贴到桌面参考。</span>
+  </PreviewDemoControls>
+</figure>
+
+<script>
+  import { setDemoState } from '../lib/preview-demo';
+  document
+    .querySelectorAll<HTMLElement>('.capture-preview')
+    .forEach((preview) => {
+      const button = preview.querySelector<HTMLButtonElement>('.play')!;
+      const status = preview.querySelector<HTMLElement>('.status')!;
+      const messages = [
+        '框选屏幕区域，复制、识别，再贴到桌面参考。',
+        'Alt+A：拖动框选，调整截图范围',
+        '复制图片：选区已模拟复制到剪贴板',
+        'Ctrl+T：正在本地识别文字',
+        '识别完成：文字已模拟复制，可粘贴到编辑区',
+        'F3：将截图置顶贴到桌面',
+        '拖动贴图，在编辑器旁随时参考',
+      ];
+      let timer: ReturnType<typeof setInterval>;
+      let elapsed = 0;
+      let started = 0;
+      const render = () => {
+        const phase = Math.min(6, 1 + Math.floor(elapsed / 1500));
+        preview.dataset.phase = String(phase);
+        status.textContent = messages[phase];
+        if (phase === 6) {
+          clearInterval(timer);
+          setDemoState(button, 'done');
+        }
+      };
+      button.addEventListener('click', () => {
+        if (button.dataset.demoState === 'playing') {
+          elapsed = performance.now() - started;
+          clearInterval(timer);
+          preview.classList.add('paused');
+          setDemoState(button, 'paused');
+          return;
+        }
+        if (button.dataset.demoState !== 'paused') elapsed = 0;
+        preview.classList.remove('paused');
+        started = performance.now() - elapsed;
+        setDemoState(button, 'playing');
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+          elapsed = 7500;
+        render();
+        if (elapsed < 7500)
+          timer = setInterval(() => {
+            elapsed = performance.now() - started;
+            render();
+          }, 80);
+      });
+    });
+</script>
+
+<style>
+  .capture-preview {
+    margin: 26px 0 32px;
+    container-type: inline-size;
+  }
+  .window {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1.5;
+    overflow: hidden;
+    border: 1px solid #3b3e44;
+    border-radius: 8px;
+    background: #2b2d30;
+    color: #a9b7c6;
+    font: 11px/1.5 var(--font-sans, sans-serif);
+    isolation: isolate;
+  }
+  header {
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    background: #2b2c30;
+    border-bottom: 1px solid #202225;
+    padding-right: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .brand,
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .brand {
+    width: calc(28px + 24%);
+    padding: 0 8px;
+  }
+  .tab {
+    min-width: 0;
+    overflow: hidden;
+    align-self: stretch;
+    padding: 0 10px;
+    border-bottom: 1px solid #80bfff;
+    background: #2b2d30;
+  }
+  .tools {
+    display: flex;
+    flex-shrink: 0;
+    padding: 0 8px;
+  }
+  .window-controls {
+    margin-left: auto;
+    display: flex;
+    flex-shrink: 0;
+  }
+  .workspace {
+    position: absolute;
+    inset: 28px 0 23px;
+    display: grid;
+    grid-template-columns: 28px 24% minmax(0, 1fr);
+  }
+  .activity {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 4px 2px;
+    background: #2b2c30;
+    border-right: 1px solid #202225;
+  }
+  .files {
+    min-height: 0;
+    overflow: hidden;
+    border-right: 1px solid #202225;
+    font:
+      10px/1.5 'Segoe UI',
+      'Microsoft YaHei',
+      sans-serif;
+  }
+  .views,
+  .views > *,
+  .file {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .views {
+    height: 27px;
+    gap: 7px;
+    padding: 0 5px;
+    border-bottom: 1px solid #202225;
+    font-size: 9px;
+  }
+  .views > * {
+    gap: 3px;
+  }
+  .views b {
+    background: #3067cb;
+    color: white;
+    padding: 1px 4px;
+    border-radius: 2px;
+  }
+  .file {
+    height: 20px;
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .file :global(svg) {
+    flex-shrink: 0;
+  }
+  .folder {
+    display: flex;
+    color: #d3b363;
+  }
+  .source,
+  .plain :global(svg) {
+    color: #8fb5d6;
+  }
+  .tests {
+    color: #98bd83;
+  }
+  .plain {
+    padding-left: 18px;
+  }
+  .selected {
+    background: #354563;
+    color: #e1e9f5;
+  }
+  .filename {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .editor {
+    overflow: hidden;
+    padding: 0 22px;
+  }
+  .breadcrumb {
+    font-size: 9px;
+    height: 27px;
+    padding-top: 6px;
+    color: #808894;
+    white-space: nowrap;
+  }
+  h3 {
+    font-size: 23px;
+    font-weight: 500;
+    margin: 8px 0;
+    color: #e0e3e9;
+  }
+  .intro {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .source-text {
+    margin-top: 22px;
+    padding: 13px 0;
+    white-space: nowrap;
+  }
+  .source-text b,
+  .pin b {
+    color: #dce2ea;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .source-text p,
+  .pin p {
+    margin: 12px 0;
+  }
+  .more {
+    margin-top: 28px;
+    border-top: 1px solid #404349;
+    padding-top: 16px;
+    white-space: nowrap;
+  }
+  .more b {
+    font-weight: 500;
+  }
+  .selection {
+    position: absolute;
+    left: 32%;
+    top: 31%;
+    width: 56%;
+    height: 43%;
+    border: 1px solid #80bfff;
+    box-shadow: 0 0 0 1000px #0008;
+    transition:
+      width 0.7s,
+      height 0.7s;
+  }
+  .dimensions {
+    position: absolute;
+    top: -26px;
+    left: 0;
+    background: #24272d;
+    border-radius: 4px;
+    padding: 2px 8px;
+    width: 150px;
+    color: #bec9d8;
+    font: 11px/18px monospace;
+    letter-spacing: 2px;
+  }
+  .handle {
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #88c8ff;
+    transform: translate(-50%, -50%);
+  }
+  .h0 {
+    left: 0;
+    top: 0;
+  }
+  .h1 {
+    left: 50%;
+    top: 0;
+  }
+  .h2 {
+    left: 100%;
+    top: 0;
+  }
+  .h3 {
+    left: 100%;
+    top: 50%;
+  }
+  .h4 {
+    left: 100%;
+    top: 100%;
+  }
+  .h5 {
+    left: 50%;
+    top: 100%;
+  }
+  .h6 {
+    left: 0;
+    top: 100%;
+  }
+  .h7 {
+    left: 0;
+    top: 50%;
+  }
+  .toolbar {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: -5%;
+    display: flex;
+    width: min(440px, 86cqw);
+    height: 40px;
+    padding: 3px;
+    border: 1px solid #1e1f22;
+    border-radius: 6px;
+    background: #2b2d30;
+  }
+  .action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex: 1;
+    font-size: 10px;
+    white-space: nowrap;
+    border-radius: 3px;
+  }
+  .action svg {
+    flex-shrink: 0;
+  }
+  .result,
+  .pin {
+    display: none;
+    position: absolute;
+    background: #292c32;
+    border: 1px solid #515965;
+    border-radius: 5px;
+    box-shadow: 0 10px 25px #0005;
+  }
+  .result {
+    right: 5%;
+    top: 34%;
+    padding: 15px 20px;
+  }
+  .result > span {
+    color: #88c8ff;
+  }
+  .result p {
+    margin: 8px 0;
+  }
+  .pin {
+    width: 47%;
+    top: 34%;
+    left: 44%;
+    padding: 12px 16px;
+    transition:
+      left 0.8s,
+      top 0.8s;
+    background: #2b2d30;
+  }
+  .pin-title {
+    display: flex;
+    justify-content: space-between;
+    border-bottom: 1px solid #434852;
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+    color: #88c8ff;
+  }
+  .pin-title small {
+    font-size: 8px;
+    color: #939dab;
+  }
+  .pointer {
+    position: absolute;
+    top: 73%;
+    left: 88%;
+    transition:
+      left 0.7s,
+      top 0.7s;
+  }
+  .key-hint {
+    display: none;
+    position: absolute;
+    bottom: 12%;
+    left: 48%;
+    background: #3a414d;
+    border: 1px solid #748294;
+    border-radius: 4px;
+    padding: 4px 12px;
+    color: #e5edf8;
+  }
+  footer {
+    position: absolute;
+    bottom: 0;
+    inset-inline: 0;
+    height: 23px;
+    padding: 3px 10px;
+    background: #24262a;
+    font-size: 9px;
+  }
+  footer span {
+    float: right;
+  }
+  [data-phase='1'] .selection {
+    width: 48%;
+    height: 38%;
+  }
+  [data-phase='1'] .pointer {
+    left: 80%;
+    top: 69%;
+  }
+  [data-phase='2'] .action-1,
+  [data-phase='3'] .action-0 {
+    background: #3574f0;
+    color: white;
+  }
+  [data-phase='2'] .pointer {
+    left: 51%;
+    top: 80%;
+  }
+  [data-phase='3'] .pointer {
+    left: 32%;
+    top: 80%;
+  }
+  .scan-line {
+    display: none;
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: #88c8ff;
+    box-shadow: 0 0 12px #88c8ff;
+    animation: scan 1.2s ease-in-out infinite alternate;
+  }
+  [data-phase='3'] .scan-line {
+    display: block;
+  }
+  [data-phase='4'] .selection,
+  [data-phase='5'] .selection,
+  [data-phase='6'] .selection {
+    display: none;
+  }
+  [data-phase='4'] .result {
+    display: block;
+  }
+  [data-phase='5'] .pin,
+  [data-phase='6'] .pin {
+    display: block;
+  }
+  [data-phase='5'] .key-hint {
+    display: block;
+  }
+  [data-phase='6'] .pin {
+    left: 49%;
+    top: 24%;
+  }
+  [data-phase='5'] .pointer,
+  [data-phase='6'] .pointer {
+    left: 73%;
+    top: 27%;
+  }
+  .paused * {
+    animation-play-state: paused;
+  }
+  @keyframes scan {
+    to {
+      top: 100%;
+    }
+  }
+  @container (max-width: 460px) {
+    .window {
+      aspect-ratio: 1.15;
+    }
+    .brand {
+      padding: 0 5px;
+    }
+    .brand :global(svg) {
+      display: none;
+    }
+    .window-controls {
+      display: none;
+    }
+    .tab {
+      font-size: 9px;
+    }
+    .editor {
+      padding: 0 12px;
+    }
+    .views {
+      font-size: 9px;
+    }
+    .views span {
+      display: none;
+    }
+    .file {
+      font-size: 9px;
+    }
+    .source-text {
+      margin-top: 12px;
+      font-size: 9px;
+    }
+    .source-text b {
+      font-size: 11px;
+    }
+    .action {
+      gap: 4px;
+      font-size: 8px;
+    }
+    .action svg {
+      width: 13px;
+      height: 13px;
+    }
+    .pin {
+      padding: 9px;
+      font-size: 9px;
+    }
+    .pin-title small {
+      display: none;
+    }
+    .pin b {
+      font-size: 10px;
+    }
+    .result {
+      padding: 12px;
+      font-size: 10px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .capture-preview * {
+      transition: none;
+      animation: none;
+    }
+  }
+</style>
