@@ -4,7 +4,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { type NetworkRequest } from "@/utils/networkMonitor";
 import { NetworkInspector } from "./NetworkInspector";
-import { findOperationDetails } from "@/utils/networkInspection";
+import { type CaptureState, updateCapture } from "@/utils/networkInspection";
 import { OperationTime } from "./OperationTime";
 import { watchCodexProxy } from "@/utils/codexProxy";
 
@@ -25,7 +25,7 @@ const streamColor = (item: NetworkRequest) => item.streamState === "closed" || i
   ? "text-amber-400" : item.failed ? "text-red-400" : item.inFlight ? "text-ide-accent" : "text-green-400";
 
 export const NetworkMonitor: React.FC = () => {
-  const [items, setItems] = useState<NetworkRequest[]>([]);
+  const [{ items, operations }, setCapture] = useState<CaptureState>({ items: [], operations: {} });
   const [selected, setSelected] = useState<NetworkRequest | null>(null);
   const [copyStatus, setCopyStatus] = useState("");
   const copyMessage = async (label: string, message: string) => {
@@ -33,19 +33,18 @@ export const NetworkMonitor: React.FC = () => {
     catch { setCopyStatus("复制失败，请选中报文手动复制"); }
   };
   useEffect(() => watchCodexProxy(item => {
-    setItems(current => [item, ...current.filter(existing => existing.id !== item.id)]
-      .sort((a, b) => b.startedAt - a.startedAt || a.id - b.id).slice(0, 12));
+    setCapture(current => updateCapture(current, item));
     setSelected(current => current?.id === item.id ? item : current);
   }), []);
   return <div className="group/panel flex flex-col h-full w-full bg-ide-panel-bg">
     <div className="flex items-center gap-1 pl-6 pr-2 py-1 border-b border-ide-panel-border text-xs font-semibold">
       请求记录 <span className="text-gray-500 font-normal">({items.length})</span>
-      <button type="button" title="清空记录" onClick={() => { setItems([]); setSelected(null); }} className="ml-auto p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
+      <button type="button" title="清空记录" onClick={() => { setCapture({ items: [], operations: {} }); setSelected(null); }} className="ml-auto p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
     </div>
     <div className="flex-1 min-h-0 overflow-auto text-[11px]">
-      <div className="grid min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>网络耗时</span><span title="同一轮工具操作中，上次响应结束到续接请求开始的间隔；新用户输入不计入">操作耗时</span><span>请求</span><span>响应</span></div>
+      <div className="grid min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>网络耗时</span><span title="本行响应结束至工具结果续接请求开始的间隔，包含执行、调度和等待；新用户输入不计入">工具续接耗时</span><span>请求</span><span>响应</span></div>
       {items.map((item) => {
-        const operation = findOperationDetails(item, items);
+        const operation = operations[item.id] ?? null;
         return <button type="button" key={item.id} onClick={() => { setSelected(item); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selected?.id === item.id ? "bg-ide-selection" : ""}`}>
         <span className="text-blue-300">{item.method}</span><span className="truncate text-gray-300" title={item.url}>{item.url}</span><span className={statusColor(item)}>{item.status ?? (item.inFlight ? "…" : "ERR")}</span><span className={streamColor(item)}>{streamLabel(item)}</span><span className="text-gray-400">{item.metricsUnavailable ? "--" : `${item.timeMs}ms`}</span><OperationTime details={operation} /><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.requestBytes)}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.responseBytes)}</span>
       </button>;

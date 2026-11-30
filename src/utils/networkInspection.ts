@@ -5,19 +5,53 @@ export const asRecord = (value: unknown): InspectionRecord =>
     : {};
 
 export type OperationDetails = {
-  timeMs: number;
+  timeMs: number | null;
   calls: { id: string; name: string; command: string }[];
 };
+
+type NetworkRequest = import("./networkMonitor").NetworkRequest;
+export type CaptureState = {
+  items: NetworkRequest[];
+  operations: Record<number, OperationDetails>;
+};
+
+export function updateCapture(state: CaptureState, item: NetworkRequest): CaptureState {
+  const candidates = [item, ...state.items.filter(existing => existing.id !== item.id)]
+    .sort((a, b) => b.startedAt - a.startedAt || a.id - b.id);
+  const operations = { ...state.operations };
+  for (const request of candidates) {
+    const calls = responseCalls(request);
+    if (calls.length) {
+      operations[request.id] = { timeMs: operations[request.id]?.timeMs ?? null, calls };
+    }
+  }
+  // 续接记录可能先于前序响应的最终更新到达，更新任意一端时均重新关联。
+  for (const request of [...candidates].reverse()) {
+    const details = findOperationDetails(request, candidates);
+    if (!details) continue;
+    const previous = operations[details.sourceRequestId];
+    operations[details.sourceRequestId] = {
+      timeMs: previous?.timeMs ?? details.timeMs,
+      calls: previous?.calls ?? details.calls,
+    };
+  }
+  const items = candidates.slice(0, 12);
+  const retained = new Set(items.map(request => request.id));
+  for (const id of Object.keys(operations)) {
+    if (!retained.has(Number(id))) delete operations[Number(id)];
+  }
+  return { items, operations };
+}
 
 export function findOperationDetails(
   current: import("./networkMonitor").NetworkRequest,
   candidates: import("./networkMonitor").NetworkRequest[],
-): OperationDetails | null {
+): (OperationDetails & { sourceRequestId: number }) | null {
   const earlier = candidates.filter(item => item.id !== current.id && item.startedAt <= current.startedAt)
     .sort((a, b) => b.startedAt - a.startedAt || b.id - a.id);
   for (const previous of earlier) {
     const details = operationDetails(current, previous);
-    if (details) return details;
+    if (details) return { ...details, sourceRequestId: previous.id };
   }
   return null;
 }
@@ -47,38 +81,41 @@ export function operationDetails(
   }
   // 仅统计工具调用的续接请求，避免把用户输入间隔或无法确认的请求计为操作耗时。
   if (added.some(item => asRecord(item).role === "user")) return null;
-  const calls = responseItems(response)
-    .map(item => asRecord(item.value))
-    .filter(item => item.type === "function_call" || item.type === "custom_tool_call")
-    .filter(item => typeof item.call_id === "string");
+  const calls = responseCalls(previous);
   const results = new Set(added.flatMap(item => {
     const record = asRecord(item);
     return (record.type === "function_call_output" || record.type === "custom_tool_call_output") && typeof record.call_id === "string" ? [record.call_id] : [];
   }));
-  const seen = new Set<string>();
-  const matched = calls.filter(call => {
-    const id = call.call_id as string;
-    if (!results.has(id) || seen.has(id)) return false;
-    seen.add(id);
-    return true;
-  }).map(call => {
-    const raw = call.arguments ?? call.input;
-    const decoded = typeof raw === "string" ? decodeJson(raw) : raw;
-    const args = asRecord(decoded);
-    const command = args.cmd ?? args.command;
-    const name = typeof call.name === "string" ? call.name : "未知工具";
-    const script = typeof decoded === "string" ? decoded : typeof args.code === "string" ? args.code : null;
-    return {
-      id: call.call_id as string,
-      name,
-      command: script ?? (typeof command === "string" ? command
-        : typeof decoded === "string" ? decoded : JSON.stringify(decoded, null, 2) ?? "无参数"),
-    };
-  });
+  const matched = calls.filter(call => results.has(call.id));
   return matched.length ? {
     timeMs: Math.max(0, current.startedAt - previous.startedAt - previous.timeMs),
     calls: matched,
   } : null;
+}
+
+function responseCalls(request: NetworkRequest): OperationDetails["calls"] {
+  const seen = new Set<string>();
+  return responseItems(inspectMessage(request.responseMessage))
+    .map(item => asRecord(item.value))
+    .filter(item => item.type === "function_call" || item.type === "custom_tool_call")
+    .filter(item => {
+      if (typeof item.call_id !== "string" || seen.has(item.call_id)) return false;
+      seen.add(item.call_id);
+      return true;
+    }).map(call => {
+      const raw = call.arguments ?? call.input;
+      const decoded = typeof raw === "string" ? decodeJson(raw) : raw;
+      const args = asRecord(decoded);
+      const command = args.cmd ?? args.command;
+      const name = typeof call.name === "string" ? call.name : "未知工具";
+      const script = typeof decoded === "string" ? decoded : typeof args.code === "string" ? args.code : null;
+      return {
+        id: call.call_id as string,
+        name,
+        command: script ?? (typeof command === "string" ? command
+          : typeof decoded === "string" ? decoded : JSON.stringify(decoded, null, 2) ?? "无参数"),
+      };
+    });
 }
 
 export function decodeJson(source: string): unknown {

@@ -21,6 +21,79 @@ vm.runInContext(
 const { inspectMessage, readableItems, responseItems } = context.exports;
 const { operationDetails } = context.exports;
 const { findOperationDetails } = context.exports;
+const { updateCapture } = context.exports;
+
+const captureRequest = (id, session = "a") => ({
+  id, url: "/responses", startedAt: id * 1000, timeMs: 200,
+  requestMessage: JSON.stringify({ client_metadata: { session_id: session }, input: [] }),
+  responseMessage: JSON.stringify({ id: `resp-${id}`, output: [{
+    type: "function_call", call_id: `call-${id}`, name: "exec_command",
+    arguments: JSON.stringify({ cmd: `command-${id}` }),
+  }] }),
+});
+const continuation = (id, parentId, session = "a") => ({
+  ...captureRequest(id, session),
+  requestMessage: JSON.stringify({ client_metadata: { session_id: session },
+    previous_response_id: `resp-${parentId}`,
+    input: [{ type: "function_call_output", call_id: `call-${parentId}`, output: "ok" }],
+  }),
+});
+
+test("capture shows response commands immediately and fills time on the source row across sessions", () => {
+  const initial = { items: [], operations: {} };
+  const pending = updateCapture(initial, captureRequest(1));
+  assert.equal(pending.operations[1].timeMs, null);
+  assert.equal(pending.operations[1].calls[0].command, "command-1");
+  const interleaved = updateCapture(pending, captureRequest(2, "b"));
+  const confirmed = updateCapture(interleaved, continuation(3, 1));
+  assert.equal(confirmed.operations[1].timeMs, 1800);
+  assert.equal(confirmed.operations[2].timeMs, null);
+  assert.equal(confirmed.operations[3].timeMs, null);
+  assert.equal(confirmed.operations[3].calls[0].command, "command-3");
+  assert.equal(pending.operations[1].timeMs, null);
+  assert.equal(Object.keys(initial.operations).length, 0);
+  const repeated = updateCapture(confirmed, continuation(4, 1));
+  assert.equal(repeated.operations[1].timeMs, 1800);
+});
+
+test("capture backfills when the source response finishes after the continuation arrives", () => {
+  let state = updateCapture({ items: [], operations: {} }, { ...captureRequest(1), inFlight: true });
+  state = updateCapture(state, continuation(2, 1));
+  assert.equal(state.operations[1].timeMs, null);
+  state = updateCapture(state, { ...captureRequest(1), inFlight: false });
+  assert.equal(state.operations[1].timeMs, 800);
+  assert.equal(state.operations[2].timeMs, null);
+});
+
+test("capture preserves confirmed time after continuation eviction and prunes removed source summaries", () => {
+  // 同一批记录的到达顺序可能与开始时间不同。
+  const source = { ...captureRequest(1), startedAt: 1000, timeMs: 0 };
+  const next = { ...continuation(2, 1), startedAt: 1000 };
+  let state = updateCapture({ items: [], operations: {} }, source);
+  state = updateCapture(state, next);
+  assert.equal(state.operations[1].timeMs, 0);
+  for (let id = 3; id <= 13; id++) state = updateCapture(state, captureRequest(id, "b"));
+  assert.equal(state.items.length, 12);
+  assert.equal(state.items.some(item => item.id === 2), false);
+  assert.equal(state.operations[1].timeMs, 0);
+  assert.equal(state.operations[2], undefined);
+  state = updateCapture(state, { ...source });
+  assert.equal(state.operations[1].timeMs, 0);
+  state = updateCapture(state, captureRequest(14, "b"));
+  assert.equal(state.operations[1], undefined);
+  assert.equal(Object.keys(state.operations).length, 12);
+});
+
+test("capture keeps time unconfirmed for a new user turn or unmatched tool output", () => {
+  const pending = updateCapture({ items: [], operations: {} }, captureRequest(1));
+  const wrongSession = updateCapture(pending, continuation(2, 1, "b"));
+  assert.equal(wrongSession.operations[1].timeMs, null);
+  const next = continuation(2, 1);
+  const body = JSON.parse(next.requestMessage);
+  body.input.push({ role: "user", content: "下一轮" });
+  const newTurn = updateCapture(pending, { ...next, requestMessage: JSON.stringify(body) });
+  assert.equal(newTurn.operations[1].timeMs, null);
+});
 test("image input parsing and prefix comparison are reused across stream updates", () => {
   const image = { role: "user", content: [{ type: "input_image", image_url: 'A'.repeat(1024 * 1024) }] };
   const previous = { url: '/responses', startedAt: 100, timeMs: 10,
