@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy } from "lucide-react";
 import type { OperationDetails } from "@/utils/networkInspection";
+import { operationLabel } from "@/utils/networkInspection";
 
 export function OperationTime({ details }: { details: OperationDetails | null }) {
   const id = useId();
@@ -52,7 +53,7 @@ export function OperationTime({ details }: { details: OperationDetails | null })
       onMouseEnter={event => show(event.currentTarget)} onMouseLeave={close}
       onFocus={event => show(event.currentTarget)} onBlur={close}
       className="text-gray-400 cursor-help focus-visible:outline focus-visible:outline-ide-accent">
-      {details.timeMs === null ? "耗时待确认" : `${details.timeMs}ms`}
+      {operationLabel(details)}
     </span>
     {position && createPortal(<div id={id} role="tooltip"
       onMouseEnter={keepOpen} onMouseLeave={close}
@@ -62,7 +63,8 @@ export function OperationTime({ details }: { details: OperationDetails | null })
       onClick={event => event.stopPropagation()}
       style={position}
       className="fixed z-[100] w-[420px] max-w-[calc(100vw-16px)] max-h-[280px] overflow-auto rounded border border-ide-panel-border bg-ide-panel-bg p-3 text-xs text-gray-300 shadow-xl whitespace-normal">
-      <div className="font-semibold">工具续接耗时：{details.timeMs === null ? "待确认" : `${details.timeMs} ms`} · {details.calls.length} 项操作</div>
+      <div className="font-semibold">工具续接间隔：{operationLabel(details)} · {details.calls.length} 项操作</div>
+      {details.reason && <p className="mt-1 text-gray-400">{details.reason}</p>}
       <p className="mt-1 text-gray-500">命令来自本行响应。耗时为本行响应结束至首个匹配的工具结果续接请求开始的间隔，包含执行、调度和等待，不代表每条命令的独立执行时间。</p>
       <ol className="mt-2 space-y-2">
         {details.calls.map((call, index) => <li key={call.id}>

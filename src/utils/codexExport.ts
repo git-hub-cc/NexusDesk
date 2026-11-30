@@ -1,4 +1,4 @@
-import { asRecord, decodeJson, inspectMessage, responseItems, type OperationDetails } from "./networkInspection";
+import { asRecord, decodeJson, inspectMessage, operationLabel, responseItems, updateCapture, type OperationDetails } from "./networkInspection";
 import type { NetworkRequest } from "./networkMonitor";
 
 type Session = {
@@ -101,7 +101,15 @@ function groupSessions(requests: NetworkRequest[]): Session[] {
     const input = Array.isArray(body.input) ? body.input : typeof body.input === "string" ? [{ role: "user", content: body.input }] : [];
     const sessionId = asRecord(body.client_metadata).session_id;
     const key = typeof sessionId === "string" ? JSON.stringify([request.url, sessionId]) : undefined;
-    let session = key ? explicit.get(key) : responses.get(String(body.previous_response_id));
+    let session = key ? explicit.get(key) : undefined;
+    const parent = responses.get(String(body.previous_response_id));
+    if (!session && parent) {
+      const conflict = parent.requests.some(previous => {
+        const parentSession = asRecord(inspectMessage(previous.requestMessage).json.client_metadata).session_id;
+        return typeof sessionId === "string" && typeof parentSession === "string" && sessionId !== parentSession;
+      });
+      if (!conflict) session = parent;
+    }
     if (!session && !key) {
       const matching = sessions.filter(candidate => candidate.requests[0].url === request.url && (
         input.some(value => isResult(asRecord(value).type) && candidate.calls.has(String(asRecord(value).call_id))) ||
@@ -132,6 +140,8 @@ export function exportCodexMarkdown(
   operations: Record<number, OperationDetails> = {},
 ): string {
   const requests = [...items].sort((a, b) => a.startedAt - b.startedAt || b.id - a.id);
+  const calculated = requests.reduce((state, request) => updateCapture(state, request),
+    { items: [] as NetworkRequest[], operations: {} as Record<number, OperationDetails> }).operations;
   const sessions = groupSessions(requests);
   const lines = ["# Codex 请求记录", "",
     `导出 ${requests.length} 条捕获请求 · ${sessions.length} 个会话`, "",
@@ -177,8 +187,26 @@ export function exportCodexMarkdown(
       if (!turn) { lines.push("### 自动交互（用户请求未捕获）", ""); turn++; }
       const model = typeof body.model === "string" ? ` · ${body.model.replace(/[\r\n]/g, " ")}` : "";
       const network = request.metricsUnavailable ? "耗时未记录" : `网络 ${request.timeMs} ms`;
-      const operation = operations[request.id]?.timeMs;
-      lines.push(`> *交互 ${requestIndex + 1}${model} · ${network}${operation != null ? ` · 工具续接 ${operation} ms` : ""}*`, "");
+      const operation = operations[request.id] ?? calculated[request.id];
+      lines.push(`> *交互 ${requestIndex + 1}${model} · ${network}${operation ? ` · 工具续接间隔 ${operationLabel(operation)}` : ""}*`, "");
+      let endpoint = request.url.split(/[?#]/)[0];
+      // 导出诊断保留端点，不携带地址中的凭据或查询参数。
+      endpoint = endpoint.replace(/(https?:\/\/)[^/]*@/i, "$1");
+      const diagnostic = {
+        requestId: request.id, endpoint,
+        startedAt: request.startedAt, networkTimeMs: request.metricsUnavailable ? null : request.timeMs,
+        streamState: request.streamState ?? null,
+        sessionId: asRecord(body.client_metadata).session_id ?? null,
+        responseId: inspectMessage(request.responseMessage).response.id ?? null,
+        previousResponseId: body.previous_response_id ?? null,
+        callIds: output.map(asRecord).filter(value => isCall(value.type)).map(value => value.call_id),
+        resultCallIds: input.map(asRecord).filter(value => isResult(value.type)).map(value => value.call_id),
+        truncated: Boolean(request.truncated), inFlight: Boolean(request.inFlight),
+        metricsUnavailable: Boolean(request.metricsUnavailable),
+        operationState: operation?.state ?? null, operationReason: operation?.reason ?? null,
+      };
+      lines.push("> 关联诊断：", ">", "> ```json",
+        ...JSON.stringify(diagnostic, null, 2).split("\n").map(line => `> ${line}`), "> ```", "");
       for (const value of output) {
         const key = fingerprint(value);
         seen.set(key, (seen.get(key) ?? 0) + 1);

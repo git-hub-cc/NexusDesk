@@ -310,3 +310,35 @@ test("serialized messages, invalid JSON and empty responses preserve their reada
     assert.equal(inspectMessage(body).body, body);
   }
 });
+
+test("explicit response and call IDs allow endpoint changes and missing session metadata", () => {
+  const source = captureRequest(1);
+  const next = continuation(2, 1);
+  next.url = 'https://other.example/responses';
+  assert.equal(operationDetails(next, source).timeMs, 800);
+  const body = JSON.parse(next.requestMessage);
+  delete body.client_metadata;
+  next.requestMessage = JSON.stringify(body);
+  assert.equal(operationDetails(next, source).timeMs, 800);
+  delete body.previous_response_id;
+  next.requestMessage = JSON.stringify(body);
+  assert.equal(operationDetails(next, source), null);
+  assert.equal(operationDetails(continuation(2, 1, 'b'), source), null);
+});
+
+test("capture distinguishes waiting, rejected continuation, missing result and unavailable metrics", () => {
+  const source = captureRequest(1);
+  const pending = updateCapture({ items: [], operations: {} }, source);
+  assert.equal(pending.operations[1].state, 'waiting');
+  const wrongSession = updateCapture(pending, continuation(2, 1, 'b'));
+  assert.equal(wrongSession.operations[1].state, 'unmatched');
+  assert.match(wrongSession.operations[1].reason, /会话标识不同/);
+  const truncated = updateCapture(pending, { ...continuation(2, 1), truncated: true });
+  assert.equal(truncated.operations[1].state, 'unavailable');
+  assert.match(truncated.operations[1].reason, /截断/);
+  const missing = updateCapture(pending, captureRequest(2));
+  assert.equal(missing.operations[1].state, 'unmatched');
+  const confirmed = updateCapture(truncated, continuation(2, 1));
+  assert.equal(confirmed.operations[1].state, 'confirmed');
+  assert.equal(confirmed.operations[1].reason, undefined);
+});

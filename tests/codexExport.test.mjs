@@ -121,7 +121,7 @@ test("export removes cumulative input and SSE duplicates while preserving intera
   assert.ok(markdown.indexOf("npm run build") < markdown.indexOf("build passed"));
   assert.ok(markdown.indexOf("build passed") < markdown.indexOf("已修复"));
   assert.match(markdown, /用户请求 2/);
-  assert.match(markdown, /工具续接 800 ms/);
+  assert.match(markdown, /工具续接间隔 800ms/);
 });
 
 test("incremental response chains work without session metadata and repeat user text is retained", () => {
@@ -200,4 +200,28 @@ test("partial and failed captures stay explicit and streaming text is exported o
   assert.match(markdown, /响应接收中/);
   assert.match(markdown, /捕获报文已截断/);
   assert.match(markdown, /请求失败（HTTP 502）/);
+});
+
+test("export includes safe endpoint and continuation diagnostics for unmatched requests", () => {
+  const source = request(1, [user('检查')], [call('c1')], {
+    url: 'https://name:secret@example.com/responses?key=private', truncated: true,
+  });
+  const markdown = exportCodexMarkdown([source]);
+  assert.match(markdown, /工具续接间隔 无法计算/);
+  assert.match(markdown, /"endpoint": "https:\/\/example.com\/responses"/);
+  assert.match(markdown, /"sessionId": "a"/);
+  assert.match(markdown, /"responseId": "r1"/);
+  assert.match(markdown, /"callIds":/);
+  assert.match(markdown, /捕获报文已截断，无法可靠关联续接/);
+  assert.doesNotMatch(markdown, /secret|private/);
+});
+test("export keeps explicit response chains together across endpoint changes", () => {
+  const first = request(1, [user('继续')], [call('c1')]);
+  const next = request(2, [], [assistant('完成')], {
+    url: 'https://other.example/responses',
+    requestMessage: JSON.stringify({ client_metadata: { session_id: 'a' }, previous_response_id: 'r1', input: [result('c1')] }),
+  });
+  assert.match(exportCodexMarkdown([first, next]), /1 个会话/);
+  next.requestMessage = next.requestMessage.replace('"session_id":"a"', '"session_id":"b"');
+  assert.match(exportCodexMarkdown([first, next]), /2 个会话/);
 });
