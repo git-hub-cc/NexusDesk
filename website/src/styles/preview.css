@@ -51,6 +51,7 @@
   white-space: nowrap;
 }
 .workspace-editor-tab.active {
+  background: #1e1f22;
   color: #fff;
 }
 .workspace-tab-tools,
