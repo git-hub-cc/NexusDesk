@@ -304,7 +304,7 @@ kbd {
 .hero h1 {
   font-size: clamp(52px, 6vw, 80px);
   font-weight: 700;
-  letter-spacing: -3px;
+  letter-spacing: 0.02em;
   line-height: 1.22;
 }
 .hero h1 span {
@@ -1026,7 +1026,6 @@ kbd {
   }
   .hero h1 {
     font-size: 57px;
-    letter-spacing: -2px;
   }
   .hero-description {
     font-size: 13px;
