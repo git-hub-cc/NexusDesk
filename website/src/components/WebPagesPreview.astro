@@ -1,0 +1,506 @@
+---
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
+import { base } from '../lib/paths';
+import '../styles/web-pages-preview.css';
+
+const { categories } = JSON.parse(
+  await readFile(
+    resolve('../src/assets/navigation/data/00engines.json'),
+    'utf8',
+  ),
+);
+const folders = [
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  '01合并文件名.py',
+  '02合并文件.py',
+  '03项目代码生成文件.py',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'THIRD_PARTY_NOTICES.md',
+  'eslint.config.js',
+  'image.png',
+  'index.html',
+  'package-lock.json',
+  'package.json',
+  'postcss.config.js',
+  'rust-toolchain.toml',
+  'tailwind.config.js',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+const groups = [
+  '我的导航',
+  '🎒 K12教育',
+  '🎓 升学与职业考试',
+  '💻 编程与IT技术',
+  '英语与语言学习',
+  '🎨 设计与创意软件',
+  '📚 知识课程与电子书',
+  '🎬 影音与壁纸素材',
+  '🛠 系统与办公工具',
+  '阿里云盘·综合',
+  '课程与设计资源',
+  '游戏与模拟器',
+  '百度网盘·综合',
+  '🚀 FlowUs 资源集合',
+  'GitHub 开源项目与工具',
+  'PC软件与工具',
+  '安卓学习与办公',
+  '安卓系统与工具',
+  '安卓影音娱乐',
+  '蓝奏云·综合',
+  'PC与通用教程',
+  'iOS应用与技巧',
+];
+const sites = [
+  ['NexusDesk · 让工具回归工作', 'http://127.0.0.1:4321/NexusDesk/', 'Globe'],
+  ['NexusDesk · GitHub', 'https://git-hub-cc.github.io/NexusDesk/', 'Globe'],
+  ['哔哩哔哩 (゜-゜)つロ 干杯~', 'https://www.bilibili.com/', 'Video'],
+  [
+    '资产协议作用域 | Tauri',
+    'https://v2.tauri.org.cn/security/',
+    'ShieldCheck',
+  ],
+  ['WebAssembly', 'https://webassembly.org/', 'Braces'],
+  ['ASUS Wireless Router', 'http://192.168.50.1/Advanced', 'Globe'],
+  ['有关工具列表 · Microsoft', 'https://learn.microsoft.com/', 'FileText'],
+  ['灵感', 'https://muz.li/cn/', 'Compass'],
+  ['识别bgm', 'https://aha-music.com/upload', 'Search'],
+  ['去水印2', 'https://www.photoroom.com/', 'File'],
+  ['去水印1', 'https://dewatermark.ai/zh-TW', 'File'],
+  ['魔搭社区', 'https://modelscope.cn/home', 'Braces'],
+  ['方糖全栈路线图', 'http://road.ftqq.com/', 'Network'],
+  ['字幕', 'https://www.downloadyoutub', 'FileText'],
+  ['语音', 'https://ai.gitee.com/hf-models/', 'Mic'],
+  ['Viggle', 'https://viggle.ai/app/editor', 'Video'],
+  ['Wan AI', 'https://create.wan.video/', 'Compass'],
+];
+const lessons = [
+  '全版本电子课本合集',
+  '米小圈系列',
+  '初中各科复习资料',
+  '初中全套电子课本',
+  '初中思维导图',
+  '小学乐乐课堂',
+  '小学生必读经典',
+  '小学乘除法出题器',
+  '螺蛳大语文(中小学)',
+  '洋葱学园全套课程',
+  '高中乐乐课堂',
+  '53高中知识清单',
+  '高中学而思全套',
+  '高中作业帮',
+  '高中全套电子课本',
+  '高中教辅汇总',
+  '高中学霸笔记',
+  '高中思维导图',
+  '黄夫人高中物理讲义',
+  '高中学科网络资料',
+];
+const flows = [
+  {
+    id: 'navigation',
+    title: '从导航出发，打开哔哩哔哩',
+    description: '收藏网站集中收纳，点击卡片，在工作台内继续浏览。',
+    steps: ['浏览分类与收藏', '打开哔哩哔哩', '在当前标签页访问'],
+  },
+  {
+    id: 'chat',
+    title: '在对话中，把想法变成文字与图片',
+    description: '先生成一份 HTML 贪吃蛇代码，再切换图片模式，生成桌面抓拍。',
+    steps: ['输入文字需求', '接收代码回复', '切换模式生成图片'],
+  },
+];
+---
+
+<div class="web-page-previews" data-pagefind-ignore>
+  {flows.map((flow, index) => (
+    <figure class="wp-preview" data-web-preview={flow.id} data-state="idle">
+      <figcaption class="wp-caption">
+        <span>0{index + 1}</span>
+        <div>
+          <strong>{flow.title}</strong>
+          <p>{flow.description}</p>
+        </div>
+      </figcaption>
+      <div class="wp-stage">
+        <div class="wp-window" aria-hidden="true">
+          <div class="wp-brand">
+            <img src={`${base}logo.svg`} width="12" height="12" alt="" />
+            <b>NexusDesk</b>
+            <WorkspaceIcon name="ChevronDown" size={9} />
+          </div>
+          <div class="wp-titlebar">
+            <span class="wp-tab">
+              <WorkspaceIcon
+                name={index === 0 ? 'Compass' : 'MessageCircle'}
+                size={11}
+              />
+              <span class="wp-original-title">
+                {index === 0 ? '导航' : '对话'}
+              </span>
+              {index === 0 && (
+                <span class="wp-loaded-title">哔哩哔哩 (゜-゜)つロ</span>
+              )}
+              <WorkspaceIcon name="X" size={9} />
+            </span>
+            <span class="wp-other-tab">
+              <WorkspaceIcon name="Globe" size={10} /> 导航与对话，各…
+            </span>
+            <div class="wp-tools">
+              <PreviewTools size={10} />
+            </div>
+            <div class="wp-controls">
+              <PreviewWindowControls size={9} />
+            </div>
+          </div>
+          <aside class="wp-activity">
+            <div>
+              <span class="wp-active">
+                <WorkspaceIcon name="PanelLeft" size={15} />
+              </span>
+              <span>
+                <WorkspaceIcon name="PanelRight" size={14} />
+              </span>
+            </div>
+            <div>
+              {[
+                'SidebarBottomPanelIcon',
+                'FullWidthBottomPanelIcon',
+                'ScreenshotIcon',
+                'Mic',
+                'Settings',
+              ].map((name) => (
+                <span>
+                  <WorkspaceIcon name={name} size={14} />
+                </span>
+              ))}
+            </div>
+          </aside>
+          <aside class="wp-files">
+            <div class="wp-views">
+              {[
+                ['Folder', '物理'],
+                ['Tags', '逻辑'],
+                ['Network', '图谱'],
+              ].map(([icon, name], i) => (
+                <span class:list={[{ 'wp-active': i === 0 }]}>
+                  <WorkspaceIcon name={icon} size={10} />
+                  {name}
+                </span>
+              ))}
+            </div>
+            <div class="wp-tree">
+              {folders.map((name) => (
+                <div
+                  class:list={['wp-file', { 'wp-selected': name === 'src' }]}
+                >
+                  <WorkspaceIcon name="ChevronRight" size={8} />
+                  <span class="wp-folder">
+                    <WorkspaceIcon
+                      name={name === 'src' ? 'FolderCode' : 'Folder'}
+                      size={11}
+                    />
+                  </span>
+                  <span>{name}</span>
+                </div>
+              ))}
+              {files.map((name) => (
+                <div class="wp-file wp-plain">
+                  <WorkspaceIcon
+                    name={
+                      name.endsWith('json')
+                        ? 'FileJson'
+                        : name.endsWith('md')
+                          ? 'FileText'
+                          : 'FileCode'
+                    }
+                    size={10}
+                  />
+                  <span>{name}</span>
+                </div>
+              ))}
+            </div>
+          </aside>
+          <div class="wp-content">
+            {index === 0 ? (
+              <>
+                <div class="wp-toolbar">
+                  {[
+                    'KeyRound',
+                    'Puzzle',
+                    'ArrowLeft',
+                    'ArrowRight',
+                    'RotateCw',
+                  ].map((name) => (
+                    <WorkspaceIcon name={name} size={11} />
+                  ))}
+                  <div class="wp-address">
+                    <WorkspaceIcon name="Globe" size={10} />
+                    <span class="wp-address-idle">
+                      输入网址，例如 example.com 或 https://example.com
+                    </span>
+                    <span class="wp-address-loaded">
+                      https://www.bilibili.com/
+                    </span>
+                  </div>
+                </div>
+                <div class="wp-browser-body">
+                  <div class="wp-navigation">
+                    <aside class="wp-categories">
+                      {groups.map((name, i) => (
+                        <div class:list={[{ 'wp-category-selected': i === 0 }]}>
+                          {name}
+                        </div>
+                      ))}
+                    </aside>
+                    <div class="wp-sites">
+                      <div class="wp-shortcuts">
+                        {categories.map(
+                          ({ label }: { label: string }, i: number) => (
+                            <span class:list={[{ 'wp-active': i === 0 }]}>
+                              {label}
+                            </span>
+                          ),
+                        )}
+                      </div>
+                      <div class="wp-search">
+                        <WorkspaceIcon name="Search" size={13} />
+                        <span>搜索网络内容...</span>
+                        <WorkspaceIcon name="ExternalLink" size={11} />
+                      </div>
+                      <p class="wp-meta">□ 秘塔搜索</p>
+                      <h4>
+                        我的导航 <small>＋ 新增网站</small>
+                      </h4>
+                      <div class="wp-site-grid">
+                        {sites.map(([name, url, icon], i) => (
+                          <div
+                            class:list={['wp-site', { 'wp-bilibili': i === 2 }]}
+                          >
+                            <div>
+                              <span
+                                class:list={[
+                                  'wp-site-icon',
+                                  { 'wp-bili-icon': i === 2 },
+                                ]}
+                              >
+                                <WorkspaceIcon name={icon} size={17} />
+                              </span>
+                              <b>{name}</b>
+                            </div>
+                            <p>{url}</p>
+                            {i === 2 && (
+                              <span class="wp-pointer">
+                                <WorkspaceIcon name="MousePointer2" size={21} />
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      {[
+                        '🎒 K12教育',
+                        '🎓 升学与职业考试',
+                        '💻 编程与IT技术',
+                      ].map((title) => (
+                        <>
+                          <h4>{title}</h4>
+                          <div class="wp-site-grid">
+                            {lessons.map((name) => (
+                              <div class="wp-site">
+                                <div>
+                                  <span class="wp-lesson-icon">Q</span>
+                                  <b>{name}</b>
+                                </div>
+                                <p>{name} · 学习课程与资料合集</p>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      ))}
+                    </div>
+                  </div>
+                  <div class="wp-bili-page">
+                    <img
+                      src={`${base}assets/previews/bilibili.webp`}
+                      alt=""
+                      width="1984"
+                      height="1320"
+                      loading="lazy"
+                    />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <aside class="wp-history">
+                  <h4>历史记录</h4>
+                  <p>
+                    编写html版本的贪…<small>2026/11/30 16:25:54</small>
+                  </p>
+                  <p>
+                    who are you<small>2026/11/30 16:23:22</small>
+                  </p>
+                </aside>
+                <div class="wp-chat-main">
+                  <header class="wp-chat-heading">
+                    <WorkspaceIcon name="MessageCircle" size={14} />
+                    <div>
+                      <b>对话</b>
+                      <small class="wp-model-text">gpt-6.1-sol</small>
+                      <small class="wp-model-image">gpt-image-2.5</small>
+                    </div>
+                    <span>● 配置已读取</span>
+                    <WorkspaceIcon name="Settings" size={11} />
+                    <b>＋</b>
+                  </header>
+                  <div class="wp-conversation">
+                    <div class="wp-messages">
+                      <div class="wp-user wp-text-request">
+                        <small>你</small>编写html版本的贪吃蛇
+                      </div>
+                      <div class="wp-answer wp-text-answer">
+                        <small>助手</small>
+                        <p>
+                          下面是一个可直接运行的单文件 HTML
+                          贪吃蛇游戏。将代码保存为 <code>snake.html</code>
+                          ，用浏览器打开即可。支持方向键、WASD、手机触控按钮，以及空格键暂停。
+                        </p>
+                        <div class="wp-code">
+                          <header>
+                            html <span>展开　复制代码</span>
+                          </header>
+                          <pre><code>{'<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n  <meta charset="UTF-8" />\n  <title>贪吃蛇</title>\n  <style>\n    canvas { background: #171b24; }\n  </style>\n</head>\n<body>\n  <canvas id="game"></canvas>\n</body>\n</html>'}</code></pre>
+                        </div>
+                        <footer>
+                          <WorkspaceIcon name="ClipboardCheck" size={11} />
+                          <WorkspaceIcon name="File" size={11} />
+                          <WorkspaceIcon name="GitBranch" size={11} />
+                        </footer>
+                      </div>
+                      <div class="wp-user wp-image-request">
+                        <small>你</small>
+                        生成一张抓拍图，一个中国程序员在修复bug。他有两个显示器，显示器一显示idea与微信，显示器二显示调试页面，桌面有饮料。
+                      </div>
+                      <div class="wp-answer wp-image-answer">
+                        <small>助手</small>
+                        <p>图片生成完成</p>
+                        <img
+                          src={`${base}assets/previews/generated-desk.webp`}
+                          width="420"
+                          height="420"
+                          alt=""
+                          loading="lazy"
+                        />
+                        <div class="wp-image-caption">
+                          生成图片-1.png <span>用作参考图</span>
+                        </div>
+                        <footer>
+                          <WorkspaceIcon name="ClipboardCheck" size={11} />
+                          <WorkspaceIcon name="File" size={11} />
+                          <WorkspaceIcon name="GitBranch" size={11} />
+                        </footer>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="wp-composer">
+                    <div>
+                      <span class="wp-mode-text">文字对话　⌄</span>
+                      <span class="wp-mode-image">图片生成 / 修改　⌄</span>
+                      <span class="wp-add-reference">添加参考图</span>
+                    </div>
+                    <p>
+                      <span class="wp-prompt-text">编写html版本的贪吃蛇</span>
+                      <span class="wp-prompt-image">
+                        生成一张中国程序员修复 bug 的桌面抓拍...
+                      </span>
+                      <span class="wp-prompt-idle">发送消息...</span>
+                    </p>
+                    <footer>
+                      Shift + Enter 换行{' '}
+                      <span>
+                        展开　 <b>➤</b>
+                      </span>
+                    </footer>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+        <button
+          class="wp-play"
+          type="button"
+          aria-label={`播放演示：${flow.title}`}
+        >
+          <WorkspaceIcon name="RotateCw" size={13} />
+          <span>播放演示</span>
+        </button>
+      </div>
+      <ol class="wp-steps">
+        {flow.steps.map((step, i) => (
+          <li>
+            <span>{i + 1}</span>
+            {step}
+          </li>
+        ))}
+      </ol>
+      <p class="wp-note">
+        Astro + CSS 界面演示 ·{' '}
+        {index === 0
+          ? '网站画面取自项目截图，非实时网页。'
+          : '文字与图片取自项目截图，演示不会调用 AI 服务。'}
+      </p>
+    </figure>
+  ))}
+</div>
+
+<script>
+  document
+    .querySelectorAll<HTMLElement>('[data-web-preview]')
+    .forEach((preview) => {
+      const button = preview.querySelector<HTMLButtonElement>('.wp-play')!;
+      const label = button.querySelector('span')!;
+      button.addEventListener('click', () => {
+        if (preview.dataset.state === 'playing') {
+          preview.dataset.state = 'paused';
+          label.textContent = '继续播放';
+        } else if (preview.dataset.state === 'paused') {
+          preview.dataset.state = 'playing';
+          label.textContent = '暂停演示';
+        } else {
+          preview.dataset.state = 'idle';
+          void preview.offsetWidth;
+          preview.dataset.state = 'playing';
+          label.textContent = '暂停演示';
+        }
+      });
+      preview
+        .querySelector('.wp-window')
+        ?.addEventListener('animationend', (event) => {
+          if ((event as AnimationEvent).animationName === 'wp-timeline') {
+            preview.dataset.state = 'done';
+            label.textContent = '重新播放';
+          }
+        });
+    });
+</script>
