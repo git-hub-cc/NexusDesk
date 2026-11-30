@@ -1,7 +1,7 @@
 use base64::Engine;
 use git2::{
-    Cred, CredentialType, DiffOptions, ErrorCode, PushOptions, RemoteCallbacks,
-    Repository, Sort, Status, StatusOptions,
+    Cred, CredentialType, DiffOptions, ErrorCode, PushOptions, RemoteCallbacks, Repository, Sort,
+    Status, StatusOptions,
 };
 use serde::Serialize;
 use std::path::{Component, Path};
@@ -127,10 +127,7 @@ pub fn get_settings(repo_path: &str) -> Result<GitSettings, String> {
         .and_then(|remote| remote.url().map(str::to_owned))
         .unwrap_or_default();
     let (_, token) = load_credentials(&repo)?;
-    Ok(GitSettings {
-        remote,
-        token,
-    })
+    Ok(GitSettings { remote, token })
 }
 pub fn save_settings(
     repo_path: &str,

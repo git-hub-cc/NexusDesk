@@ -146,8 +146,6 @@ fn http_push(rejected: bool) {
         .unwrap();
     repo.remote("origin", &format!("http://{address}/project.git"))
         .unwrap();
-    // 保持测试独立于用户的代理配置。
-    repo.config().unwrap().set_str("http.proxy", "").unwrap();
     let result = push(directory.to_str().unwrap());
     server.join().unwrap();
     if rejected {

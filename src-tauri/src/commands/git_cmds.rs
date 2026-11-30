@@ -184,12 +184,7 @@ pub async fn save_git_settings(
     settings: GitSettingsInput,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        git::save_settings(
-            &repo_path,
-            &settings.remote,
-            "oauth2",
-            &settings.token,
-        )
+        git::save_settings(&repo_path, &settings.remote, "oauth2", &settings.token)
     })
     .await
     .map_err(|e| e.to_string())?
