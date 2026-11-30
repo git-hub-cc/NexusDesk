@@ -58,7 +58,15 @@ const steps = [
       <WorkspaceIcon name="ChevronDown" size={9} />
     </div>
     <div class="titlebar">
-      <PreviewTools size={11} />
+      <div class="editor-tab">
+        <WorkspaceIcon name="FileCode" size={11} />
+        <span class="tab-name">Welcome.tsx</span>
+        <span class="modified">M</span>
+        <WorkspaceIcon name="X" size={9} />
+      </div>
+      <div class="tools">
+        <PreviewTools size={11} />
+      </div>
       <div class="controls">
         <PreviewWindowControls size={10} />
       </div>
@@ -144,11 +152,6 @@ const steps = [
         <span>欢迎使用 NexusDesk… 请在左上角打开项目或页面。</span>
       </div>
       <div class="code-view">
-        <div class="editor-tab">
-          <WorkspaceIcon name="FileCode" size={11} />
-          Welcome.tsx <span>M</span>
-          <WorkspaceIcon name="X" size={9} />
-        </div>
         <div class="breadcrumb">src › components › Welcome.tsx</div>
         <div class="code-lines">
           <div>
@@ -464,6 +467,7 @@ const steps = [
   }
   .brand,
   .titlebar,
+  .tools,
   .controls,
   .views,
   .views > *,
@@ -495,11 +499,18 @@ const steps = [
   }
   .titlebar {
     grid-column: 3 / 5;
-    gap: 12px;
-    padding: 0 8px;
+    min-width: 0;
+    overflow: hidden;
+    padding-right: 8px;
     border-bottom: 1px solid #202225;
   }
+  .tools {
+    flex-shrink: 0;
+    gap: 12px;
+    padding: 0 8px;
+  }
   .controls {
+    flex-shrink: 0;
     margin-left: auto;
     gap: 15px;
   }
@@ -833,14 +844,25 @@ const steps = [
     height: 100%;
   }
   .editor-tab {
+    display: none;
+    min-width: 0;
     width: fit-content;
-    height: 27px;
+    height: 100%;
     gap: 6px;
     padding: 0 10px;
     background: #232428;
     color: #dce4ee;
   }
-  .editor-tab > span {
+  .editor-tab :global(svg),
+  .modified {
+    flex-shrink: 0;
+  }
+  .tab-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .modified {
     color: #d4b872;
   }
   .breadcrumb {
@@ -1002,6 +1024,10 @@ const steps = [
   [data-phase='5'] .code-view {
     display: block;
   }
+  [data-phase='4'] .editor-tab,
+  [data-phase='5'] .editor-tab {
+    display: flex;
+  }
   [data-phase='5'] .working,
   [data-phase='5'] .caret {
     display: none;
@@ -1053,17 +1079,11 @@ const steps = [
       display: none;
     }
     .speech-float {
-      top: 64px;
-      bottom: auto;
+      bottom: 10px;
       width: min(228px, 57%);
     }
     .terminal-body {
       padding-right: 12px;
-    }
-    [data-phase='4'] .speech-float,
-    [data-phase='5'] .speech-float {
-      top: auto;
-      bottom: 10px;
     }
     [data-phase='4'] .terminal-body,
     [data-phase='5'] .terminal-body {
@@ -1093,12 +1113,12 @@ const steps = [
     .terminal-tabs > span {
       display: none;
     }
-    .titlebar {
-      gap: 10px;
+    .tools {
+      gap: 8px;
     }
     .speech-float {
       right: 8px;
-      top: 72px;
+      bottom: 8px;
       width: 57%;
     }
     .speech-top {
@@ -1126,12 +1146,6 @@ const steps = [
     [data-phase='4'] .terminal-body,
     [data-phase='5'] .terminal-body {
       padding-right: 9px;
-    }
-    [data-phase='4'] .speech-float,
-    [data-phase='5'] .speech-float {
-      width: 57%;
-      top: auto;
-      bottom: 8px;
     }
     .codex-work {
       padding-right: 0;
