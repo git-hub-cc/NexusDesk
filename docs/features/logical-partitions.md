@@ -4,7 +4,7 @@ description: 将文件从物理分区拖入逻辑分区，按用途组织常用�
 group: 功能介绍
 order: 2
 featured: true
-icon: folders
+icon: Tags
 ---
 
 ## 从物理分区拖入逻辑分区

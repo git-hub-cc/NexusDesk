@@ -26,6 +26,10 @@ const documents = defineCollection({
         'chat',
         'phone',
         'terminal',
+        'Tags',
+        'Compass',
+        'Music2',
+        'CodexBrowserIcon',
       ])
       .default('document'),
     eyebrow: z.string().optional(),

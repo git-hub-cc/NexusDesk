@@ -4,7 +4,7 @@ description: 在音乐页管理曲库和歌单，在视频页观看内容，让�
 group: 功能介绍
 order: 7
 featured: true
-icon: music
+icon: Music2
 ---
 
 ## 本地音乐

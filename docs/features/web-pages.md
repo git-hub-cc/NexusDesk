@@ -4,7 +4,7 @@ description: 通过导航页访问常用网站，在对话页展开交流，与�
 group: 功能介绍
 order: 5
 featured: true
-icon: chat
+icon: Compass
 ---
 
 ## 从导航页访问常用网站

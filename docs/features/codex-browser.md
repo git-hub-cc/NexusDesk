@@ -4,7 +4,7 @@ description: 从底部面板启动 Codex 网页会话，在内置浏览器中执
 group: 功能介绍
 order: 8
 featured: true
-icon: terminal
+icon: CodexBrowserIcon
 ---
 
 ## 从底部面板开始
