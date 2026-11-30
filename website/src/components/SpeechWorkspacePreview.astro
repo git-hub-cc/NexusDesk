@@ -1,4 +1,5 @@
 ---
+import PreviewDemoControls from './PreviewDemoControls.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
@@ -34,7 +35,6 @@ const files = [
   'tsconfig.json',
   'vite.config.ts',
 ];
-const request = '把欢迎页的标题改成“灵感，从这里开始”，并添加一句简短的介绍。';
 const steps = [
   '等待开始',
   '正在聆听',
@@ -330,16 +330,12 @@ const steps = [
       </div>
     </div>
   </div>
-  <figcaption>
+  <PreviewDemoControls buttonClass="play">
     <span>
       说出想法，让代码开始改变。
       <small>本地语音转写 → 填入终端 → 提交 Codex · 全程为模拟演示</small>
     </span>
-    <button type="button" class="play">
-      <WorkspaceIcon name="Play" size={13} />
-      <span>播放演示</span>
-    </button>
-  </figcaption>
+  </PreviewDemoControls>
   <ol class="progress" aria-hidden="true">
     {steps.map((step, index) => (
       <li data-step={index}>
@@ -351,95 +347,100 @@ const steps = [
   <span class="sr-only" role="status" aria-live="polite"></span>
 </figure>
 
-<script define:vars={{ request }}>
-  document.querySelectorAll('.speech-preview').forEach((preview) => {
-    if (preview.dataset.ready) return;
-    preview.dataset.ready = 'true';
-    const button = preview.querySelector('.play');
-    const label = button.querySelector('span');
-    const status = preview.querySelector('[role="status"]');
-    const speechStatus = preview.querySelector('.speech-status');
-    const input = preview.querySelector('.input-text');
-    const level = preview.querySelector('.level');
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let timer;
-    let started = 0;
-    let previousPhase = -1;
-    const messages = [
-      '准备就绪，点击下方播放演示',
-      '正在聆听：把欢迎页的标题改成…',
-      '正在本地识别语音…',
-      '已转写，自动填入当前输入位置',
-      '已模拟按下 Enter，交给 Codex',
-      '转写完成，可以继续说话',
-    ];
-    const render = (elapsed) => {
-      const phase =
-        elapsed < 1800
-          ? 1
-          : elapsed < 2800
-            ? 2
-            : elapsed < 4600
-              ? 3
-              : elapsed < 6800
-                ? 4
-                : 5;
-      preview.dataset.phase = String(phase);
-      speechStatus.textContent = messages[phase];
-      level.textContent =
-        phase === 1
-          ? `${28 + Math.round(Math.abs(Math.sin(elapsed / 170)) * 46)}%`
-          : '1%';
-      input.textContent =
-        phase < 3
-          ? 'Ask Codex to do anything'
-          : phase === 3
-            ? request.slice(
-                0,
-                Math.floor(((elapsed - 2800) / 1400) * request.length),
-              )
-            : request;
-      preview.querySelector('.request-count').textContent =
-        phase >= 4 ? '13' : '12';
-      preview.querySelector('.new-request small').textContent =
-        phase === 4 ? '…' : '200';
-      if (previousPhase !== phase) {
-        status.textContent = messages[phase];
-        previousPhase = phase;
-      }
-      preview
-        .querySelectorAll('[data-step]')
-        .forEach((step) =>
-          step.classList.toggle('active', Number(step.dataset.step) <= phase),
-        );
-      if (phase === 5) {
+<script>
+  import { setDemoState } from '../lib/preview-demo';
+  const request =
+    '把欢迎页的标题改成“灵感，从这里开始”，并添加一句简短的介绍。';
+  document
+    .querySelectorAll<HTMLElement>('.speech-preview')
+    .forEach((preview) => {
+      if (preview.dataset.ready) return;
+      preview.dataset.ready = 'true';
+      const button = preview.querySelector<HTMLButtonElement>('.play')!;
+      const status = preview.querySelector<HTMLElement>('.sr-only')!;
+      const speechStatus =
+        preview.querySelector<HTMLElement>('.speech-status')!;
+      const input = preview.querySelector<HTMLElement>('.input-text')!;
+      const level = preview.querySelector<HTMLElement>('.level')!;
+      const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let timer: ReturnType<typeof setInterval>;
+      let started = 0;
+      let previousPhase = -1;
+      const messages = [
+        '准备就绪，点击下方播放演示',
+        '正在聆听：把欢迎页的标题改成…',
+        '正在本地识别语音…',
+        '已转写，自动填入当前输入位置',
+        '已模拟按下 Enter，交给 Codex',
+        '转写完成，可以继续说话',
+      ];
+      const render = (elapsed: number) => {
+        const phase =
+          elapsed < 1800
+            ? 1
+            : elapsed < 2800
+              ? 2
+              : elapsed < 4600
+                ? 3
+                : elapsed < 6800
+                  ? 4
+                  : 5;
+        preview.dataset.phase = String(phase);
+        speechStatus.textContent = messages[phase];
+        level.textContent =
+          phase === 1
+            ? `${28 + Math.round(Math.abs(Math.sin(elapsed / 170)) * 46)}%`
+            : '1%';
+        input.textContent =
+          phase < 3
+            ? 'Ask Codex to do anything'
+            : phase === 3
+              ? request.slice(
+                  0,
+                  Math.floor(((elapsed - 2800) / 1400) * request.length),
+                )
+              : request;
+        preview.querySelector<HTMLElement>('.request-count')!.textContent =
+          phase >= 4 ? '13' : '12';
+        preview.querySelector<HTMLElement>('.new-request small')!.textContent =
+          phase === 4 ? '…' : '200';
+        if (previousPhase !== phase) {
+          status.textContent = messages[phase];
+          previousPhase = phase;
+        }
+        preview
+          .querySelectorAll<HTMLElement>('[data-step]')
+          .forEach((step) =>
+            step.classList.toggle('active', Number(step.dataset.step) <= phase),
+          );
+        if (phase === 5) {
+          clearInterval(timer);
+          button.disabled = false;
+          setDemoState(button, 'done');
+          status.textContent =
+            '演示完成：语音已转为文字并提交给 Codex，欢迎页标题和介绍已模拟修改。';
+        }
+      };
+      button.addEventListener('click', () => {
         clearInterval(timer);
-        button.disabled = false;
-        label.textContent = '重播演示';
-        status.textContent =
-          '演示完成：语音已转为文字并提交给 Codex，欢迎页标题和介绍已模拟修改。';
-      }
-    };
-    button.addEventListener('click', () => {
-      clearInterval(timer);
-      started = performance.now();
-      previousPhase = -1;
-      button.disabled = true;
-      label.textContent = '正在演示…';
-      if (motion.matches) {
-        render(7000);
-        return;
-      }
-      render(0);
-      timer = setInterval(() => render(performance.now() - started), 60);
+        started = performance.now();
+        previousPhase = -1;
+        button.disabled = true;
+        setDemoState(button, 'busy');
+        if (motion.matches) {
+          render(7000);
+          return;
+        }
+        render(0);
+        timer = setInterval(() => render(performance.now() - started), 60);
+      });
+      motion.addEventListener('change', () => {
+        if (motion.matches && button.disabled) render(7000);
+      });
+      window.addEventListener('pagehide', () => clearInterval(timer), {
+        once: true,
+      });
     });
-    motion.addEventListener('change', () => {
-      if (motion.matches && button.disabled) render(7000);
-    });
-    window.addEventListener('pagehide', () => clearInterval(timer), {
-      once: true,
-    });
-  });
 </script>
 
 <style>
@@ -918,47 +919,7 @@ const steps = [
   .change-summary span {
     margin-left: auto;
   }
-  figcaption {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-top: 13px;
-    color: var(--muted);
-    font-size: 12px;
-  }
-  figcaption small {
-    display: block;
-    margin-top: 4px;
-    color: var(--subtle);
-    font-size: 10px;
-  }
-  .play {
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-    min-width: 110px;
-    padding: 8px 12px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
-    cursor: pointer;
-  }
-  .play:hover {
-    border-color: #638af2;
-  }
-  .play:focus-visible {
-    outline: 2px solid #638af2;
-    outline-offset: 3px;
-  }
-  .play:disabled {
-    cursor: wait;
-    opacity: 0.65;
-  }
+
   .progress {
     display: flex;
     flex-wrap: wrap;
@@ -1164,14 +1125,6 @@ const steps = [
     }
     .code-lines i {
       flex-basis: 20px;
-    }
-    figcaption {
-      align-items: flex-end;
-      font-size: 11px;
-    }
-    .play {
-      min-width: 94px;
-      padding: 7px 8px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

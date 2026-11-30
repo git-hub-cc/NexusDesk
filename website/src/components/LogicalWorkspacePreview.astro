@@ -1,4 +1,5 @@
 ---
+import PreviewDemoControls from './PreviewDemoControls.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
@@ -180,14 +181,11 @@ const appearance = (name: string) => {
     </div>
     <div class="success">✓ 已加入 3 个文件 · 各项目均可访问</div>
   </div>
-  <figcaption>
+  <PreviewDemoControls buttonClass="play-animation">
     <span class="animation-status" role="status" aria-live="polite">
       从物理文件树，整理到逻辑分区
     </span>
-    <button type="button" class="play-animation">
-      <span aria-hidden="true">▶</span> 演示拖拽
-    </button>
-  </figcaption>
+  </PreviewDemoControls>
 </figure>
 
 <style>
@@ -418,39 +416,7 @@ const appearance = (name: string) => {
     font-size: 11px;
     opacity: 0;
   }
-  figcaption {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-top: 12px;
-    font-size: 12px;
-    color: var(--text-muted, #7d8490);
-  }
-  button {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    flex-shrink: 0;
-    border: 1px solid #526f9d;
-    border-radius: 6px;
-    padding: 8px 12px;
-    background: #315fba;
-    color: white;
-    font: inherit;
-    cursor: pointer;
-  }
-  button:hover {
-    background: #3c70d0;
-  }
-  button:focus-visible {
-    outline: 2px solid #74b0f4;
-    outline-offset: 3px;
-  }
-  button:disabled {
-    opacity: 0.7;
-    cursor: wait;
-  }
+
   .running .python {
     animation: select-files 5s both;
   }
@@ -644,6 +610,7 @@ const appearance = (name: string) => {
 </style>
 
 <script>
+  import { setDemoState } from '../lib/preview-demo';
   document
     .querySelectorAll<HTMLElement>('.logical-preview')
     .forEach((preview) => {
@@ -653,7 +620,7 @@ const appearance = (name: string) => {
         preview.classList.remove('running');
         void preview.offsetWidth;
         preview.classList.add('running');
-        button.disabled = true;
+        setDemoState(button, 'busy');
         status.textContent = '选中 3 个文件 → 拖入逻辑分区 → 加入常用脚本';
         const duration = window.matchMedia('(prefers-reduced-motion: reduce)')
           .matches
@@ -661,7 +628,7 @@ const appearance = (name: string) => {
           : 6400;
         window.setTimeout(() => {
           button.disabled = false;
-          button.innerHTML = '<span aria-hidden="true">↻</span> 重播演示';
+          setDemoState(button, 'done');
           status.textContent = '已关联 3 个文件，原文件保留在物理目录中';
         }, duration);
       });

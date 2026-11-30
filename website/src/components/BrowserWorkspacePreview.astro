@@ -1,4 +1,5 @@
 ---
+import PreviewDemoControls from './PreviewDemoControls.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
@@ -77,11 +78,6 @@ const flows = [
         </div>
         <p>{flow.description}</p>
       </figcaption>
-      <input class="pause" type="checkbox" id={`pause-browser-${flow.id}`} />
-      <label class="pause-label" for={`pause-browser-${flow.id}`}>
-        <span class="playing">Ⅱ 暂停动画</span>
-        <span class="paused">▷ 继续播放</span>
-      </label>
       <div class="window" aria-hidden="true">
         <div class="browser-brand">
           <img src={`${base}logo.svg`} width="12" height="12" alt="" />
@@ -333,6 +329,9 @@ const flows = [
           </div>
         </div>
       </div>
+      <PreviewDemoControls buttonClass="browser-play">
+        {flow.description}
+      </PreviewDemoControls>
       <ol class="steps" aria-label={`${flow.title}步骤`}>
         {flow.steps.map((step, stepIndex) => (
           <li>
@@ -375,44 +374,6 @@ const flows = [
     font-size: 12px;
     line-height: 1.7;
     margin: 8px 0 0;
-  }
-  .pause {
-    position: absolute;
-    right: 0;
-    top: 4px;
-    width: 90px;
-    height: 26px;
-    opacity: 0;
-    cursor: pointer;
-    z-index: 2;
-  }
-  .pause-label {
-    position: absolute;
-    right: 0;
-    top: 4px;
-    border: 1px solid var(--subtle);
-    border-radius: 5px;
-    padding: 4px 9px;
-    font-size: 11px;
-    color: var(--subtle);
-    cursor: pointer;
-  }
-  .paused {
-    display: none;
-  }
-  .pause:checked + label .playing {
-    display: none;
-  }
-  .pause:checked + label .paused {
-    display: inline;
-  }
-  .pause:focus-visible + label {
-    outline: 2px solid #568aff;
-    outline-offset: 4px;
-  }
-  .pause:checked ~ .window *,
-  .pause:checked ~ .steps li {
-    animation-play-state: paused;
   }
   .window {
     --duration: 14s;
@@ -554,7 +515,7 @@ const flows = [
     left: 4px;
     top: 5px;
     opacity: 0;
-    animation: toolbar-click var(--duration) infinite;
+    animation: toolbar-click var(--duration) both;
     filter: drop-shadow(0 1px 2px #000a);
   }
   .toolbar-cursor :global(svg) {
@@ -703,17 +664,17 @@ const flows = [
     width: 0;
     white-space: nowrap;
     overflow: hidden;
-    animation: typing var(--duration) infinite;
+    animation: typing var(--duration) both;
   }
   .placeholder {
-    animation: placeholder var(--duration) infinite;
+    animation: placeholder var(--duration) both;
   }
   .results {
     background: white;
     color: #333;
     padding: 20px 24px;
     opacity: 0;
-    animation: results var(--duration) infinite;
+    animation: results var(--duration) both;
   }
   .baidu-head {
     display: flex;
@@ -775,7 +736,7 @@ const flows = [
     display: grid;
     place-items: center;
     opacity: 0;
-    animation: dialog var(--duration) infinite;
+    animation: dialog var(--duration) both;
   }
   .extension-dialog {
     width: 84%;
@@ -837,7 +798,7 @@ const flows = [
     background: #fff;
     color: #202124;
     opacity: 0;
-    animation: store var(--duration) infinite;
+    animation: store var(--duration) both;
   }
   .store-header {
     display: flex;
@@ -900,15 +861,15 @@ const flows = [
     grid-area: 1 / 1;
   }
   .install-ready {
-    animation: ready var(--duration) infinite;
+    animation: ready var(--duration) both;
   }
   .install-busy {
     opacity: 0;
-    animation: busy var(--duration) infinite;
+    animation: busy var(--duration) both;
   }
   .install-done {
     opacity: 0;
-    animation: done var(--duration) infinite;
+    animation: done var(--duration) both;
   }
   .store-art {
     display: flex;
@@ -943,7 +904,7 @@ const flows = [
     color: #236238;
     background: #e8f5eb;
     opacity: 0;
-    animation: done var(--duration) infinite;
+    animation: done var(--duration) both;
   }
   .cursor {
     position: absolute;
@@ -951,7 +912,7 @@ const flows = [
     top: 72%;
     color: white;
     filter: drop-shadow(0 1px 2px #000a);
-    animation: search-cursor var(--duration) infinite;
+    animation: search-cursor var(--duration) both;
   }
   .cursor :global(svg) {
     fill: #fff;
@@ -966,7 +927,7 @@ const flows = [
     border: 2px solid #75a7ff;
     border-radius: 50%;
     opacity: 0;
-    animation: search-click var(--duration) infinite;
+    animation: search-click var(--duration) both;
   }
   .extension .cursor {
     animation-name: extension-cursor;
@@ -1005,7 +966,7 @@ const flows = [
     margin: 0;
   }
   .search .initial-address {
-    animation: initial-search var(--duration) infinite;
+    animation: initial-search var(--duration) both;
   }
   .search .final-address {
     display: inline;
@@ -1013,10 +974,10 @@ const flows = [
     left: 23px;
     background: #292b2d;
     opacity: 0;
-    animation: results var(--duration) infinite;
+    animation: results var(--duration) both;
   }
   .extension .initial-address {
-    animation: initial-store var(--duration) infinite;
+    animation: initial-store var(--duration) both;
   }
   .extension .final-address {
     display: inline;
@@ -1024,7 +985,7 @@ const flows = [
     left: 23px;
     background: #292b2d;
     opacity: 0;
-    animation: store var(--duration) infinite;
+    animation: store var(--duration) both;
   }
   @keyframes typing {
     0%,
@@ -1359,35 +1320,57 @@ const flows = [
       font-size: 10px;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .window *,
-    .steps li {
-      animation: none !important;
-    }
-    .pause,
-    .pause-label,
-    .toolbar-cursor,
-    .cursor,
-    .initial-address,
-    .placeholder,
-    .install-ready,
-    .install-busy {
-      display: none;
-    }
-    .results,
-    .store,
-    .success,
-    .install-done,
-    .search .final-address,
-    .extension .final-address {
-      opacity: 1;
-      visibility: visible;
-    }
-    .typed {
-      width: 4em;
-    }
-    .extension-overlay {
-      visibility: hidden;
-    }
+  .browser-preview:not([data-state='playing']) .window *,
+  .browser-preview:not([data-state='playing']) .steps li {
+    animation-play-state: paused;
   }
 </style>
+
+<script>
+  import { setDemoState } from '../lib/preview-demo';
+  document
+    .querySelectorAll<HTMLElement>('.browser-preview')
+    .forEach((preview) => {
+      const button = preview.querySelector<HTMLButtonElement>('.browser-play')!;
+      const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let animations: Animation[] = [];
+      const finish = () => {
+        animations.forEach((animation) => {
+          animation.pause();
+          animation.currentTime = 13000;
+        });
+        preview.dataset.state = 'done';
+        setDemoState(button, 'done');
+      };
+      button.addEventListener('click', () => {
+        if (preview.dataset.state === 'playing') {
+          animations.forEach((animation) => animation.pause());
+          preview.dataset.state = 'paused';
+          setDemoState(button, 'paused');
+          return;
+        }
+        const resume = preview.dataset.state === 'paused';
+        preview.dataset.state = 'playing';
+        animations = preview.getAnimations({ subtree: true });
+        animations.forEach((animation) => {
+          if (!resume) animation.currentTime = 0;
+          animation.play();
+        });
+        setDemoState(button, 'playing');
+        if (motion.matches) finish();
+      });
+      const timer = window.setInterval(() => {
+        if (
+          preview.dataset.state === 'playing' &&
+          animations.some((animation) => Number(animation.currentTime) >= 13000)
+        )
+          finish();
+      }, 100);
+      motion.addEventListener('change', () => {
+        if (motion.matches && preview.dataset.state === 'playing') finish();
+      });
+      window.addEventListener('pagehide', () => window.clearInterval(timer), {
+        once: true,
+      });
+    });
+</script>

@@ -1,0 +1,90 @@
+---
+import WorkspaceIcon from './WorkspaceIcon.astro';
+interface Props {
+  buttonClass?: string;
+}
+const { buttonClass = '' } = Astro.props;
+---
+
+<div class="demo-controls">
+  <div class="demo-status" role="status" aria-live="polite">
+    <slot />
+  </div>
+  <button
+    type="button"
+    class:list={['demo-button', buttonClass]}
+    data-demo-state="idle"
+  >
+    <WorkspaceIcon name="Play" size={14} />
+    <WorkspaceIcon name="Pause" size={14} />
+    <WorkspaceIcon name="RotateCw" size={14} />
+    <span>播放演示</span>
+  </button>
+</div>
+<style>
+  .demo-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    color: var(--subtle);
+    font-size: 12px;
+  }
+  .demo-status {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  .demo-status :global(small) {
+    display: block;
+    margin-top: 4px;
+    font-size: 10px;
+  }
+  .demo-controls .demo-button {
+    position: static;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    gap: 6px;
+    min-width: 110px;
+    padding: 8px 12px;
+    border: 1px solid #526f9d;
+    border-radius: 6px;
+    background: #315fba;
+    color: #fff;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+    box-shadow: none;
+    cursor: pointer;
+  }
+  .demo-controls .demo-button:hover {
+    background: #3c70d0;
+  }
+  .demo-controls .demo-button:focus-visible {
+    outline: 2px solid #74b0f4;
+    outline-offset: 3px;
+  }
+  .demo-controls .demo-button:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+  .demo-button :global(svg) {
+    flex-shrink: 0;
+  }
+  .demo-button :global(svg:nth-of-type(2)),
+  .demo-button :global(svg:nth-of-type(3)) {
+    display: none;
+  }
+  .demo-button[data-demo-state='playing'] :global(svg:nth-of-type(1)),
+  .demo-button[data-demo-state='done'] :global(svg:nth-of-type(1)) {
+    display: none;
+  }
+  .demo-button[data-demo-state='playing'] :global(svg:nth-of-type(2)),
+  .demo-button[data-demo-state='done'] :global(svg:nth-of-type(3)) {
+    display: block;
+  }
+</style>

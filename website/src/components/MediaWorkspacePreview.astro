@@ -1,4 +1,5 @@
 ---
+import PreviewDemoControls from './PreviewDemoControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
@@ -412,22 +413,19 @@ const cover = (index: number) =>
       </div>
     </section>
   </div>
-  <figcaption>
+  <PreviewDemoControls buttonClass="mp-demo">
     <span class="mp-status" role="status" aria-live="polite">
       本地曲库 · 音乐与视频，随时切换
     </span>
-    <button class="mp-demo" type="button">
-      <WorkspaceIcon name="Play" size={13} />
-      <span>播放演示</span>
-    </button>
-  </figcaption>
+  </PreviewDemoControls>
   <p class="mp-note">
     Astro + CSS 预览 ·
-    点击顶部标签切换页面，右下角按钮模拟播放；封面和视频画面取自应用截图。
+    点击顶部标签切换页面，下方按钮模拟播放；封面和视频画面取自应用截图。
   </p>
 </figure>
 
 <script>
+  import { setDemoState } from '../lib/preview-demo';
   document
     .querySelectorAll<HTMLElement>('.media-preview')
     .forEach((preview) => {
@@ -442,7 +440,7 @@ const cover = (index: number) =>
         window.clearTimeout(timer);
         window.clearInterval(progressTimer);
         preview.dataset.playing = 'false';
-        demo.querySelector('span')!.textContent = '播放演示';
+        setDemoState(demo, 'idle');
         preview.querySelector('.mp-elapsed')!.textContent = '0:00';
         preview.querySelector('.mp-remaining')!.textContent = '-00:51';
         preview.querySelector('.mp-now-title')!.textContent = '尚未播放';
@@ -489,7 +487,7 @@ const cover = (index: number) =>
         const music = preview.dataset.mode === 'music';
         preview.querySelector('.mp-now-title')!.textContent = '9420';
         preview.querySelector('.mp-now-artist')!.textContent = '苏七扣';
-        demo.querySelector('span')!.textContent = '重新演示';
+        setDemoState(demo, 'busy');
         status.textContent = music
           ? '模拟演示 · 选择歌曲并开始播放'
           : '模拟演示 · 视频播放进度';
@@ -503,6 +501,7 @@ const cover = (index: number) =>
         timer = window.setTimeout(
           () => {
             stop();
+            setDemoState(demo, 'done');
             status.textContent = '演示结束 · 可切换页面或重新播放';
           },
           window.matchMedia('(prefers-reduced-motion: reduce)').matches

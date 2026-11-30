@@ -1,4 +1,5 @@
 ---
+import PreviewDemoControls from './PreviewDemoControls.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
@@ -281,14 +282,11 @@ const positions = [
       </div>
     </div>
   </div>
-  <figcaption>
+  <PreviewDemoControls buttonClass="">
     <span class="animation-status" role="status" aria-live="polite">
       缩进成树，同名节点串联思路
     </span>
-    <button type="button">
-      <span aria-hidden="true">▶</span> 演示关联
-    </button>
-  </figcaption>
+  </PreviewDemoControls>
 </figure>
 
 <style>
@@ -587,36 +585,7 @@ const positions = [
     font-weight: 400;
     color: #facc15;
   }
-  figcaption {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-top: 12px;
-    color: var(--text-muted, #7d8490);
-    font-size: 12px;
-  }
-  button {
-    flex-shrink: 0;
-    border: 1px solid #526f9d;
-    border-radius: 6px;
-    padding: 8px 12px;
-    background: #315fba;
-    color: white;
-    font: inherit;
-    cursor: pointer;
-  }
-  button:hover {
-    background: #3c70d0;
-  }
-  button:focus-visible {
-    outline: 2px solid #74b0f4;
-    outline-offset: 3px;
-  }
-  button:disabled {
-    opacity: 0.7;
-    cursor: wait;
-  }
+
   .running .map {
     animation: pan-map 5s ease-in-out both;
   }
@@ -711,6 +680,7 @@ const positions = [
 </style>
 
 <script>
+  import { setDemoState } from '../lib/preview-demo';
   document.querySelectorAll<HTMLElement>('.tree-preview').forEach((preview) => {
     const button = preview.querySelector<HTMLButtonElement>('button')!;
     const status = preview.querySelector<HTMLElement>('.animation-status')!;
@@ -718,12 +688,12 @@ const positions = [
       preview.classList.remove('running');
       void preview.offsetWidth;
       preview.classList.add('running');
-      button.disabled = true;
+      setDemoState(button, 'busy');
       status.textContent = '定位节点 → 查看同名节点 → 展开跨文件关联';
       window.setTimeout(
         () => {
           button.disabled = false;
-          button.innerHTML = '<span aria-hidden="true">↻</span> 重播演示';
+          setDemoState(button, 'done');
           status.textContent = '热情 ×2 · 同名节点连接不同文件中的思路';
         },
         window.matchMedia('(prefers-reduced-motion: reduce)').matches

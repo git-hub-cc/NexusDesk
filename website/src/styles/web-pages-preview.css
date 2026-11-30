@@ -539,30 +539,7 @@
 .wp-model-image {
   display: none;
 }
-.wp-play {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid #5777ab;
-  background: #253b61;
-  box-shadow: 0 2px 9px #0004;
-  color: #edf4ff;
-  border-radius: 5px;
-  padding: 7px 10px;
-  font: 11px/1.4 inherit;
-  cursor: pointer;
-  z-index: 5;
-}
-.wp-play:hover {
-  background: #31538a;
-}
-.wp-play:focus-visible {
-  outline: 2px solid #7fabff;
-  outline-offset: 3px;
-}
+
 .wp-steps {
   display: flex;
   justify-content: space-between;
@@ -942,10 +919,6 @@
   }
   .wp-image-answer {
     width: 80%;
-  }
-  .wp-play {
-    padding: 5px 7px;
-    font-size: 10px;
   }
 }
 @container (max-width: 380px) {

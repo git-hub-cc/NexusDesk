@@ -597,31 +597,7 @@
 .mp-video-controls b {
   width: 3%;
 }
-.media-preview figcaption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 12px;
-  color: var(--subtle);
-  font-size: 11px;
-}
-.mp-demo {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 6px;
-  padding: 8px 12px;
-  border: 1px solid #526f9d;
-  border-radius: 6px;
-  background: #315fba;
-  color: #fff;
-  font: inherit;
-  cursor: pointer;
-}
-.mp-demo:hover {
-  background: #3c70d0;
-}
+
 .media-preview button:focus-visible,
 .media-preview [tabindex='0']:focus-visible {
   outline: 2px solid #74b0f4;

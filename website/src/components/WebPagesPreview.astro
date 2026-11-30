@@ -1,4 +1,5 @@
 ---
+import PreviewDemoControls from './PreviewDemoControls.astro';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import WorkspaceIcon from './WorkspaceIcon.astro';
@@ -447,15 +448,10 @@ const flows = [
             )}
           </div>
         </div>
-        <button
-          class="wp-play"
-          type="button"
-          aria-label={`播放演示：${flow.title}`}
-        >
-          <WorkspaceIcon name="RotateCw" size={13} />
-          <span>播放演示</span>
-        </button>
       </div>
+      <PreviewDemoControls buttonClass="wp-play">
+        {flow.title}
+      </PreviewDemoControls>
       <ol class="wp-steps">
         {flow.steps.map((step, i) => (
           <li>
@@ -475,31 +471,48 @@ const flows = [
 </div>
 
 <script>
+  import { setDemoState } from '../lib/preview-demo';
   document
     .querySelectorAll<HTMLElement>('[data-web-preview]')
     .forEach((preview) => {
       const button = preview.querySelector<HTMLButtonElement>('.wp-play')!;
-      const label = button.querySelector('span')!;
+      const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const finish = () => {
+        preview.getAnimations({ subtree: true }).forEach((animation) => {
+          if (animation.effect?.getTiming().iterations !== Infinity)
+            animation.finish();
+        });
+        preview.dataset.state = 'done';
+        setDemoState(button, 'done');
+      };
       button.addEventListener('click', () => {
         if (preview.dataset.state === 'playing') {
           preview.dataset.state = 'paused';
-          label.textContent = '继续播放';
+          setDemoState(button, 'paused');
         } else if (preview.dataset.state === 'paused') {
           preview.dataset.state = 'playing';
-          label.textContent = '暂停演示';
+          setDemoState(button, 'playing');
         } else {
           preview.dataset.state = 'idle';
           void preview.offsetWidth;
           preview.dataset.state = 'playing';
-          label.textContent = '暂停演示';
+          setDemoState(button, 'playing');
         }
+        if (motion.matches) finish();
+      });
+      motion.addEventListener('change', () => {
+        if (
+          motion.matches &&
+          ['playing', 'paused'].includes(preview.dataset.state!)
+        )
+          finish();
       });
       preview
         .querySelector('.wp-window')
         ?.addEventListener('animationend', (event) => {
           if ((event as AnimationEvent).animationName === 'wp-timeline') {
             preview.dataset.state = 'done';
-            label.textContent = '重新播放';
+            setDemoState(button, 'done');
           }
         });
     });

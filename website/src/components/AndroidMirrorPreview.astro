@@ -1,4 +1,5 @@
 ---
+import PreviewDemoControls from './PreviewDemoControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
 import { base } from '../lib/paths';
 
@@ -281,15 +282,11 @@ const fileIcon = (name: string) =>
       <span>声音由电脑播放</span>
     </footer>
   </div>
-  <figcaption class="am-caption">
+  <PreviewDemoControls buttonClass="am-open-files">
     <span class="am-caption-status" role="status" aria-live="polite">
       安卓主屏幕 · 文件管理与设备控制接入同一工作台
     </span>
-    <button class="am-open-files" type="button">
-      <WorkspaceIcon name="MousePointer2" size={14} />
-      <span>演示点击</span>
-    </button>
-  </figcaption>
+  </PreviewDemoControls>
   <p class="am-note">
     Astro + CSS 预览 · 主屏幕取自应用截图，点击后的文件管理画面为模拟演示。
   </p>
@@ -789,38 +786,11 @@ const fileIcon = (name: string) =>
     font-size: 7px;
     white-space: nowrap;
   }
-  .am-caption {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-top: 12px;
-    color: var(--subtle, #7d8490);
-    font-size: 11px;
-  }
+
   .am-caption-status {
     min-width: 0;
   }
-  .am-open-files {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 7px;
-    padding: 8px 12px;
-    border: 1px solid #526f9d;
-    border-radius: 6px;
-    background: #315fba;
-    color: white;
-    font: inherit;
-    cursor: pointer;
-  }
-  .am-open-files:hover {
-    background: #3c70d0;
-  }
-  .am-open-files:focus-visible {
-    outline: 2px solid #74b0f4;
-    outline-offset: 3px;
-  }
+
   .am-note {
     margin: 8px 0 0;
     color: var(--subtle);
@@ -980,9 +950,6 @@ const fileIcon = (name: string) =>
     .am-status span:last-child {
       display: none;
     }
-    .am-caption {
-      font-size: 10px;
-    }
   }
   @media (prefers-reduced-motion: reduce) {
     .android-mirror-preview[data-state='playing'] .am-phone-screen > svg,
@@ -994,12 +961,12 @@ const fileIcon = (name: string) =>
 </style>
 
 <script>
+  import { setDemoState } from '../lib/preview-demo';
   document
     .querySelectorAll<HTMLElement>('.android-mirror-preview')
     .forEach((preview) => {
       const button =
         preview.querySelector<HTMLButtonElement>('.am-open-files')!;
-      const label = button.querySelector('span')!;
       const status = preview.querySelector<HTMLElement>('.am-caption-status')!;
       let timer = 0;
       button.addEventListener('click', () => {
@@ -1007,12 +974,12 @@ const fileIcon = (name: string) =>
         preview.dataset.state = 'idle';
         void preview.offsetWidth;
         preview.dataset.state = 'playing';
-        label.textContent = '正在打开…';
+        setDemoState(button, 'busy');
         status.textContent = '点击手机上的「文件管理」图标';
         timer = window.setTimeout(
           () => {
             preview.dataset.state = 'done';
-            label.textContent = '重新演示';
+            setDemoState(button, 'done');
             status.textContent = '已打开文件管理 · 电脑端继续浏览 /sdcard';
           },
           window.matchMedia('(prefers-reduced-motion: reduce)').matches

@@ -1,4 +1,5 @@
 ---
+import PreviewDemoControls from './PreviewDemoControls.astro';
 import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
@@ -301,41 +302,37 @@ const results = [
       </div>
     </div>
   </div>
-  <figcaption>
+  <PreviewDemoControls buttonClass="play">
     <span>
       描述任务，在工作台内查看网页操作结果。
       <small>界面、搜索结果与会话均为模拟数据。</small>
     </span>
-    <button type="button" class="play">
-      <WorkspaceIcon name="Play" size={13} />
-      <span>播放演示</span>
-    </button>
+
     <span class="sr-only" role="status" aria-live="polite"></span>
-  </figcaption>
+  </PreviewDemoControls>
 </figure>
 
 <script>
+  import { setDemoState } from '../lib/preview-demo';
   document
     .querySelectorAll<HTMLElement>('.codex-preview')
     .forEach((preview) => {
       const button = preview.querySelector<HTMLButtonElement>('.play')!;
-      const label = button.querySelector('span')!;
-      const status = preview.querySelector<HTMLElement>('[role="status"]')!;
+      const status = preview.querySelector<HTMLElement>('.sr-only')!;
       const reducedMotion = window.matchMedia(
         '(prefers-reduced-motion: reduce)',
       );
       const finish = () => {
         preview.classList.add('finished');
         button.disabled = false;
-        label.textContent = '重播演示';
+        setDemoState(button, 'done');
         status.textContent = '演示完成，已展示模拟搜索结果。';
       };
       button.addEventListener('click', () => {
         preview.classList.remove('playing', 'finished');
         void preview.offsetWidth;
         preview.classList.add('playing');
-        button.disabled = true;
-        label.textContent = '正在演示…';
+        setDemoState(button, 'busy');
         status.textContent = '正在输入搜索词并搜索网页。';
         if (reducedMotion.matches) finish();
       });
@@ -904,47 +901,7 @@ const results = [
     float: right;
     color: #8fbda3;
   }
-  figcaption {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding-top: 13px;
-    color: var(--muted);
-    font-size: 12px;
-  }
-  figcaption small {
-    display: block;
-    margin-top: 4px;
-    color: var(--subtle);
-    font-size: 10px;
-  }
-  .play {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    flex-shrink: 0;
-    min-width: 110px;
-    padding: 8px 12px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
-    cursor: pointer;
-  }
-  .play:hover {
-    border-color: #638af2;
-  }
-  .play:focus-visible {
-    outline: 2px solid #638af2;
-    outline-offset: 3px;
-  }
-  .play:disabled {
-    cursor: wait;
-    opacity: 0.65;
-  }
+
   .sr-only {
     position: absolute;
     width: 1px;
@@ -1181,9 +1138,6 @@ const results = [
     .terminal-tabs > span:first-child {
       display: none;
     }
-    figcaption {
-      font-size: 11px;
-    }
   }
   @container (max-width: 380px) {
     .window {
@@ -1207,13 +1161,6 @@ const results = [
     }
     .terminal-status > span {
       display: none;
-    }
-    figcaption {
-      align-items: flex-end;
-    }
-    .play {
-      min-width: 94px;
-      padding: 7px 8px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
