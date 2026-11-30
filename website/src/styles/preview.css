@@ -1,4 +1,6 @@
 .workspace-visual {
+  container-type: inline-size;
+  min-width: 0;
   margin: 0;
   padding: 48px 42px 26px;
   text-align: left;
@@ -9,6 +11,8 @@
   grid-template-columns: 30px 195px minmax(0, 1fr);
   grid-template-rows: 26px minmax(0, 1fr) 33%;
   aspect-ratio: 4 / 3;
+  width: 100%;
+  min-width: 0;
   overflow: hidden;
   border: 1px solid #43464c;
   border-radius: 3px;
@@ -21,6 +25,11 @@
 }
 .workspace-window svg {
   flex-shrink: 0;
+}
+.workspace-window > * {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 .workspace-brand {
   grid-column: 1 / 3;
@@ -108,6 +117,7 @@
   border-right: 1px solid var(--preview-border);
 }
 .workspace-view-switcher {
+  flex-shrink: 0;
   display: flex;
   gap: 3px;
   align-items: center;
@@ -137,7 +147,9 @@
   display: flex;
   align-items: center;
   gap: 3px;
-  height: 15.6px;
+  height: 16px;
+  flex-shrink: 0;
+  overflow: hidden;
   padding-right: 4px;
   margin-right: 5px;
   white-space: nowrap;
@@ -175,6 +187,7 @@
   background: #414346;
 }
 .workspace-editor pre {
+  overflow: hidden;
   margin: 0;
   padding: 0;
   background: transparent !important;
@@ -287,12 +300,11 @@
   .workspace-visual {
     padding: 30px 0 20px;
   }
+}
+@container (max-width: 600px) {
   .workspace-window {
-    grid-template-columns: 26px 124px minmax(0, 1fr);
-    grid-template-rows: 24px minmax(0, 1fr) 170px;
-    aspect-ratio: auto;
-    height: 540px;
-    font-size: 7px;
+    grid-template-columns: 26px minmax(90px, 28%) minmax(0, 1fr);
+    grid-template-rows: 24px minmax(0, 1fr) 34%;
   }
   .workspace-brand {
     padding-left: 5px;
@@ -335,7 +347,6 @@
     margin-top: 4px;
   }
   .workspace-file {
-    height: 10.5px;
     gap: 2px;
     margin-right: 2px;
   }
@@ -377,5 +388,27 @@
   }
   .preview-caption {
     font-size: 8px;
+  }
+}
+
+@media (hover: hover) {
+  .workspace-file:hover {
+    background: #ffffff12;
+  }
+  .workspace-file.selected:hover {
+    background: #3972d6;
+  }
+  .workspace-activity-group > span:hover,
+  .workspace-view-switcher > span:hover,
+  .workspace-editor-tab:hover,
+  .workspace-terminal-tabs > span:hover {
+    background: #414650;
+    color: #fff;
+  }
+  .workspace-tab-tools > svg:hover,
+  .workspace-controls > svg:hover,
+  .workspace-terminal-tools > svg:hover {
+    color: #fff;
+    background: #ffffff18;
   }
 }

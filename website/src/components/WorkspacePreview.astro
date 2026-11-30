@@ -61,7 +61,16 @@ const files = [
     'native-menu.css',
     'native-menu.html',
     'vite-env.d.ts',
-  ].map((name) => ({ name, icon: 'FileCode', inset: true, color: '#74b0f4' })),
+  ].map((name) => ({
+    name,
+    icon: name.endsWith('.tsx') ? 'Braces' : 'FileCode',
+    inset: true,
+    color: name.endsWith('.css')
+      ? '#b79ad8'
+      : name.endsWith('.html')
+        ? '#94bd96'
+        : '#74b0f4',
+  })),
   { name: 'src-tauri', icon: 'FolderOpen', folder: true, open: true },
   ...[
     'capabilities',

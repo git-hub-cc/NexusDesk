@@ -32,6 +32,26 @@ const files = [
   'tsconfig.json',
   'vite.config.ts',
 ];
+// 与桌面端 FileIcon 的目录、扩展名分类保持一致。
+const folderStyle = (name: string) => {
+  if (name === 'src') return ['FolderCode', '#74b0f4'];
+  if (name === 'tests') return ['FolderCheck', '#85c88a'];
+  if (['dist', 'node_modules'].includes(name)) {
+    return ['FolderClosed', '#a78b70'];
+  }
+  return ['Folder', '#d9b864'];
+};
+const fileStyle = (name: string) => {
+  if (name.endsWith('.json')) return ['FileJson', '#d9b864'];
+  if (name.endsWith('.js')) return ['FileCode', '#e8cb69'];
+  if (name.endsWith('.ts')) return ['FileCode', '#74b0f4'];
+  if (name.endsWith('.html')) return ['FileCode', '#94bd96'];
+  if (name.endsWith('.md')) return ['FileText', '#91b8d9'];
+  if (name === '.gitignore' || name.endsWith('.toml')) {
+    return ['Settings', '#a8a29e'];
+  }
+  return ['File', '#9ca3af'];
+};
 const table = [
   '| 版本 | 文件名后缀 | 内置语音模型 | 内置 OCR 模型 | 功能依赖软件 | 适合场景 |',
   '| --- | --- | --- | --- | --- | --- |',
@@ -64,12 +84,7 @@ const message =
   data-pagefind-ignore
   aria-label="NexusDesk 工作区示意：文件树、提交差异与 Git 历史"
 >
-  <div
-    class="git-preview-scroll"
-    tabindex="0"
-    role="region"
-    aria-label="工作区界面预览，可横向滚动查看"
-  >
+  <div class="git-preview-scroll" role="region" aria-label="工作区界面预览">
     <div class="git-window" aria-hidden="true">
       <div class="git-brand">
         <img src={`${base}logo.svg`} width="13" height="13" alt="" />
@@ -77,12 +92,16 @@ const message =
         <WorkspaceIcon name="ChevronDown" size={10} />
       </div>
       <div class="git-title">
-        <span>♫ 音乐</span>
+        <span>
+          <WorkspaceIcon name="Music2" size={10} /> 音乐
+        </span>
         <span class="current">
           <WorkspaceIcon name="GitBranch" size={10} /> installation.md …{' '}
           <WorkspaceIcon name="X" size={10} />
         </span>
-        <span>◎ NexusDesk · 让…</span>
+        <span>
+          <WorkspaceIcon name="Compass" size={10} /> NexusDesk · 让…
+        </span>
         <div class="git-tools">
           {['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'].map(
             (name) => (
@@ -115,20 +134,30 @@ const message =
       </div>
       <aside class="git-files">
         <div class="git-views">
-          <b>▱ 物理</b>
-          <span>♧ 逻辑</span>
-          <span>♧ 图谱</span>
+          <b>
+            <WorkspaceIcon name="Folder" size={10} /> 物理
+          </b>
+          <span>
+            <WorkspaceIcon name="Tags" size={10} /> 逻辑
+          </span>
+          <span>
+            <WorkspaceIcon name="Network" size={10} /> 图谱
+          </span>
         </div>
         {folders.map((name) => (
           <div class:list={['git-file', { selected: name === 'node_modules' }]}>
             <WorkspaceIcon name="ChevronRight" size={8} />
-            <WorkspaceIcon name="Folder" size={11} />
+            <span style={`color:${folderStyle(name)[1]}`}>
+              <WorkspaceIcon name={folderStyle(name)[0]} size={11} />
+            </span>
             <span>{name}</span>
           </div>
         ))}
         {files.map((name) => (
           <div class="git-file plain">
-            <WorkspaceIcon name="FileText" size={10} />
+            <span style={`color:${fileStyle(name)[1]}`}>
+              <WorkspaceIcon name={fileStyle(name)[0]} size={10} />
+            </span>
             <span>{name}</span>
           </div>
         ))}
@@ -221,8 +250,12 @@ const message =
           <b>
             <WorkspaceIcon name="GitBranch" size={10} /> 版本控制
           </b>
-          <span>›_ NexusDesk</span>
-          <span>◎ NexusDesk</span>
+          <span>
+            <WorkspaceIcon name="OpenAIIcon" size={10} /> NexusDesk
+          </span>
+          <span>
+            <WorkspaceIcon name="CodexBrowserIcon" size={10} /> NexusDesk
+          </span>
           <div class="git-tools">
             {[
               'Terminal',
@@ -241,15 +274,32 @@ const message =
         <div class="git-panel-body">
           <div class="git-changes">
             <p>提交更改 (1) · 相对父提交 · 点击查看差异</p>
-            <div>⌄ ▱ docs (1)</div>
-            <div class="indent">⌄ ▱ guide (1)</div>
-            <div class="chosen">installation.md　修改</div>
+            <div class="git-change-folder">
+              <WorkspaceIcon name="ChevronDown" size={9} />
+              <WorkspaceIcon name="Folder" size={10} />
+              <span>docs</span>
+              <span class="git-change-count">(1)</span>
+            </div>
+            <div class="git-change-folder indent">
+              <WorkspaceIcon name="ChevronDown" size={9} />
+              <WorkspaceIcon name="Folder" size={10} />
+              <span>guide</span>
+              <span class="git-change-count">(1)</span>
+            </div>
+            <div class="chosen">
+              <span class="git-change-name">installation.md</span>
+              <span>修改</span>
+            </div>
           </div>
           <div class="git-commit">
             <div class="git-message">{message}</div>
             <div class="git-actions">
-              <span>⌁ 提交</span>
-              <span>♧ 推送</span>
+              <span>
+                <WorkspaceIcon name="GitCommitHorizontal" size={10} /> 提交
+              </span>
+              <span>
+                <WorkspaceIcon name="Upload" size={10} /> 推送
+              </span>
             </div>
           </div>
           <div class="git-history">
@@ -293,23 +343,23 @@ const message =
 
 <style>
   .git-preview {
+    container-type: inline-size;
+    min-width: 0;
     margin: 28px 0 36px;
   }
   .git-preview-scroll {
-    overflow-x: auto;
+    overflow: hidden;
     border: 1px solid #43464c;
     border-radius: 3px;
     box-shadow: 0 16px 48px #0003;
   }
-  .git-preview-scroll:focus-visible {
-    outline: 2px solid #74b0f4;
-    outline-offset: 4px;
-  }
   .git-window {
     display: grid;
-    grid-template-columns: 25px 180px minmax(0, 1fr);
-    grid-template-rows: 25px 510px 280px;
-    min-width: 780px;
+    grid-template-columns: 25px clamp(110px, 20%, 180px) minmax(0, 1fr);
+    grid-template-rows: 25px minmax(0, 1fr) 34%;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
     background: #292b2d;
     color: #aeb7c6;
     font:
@@ -325,6 +375,15 @@ const message =
     display: flex;
     align-items: center;
     gap: 7px;
+  }
+  .git-window > *,
+  .git-panel-body > * {
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .git-window :global(svg) {
+    flex-shrink: 0;
   }
   .git-brand {
     grid-column: 1 / 3;
@@ -390,6 +449,12 @@ const message =
     margin-bottom: 4px;
     border-bottom: 1px solid var(--edge);
   }
+  .git-views > * {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
   .git-views b {
     background: #2f65ca;
     color: white;
@@ -400,19 +465,20 @@ const message =
     align-items: center;
     gap: 5px;
     height: 16px;
+    overflow: hidden;
     padding: 0 5px;
     margin: 0 4px;
     white-space: nowrap;
   }
   .git-file :global(svg) {
-    color: #d9b864;
+    flex-shrink: 0;
+  }
+  .git-file > span:first-of-type {
+    display: flex;
     flex-shrink: 0;
   }
   .git-file.plain {
     padding-left: 18px;
-  }
-  .git-file.plain :global(svg) {
-    color: #91b8d9;
   }
   .selected {
     background: #30466e;
@@ -507,11 +573,16 @@ const message =
     background: #414346;
   }
   .git-panel {
+    display: flex;
+    flex-direction: column;
     grid-column: 2 / 4;
     min-width: 0;
     border-top: 1px solid var(--edge);
   }
   .git-panel-tabs {
+    flex-shrink: 0;
+    white-space: nowrap;
+    overflow: hidden;
     display: flex;
     align-items: center;
     height: 23px;
@@ -544,7 +615,8 @@ const message =
   .git-panel-body {
     display: grid;
     grid-template-columns: 23% 45% minmax(0, 1fr);
-    height: 210px;
+    flex: 1;
+    min-height: 0;
   }
   .git-panel-body p {
     margin: 4px 0 6px;
@@ -558,7 +630,28 @@ const message =
     font-size: 8px;
   }
   .git-changes > div {
-    padding: 3px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 18px;
+    padding: 0 3px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .git-change-folder {
+    color: #9ca3af;
+  }
+  .git-change-count {
+    color: #788392;
+  }
+  .git-change-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .git-change-count,
+  .git-changes .chosen > span:last-child {
+    flex-shrink: 0;
   }
   .git-changes .indent {
     padding-left: 13px;
@@ -586,6 +679,9 @@ const message =
     margin-top: 5px;
   }
   .git-actions span {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     padding: 2px 20px;
     background: #3b414b;
   }
@@ -621,5 +717,53 @@ const message =
     color: var(--subtle);
     font-size: 11px;
     text-align: center;
+  }
+  @container (max-width: 600px) {
+    .git-window {
+      grid-template-columns: 25px minmax(90px, 27%) minmax(0, 1fr);
+    }
+    .git-views {
+      gap: 3px;
+      padding-inline: 2px;
+      font-size: 7px;
+    }
+    .git-title > span {
+      padding-inline: 5px;
+    }
+    .git-title > span:first-child,
+    .git-controls,
+    .git-path > span {
+      display: none;
+    }
+    .git-path {
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .git-panel-body {
+      grid-template-columns: 30% 35% minmax(0, 1fr);
+    }
+    .git-actions span {
+      padding-inline: 4px;
+    }
+  }
+  @media (hover: hover) {
+    .git-file:hover,
+    .git-history-item:hover,
+    .git-changes > div:hover {
+      background: #ffffff18;
+    }
+    .git-title > span:hover,
+    .git-views > :hover,
+    .git-panel-tabs > span:hover,
+    .git-actions span:hover {
+      background: #414650;
+      color: #fff;
+    }
+    .git-tools > :global(svg:hover),
+    .git-controls > :global(svg:hover),
+    .git-activity :global(svg:hover) {
+      color: #fff;
+      background: #ffffff18;
+    }
   }
 </style>
