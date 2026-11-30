@@ -184,7 +184,7 @@ export const fsApi = {
 export interface GitFileStatus { path: string; worktreePath: string; staged: boolean; unstaged: boolean; conflict: boolean; status: string }
 export interface GitLogEntry { id: string; parents: string[]; message: string; author: string; time: number; refs: string[]; pushed: boolean; recoveryPatch: boolean; isHead: boolean }
 export interface GitRevisionChange { path: string; status: string }
-export interface GitSettings { remote: string; proxy: string; token: string }
+export interface GitSettings { remote: string; token: string }
 export interface CodexApiProfile { id: string; name: string; model: string; proxyUrl: string; apiKey?: string; apiKeyConfigured?: boolean }
 export interface CodexRouting { profiles: CodexApiProfile[]; activeProfileId: string; timeoutFallback: boolean; timeoutSeconds: number; errorFallback: boolean; errorLimit: number }
 export interface CodexSettings extends CodexRouting { model: string; proxyUrl: string; apiKeyConfigured: boolean; trustMode: boolean; showTooltips: boolean; checkForUpdateOnStartup: boolean }

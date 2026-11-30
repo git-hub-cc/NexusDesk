@@ -170,7 +170,6 @@ pub async fn list_git_repositories(
 #[serde(rename_all = "camelCase")]
 pub struct GitSettingsInput {
     pub remote: String,
-    pub proxy: String,
     pub token: String,
 }
 #[tauri::command]
@@ -188,7 +187,6 @@ pub async fn save_git_settings(
         git::save_settings(
             &repo_path,
             &settings.remote,
-            &settings.proxy,
             "oauth2",
             &settings.token,
         )
@@ -253,7 +251,7 @@ pub async fn clone_git_repository(
             return Err(error);
         }
         if !token.is_empty() {
-            git::save_settings(&target_path, "", "", "oauth2", token)
+            git::save_settings(&target_path, "", "oauth2", token)
                 .map_err(|_| "仓库已克隆，但 Token 保存失败，请打开项目后重新配置".to_string())?;
         }
         Ok(())

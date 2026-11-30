@@ -1,6 +1,6 @@
 use base64::Engine;
 use git2::{
-    Cred, CredentialType, DiffOptions, ErrorCode, ProxyOptions, PushOptions, RemoteCallbacks,
+    Cred, CredentialType, DiffOptions, ErrorCode, PushOptions, RemoteCallbacks,
     Repository, Sort, Status, StatusOptions,
 };
 use serde::Serialize;
@@ -85,7 +85,6 @@ fn head_tree(repo: &Repository) -> Result<Option<git2::Tree<'_>>, String> {
 #[serde(rename_all = "camelCase")]
 pub struct GitSettings {
     pub remote: String,
-    pub proxy: String,
     pub token: String,
 }
 fn token_path(repo: &Repository) -> Result<std::path::PathBuf, String> {
@@ -122,7 +121,6 @@ fn load_credentials(repo: &Repository) -> Result<(String, String), String> {
 }
 pub fn get_settings(repo_path: &str) -> Result<GitSettings, String> {
     let repo = open(repo_path)?;
-    let config = repo.config().map_err(|e| e.to_string())?;
     let remote = repo
         .find_remote("origin")
         .ok()
@@ -131,14 +129,12 @@ pub fn get_settings(repo_path: &str) -> Result<GitSettings, String> {
     let (_, token) = load_credentials(&repo)?;
     Ok(GitSettings {
         remote,
-        proxy: config.get_string("http.proxy").unwrap_or_default(),
         token,
     })
 }
 pub fn save_settings(
     repo_path: &str,
     remote_url: &str,
-    proxy: &str,
     username: &str,
     token: &str,
 ) -> Result<(), String> {
@@ -147,14 +143,6 @@ pub fn save_settings(
     if !remote_url.is_empty() && !remote_url.contains("://") && !remote_url.contains('@') {
         return Err("远程地址格式无效".into());
     }
-    if !(proxy.trim().is_empty()
-        || proxy.starts_with("http://")
-        || proxy.starts_with("https://")
-        || proxy.starts_with("socks5://"))
-    {
-        return Err("代理地址需以 http://、https:// 或 socks5:// 开头".into());
-    }
-    let mut config = repo.config().map_err(|e| e.to_string())?;
     if !remote_url.is_empty() {
         if repo.find_remote("origin").is_ok() {
             repo.remote_set_url("origin", remote_url)
@@ -163,13 +151,6 @@ pub fn save_settings(
             repo.remote("origin", remote_url)
                 .map_err(|e| e.to_string())?;
         }
-    }
-    if proxy.trim().is_empty() {
-        let _ = config.remove("http.proxy");
-    } else {
-        config
-            .set_str("http.proxy", proxy.trim())
-            .map_err(|e| e.to_string())?;
     }
     let path = token_path(&repo)?;
     if !token.is_empty() {
@@ -400,10 +381,6 @@ fn push_ref(repo_path: &str, force: bool) -> Result<(), String> {
     let branch = head.shorthand().ok_or("当前 HEAD 不是本地分支")?;
     let local_ref = head.name().ok_or("无法读取当前分支名称")?.to_string();
     let config = repo.config().map_err(|e| e.to_string())?;
-    let proxy_url = config
-        .get_string("http.proxy")
-        .ok()
-        .filter(|url| !url.trim().is_empty());
     let remote_name = config
         .get_string(&format!("branch.{branch}.remote"))
         .unwrap_or_else(|_| "origin".into());
@@ -443,11 +420,6 @@ fn push_ref(repo_path: &str, force: bool) -> Result<(), String> {
         }
     });
     let mut options = PushOptions::new();
-    if let Some(proxy) = proxy_url {
-        let mut proxy_options = ProxyOptions::new();
-        proxy_options.url(&proxy);
-        options.proxy_options(proxy_options);
-    }
     options.remote_callbacks(callbacks);
     remote
         .push(
@@ -491,10 +463,6 @@ fn validate_pushed_commit(
         .find_remote(&remote_name)
         .map_err(|e| format!("无法找到远程仓库 {remote_name}: {e}"))?;
     let (saved_username, saved_token) = load_credentials(repo)?;
-    let proxy_url = config
-        .get_string("http.proxy")
-        .ok()
-        .filter(|url| !url.trim().is_empty());
     let mut callbacks = RemoteCallbacks::new();
     callbacks.credentials(move |url, username, allowed| {
         if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
@@ -513,12 +481,8 @@ fn validate_pushed_commit(
             Err(git2::Error::from_str("No supported credentials available"))
         }
     });
-    let mut proxy = ProxyOptions::new();
-    if let Some(url) = proxy_url {
-        proxy.url(&url);
-    }
     let connection = remote
-        .connect_auth(git2::Direction::Push, Some(callbacks), Some(proxy))
+        .connect_auth(git2::Direction::Push, Some(callbacks), None)
         .map_err(|e| format!("远程连接验证失败：{e}"))?;
     let advertised = connection
         .list()
