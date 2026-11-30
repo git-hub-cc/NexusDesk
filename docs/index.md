@@ -1,26 +1,26 @@
 ---
 title: NexusDesk · 让工作，自成一体
-description: 集代码编辑、文件管理、文档预览、浏览器、影音与本地语音识别于一体的桌面工作台。
+description: 面向日常开发与资料整理的 Windows 桌面工作台，将代码、文件、网页和文档放在同一工作区。
 eyebrow: YOUR DESKTOP, CONNECTED
 hero: 让工作，
 heroAccent: 自成一体。
 primaryLabel: 下载 Windows 版
 secondaryLabel: 探索使用指南
 featuresTitle: 工具各有所长，工作自在一处。
-featuresDescription: 跨项目访问文件，用树形图谱梳理思路，在内置浏览器查阅资料，让 Codex 协助操作网页。把开发、浏览、影音与设备操作，放进顺手的工作台。
+featuresDescription: 从项目文件到参考资料，从网页任务到语音记录，为每一步找到顺手的工具。
 downloadTitle: 下一段心流，从这里开始。
-downloadDescription: 选择适合你的 Windows 安装包，开始搭建自己的桌面工作台。
+downloadDescription: 轻量版按需下载语音模型，内置模型版可直接离线识别，完整版包含更多功能依赖。
 highlights:
-  - label: 一个工作台
-    text: 编辑 · 文件 · 浏览 · 影音
+  - label: 跨项目访问文件
+    text: 常用资料归类一次，多个项目随手打开
   - label: 本地语音识别
     text: 模型就绪后，可离线使用
-  - label: React + Tauri
-    text: 熟悉的界面技术，原生桌面能力
+  - label: 网页任务协作
+    text: 用自然语言交给 Codex，在网页中查看结果
 ---
 
-## 从容切换，保持专注。
+## 按需准备，从手头的工作开始。
 
-编辑代码时查看文档，整理文件时播放音乐，再把一段语音转成文字。NexusDesk 将这些日常操作放进同一个桌面工作台，让工具跟上你的思路。
+先打开一个项目或一份文档，再按需要准备语音模型、文档转换和安卓投屏工具。安装指南列出了不同版本的内容与各项功能的依赖。
 
 本地文件和语音识别在本机处理；浏览器、在线影音和 Git 等功能按需连接相应服务。

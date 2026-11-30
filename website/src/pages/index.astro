@@ -3,6 +3,7 @@ import { getCollection, getEntry, render } from 'astro:content';
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import WorkspacePreview from '../components/WorkspacePreview.astro';
+import FeatureScene from '../components/FeatureScene.astro';
 import { docUrl, repository } from '../lib/paths';
 const home = (await getEntry('documents', 'index'))!;
 const { Content } = await render(home);
@@ -63,7 +64,9 @@ const features = (
             <span class="feature-icon">
               <Icon name={feature.data.icon} size={25} />
             </span>
-            <span class="feature-number">0{index + 1} / EXPLORE</span>
+            <span class="feature-number">
+              {String(index + 1).padStart(2, '0')} / EXPLORE
+            </span>
             <h3>{feature.data.title}</h3>
             <p>{feature.data.description}</p>
             <div class="feature-art" aria-hidden="true">
@@ -75,7 +78,9 @@ const features = (
                   <span>
                     ideas.<i>push</i>(<em>'something great'</em>);
                   </span>
-                  <span class="art-comment">// 从这里，开始创造。</span>
+                  <span class="art-comment">
+                    终端 › npm run build　✓ Git 已同步
+                  </span>
                 </div>
               ) : feature.data.icon === 'document' ? (
                 <div class="art-documents">
@@ -90,37 +95,42 @@ const features = (
                     <i></i>
                   </span>
                   <span>
+                    PPTX<i></i>
+                    <i></i>
+                    <i></i>
+                  </span>
+                  <span>
                     XLSX<i></i>
                     <i></i>
                     <i></i>
                   </span>
                 </div>
-              ) : feature.data.icon === 'music' ? (
+              ) : feature.data.icon === 'Music2' ? (
                 <div class="art-player">
                   <div class="record">
                     <i></i>
                   </div>
                   <div>
-                    <span>YOUR FOCUS MIX</span>
+                    <span>我的歌单 · 音乐 / 视频</span>
                     <strong>让思路，跟上节奏。</strong>
                     <div class="player-line"></div>
                   </div>
                   <b>Ⅱ</b>
                 </div>
               ) : feature.data.icon === 'mic' ? (
-                <div class="art-wave">
-                  {[
-                    14, 24, 38, 22, 48, 66, 35, 54, 72, 42, 60, 32, 48, 25, 38,
-                    18, 12,
-                  ].map((height) => (
-                    <i style={`height:${height}px`}></i>
-                  ))}
+                <div class="speech-scene">
+                  <div class="art-wave">
+                    {[
+                      14, 24, 38, 22, 48, 66, 35, 54, 72, 42, 60, 32, 48, 25,
+                      38, 18, 12,
+                    ].map((height) => (
+                      <i style={`height:${height}px`}></i>
+                    ))}
+                  </div>
+                  <span>“把刚才的想法，整理成文字。”</span>
                 </div>
               ) : (
-                <div class="art-feature">
-                  <Icon name={feature.data.icon} size={64} />
-                  <span>{feature.data.title}</span>
-                </div>
+                <FeatureScene kind={feature.data.icon} />
               )}
             </div>
             <span class="feature-link">
@@ -138,7 +148,7 @@ const features = (
         <i></i>
       </div>
       <div class="prose flow-copy">
-        <p class="eyebrow">LESS SWITCHING. MORE CREATING.</p>
+        <p class="eyebrow">START WITH WHAT YOU NEED</p>
         <Content />
       </div>
     </section>

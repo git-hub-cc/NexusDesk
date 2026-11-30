@@ -396,10 +396,13 @@ kbd {
 }
 .feature-grid {
   display: grid;
-  grid-template-columns: 1.16fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
 .feature-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   position: relative;
   min-height: 345px;
   border: 1px solid var(--line);
@@ -413,6 +416,7 @@ kbd {
   border-color: var(--accent);
 }
 .feature-icon {
+  flex-shrink: 0;
   display: inline-flex;
   width: 47px;
   height: 47px;
@@ -447,16 +451,9 @@ kbd {
   display: flex;
   align-items: center;
 }
-.art-feature {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  color: var(--accent);
-}
-.art-feature span {
-  color: var(--muted);
-  font-size: 12px;
-  letter-spacing: 1px;
+.feature-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 .feature-link {
   display: flex;
@@ -466,7 +463,7 @@ kbd {
   font-size: 11px;
   border-top: 1px solid var(--line);
   padding-top: 15px;
-  margin-top: 5px;
+  margin-top: auto;
 }
 .feature-card:hover .feature-link {
   color: var(--accent);
@@ -500,14 +497,16 @@ kbd {
 }
 .art-documents {
   display: flex;
-  gap: 15px;
-  padding-left: 20px;
+  gap: 10px;
+  padding-left: 8px;
+  width: 100%;
 }
 .art-documents > span {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: 67px;
+  width: 60px;
+  min-width: 0;
   height: 85px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -523,6 +522,10 @@ kbd {
   transform: translateY(-5px);
 }
 .art-documents > span:nth-child(3) {
+  color: #e6a194;
+  transform: translateY(-3px);
+}
+.art-documents > span:nth-child(4) {
   color: var(--accent);
   transform: rotate(10deg);
 }
@@ -545,6 +548,9 @@ kbd {
   color: #345e99;
 }
 [data-theme='light'] .art-documents > span:nth-child(3) {
+  color: #a94438;
+}
+[data-theme='light'] .art-documents > span:nth-child(4) {
   color: #237961;
 }
 .art-player {
@@ -611,6 +617,17 @@ kbd {
   justify-content: center;
   width: 100%;
   gap: 7px;
+}
+.speech-scene {
+  width: 100%;
+  text-align: center;
+  transform: translateX(-10%);
+}
+.speech-scene > span {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--muted);
 }
 .art-wave i {
   width: 4px;
@@ -1060,8 +1077,8 @@ kbd {
     gap: 15px;
   }
   .feature-card {
-    min-height: 330px;
-    padding: 24px;
+    min-height: 0;
+    padding: 20px;
   }
   .feature-card h3 {
     font-size: 20px;
@@ -1071,7 +1088,9 @@ kbd {
     right: 24px;
   }
   .feature-art {
-    height: 105px;
+    height: 100px;
+    margin-top: 12px;
+    margin-bottom: 10px;
   }
   .flow-section {
     flex-direction: column;

@@ -1,0 +1,253 @@
+---
+interface Props {
+  kind: string;
+}
+const { kind } = Astro.props;
+---
+
+<div class="scene">
+  {kind === 'Tags' ? (
+    <div class="files">
+      <div class="tile">
+        物理目录<small>设计规范.pdf</small>
+      </div>
+      <span class="connector">→</span>
+      <div class="tile active">
+        常用资料<small>项目 A · 项目 B 均可访问</small>
+      </div>
+    </div>
+  ) : kind === 'tree' ? (
+    <div class="tree">
+      <span class="node">产品计划</span>
+      <div class="branches">
+        <span class="node active">当前想法</span>
+        <span class="node">参考资料</span>
+      </div>
+      <small>沿节点回看祖先路径</small>
+    </div>
+  ) : kind === 'browser' ? (
+    <div class="window">
+      <div class="bar">
+        ←　→　 docs.example.com <span>扩展 ◇</span>
+      </div>
+      <div class="browser-body">
+        <div class="lines">
+          <b>开发文档</b>
+          <i />
+          <i />
+        </div>
+        <div class="tile">
+          我的扩展<small>按习惯补充浏览能力</small>
+        </div>
+      </div>
+    </div>
+  ) : kind === 'Compass' ? (
+    <div class="files">
+      <div class="tile">
+        常用网站<small>文档　/　社区　/　资料</small>
+      </div>
+      <span class="connector">↔</span>
+      <div class="tile active">
+        对话页<small>从这里继续交流…</small>
+      </div>
+    </div>
+  ) : kind === 'phone' ? (
+    <div class="device-layout">
+      <div class="phone">
+        <span />
+        <div class="apps">
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
+        <small>设备画面</small>
+      </div>
+      <div>
+        <b>安卓投屏 · 工作台标签页</b>
+        <small>连接设备 → 授权调试 → 查看与操作</small>
+      </div>
+    </div>
+  ) : kind === 'CodexBrowserIcon' ? (
+    <div class="automation">
+      <div class="tile">你：打开文档，查找安装步骤</div>
+      <div class="result">
+        <span>↳</span>
+        <div>
+          <b>网页标签页</b>
+          <small>导航 → 查找 → 展示结果</small>
+        </div>
+      </div>
+    </div>
+  ) : null}
+</div>
+
+<style>
+  .scene {
+    width: 100%;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .scene small {
+    display: block;
+    margin-top: 7px;
+    font-size: 10px;
+    line-height: 1.5;
+  }
+  .scene b {
+    font-weight: 500;
+    color: var(--text);
+  }
+  .files,
+  .device-layout {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .tile,
+  .node {
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    padding: 10px 12px;
+  }
+  .files .tile {
+    flex: 1;
+    min-width: 0;
+  }
+  .active {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .connector {
+    color: var(--accent);
+  }
+  .tree {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    transform: translateX(-10%);
+  }
+  .node {
+    padding: 4px 14px;
+  }
+  .branches {
+    display: flex;
+    gap: 20px;
+    position: relative;
+    padding-top: 14px;
+  }
+  .branches::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 25%;
+    right: 25%;
+    height: 8px;
+    border: 1px solid var(--accent-line);
+    border-bottom: 0;
+  }
+  .tree small {
+    margin-top: 4px;
+  }
+  .window {
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .bar {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--line);
+    font-size: 10px;
+  }
+  .bar span {
+    float: right;
+    color: var(--accent);
+  }
+  .browser-body {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    padding: 10px;
+  }
+  .lines {
+    flex: 1;
+  }
+  .lines i {
+    display: block;
+    height: 3px;
+    margin-top: 8px;
+    background: var(--line);
+  }
+  .lines i:last-child {
+    width: 65%;
+  }
+  .browser-body .tile {
+    padding: 6px 10px;
+  }
+  .phone {
+    width: 47px;
+    flex-shrink: 0;
+    height: 90px;
+    border: 2px solid var(--accent-line);
+    border-radius: 10px;
+    padding: 6px;
+    background: var(--accent-soft);
+    text-align: center;
+  }
+  .phone > span {
+    display: block;
+    width: 14px;
+    height: 3px;
+    background: var(--accent);
+    margin: 0 auto 12px;
+    border-radius: 3px;
+  }
+  .phone small {
+    font-size: 8px;
+  }
+  .apps {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+  .apps i {
+    height: 10px;
+    background: var(--accent-line);
+    border-radius: 2px;
+  }
+  .automation {
+    width: 100%;
+  }
+  .automation > .tile {
+    padding: 8px 12px;
+  }
+  .result {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin: 10px 12px 0;
+  }
+  .result > span {
+    font-size: 20px;
+    color: var(--accent);
+  }
+  .result small {
+    margin-top: 3px;
+  }
+  @media (max-width: 380px) {
+    .files {
+      gap: 6px;
+    }
+    .tile {
+      padding: 8px;
+    }
+    .bar {
+      font-size: 9px;
+    }
+    .device-layout {
+      gap: 10px;
+    }
+  }
+</style>
