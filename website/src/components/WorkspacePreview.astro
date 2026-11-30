@@ -158,7 +158,16 @@ const files = [
           ['Tags', '逻辑'],
           ['Network', '图谱'],
         ].map(([icon, label], index) => (
-          <span class:list={[{ active: index === 0 }]}>
+          <span
+            class:list={[{ active: index === 0 }]}
+            data-spotlight-target={
+              index === 1
+                ? 'logical-partitions'
+                : index === 2
+                  ? 'tree-graphs'
+                  : undefined
+            }
+          >
             <WorkspaceIcon name={icon} size={10} />
             {label}
           </span>
@@ -235,7 +244,13 @@ const files = [
         <div class="workspace-terminal-tools">
           {['Terminal', 'OpenAIIcon', 'CodexBrowserIcon', 'ClipboardCheck'].map(
             (name) => (
-              <WorkspaceIcon name={name} size={11} />
+              <span
+                data-spotlight-target={
+                  name === 'CodexBrowserIcon' ? 'codex-browser' : undefined
+                }
+              >
+                <WorkspaceIcon name={name} size={11} />
+              </span>
             ),
           )}
         </div>

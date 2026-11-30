@@ -11,6 +11,35 @@ const { data } = home;
 const features = (
   await getCollection('documents', ({ data }) => data.featured)
 ).sort((a, b) => a.data.order - b.data.order);
+const spotlights = [
+  {
+    title: '逻辑分区',
+    text: '文件散落各处，资料归于一处。',
+    detail: '项目资料 / 常用文档 / 灵感收集',
+    icon: 'Tags',
+    page: 'logical-partitions',
+    tone: 'purple',
+    label: 'ORGANIZE',
+  },
+  {
+    title: 'Codex 控制网页',
+    text: '描述任务，让 Codex 导航、点击与输入。',
+    detail: '你描述目标，网页呈现每一步。',
+    icon: 'CodexBrowserIcon',
+    page: 'codex-browser',
+    tone: 'blue',
+    label: 'BROWSE WITH AI',
+  },
+  {
+    title: '图谱分区',
+    text: '用思维导图梳理层级，让想法之间的关联清晰可见。',
+    detail: '主题分支 / 关系图谱 / 反向生成树',
+    icon: 'tree',
+    page: 'tree-graphs',
+    tone: 'green',
+    label: 'CONNECT IDEAS',
+  },
+];
 ---
 
 <Base title={data.title} description={data.description}>
@@ -37,7 +66,33 @@ const features = (
         <span class="tiny-windows">⊞</span> Windows 桌面应用 <span>·</span>{' '}
         你的工具，你的工作流
       </p>
-      <WorkspacePreview />
+      <div class="hero-workspace">
+        <WorkspacePreview />
+        <svg class="spotlight-connectors" aria-hidden="true"></svg>
+        <div class="spotlight-windows" aria-label="工作台重点功能">
+          {spotlights.map((item) => (
+            <a
+              class={`spotlight-window ${item.tone}`}
+              data-spotlight={item.page}
+              href={docUrl(`features/${item.page}`)}
+            >
+              <div class="spotlight-titlebar">
+                <span class="spotlight-dot"></span>
+                <span>{item.label}</span>
+                <Icon name="arrow" size={14} />
+              </div>
+              <div class="spotlight-body">
+                <span class="spotlight-icon">
+                  <Icon name={item.icon} size={23} />
+                </span>
+                <h2>{item.title}</h2>
+                <p>{item.text}</p>
+                <div class="spotlight-detail">{item.detail}</div>
+              </div>
+            </a>
+          ))}
+        </div>
+      </div>
       <div class="highlights">
         {data.highlights?.map((item, index) => (
           <div>
@@ -181,3 +236,196 @@ const features = (
     </section>
   </main>
 </Base>
+
+<script>
+  const workspace = document.querySelector<HTMLElement>('.hero-workspace');
+  const connectors = workspace?.querySelector<SVGSVGElement>(
+    '.spotlight-connectors',
+  );
+  if (workspace && connectors) {
+    const drawConnectors = () => {
+      connectors.replaceChildren();
+      if (window.innerWidth < 1200) return;
+      const bounds = workspace.getBoundingClientRect();
+      workspace
+        .querySelectorAll<HTMLElement>('[data-spotlight]')
+        .forEach((card) => {
+          const target = workspace.querySelector<HTMLElement>(
+            `[data-spotlight-target="${card.dataset.spotlight}"]`,
+          );
+          if (!target) return;
+          const start = target.getBoundingClientRect();
+          const end = card.getBoundingClientRect();
+          const x1 = start.left + start.width / 2 - bounds.left;
+          const y1 = start.top + start.height / 2 - bounds.top;
+          const isCodex = card.dataset.spotlight === 'codex-browser';
+          const x2 =
+            (isCodex ? end.left + end.width / 2 : end.right) - bounds.left;
+          const y2 = (isCodex ? end.bottom : end.top + 26) - bounds.top;
+          const bend = isCodex ? y1 - 28 : x1 - 18;
+          const color = getComputedStyle(card)
+            .getPropertyValue('--tone')
+            .trim();
+          const path = document.createElementNS(
+            'http://www.w3.org/2000/svg',
+            'path',
+          );
+          path.setAttribute(
+            'd',
+            isCodex
+              ? `M ${x1} ${y1} V ${bend} H ${x2} V ${y2}`
+              : `M ${x1} ${y1} H ${bend} V ${y2} H ${x2}`,
+          );
+          path.setAttribute('fill', 'none');
+          path.setAttribute('stroke', color);
+          path.setAttribute('stroke-width', '1.5');
+          const dot = document.createElementNS(
+            'http://www.w3.org/2000/svg',
+            'circle',
+          );
+          dot.setAttribute('cx', String(x1));
+          dot.setAttribute('cy', String(y1));
+          dot.setAttribute('r', '4');
+          dot.setAttribute('fill', color);
+          connectors.append(path, dot);
+        });
+    };
+    new ResizeObserver(drawConnectors).observe(workspace);
+    document.fonts.ready.then(drawConnectors);
+  }
+</script>
+
+<style>
+  .hero-workspace {
+    position: relative;
+    margin-top: 24px;
+    isolation: isolate;
+    padding-left: 230px;
+  }
+  .spotlight-connectors {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .spotlight-windows {
+    text-align: left;
+  }
+  .spotlight-window {
+    --tone: #c0a1ff;
+    position: absolute;
+    z-index: 1;
+    width: 210px;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--line));
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow:
+      0 18px 44px #0003,
+      0 0 32px color-mix(in srgb, var(--tone) 8%, transparent);
+    transition:
+      transform 180ms ease,
+      box-shadow 180ms ease;
+  }
+  .spotlight-window:hover,
+  .spotlight-window:focus-visible {
+    transform: translateY(-6px);
+    box-shadow: 0 22px 48px #0004;
+    outline: 2px solid var(--tone);
+    outline-offset: 4px;
+  }
+  .purple {
+    top: 78px;
+    left: 0;
+  }
+  .blue {
+    --tone: #85b9ff;
+    top: 28%;
+    right: 65px;
+  }
+  .green {
+    --tone: #7dd8b0;
+    bottom: 260px;
+    left: 0;
+  }
+  .spotlight-titlebar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    background: color-mix(in srgb, var(--tone) 9%, var(--surface));
+    border-bottom: 1px solid color-mix(in srgb, var(--tone) 22%, var(--surface));
+    color: var(--muted);
+    font-size: 9px;
+    letter-spacing: 0.12em;
+  }
+  .spotlight-titlebar > svg {
+    margin-left: auto;
+  }
+  .spotlight-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--tone);
+  }
+  .spotlight-body {
+    padding: 16px;
+  }
+  .spotlight-icon {
+    display: inline-flex;
+    padding: 9px;
+    border-radius: 10px;
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 12%, var(--surface));
+  }
+  .spotlight-body h2 {
+    margin: 10px 0 5px;
+    font-size: 17px;
+  }
+  .spotlight-body p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .spotlight-detail {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 10px;
+  }
+  @media (max-width: 1199px) {
+    .hero-workspace {
+      padding-left: 0;
+    }
+    .spotlight-connectors {
+      display: none;
+    }
+    .spotlight-windows {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .spotlight-window {
+      position: static;
+      width: auto;
+    }
+  }
+  @media (max-width: 520px) {
+    .spotlight-windows {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spotlight-window {
+      transition: none;
+    }
+    .spotlight-window:hover,
+    .spotlight-window:focus-visible {
+      transform: none;
+    }
+  }
+</style>
