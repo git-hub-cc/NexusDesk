@@ -773,7 +773,6 @@ kbd {
 .sidebar-link.active {
   color: var(--accent);
   background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 .doc-main {
   padding: 41px 0 70px;
