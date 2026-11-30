@@ -1,4 +1,6 @@
 ---
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
 import { base } from '../lib/paths';
 
@@ -53,22 +55,16 @@ const appearance = (name: string) => {
 <figure class="logical-preview" data-pagefind-ignore>
   <div class="logical-window" aria-hidden="true">
     <header>
-      <div class="brand">
+      <div class="preview-brand">
         <img src={`${base}logo.svg`} width="14" height="14" alt="" />
         <strong>NexusDesk</strong>
         <WorkspaceIcon name="ChevronDown" size={11} />
       </div>
       <div class="tools">
-        {['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'].map(
-          (name) => (
-            <WorkspaceIcon name={name} size={12} />
-          ),
-        )}
+        <PreviewTools size={12} />
       </div>
       <div class="controls">
-        {['Minus', 'Square', 'X'].map((name) => (
-          <WorkspaceIcon name={name} size={11} />
-        ))}
+        <PreviewWindowControls size={11} />
       </div>
     </header>
     <aside class="activity">
@@ -263,7 +259,7 @@ const appearance = (name: string) => {
     border-bottom: 1px solid #202224;
     gap: 14px;
   }
-  .brand {
+  .preview-brand {
     width: calc(var(--sidebar) + 34px);
     flex-shrink: 0;
     display: flex;

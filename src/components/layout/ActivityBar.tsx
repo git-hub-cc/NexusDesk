@@ -1,43 +1,12 @@
 import { PanelRight, Settings, Mic, PanelLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { SVGProps } from "react";
+import { FullWidthBottomPanelIcon, SidebarBottomPanelIcon, ScreenshotIcon } from "@/components/icons/LayoutIcons";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { SpeechToText } from "@/components/editor/SpeechToText";
 import { setSpeechTarget } from "@/utils/speechTarget";
 import { useLayoutStore } from "@/stores/layoutStore";
 import * as Dialog from "@radix-ui/react-dialog";
-
-type LayoutIconProps = SVGProps<SVGSVGElement> & { size?: number | string };
-
-function FullWidthBottomPanelIcon({ size = 24, strokeWidth = 1.75, ...props }: LayoutIconProps) {
-  return (
-    <svg {...props} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="3" width="18" height="18" rx="1" />
-      <path d="M9 3v12" />
-      <path d="M3 15h18" />
-    </svg>
-  );
-}
-
-function SidebarBottomPanelIcon({ size = 24, strokeWidth = 1.75, ...props }: LayoutIconProps) {
-  return (
-    <svg {...props} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="3" width="18" height="18" rx="1" />
-      <path d="M9 3v18" />
-      <path d="M3 15h6" />
-    </svg>
-  );
-}
-
-function ScreenshotIcon({ size = 24, strokeWidth = 1.75, ...props }: LayoutIconProps) {
-  return (
-    <svg {...props} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
-      <path d="M9 12h6M12 9v6" />
-    </svg>
-  );
-}
 
 export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: boolean; onLeaveSettings: () => void }) {
   const [speechOpen, setSpeechOpen] = useState(false);

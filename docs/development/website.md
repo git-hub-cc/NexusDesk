@@ -62,6 +62,16 @@ order: 4
 
 不要直接链接源文件 `.md`。实际截图就绪后，可替换首页的 `WorkspacePreview.astro` 界面示意组件。
 
+## 图标与预览组件
+
+网站图标统一通过 `website/src/components/Icon.astro` 渲染，支持 `name`、`size` 和 `strokeWidth`。名称在 `website/src/lib/icons.ts` 中维护，文档 Frontmatter 与页面渲染都会校验名称。`WorkspaceIcon.astro` 仅提供工作台预览的默认尺寸和描边。
+
+新增 Lucide 图标时，将名称加入 `workspaceIconNames`；网站构建会生成对应的 SVG symbol。自定义图标由 `src/components/icons/` 中的纯 React 图标模块维护，网站构建直接渲染这些模块。新增自定义模块时，同步更新 `website/scripts/prepare-assets.mjs` 的模块映射。图谱连线和缩略图等内容图形仍由场景组件维护。
+
+四种工作台预览保留独立布局和动画。重复的快捷工具通过 `PreviewTools.astro` 复用，支持 `size` 和可选的 `icons` 列表；窗口控制通过 `PreviewWindowControls.astro` 复用，支持 `size`。这两个组件只输出图标，由调用处管理容器、间距和响应式布局，避免引入场景开关。
+
+正文排版集中在 `styles/prose.css`，站点主题和基础布局在 `styles/global.css`。首页工作台通过组件导入 `styles/preview.css`；搜索弹窗的结构、交互和样式由 `SearchDialog.astro` 管理。其他预览的布局和动画样式继续放在各自组件中。
+
 ## GitHub Pages
 
 在仓库 Settings → Pages → Build and deployment，将 Source 设置为 **GitHub Actions**。向 `master` 推送网站或文档修改后自动构建部署，PR 仅运行构建检查，也可以在 Actions 中手动运行工作流。

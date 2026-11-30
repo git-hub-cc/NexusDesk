@@ -1,6 +1,7 @@
 import { defineCollection } from 'astro:content';
 import { z } from 'astro/zod';
 import { glob } from 'astro/loaders';
+import { iconPaths, workspaceIconNames } from './lib/icons';
 
 const documents = defineCollection({
   loader: glob({ pattern: '**/*.md', base: '../docs' }),
@@ -13,24 +14,13 @@ const documents = defineCollection({
       .optional(),
     featured: z.boolean().default(false),
     icon: z
-      .enum([
-        'code',
-        'document',
-        'music',
-        'mic',
-        'arrow',
-        'grid',
-        'folders',
-        'tree',
-        'browser',
-        'chat',
-        'phone',
-        'terminal',
-        'Tags',
-        'Compass',
-        'Music2',
-        'CodexBrowserIcon',
-      ])
+      .string()
+      .refine(
+        (name) =>
+          Object.hasOwn(iconPaths, name) ||
+          workspaceIconNames.some((icon) => icon === name),
+        '未知图标名称',
+      )
       .default('document'),
     eyebrow: z.string().optional(),
     hero: z.string().optional(),

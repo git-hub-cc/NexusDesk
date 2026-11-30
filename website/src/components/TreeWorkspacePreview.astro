@@ -1,4 +1,6 @@
 ---
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
 import { base } from '../lib/paths';
 
@@ -58,28 +60,14 @@ const positions = [
 <figure class="tree-preview" data-pagefind-ignore>
   <div class="tree-window" aria-hidden="true">
     <header>
-      <div class="brand">
+      <div class="preview-brand">
         <img src={`${base}logo.svg`} width="14" height="14" alt="" />
         <strong>NexusDesk</strong>
         <WorkspaceIcon name="ChevronDown" size={10} />
       </div>
       <div class="tab">
         <span>
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M15 3h6v6" />
-            <path d="M10 14 21 3" />
-            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-          </svg>
+          <WorkspaceIcon name="ExternalLink" size={12} />
         </span>{' '}
         语言认知与互动… <WorkspaceIcon name="X" size={11} />
       </div>
@@ -87,16 +75,10 @@ const positions = [
         <WorkspaceIcon name="Network" size={12} /> 思路成树，关联…
       </div>
       <div class="tools">
-        {['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'].map(
-          (name) => (
-            <WorkspaceIcon name={name} size={12} />
-          ),
-        )}
+        <PreviewTools size={12} />
       </div>
       <div class="controls">
-        {['Minus', 'Square', 'X'].map((name) => (
-          <WorkspaceIcon name={name} size={11} />
-        ))}
+        <PreviewWindowControls size={11} />
       </div>
     </header>
     <aside class="activity">
@@ -337,7 +319,7 @@ const positions = [
     border-bottom: 1px solid #202224;
     white-space: nowrap;
   }
-  .brand {
+  .preview-brand {
     width: calc(var(--sidebar) + 34px);
     padding-left: 12px;
     flex-shrink: 0;

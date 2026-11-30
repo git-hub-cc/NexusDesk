@@ -1,5 +1,5 @@
 ---
-import { base } from '../lib/paths';
+import Icon from './Icon.astro';
 interface Props {
   name: string;
   size?: number;
@@ -7,16 +7,4 @@ interface Props {
 const { name, size = 14 } = Astro.props;
 ---
 
-<svg
-  width={size}
-  height={size}
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="1.75"
-  stroke-linecap="round"
-  stroke-linejoin="round"
-  aria-hidden="true"
->
-  <use href={`${base}workspace-icons.svg#${name}`} />
-</svg>
+<Icon name={name} size={size} strokeWidth={1.75} />

@@ -1,4 +1,6 @@
 ---
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
 import { base } from '../lib/paths';
 
@@ -103,16 +105,10 @@ const message =
           <WorkspaceIcon name="Compass" size={10} /> NexusDesk · 让…
         </span>
         <div class="git-tools">
-          {['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'].map(
-            (name) => (
-              <WorkspaceIcon name={name} size={10} />
-            ),
-          )}
+          <PreviewTools size={10} />
         </div>
         <div class="git-controls">
-          {['Minus', 'Square', 'X'].map((name) => (
-            <WorkspaceIcon name={name} size={10} />
-          ))}
+          <PreviewWindowControls size={10} />
         </div>
       </div>
       <div class="git-activity">

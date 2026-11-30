@@ -1,0 +1,16 @@
+---
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import type { IconName } from '../lib/icons';
+interface Props {
+  size?: number;
+  icons?: readonly IconName[];
+}
+const {
+  size = 12,
+  icons = ['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'],
+} = Astro.props;
+---
+
+{icons.map((name) => (
+  <WorkspaceIcon name={name} size={size} />
+))}

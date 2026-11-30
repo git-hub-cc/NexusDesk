@@ -2,6 +2,8 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as icons from 'lucide-react';
+import ts from 'typescript';
+import { createRequire } from 'node:module';
 
 const publicDirectory = new URL('../public/', import.meta.url);
 await mkdir(publicDirectory, { recursive: true });
@@ -15,68 +17,53 @@ await cp(
   { recursive: true },
 );
 
-// 与桌面应用使用同一版本的 Lucide，并从源码提取自定义图标。
-const names = [
-  'PanelLeft',
-  'PanelRight',
-  'Settings',
-  'Mic',
-  'Folder',
-  'FolderOpen',
-  'FolderClosed',
-  'FolderCode',
-  'FolderCheck',
-  'File',
-  'FileText',
-  'FileCode',
-  'FileJson',
-  'Tags',
-  'Network',
-  'ChevronDown',
-  'ChevronRight',
-  'X',
-  'Minus',
-  'Square',
-  'Compass',
-  'Music2',
-  'Video',
-  'MessageCircle',
-  'Smartphone',
-  'GitBranch',
-  'GitCommitHorizontal',
-  'Upload',
-  'Braces',
-  'Terminal',
-  'ClipboardCheck',
-  'TriangleAlert',
-];
+// 与桌面应用使用同一版本的 Lucide，并渲染共享的自定义图标模块。
+const require = createRequire(import.meta.url);
+const loadModule = async (url) => {
+  const source = await readFile(url, 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.CommonJS,
+    },
+  });
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', outputText)(
+    require,
+    module,
+    module.exports,
+  );
+  return module.exports;
+};
+const { workspaceIconNames } = await loadModule(
+  new URL('../src/lib/icons.ts', import.meta.url),
+);
+const names = workspaceIconNames.filter((name) => name in icons);
 const symbols = names.map((name) => {
   const svg = renderToStaticMarkup(createElement(icons[name]));
   return `<symbol id="${name}" viewBox="0 0 24 24">${svg.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</symbol>`;
 });
+// 只加载无业务依赖的图标模块，保留嵌套 SVG 和所有图形元素。
 for (const [file, names] of [
   [
-    'layout/ActivityBar.tsx',
+    'LayoutIcons.tsx',
     ['FullWidthBottomPanelIcon', 'SidebarBottomPanelIcon', 'ScreenshotIcon'],
   ],
-  ['icons/CliIcons.tsx', ['OpenAIIcon', 'CodexBrowserIcon']],
+  ['CliIcons.tsx', ['OpenAIIcon', 'CodexBrowserIcon']],
 ]) {
-  const source = await readFile(
-    new URL(`../../src/components/${file}`, import.meta.url),
-    'utf8',
+  const customIcons = await loadModule(
+    new URL(`../../src/components/icons/${file}`, import.meta.url),
   );
   for (const name of names) {
-    const body = source.split(`function ${name}(`)[1]?.split('\n}')[0];
-    if (!body) throw new Error(`未找到应用图标：${name}`);
-    let shapes = [...body.matchAll(/<(?:path|rect)\s[^>]*\/>/g)]
-      .map(([shape]) => shape)
-      .join('');
-    if (name === 'CodexBrowserIcon') {
-      shapes +=
-        '<svg x="7" y="10" width="10.8" height="10.8" viewBox="0 0 24 24" fill="currentColor" stroke="none"><use href="#OpenAIIcon"/></svg>';
-    }
+    if (!workspaceIconNames.includes(name)) continue;
+    const svg = renderToStaticMarkup(
+      createElement(customIcons[name], name === 'OpenAIIcon' ? { stroke: 'none' } : undefined),
+    );
+    const attributes = svg
+      .match(/^<svg([^>]*)>/)[1]
+      .replace(/\s(?:width|height|aria-hidden)="[^"]*"/g, '');
     symbols.push(
-      `<symbol id="${name}" viewBox="0 0 24 24"${name === 'OpenAIIcon' ? ' fill="currentColor" stroke="none"' : ''}>${shapes}</symbol>`,
+      `<symbol id="${name}"${attributes}>${svg.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</symbol>`,
     );
   }
 }

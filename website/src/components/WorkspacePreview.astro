@@ -2,7 +2,10 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Code } from 'astro:components';
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
 import WorkspaceIcon from './WorkspaceIcon.astro';
+import '../styles/preview.css';
 import { base } from '../lib/paths';
 
 const code = (await readFile(resolve('../eslint.config.js'), 'utf8'))
@@ -136,16 +139,10 @@ const files = [
       </span>
       <span class="workspace-editor-tab">README.md</span>
       <div class="workspace-tab-tools">
-        {['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'].map(
-          (name) => (
-            <WorkspaceIcon name={name} size={11} />
-          ),
-        )}
+        <PreviewTools size={11} />
       </div>
       <div class="workspace-controls">
-        {['Minus', 'Square', 'X'].map((name) => (
-          <WorkspaceIcon name={name} size={11} />
-        ))}
+        <PreviewWindowControls size={11} />
       </div>
     </div>
     <div class="workspace-activity">
