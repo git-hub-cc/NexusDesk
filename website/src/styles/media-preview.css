@@ -618,7 +618,7 @@
 .media-preview[data-playing='true'] .mp-track:first-child {
   background: #334052;
 }
-.media-preview[data-playing='true'] .mp-equalizer {
+.media-preview[data-playing='true'] .mp-track[data-track='0'] .mp-equalizer {
   display: flex;
 }
 .media-preview[data-playing='true'] .mp-empty-cover,
