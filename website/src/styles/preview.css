@@ -57,6 +57,8 @@
   gap: 20px;
   padding: 0 9px;
   border-right: 1px solid var(--preview-border);
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
 }
 .workspace-editor-tab.active {
@@ -72,7 +74,12 @@
   padding: 0 7px;
   color: #9298a4;
 }
+.workspace-tab-tools {
+  min-width: 0;
+  overflow: hidden;
+}
 .workspace-controls {
+  flex-shrink: 0;
   gap: 18px;
   margin-left: auto;
   padding-inline: 13px;
@@ -297,8 +304,16 @@
   .workspace-tab-tools {
     gap: 6px;
   }
-  .workspace-controls {
+  .workspace-tab-tools {
     display: none;
+  }
+  .workspace-controls {
+    flex-shrink: 0;
+    padding-inline: 6px;
+  }
+  .workspace-editor-tab {
+    min-width: 0;
+    overflow: hidden;
   }
   .workspace-titlebar {
     overflow: hidden;

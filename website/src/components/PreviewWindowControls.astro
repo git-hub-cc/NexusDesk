@@ -1,11 +1,19 @@
 ---
 import WorkspaceIcon from './WorkspaceIcon.astro';
-interface Props {
-  size?: number;
-}
-const { size = 11 } = Astro.props;
 ---
 
-{['Minus', 'Square', 'X'].map((name) => (
-  <WorkspaceIcon name={name} size={size} />
-))}
+<span class="preview-window-controls" aria-hidden="true">
+  {['Minus', 'Square', 'X'].map((name) => (
+    <WorkspaceIcon name={name} size={10} />
+  ))}
+</span>
+
+<style>
+  .preview-window-controls {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 12px;
+    color: #9298a4;
+  }
+</style>

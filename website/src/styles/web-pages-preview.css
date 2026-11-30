@@ -853,7 +853,7 @@
   }
   .wp-views > span:not(:first-child),
   .wp-other-tab,
-  .wp-controls {
+  .wp-tools {
     display: none;
   }
   .wp-sites {

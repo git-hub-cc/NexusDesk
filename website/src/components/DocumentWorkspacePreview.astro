@@ -46,7 +46,7 @@ const outline = [
         <span>×</span>
       </div>
       <PreviewTools />
-      <PreviewWindowControls size={10} />
+      <PreviewWindowControls />
     </header>
     <aside class="activity">
       <PreviewActivity />
@@ -182,9 +182,11 @@ const outline = [
     margin-left: 15px;
     color: #87909c;
   }
-  .topbar :global(.preview-tools),
-  .topbar :global(.preview-window-controls) {
+  .topbar :global(.preview-tools) {
     margin-left: auto;
+  }
+  .topbar :global(.preview-window-controls) {
+    margin-right: 12px;
   }
   .activity {
     position: absolute;
