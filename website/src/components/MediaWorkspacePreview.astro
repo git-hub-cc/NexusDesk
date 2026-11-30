@@ -1,0 +1,514 @@
+---
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
+import { base } from '../lib/paths';
+import '../styles/media-preview.css';
+
+const folders = [
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  '01合并文件名.py',
+  '02合并文件.py',
+  '03项目代码生成文件.py',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'THIRD_PARTY_NOTICES.md',
+  'eslint.config.js',
+  'index.html',
+  'package-lock.json',
+  'package.json',
+  'postcss.config.js',
+  'rust-toolchain.toml',
+  'tailwind.config.js',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'vite.config.ts',
+];
+const tracks = [
+  ['9420', '苏七扣', '9420', '3:18'],
+  ['His Theme', 'Toby Fox', 'UNDERTALE Soundtrack', '2:05'],
+  ['Komorebi', '田馥甄秀', 'SOUND NOVEL', '3:32'],
+  ['Lightning Moment (phonk)', 'two', 'phonk', '2:06'],
+  [
+    'Lot to Learn（钢琴版）（翻自 Luke Christopher）',
+    '邹梓颂',
+    'Rainbow',
+    '1:47',
+  ],
+  ['RYUKYUVANIA（完整0.8X版）', '尹洋', '孤独', '4:17'],
+  [
+    'secret base ～君がくれたもの～ (10 years after Ver.)',
+    '茅野愛衣、戸松遥、早見沙織',
+    'secret base ～君がくれたもの～',
+    '5:55',
+  ],
+  ['Seve', 'Tez Cadey', 'Seve', '3:29'],
+  [
+    'Something Just Like This',
+    'The Chainsmokers, Coldplay',
+    'Something Just Like This',
+    '4:07',
+  ],
+  ['super star (Live)', 'S.H.E', '2013年中央电视台春节联欢晚会', '3:16'],
+  ['Take Me Hand', 'DAISHI DANCE, Cécile Corbel', 'WONDER Tourism', '4:19'],
+  [
+    'Track in Time（纯钢琴）（翻自 Dennis Kuo）',
+    '精神感染体',
+    'Track in Time',
+    '4:30',
+  ],
+  ['Wake (Live)', 'Hillsong Young & Free', 'We Are Young & Free', '4:35'],
+  ['そばにいるね', '青山テルマ, SoulJa', 'そばにいるね', '5:04'],
+];
+const cover = (index: number) =>
+  `${base}assets/previews/media-cover-${index + 1}.webp`;
+---
+
+<figure
+  class="media-preview"
+  data-mode="music"
+  data-playing="false"
+  data-pagefind-ignore
+  aria-label="音乐与视频交互预览"
+>
+  <div class="mp-window">
+    <header class="mp-titlebar">
+      <div class="mp-brand">
+        <img src={`${base}logo.svg`} width="12" height="12" alt="" />
+        <strong>NexusDesk</strong>
+        <WorkspaceIcon name="ChevronDown" size={9} />
+      </div>
+      <div class="mp-tabs" role="tablist" aria-label="影音页面">
+        <button
+          id="mp-music-tab"
+          role="tab"
+          aria-selected="true"
+          aria-controls="mp-music"
+          data-mode-button="music"
+          type="button"
+        >
+          <WorkspaceIcon name="Music2" size={11} />
+          音乐
+          <WorkspaceIcon name="X" size={9} />
+        </button>
+        <button
+          id="mp-video-tab"
+          role="tab"
+          aria-selected="false"
+          aria-controls="mp-video"
+          data-mode-button="video"
+          type="button"
+          tabindex="-1"
+        >
+          <WorkspaceIcon name="Video" size={11} />
+          视频
+          <WorkspaceIcon name="X" size={9} />
+        </button>
+      </div>
+      <div class="mp-tools" aria-hidden="true">
+        <PreviewTools size={10} />
+      </div>
+      <div class="mp-window-controls" aria-hidden="true">
+        <PreviewWindowControls size={9} />
+      </div>
+    </header>
+    <aside class="mp-activity" aria-hidden="true">
+      <span class="mp-active">
+        <WorkspaceIcon name="PanelLeft" size={16} />
+      </span>
+      <span>
+        <WorkspaceIcon name="PanelRight" size={15} />
+      </span>
+      <i></i>
+      <span>
+        <WorkspaceIcon name="ScreenshotIcon" size={15} />
+      </span>
+      <span>
+        <WorkspaceIcon name="Mic" size={15} />
+      </span>
+      <span>
+        <WorkspaceIcon name="Settings" size={15} />
+      </span>
+    </aside>
+    <aside class="mp-project" aria-hidden="true">
+      <div class="mp-project-tabs">
+        <span>
+          <WorkspaceIcon name="Folder" size={10} />
+          物理
+        </span>
+        <span>
+          <WorkspaceIcon name="Tags" size={10} />
+          逻辑
+        </span>
+        <span>
+          <WorkspaceIcon name="Network" size={10} />
+          图谱
+        </span>
+      </div>
+      <div class="mp-tree">
+        {folders.map((name) => (
+          <div class="mp-file">
+            <WorkspaceIcon name="ChevronRight" size={8} />
+            <WorkspaceIcon
+              name={name === 'src' ? 'FolderCode' : 'Folder'}
+              size={11}
+            />
+            <span>{name}</span>
+          </div>
+        ))}
+        {files.map((name) => (
+          <div class="mp-file mp-leaf">
+            <WorkspaceIcon
+              name={
+                name.endsWith('.md')
+                  ? 'FileText'
+                  : name.endsWith('.json')
+                    ? 'FileJson'
+                    : 'FileCode'
+              }
+              size={11}
+            />
+            <span>{name}</span>
+          </div>
+        ))}
+      </div>
+    </aside>
+    <section
+      id="mp-music"
+      class="mp-music"
+      role="tabpanel"
+      aria-labelledby="mp-music-tab"
+      tabindex="0"
+    >
+      <div class="mp-search">
+        <span>
+          <WorkspaceIcon name="Search" size={12} />
+          搜索本地歌曲、歌手或专辑
+        </span>
+        <b>
+          <WorkspaceIcon name="Search" size={10} />
+          搜索
+        </b>
+        <em>
+          <WorkspaceIcon name="Import" size={11} />
+          导入音乐
+        </em>
+      </div>
+      <div class="mp-library">
+        <aside class="mp-library-nav">
+          <small>曲库</small>
+          <span>
+            <WorkspaceIcon name="Search" size={11} />
+            在线搜索
+          </span>
+          <span class="mp-selected">
+            <WorkspaceIcon name="ListMusic" size={11} />
+            本地音乐 <small>57</small>
+          </span>
+          <small>
+            歌单 <WorkspaceIcon name="Plus" size={10} />
+          </small>
+          <div class="mp-storage">
+            ● 保存位置<code>~/.nexus/music</code>
+          </div>
+        </aside>
+        <div class="mp-track-pane">
+          <div class="mp-heading">
+            <strong>本地曲库</strong>
+            <small>57 首本地歌曲</small>
+          </div>
+          <div class="mp-columns">
+            <span>#</span>
+            <span>歌曲</span>
+            <span>专辑</span>
+            <span>时长</span>
+            <span></span>
+          </div>
+          <div class="mp-tracks">
+            {tracks.map(([title, artist, album, duration], index) => (
+              <div class="mp-track" data-track={index}>
+                <span class="mp-index">
+                  {String(index + 1).padStart(2, '0')}
+                  <i class="mp-equalizer">
+                    <b></b>
+                    <b></b>
+                    <b></b>
+                  </i>
+                </span>
+                <div class="mp-song">
+                  <img
+                    src={cover(index)}
+                    width="25"
+                    height="25"
+                    alt=""
+                    loading="lazy"
+                  />
+                  <span>
+                    <strong>{title}</strong>
+                    <small>{artist}</small>
+                  </span>
+                </div>
+                <span class="mp-album">{album}</span>
+                <span>{duration}</span>
+                <span class="mp-row-actions">
+                  <WorkspaceIcon name="FolderOpen" size={10} />
+                  <WorkspaceIcon name="Trash2" size={10} />
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <footer class="mp-player">
+        <div class="mp-now">
+          <span class="mp-empty-cover">
+            <WorkspaceIcon name="Music2" size={21} />
+          </span>
+          <img src={cover(0)} width="32" height="32" alt="" />
+          <span>
+            <strong class="mp-now-title">尚未播放</strong>
+            <small class="mp-now-artist">从曲库选择一首歌曲</small>
+          </span>
+        </div>
+        <div class="mp-playback">
+          <div>
+            <WorkspaceIcon name="Shuffle" size={11} />
+            <WorkspaceIcon name="SkipBack" size={11} />
+            <span class="mp-play-circle">
+              <span class="mp-play-icon">
+                <WorkspaceIcon name="Play" size={15} />
+              </span>
+              <span class="mp-pause-icon">
+                <WorkspaceIcon name="Pause" size={15} />
+              </span>
+            </span>
+            <WorkspaceIcon name="SkipForward" size={11} />
+          </div>
+          <div class="mp-timeline">
+            <span class="mp-elapsed">0:00</span>
+            <i>
+              <b></b>
+            </i>
+            <span>3:18</span>
+          </div>
+        </div>
+        <div class="mp-volume">
+          <WorkspaceIcon name="Volume2" size={12} />
+          <i></i>
+        </div>
+      </footer>
+    </section>
+    <section
+      id="mp-video"
+      class="mp-video"
+      role="tabpanel"
+      aria-labelledby="mp-video-tab"
+      tabindex="0"
+      hidden
+    >
+      <aside class="mp-video-library">
+        <div class="mp-video-search">
+          <WorkspaceIcon name="Search" size={12} />
+          搜索视频文件名
+        </div>
+        <div class="mp-video-heading">
+          <span>
+            <strong>视频</strong>
+            <small>2 个视频</small>
+          </span>
+          <em>
+            <WorkspaceIcon name="Import" size={10} />
+            导入视频
+          </em>
+        </div>
+        <div class="mp-video-files">
+          <div class="mp-video-file mp-selected">
+            <img src={`${base}assets/previews/media-video.webp`} alt="" />
+            <span>
+              三对情侣约会超快乐项目——电竞酒店.mp4<small>13 MB</small>
+            </span>
+            <WorkspaceIcon name="FolderOpen" size={10} />
+            <WorkspaceIcon name="Trash2" size={10} />
+          </div>
+          <div class="mp-video-file">
+            <img
+              src={`${base}assets/previews/media-video-2.webp`}
+              alt=""
+              width="26"
+              height="29"
+              loading="lazy"
+            />
+            <span>
+              为什么我不喜欢和人打交道？#人际交往<small>57 MB</small>
+            </span>
+          </div>
+        </div>
+        <div class="mp-download">
+          <div>
+            粘贴 YouTube、m3u8 或其他视频链接
+            <b>
+              <WorkspaceIcon name="Download" size={10} />
+              下载
+            </b>
+          </div>
+          <small>
+            支持 YouTube、m3u8 等链接；已检测到 FFmpeg，优先下载独立音视频并合并
+          </small>
+          <div class="mp-storage">
+            ● 保存位置<code>~/.nexus/video</code>
+          </div>
+        </div>
+      </aside>
+      <div class="mp-video-stage">
+        <div class="mp-video-frame">
+          <img
+            src={`${base}assets/previews/media-video.webp`}
+            alt="来自 NexusDesk 视频页面截图的竖屏视频画面"
+            loading="lazy"
+          />
+          <div class="mp-video-shade"></div>
+        </div>
+        <span class="mp-maximize">
+          <WorkspaceIcon name="Maximize" size={13} />
+        </span>
+        <span class="mp-video-play">
+          <span class="mp-play-icon">
+            <WorkspaceIcon name="Play" size={19} />
+          </span>
+          <span class="mp-pause-icon">
+            <WorkspaceIcon name="Pause" size={19} />
+          </span>
+        </span>
+        <div class="mp-video-controls">
+          <span class="mp-play-icon">
+            <WorkspaceIcon name="Play" size={13} />
+          </span>
+          <span class="mp-pause-icon">
+            <WorkspaceIcon name="Pause" size={13} />
+          </span>
+          <i>
+            <b></b>
+          </i>
+          <span class="mp-remaining">-00:51</span>
+          <WorkspaceIcon name="Volume2" size={12} />
+          <WorkspaceIcon name="Settings" size={12} />
+          <WorkspaceIcon name="Maximize" size={12} />
+        </div>
+      </div>
+    </section>
+  </div>
+  <figcaption>
+    <span class="mp-status" role="status" aria-live="polite">
+      本地曲库 · 音乐与视频，随时切换
+    </span>
+    <button class="mp-demo" type="button">
+      <WorkspaceIcon name="Play" size={13} />
+      <span>播放演示</span>
+    </button>
+  </figcaption>
+  <p class="mp-note">
+    Astro + CSS 预览 ·
+    点击顶部标签切换页面，右下角按钮模拟播放；封面和视频画面取自应用截图。
+  </p>
+</figure>
+
+<script>
+  document
+    .querySelectorAll<HTMLElement>('.media-preview')
+    .forEach((preview) => {
+      const tabs = Array.from(
+        preview.querySelectorAll<HTMLButtonElement>('[data-mode-button]'),
+      );
+      const demo = preview.querySelector<HTMLButtonElement>('.mp-demo')!;
+      const status = preview.querySelector<HTMLElement>('.mp-status')!;
+      let timer = 0;
+      let progressTimer = 0;
+      const stop = () => {
+        window.clearTimeout(timer);
+        window.clearInterval(progressTimer);
+        preview.dataset.playing = 'false';
+        demo.querySelector('span')!.textContent = '播放演示';
+        preview.querySelector('.mp-elapsed')!.textContent = '0:00';
+        preview.querySelector('.mp-remaining')!.textContent = '-00:51';
+        preview.querySelector('.mp-now-title')!.textContent = '尚未播放';
+        preview.querySelector('.mp-now-artist')!.textContent =
+          '从曲库选择一首歌曲';
+      };
+      const select = (tab: HTMLButtonElement) => {
+        stop();
+        const mode = tab.dataset.modeButton!;
+        preview.dataset.mode = mode;
+        tabs.forEach((item) => {
+          const active = item === tab;
+          item.setAttribute('aria-selected', String(active));
+          item.tabIndex = active ? 0 : -1;
+          preview.querySelector<HTMLElement>(
+            `#${item.getAttribute('aria-controls')}`,
+          )!.hidden = !active;
+        });
+        status.textContent =
+          mode === 'music'
+            ? '本地曲库 · 音乐与视频，随时切换'
+            : '本地视频 · 选择内容，在工作台内观看';
+      };
+      tabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => select(tab));
+        tab.addEventListener('keydown', (event) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key))
+            return;
+          event.preventDefault();
+          const next =
+            event.key === 'Home'
+              ? tabs[0]
+              : event.key === 'End'
+                ? tabs[tabs.length - 1]
+                : tabs[(index + 1) % tabs.length];
+          select(next);
+          next.focus();
+        });
+      });
+      demo.addEventListener('click', () => {
+        stop();
+        void preview.offsetWidth;
+        preview.dataset.playing = 'true';
+        const music = preview.dataset.mode === 'music';
+        preview.querySelector('.mp-now-title')!.textContent = '9420';
+        preview.querySelector('.mp-now-artist')!.textContent = '苏七扣';
+        demo.querySelector('span')!.textContent = '重新演示';
+        status.textContent = music
+          ? '模拟演示 · 选择歌曲并开始播放'
+          : '模拟演示 · 视频播放进度';
+        let elapsed = 0;
+        progressTimer = window.setInterval(() => {
+          elapsed += 1;
+          preview.querySelector('.mp-elapsed')!.textContent = `0:0${elapsed}`;
+          preview.querySelector('.mp-remaining')!.textContent =
+            `-00:${51 - elapsed}`;
+        }, 1000);
+        timer = window.setTimeout(
+          () => {
+            stop();
+            status.textContent = '演示结束 · 可切换页面或重新播放';
+          },
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 150
+            : 6500,
+        );
+      });
+    });
+</script>
