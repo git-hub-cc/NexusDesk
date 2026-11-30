@@ -32,7 +32,7 @@ const outline = [
 <figure class="document-preview" data-pagefind-ignore>
   <div class="document-window" aria-hidden="true">
     <header class="topbar">
-      <div class="brand">
+      <div class="preview-app-brand preview-brand-common">
         <img src={`${base}logo.svg`} width="14" height="14" alt="" />
         <strong>NexusDesk</strong>
         <WorkspaceIcon name="ChevronDown" size={11} />
@@ -156,13 +156,9 @@ const outline = [
     white-space: nowrap;
     overflow: hidden;
   }
-  .brand {
+  .preview-app-brand {
     width: calc(var(--sidebar) + 20px);
-    display: flex;
-    align-items: center;
-    gap: 7px;
     padding-left: 12px;
-    color: #e3e6eb;
     flex-shrink: 0;
   }
   .tab {

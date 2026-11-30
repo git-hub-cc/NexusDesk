@@ -81,7 +81,7 @@ const fileIcon = (name: string) =>
 <figure class="android-mirror-preview" data-state="idle" data-pagefind-ignore>
   <div class="am-window" aria-hidden="true">
     <header class="am-titlebar">
-      <div class="am-brand">
+      <div class="am-brand preview-brand-common">
         <img src={`${base}logo.svg`} width="12" height="12" alt="" />
         <strong>NexusDesk</strong>
         <WorkspaceIcon name="ChevronDown" size={9} />
@@ -346,14 +346,9 @@ const fileIcon = (name: string) =>
   }
   .am-brand {
     flex: 0 0 22%;
-    gap: 5px;
     padding-left: 9px;
-    color: #e0e2e6;
   }
-  .am-brand strong {
-    font-size: 8px;
-    font-weight: 600;
-  }
+
   .am-tabs {
     overflow: hidden;
     min-width: 0;
@@ -897,7 +892,6 @@ const fileIcon = (name: string) =>
     }
     .am-brand {
       flex-basis: 21%;
-      gap: 3px;
     }
     .am-tabs .am-tab:nth-child(2),
     .am-window-controls,

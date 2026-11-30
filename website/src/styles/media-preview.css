@@ -53,9 +53,7 @@
 .mp-brand {
   width: calc(23% + 27px);
   flex-shrink: 0;
-  gap: 5px;
   padding: 0 9px;
-  color: #e2e6ed;
 }
 .mp-tabs {
   height: 100%;
@@ -657,11 +655,8 @@
   .mp-brand {
     width: calc(19% + 24px);
     padding: 0 5px;
-    gap: 3px;
   }
-  .mp-brand strong {
-    font-size: 7px;
-  }
+
   .mp-brand > svg,
   .mp-tools,
   .mp-project-tabs > span:nth-child(n + 2),

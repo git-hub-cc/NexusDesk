@@ -83,11 +83,8 @@
 .wp-brand {
   grid-column: 1 / 3;
   padding-left: 8px;
-  color: #e0e2e6;
 }
-.wp-brand b {
-  font-size: 9px;
-}
+
 .wp-titlebar {
   gap: 0;
   white-space: nowrap;
@@ -917,12 +914,9 @@
     aspect-ratio: 1 / 1;
   }
   .wp-brand {
-    gap: 3px;
     padding-left: 4px;
   }
-  .wp-brand b {
-    font-size: 7px;
-  }
+
   .wp-brand > svg,
   .wp-tools {
     display: none;

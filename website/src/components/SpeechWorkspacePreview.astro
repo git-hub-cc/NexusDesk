@@ -53,7 +53,7 @@ const steps = [
   aria-label="语音转文字控制 Codex 修改代码的模拟演示"
 >
   <div class="window" aria-hidden="true">
-    <div class="brand">
+    <div class="preview-app-brand preview-brand-common">
       <img src={`${base}logo.svg`} width="12" height="12" alt="" />
       <b>NexusDesk</b>
       <WorkspaceIcon name="ChevronDown" size={9} />
@@ -456,7 +456,7 @@ const steps = [
       sans-serif;
     box-shadow: 0 16px 40px #0002;
   }
-  .brand,
+  .preview-app-brand,
   .titlebar,
   .tools,
   .controls,
@@ -476,18 +476,11 @@ const steps = [
     display: flex;
     align-items: center;
   }
-  .brand {
+  .preview-app-brand {
     grid-column: 1 / 3;
-    gap: 6px;
     padding: 0 8px;
-    color: #e4e9f2;
-    font-size: 10px;
-    font-weight: 400;
-    letter-spacing: 0;
   }
-  .brand b {
-    font-size: inherit;
-  }
+
   .titlebar {
     grid-column: 3 / 5;
     min-width: 0;
@@ -1040,12 +1033,10 @@ const steps = [
       grid-template-columns: 25px 24% minmax(0, 1fr);
       grid-template-rows: 28px minmax(0, 1fr) 205px;
     }
-    .brand {
-      gap: 4px;
+    .preview-app-brand {
       padding: 0 5px;
-      font-size: 8px;
     }
-    .brand :global(svg),
+    .preview-app-brand :global(svg),
     .controls,
     .terminal-tabs > span {
       display: none;

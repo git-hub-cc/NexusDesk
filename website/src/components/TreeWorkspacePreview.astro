@@ -62,7 +62,7 @@ const positions = [
 <figure class="tree-preview" data-pagefind-ignore>
   <div class="tree-window" aria-hidden="true">
     <header>
-      <div class="preview-brand">
+      <div class="preview-brand preview-brand-common">
         <img src={`${base}logo.svg`} width="14" height="14" alt="" />
         <strong>NexusDesk</strong>
         <WorkspaceIcon name="ChevronDown" size={10} />
@@ -302,10 +302,6 @@ const positions = [
     width: calc(var(--sidebar) + 34px);
     padding-left: 12px;
     flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: #e3e6eb;
   }
   .tab,
   .second-tab {
@@ -623,7 +619,6 @@ const positions = [
     .preview-brand {
       width: 30%;
       padding-left: 6px;
-      gap: 4px;
     }
     .tools {
       padding: 0 6px;

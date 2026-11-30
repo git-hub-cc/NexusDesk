@@ -56,7 +56,7 @@ const results = [
   aria-label="Codex 操作内置网页的交互演示，所有内容均为示例数据"
 >
   <div class="window" aria-hidden="true">
-    <div class="brand">
+    <div class="preview-app-brand preview-brand-common">
       <img src={`${base}logo.svg`} width="12" height="12" alt="" />
       <b>NexusDesk</b>
       <WorkspaceIcon name="ChevronDown" size={9} />
@@ -357,7 +357,7 @@ const results = [
       sans-serif;
     box-shadow: 0 16px 40px #0002;
   }
-  .brand,
+  .preview-app-brand,
   .titlebar,
   .titlebar > span,
   .tools,
@@ -373,15 +373,11 @@ const results = [
     display: flex;
     align-items: center;
   }
-  .brand {
+  .preview-app-brand {
     grid-column: 1 / 3;
     padding: 0 8px;
-    gap: 6px;
-    color: #e4e9f2;
   }
-  .brand b {
-    font-size: inherit;
-  }
+
   .titlebar {
     border-bottom: 1px solid #202225;
     min-width: 0;
@@ -1060,10 +1056,8 @@ const results = [
     .tools {
       display: none;
     }
-    .brand {
+    .preview-app-brand {
       padding: 0 5px;
-      gap: 4px;
-      font-size: 9px;
     }
     .toolbar {
       gap: 6px;
@@ -1121,12 +1115,12 @@ const results = [
       grid-template-columns: 24px minmax(0, 1fr);
       aspect-ratio: 0.8;
     }
-    .brand {
+    .preview-app-brand {
       grid-column: 1;
       padding: 5px;
     }
-    .brand b,
-    .brand :global(svg),
+    .preview-app-brand b,
+    .preview-app-brand :global(svg),
     .files {
       display: none;
     }

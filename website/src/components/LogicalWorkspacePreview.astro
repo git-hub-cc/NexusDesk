@@ -57,7 +57,7 @@ const appearance = (name: string) => {
 <figure class="logical-preview" data-pagefind-ignore>
   <div class="logical-window" aria-hidden="true">
     <header>
-      <div class="preview-brand">
+      <div class="preview-brand preview-brand-common">
         <img src={`${base}logo.svg`} width="14" height="14" alt="" />
         <strong>NexusDesk</strong>
         <WorkspaceIcon name="ChevronDown" size={11} />
@@ -241,11 +241,7 @@ const appearance = (name: string) => {
   .preview-brand {
     width: calc(var(--sidebar) + 34px);
     flex-shrink: 0;
-    display: flex;
-    gap: 7px;
-    align-items: center;
     padding-left: 12px;
-    color: #e3e6eb;
   }
   .tools,
   .controls {

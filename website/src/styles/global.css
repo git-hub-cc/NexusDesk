@@ -149,6 +149,40 @@ p {
 .brand-dot {
   color: var(--accent);
 }
+/* 预览品牌独立于官网品牌，避免窗口标题继承官网的大字号。 */
+.preview-brand-common.preview-brand-common {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  color: #e3e6eb;
+  font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.preview-brand-common > img {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  border-radius: 3px;
+}
+.preview-brand-common > :is(strong, b) {
+  font-size: inherit;
+  font-weight: inherit;
+}
+@media (max-width: 650px) {
+  .preview-brand-common.preview-brand-common {
+    gap: 4px;
+    font-size: 8px;
+  }
+  .preview-brand-common > img {
+    width: 12px;
+    height: 12px;
+  }
+}
 .main-nav,
 .header-actions {
   display: flex;
