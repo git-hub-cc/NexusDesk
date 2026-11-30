@@ -3,6 +3,7 @@ import { getCollection, render } from 'astro:content';
 import type { CollectionEntry } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import Icon from '../../components/Icon.astro';
+import GitWorkspacePreview from '../../components/GitWorkspacePreview.astro';
 import { base, docUrl, repository } from '../../lib/paths';
 
 export async function getStaticPaths() {
@@ -49,20 +50,20 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
           <section>
             <h2>{group}</h2>
             <nav aria-label={group}>
-            {all
-              .filter((item) => item.data.group === group)
-              .map((item) => (
-                <a
-                  class:list={[
-                    'sidebar-link',
-                    { active: item.id === entry.id },
-                  ]}
-                  href={docUrl(item.id)}
-                  aria-current={item.id === entry.id ? 'page' : undefined}
-                >
-                  {item.data.title}
-                </a>
-              ))}
+              {all
+                .filter((item) => item.data.group === group)
+                .map((item) => (
+                  <a
+                    class:list={[
+                      'sidebar-link',
+                      { active: item.id === entry.id },
+                    ]}
+                    href={docUrl(item.id)}
+                    aria-current={item.id === entry.id ? 'page' : undefined}
+                  >
+                    {item.data.title}
+                  </a>
+                ))}
             </nav>
           </section>
         ))}
@@ -74,6 +75,7 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
       </div>
       <h1 data-pagefind-meta="title">{entry.data.title}</h1>
       <p class="doc-description">{entry.data.description}</p>
+      {entry.id === 'features/workspace' && <GitWorkspacePreview />}
       <details class="mobile-toc" data-pagefind-ignore>
         <summary>浏览文档目录</summary>
         <nav aria-label="移动端文档目录">

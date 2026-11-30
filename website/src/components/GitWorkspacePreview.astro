@@ -1,0 +1,625 @@
+---
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import { base } from '../lib/paths';
+
+const folders = [
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'THIRD_PARTY_NOTICES.md',
+  'eslint.config.js',
+  'index.html',
+  'package-lock.json',
+  'package.json',
+  'postcss.config.js',
+  'rust-toolchain.toml',
+  'tailwind.config.js',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+const table = [
+  '| 版本 | 文件名后缀 | 内置语音模型 | 内置 OCR 模型 | 功能依赖软件 | 适合场景 |',
+  '| --- | --- | --- | --- | --- | --- |',
+  '| 轻量版 | `-no-stt.exe` | 首次使用时下载 | 已包含 | 按需安装 | 希望按需配置 |',
+  '| 内置模型版 | `-stt.exe` | 已包含 | 已包含 | 按需安装 | 希望直接使用本地语音识别 |',
+  '| 完整版 | `-full.exe` | 已包含 | 已包含 | ADB、scrcpy、FFmpeg、yt-dlp、Git、LibreOffice |',
+];
+const models = [
+  '### 模型说明与下载',
+  '',
+  '**OCR 模型**用于本地图片文字识别，三个版本均已内置，安装后无需额外下载即可使用。',
+  '',
+  '- [文字检测模型 (ch_PP-OCRv4_det_infer.onnx)](https://github.com/git-hub-cc/NexusDesk/...)',
+  '- [文字识别模型 (ch_PP-OCRv4_rec_infer.onnx)](https://github.com/git-hub-cc/NexusDesk/...)',
+  '- [方向分类模型 (cls.onnx)](https://github.com/git-hub-cc/NexusDesk/...)',
+  '- [识别词表 (keys.txt)](https://github.com/git-hub-cc/NexusDesk/...)',
+  '',
+  '**语音模型**使用 SenseVoice，支持中文、英语、日语、韩语和粤语的本地语音识别。',
+  '',
+  '- [语音识别模型 (model.int8.onnx)](https://huggingface.co/...)',
+  '- [语音词表 (tokens.txt)](https://huggingface.co/...)',
+  '',
+];
+const message =
+  '1. astro的文档进行调整，安装与下载。增加一列，内置OCR模型，3个版本都内置了。table下方补充模型的内容以及下载地址';
+---
+
+<figure
+  class="git-preview"
+  data-pagefind-ignore
+  aria-label="NexusDesk 工作区示意：文件树、提交差异与 Git 历史"
+>
+  <div
+    class="git-preview-scroll"
+    tabindex="0"
+    role="region"
+    aria-label="工作区界面预览，可横向滚动查看"
+  >
+    <div class="git-window" aria-hidden="true">
+      <div class="git-brand">
+        <img src={`${base}logo.svg`} width="13" height="13" alt="" />
+        <strong>NexusDesk</strong>
+        <WorkspaceIcon name="ChevronDown" size={10} />
+      </div>
+      <div class="git-title">
+        <span>♫ 音乐</span>
+        <span class="current">
+          <WorkspaceIcon name="GitBranch" size={10} /> installation.md …{' '}
+          <WorkspaceIcon name="X" size={10} />
+        </span>
+        <span>◎ NexusDesk · 让…</span>
+        <div class="git-tools">
+          {['Compass', 'Music2', 'Video', 'MessageCircle', 'Smartphone'].map(
+            (name) => (
+              <WorkspaceIcon name={name} size={10} />
+            ),
+          )}
+        </div>
+        <div class="git-controls">
+          {['Minus', 'Square', 'X'].map((name) => (
+            <WorkspaceIcon name={name} size={10} />
+          ))}
+        </div>
+      </div>
+      <div class="git-activity">
+        <div>
+          <b>
+            <WorkspaceIcon name="PanelLeft" />
+          </b>
+          <WorkspaceIcon name="PanelRight" />
+        </div>
+        <div>
+          <WorkspaceIcon name="SidebarBottomPanelIcon" />
+          <b>
+            <WorkspaceIcon name="FullWidthBottomPanelIcon" />
+          </b>
+          <WorkspaceIcon name="ScreenshotIcon" />
+          <WorkspaceIcon name="Mic" />
+          <WorkspaceIcon name="Settings" />
+        </div>
+      </div>
+      <aside class="git-files">
+        <div class="git-views">
+          <b>▱ 物理</b>
+          <span>♧ 逻辑</span>
+          <span>♧ 图谱</span>
+        </div>
+        {folders.map((name) => (
+          <div class:list={['git-file', { selected: name === 'node_modules' }]}>
+            <WorkspaceIcon name="ChevronRight" size={8} />
+            <WorkspaceIcon name="Folder" size={11} />
+            <span>{name}</span>
+          </div>
+        ))}
+        {files.map((name) => (
+          <div class="git-file plain">
+            <WorkspaceIcon name="FileText" size={10} />
+            <span>{name}</span>
+          </div>
+        ))}
+      </aside>
+      <section class="git-editor">
+        <div class="git-path">
+          installation.md @88dbc404{' '}
+          <span>2 处差异　⌃　⌄　　只读 · 左右同步滚动</span>
+        </div>
+        <div class="git-diffs">
+          {[false, true].map((added) => (
+            <div class:list={['git-diff', { after: added }]}>
+              <div class="git-revision">
+                {added ? '当前提交 88dbc404' : '父提交 85f88552'}
+              </div>
+              <div class="git-hunk">@@ -12,14 +12,28 @@ icon: arrow</div>
+              <div class="git-lines">
+                <div>
+                  <i>12</i>
+                  <code> </code>
+                </div>
+                <div>
+                  <i>13</i>
+                  <code>## 版本怎么选</code>
+                </div>
+                <div>
+                  <i>14</i>
+                  <code> </code>
+                </div>
+                {table.map((line, index) => (
+                  <div class={added ? 'added' : 'removed'}>
+                    <i>{15 + index}</i>
+                    <code>
+                      {added ? '+' : '-'}{' '}
+                      {added
+                        ? line
+                        : line
+                            .replace(' | 内置 OCR 模型', '')
+                            .replace(' | 已包含', '')}
+                    </code>
+                  </div>
+                ))}
+                <div>
+                  <i>20</i>
+                  <code> </code>
+                </div>
+                <div>
+                  <i>21</i>
+                  <code>
+                    以上为项目打包支持的类型，不代表每个 Release
+                    均包含全部类型。
+                  </code>
+                </div>
+                <div>
+                  <i>22</i>
+                  <code> </code>
+                </div>
+                {added ? (
+                  models.map((line, index) => (
+                    <div class="added">
+                      <i>{23 + index}</i>
+                      <code>+ {line}</code>
+                    </div>
+                  ))
+                ) : (
+                  <div class="git-empty"></div>
+                )}
+                <div>
+                  <i>{added ? 37 : 23}</i>
+                  <code>## 安装前准备</code>
+                </div>
+                <div>
+                  <i>{added ? 38 : 24}</i>
+                  <code> </code>
+                </div>
+                <div>
+                  <i>{added ? 39 : 25}</i>
+                  <code>
+                    当前说明面向 Windows 安装包。完整版需要可正常运行的 WinGet。
+                  </code>
+                </div>
+              </div>
+              <div class="git-scrollbar"></div>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section class="git-panel">
+        <div class="git-panel-tabs">
+          <b>
+            <WorkspaceIcon name="GitBranch" size={10} /> 版本控制
+          </b>
+          <span>›_ NexusDesk</span>
+          <span>◎ NexusDesk</span>
+          <div class="git-tools">
+            {[
+              'Terminal',
+              'OpenAIIcon',
+              'CodexBrowserIcon',
+              'ClipboardCheck',
+            ].map((name) => (
+              <WorkspaceIcon name={name} size={10} />
+            ))}
+          </div>
+        </div>
+        <div class="git-status">
+          本地更改 (0)　 ⟳　 <em>历史快照 88dbc404</em>
+        </div>
+        <div class="git-updated">暂存区状态更新于 14:00:23</div>
+        <div class="git-panel-body">
+          <div class="git-changes">
+            <p>提交更改 (1) · 相对父提交 · 点击查看差异</p>
+            <div>⌄ ▱ docs (1)</div>
+            <div class="indent">⌄ ▱ guide (1)</div>
+            <div class="chosen">installation.md　修改</div>
+          </div>
+          <div class="git-commit">
+            <div class="git-message">{message}</div>
+            <div class="git-actions">
+              <span>⌁ 提交</span>
+              <span>♧ 推送</span>
+            </div>
+          </div>
+          <div class="git-history">
+            <p>提交历史（点击浏览文件）</p>
+            <div class="git-search">搜索提交说明…</div>
+            {[
+              {
+                id: '88dbc404',
+                text: message,
+                time: '13:25:59',
+                parent: '85f88552',
+              },
+              {
+                id: '85f88552',
+                text: '1. astro的文档页面，用户选择左侧的菜单会有高亮，将左边边框高亮移除，仅保留背景高亮',
+                time: '13:21:01',
+                parent: '333eede9',
+              },
+              {
+                id: '333eede9',
+                text: '1. astro的页面，调整中间内容宽度最大为1400px，文档页面，左侧的导航，使用缩进控制菜单与子菜单的关系',
+                time: '13:19:01',
+                parent: '8c3306a0',
+              },
+            ].map((commit, index) => (
+              <div class:list={['git-history-item', { chosen: index === 0 }]}>
+                <strong>● {commit.id}</strong> {commit.text}
+                <small>
+                  cc · 2026/11/30 {commit.time}
+                  <br />↳ {commit.parent}
+                </small>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+  <figcaption>NexusDesk 工作台 · 项目文件、并排差异与 Git 提交历史</figcaption>
+</figure>
+
+<style>
+  .git-preview {
+    margin: 28px 0 36px;
+  }
+  .git-preview-scroll {
+    overflow-x: auto;
+    border: 1px solid #43464c;
+    border-radius: 3px;
+    box-shadow: 0 16px 48px #0003;
+  }
+  .git-preview-scroll:focus-visible {
+    outline: 2px solid #74b0f4;
+    outline-offset: 4px;
+  }
+  .git-window {
+    display: grid;
+    grid-template-columns: 25px 180px minmax(0, 1fr);
+    grid-template-rows: 25px 510px 280px;
+    min-width: 780px;
+    background: #292b2d;
+    color: #aeb7c6;
+    font:
+      9px/1.5 'Segoe UI',
+      'Microsoft YaHei',
+      sans-serif;
+    --edge: #202225;
+  }
+  .git-brand,
+  .git-title,
+  .git-tools,
+  .git-controls {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .git-brand {
+    grid-column: 1 / 3;
+    padding-left: 8px;
+  }
+  .git-title {
+    overflow: hidden;
+    gap: 0;
+    border-bottom: 1px solid var(--edge);
+  }
+  .git-title > span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+    padding: 0 12px;
+    border-right: 1px solid var(--edge);
+    white-space: nowrap;
+  }
+  .current {
+    background: #1e1f22;
+    color: #fff;
+  }
+  .git-tools {
+    padding: 0 10px;
+    color: #9298a4;
+  }
+  .git-controls {
+    margin-left: auto;
+    padding: 0 8px;
+    gap: 15px;
+  }
+  .git-activity {
+    grid-row: 2 / 4;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 4px 2px;
+    border-right: 1px solid var(--edge);
+    color: #9298a4;
+  }
+  .git-activity > div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .git-activity b {
+    display: flex;
+    padding: 3px;
+    background: #2f65ca;
+    color: #c8dbff;
+    border-radius: 4px;
+  }
+  .git-files {
+    overflow: hidden;
+    border-right: 1px solid var(--edge);
+  }
+  .git-views {
+    display: flex;
+    gap: 10px;
+    padding: 5px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .git-views b {
+    background: #2f65ca;
+    color: white;
+    padding: 1px 4px;
+  }
+  .git-file {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 16px;
+    padding: 0 5px;
+    margin: 0 4px;
+    white-space: nowrap;
+  }
+  .git-file :global(svg) {
+    color: #d9b864;
+    flex-shrink: 0;
+  }
+  .git-file.plain {
+    padding-left: 18px;
+  }
+  .git-file.plain :global(svg) {
+    color: #91b8d9;
+  }
+  .selected {
+    background: #30466e;
+    border-radius: 2px;
+  }
+  .git-editor {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .git-path {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--edge);
+    color: #91b8d9;
+  }
+  .git-path > span {
+    font-size: 8px;
+  }
+  .git-diffs {
+    display: grid;
+    grid-template-columns: 32% minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+  }
+  .git-diff {
+    position: relative;
+    overflow: hidden;
+    border-right: 1px solid var(--edge);
+  }
+  .git-revision {
+    padding: 5px 7px;
+    color: #91b8d9;
+    border-bottom: 1px solid var(--edge);
+  }
+  .git-hunk {
+    padding: 3px 7px;
+    color: #8db4ff;
+    background: #2d3443;
+    white-space: nowrap;
+    font-family: Consolas, monospace;
+  }
+  .git-lines {
+    padding-right: 5px;
+    font:
+      7px/14px Consolas,
+      'Microsoft YaHei',
+      monospace;
+  }
+  .git-lines > div {
+    display: flex;
+    white-space: pre;
+    height: 14px;
+  }
+  .git-lines i {
+    flex: 0 0 25px;
+    padding-right: 5px;
+    text-align: right;
+    color: #788392;
+    background: #292b2d;
+    border-right: 1px solid #414346;
+    font-style: normal;
+  }
+  .git-lines code {
+    padding-left: 5px;
+    font: inherit;
+  }
+  .added {
+    background: #293c32;
+    color: #a5d6ad;
+  }
+  .removed {
+    background: #44302f;
+    color: #e7a19b;
+  }
+  .git-lines .git-empty {
+    height: 196px;
+    margin-left: 25px;
+    background: repeating-linear-gradient(
+      135deg,
+      #ffffff02 0 1px,
+      transparent 1px 4px
+    );
+  }
+  .git-scrollbar {
+    position: absolute;
+    bottom: 5px;
+    left: 5px;
+    width: 70%;
+    height: 3px;
+    background: #414346;
+  }
+  .git-panel {
+    grid-column: 2 / 4;
+    min-width: 0;
+    border-top: 1px solid var(--edge);
+  }
+  .git-panel-tabs {
+    display: flex;
+    align-items: center;
+    height: 23px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .git-panel-tabs > b,
+  .git-panel-tabs > span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 12px;
+    border-right: 1px solid var(--edge);
+  }
+  .git-panel-tabs b {
+    color: #fff;
+    background: #222426;
+  }
+  .git-status {
+    padding: 3px 5px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .git-status em {
+    color: #74b0f4;
+    font-style: normal;
+  }
+  .git-updated {
+    padding: 3px 5px;
+    color: #91b8d9;
+  }
+  .git-panel-body {
+    display: grid;
+    grid-template-columns: 23% 45% minmax(0, 1fr);
+    height: 210px;
+  }
+  .git-panel-body p {
+    margin: 4px 0 6px;
+  }
+  .git-changes {
+    padding: 0 6px;
+    border-right: 1px solid var(--edge);
+  }
+  .git-changes p {
+    color: #788392;
+    font-size: 8px;
+  }
+  .git-changes > div {
+    padding: 3px;
+  }
+  .git-changes .indent {
+    padding-left: 13px;
+  }
+  .chosen {
+    background: #2f60be;
+    color: #c8dbff;
+  }
+  .git-changes .chosen {
+    padding-left: 23px;
+  }
+  .git-commit {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 6px;
+  }
+  .git-message {
+    flex: 1;
+    border: 1px solid var(--edge);
+    padding: 8px 5px;
+  }
+  .git-actions {
+    display: flex;
+    gap: 5px;
+    margin-top: 5px;
+  }
+  .git-actions span {
+    padding: 2px 20px;
+    background: #3b414b;
+  }
+  .git-actions span:last-child {
+    background: #005440;
+    color: #c8f5e3;
+  }
+  .git-history {
+    padding: 0 5px;
+    overflow: hidden;
+    border-left: 1px solid var(--edge);
+  }
+  .git-search {
+    padding: 4px;
+    border: 1px solid var(--edge);
+    margin-bottom: 5px;
+  }
+  .git-history-item {
+    padding: 3px 5px;
+    border-left: 1px solid #dfb650;
+    font-size: 8px;
+  }
+  .git-history-item strong {
+    color: #f2c94c;
+  }
+  .git-history-item small {
+    display: block;
+    color: #899ab5;
+    font-size: 8px;
+  }
+  figcaption {
+    margin-top: 16px;
+    color: var(--subtle);
+    font-size: 11px;
+    text-align: center;
+  }
+</style>
