@@ -1,0 +1,873 @@
+---
+import PreviewActivity from './PreviewActivity.astro';
+import PreviewDemoControls from './PreviewDemoControls.astro';
+import PreviewTools from './PreviewTools.astro';
+import PreviewWindowControls from './PreviewWindowControls.astro';
+import WorkspaceIcon from './WorkspaceIcon.astro';
+import { base } from '../lib/paths';
+
+const folders = [
+  '.asset',
+  '.github',
+  'dist',
+  'docs',
+  'node_modules',
+  'release',
+  'scripts',
+  'src',
+  'src-tauri',
+  'tests',
+  'website',
+];
+const files = [
+  '.editorconfig',
+  '.gitattributes',
+  '.gitignore',
+  'AGENTS.md',
+  'LICENSE',
+  'README.md',
+  'eslint.config.js',
+  'index.html',
+  'package-lock.json',
+  'package.json',
+  'postcss.config.js',
+  'rust-toolchain.toml',
+  'tailwind.config.js',
+  'tsconfig.json',
+  'vite.config.ts',
+];
+const requests = [
+  '拼车站 completions',
+  '拼车站 responses',
+  '拼车站 claude-opus-5-5',
+  'chatgpt-code',
+];
+const code = [
+  '### 文字接口 · completions',
+  'POST https://api.example.com/v1/chat/completions',
+  'Content-Type: application/json',
+  'Authorization: Bearer YOUR_API_KEY',
+  'Accept: text/event-stream',
+  '',
+  '{',
+  '  "model": "YOUR_MODEL",',
+  '  "messages": [',
+  '    {',
+  '      "role": "user",',
+  '      "content": "hi"',
+  '    }',
+  '  ],',
+  '  "temperature": 0.7,',
+  '  "stream": true',
+  '}',
+  '',
+  '### 文字接口 · responses',
+  'POST https://api.example.com/v1/responses',
+  'Content-Type: application/json',
+  'Authorization: Bearer YOUR_API_KEY',
+  '',
+  '{',
+  '  "model": "YOUR_MODEL",',
+  '  "input": "hi",',
+  '  "stream": true',
+  '}',
+  '',
+  '### 图片接口',
+  'POST https://api.example.com/v1/images/generations',
+  'Content-Type: application/json',
+  '',
+  '{',
+  '  "model": "YOUR_IMAGE_MODEL",',
+  '  "prompt": "一片宁静的森林"',
+  '}',
+];
+const chunks = ['Hi', '!', ' How', ' can', ' I', ' help', '?'];
+const response = chunks.map(
+  (content) =>
+    'data: ' +
+    JSON.stringify({
+      id: 'resp_demo',
+      object: 'chat.completion.chunk',
+      choices: [{ delta: { content }, finish_reason: null }],
+    }),
+);
+const template = '{"choices":[{"delta":{"content":"{{content}}"}}]}';
+---
+
+<figure
+  class="http-preview"
+  data-phase="0"
+  data-pagefind-ignore
+  aria-label="HTTP 文件与接口调试模拟预览"
+>
+  <div class="window" aria-hidden="true">
+    <div class="http-brand preview-brand-common">
+      <img src={`${base}logo.svg`} width="12" height="12" alt="" />
+      <b>NexusDesk</b>
+      <WorkspaceIcon name="ChevronDown" size={9} />
+    </div>
+    <div class="titlebar">
+      <div class="tab">
+        <WorkspaceIcon name="FileCode" size={11} />
+        <span>文字接口.http</span>
+        <WorkspaceIcon name="X" size={9} />
+      </div>
+      <div class="secondary-tab">
+        <WorkspaceIcon name="Globe" size={11} />
+        <span>HTTP 文件与接口调试</span>
+      </div>
+      <PreviewTools />
+      <div class="window-controls">
+        <PreviewWindowControls />
+      </div>
+    </div>
+    <div class="activity">
+      <PreviewActivity />
+    </div>
+    <aside class="files">
+      <div class="views">
+        <b>
+          <WorkspaceIcon name="Folder" size={10} />
+          物理
+        </b>
+        <span>
+          <WorkspaceIcon name="Tags" size={10} />
+          逻辑
+        </span>
+        <span>
+          <WorkspaceIcon name="Network" size={10} />
+          图谱
+        </span>
+      </div>
+      {folders.map((name) => (
+        <div class="file">
+          <WorkspaceIcon name="ChevronRight" size={8} />
+          <span class="folder">
+            <WorkspaceIcon
+              name={
+                name === 'src'
+                  ? 'FolderCode'
+                  : name === 'tests'
+                    ? 'FolderCheck'
+                    : 'Folder'
+              }
+              size={11}
+            />
+          </span>
+          {name}
+        </div>
+      ))}
+      <div class="file">
+        <WorkspaceIcon name="ChevronDown" size={8} />
+        <span class="folder">
+          <WorkspaceIcon name="FolderOpen" size={11} />
+        </span>
+        请求
+      </div>
+      <div class="file nested">
+        <WorkspaceIcon name="Globe" size={11} />
+        图片接口.http
+      </div>
+      <div class="file nested selected">
+        <WorkspaceIcon name="Globe" size={11} />
+        文字接口.http
+      </div>
+      {files.map((name) => (
+        <div class="file plain">
+          <WorkspaceIcon
+            name={
+              name.endsWith('.json')
+                ? 'FileJson'
+                : name.endsWith('.md')
+                  ? 'FileText'
+                  : 'FileCode'
+            }
+            size={11}
+          />
+          {name}
+        </div>
+      ))}
+    </aside>
+    <div class="editor">
+      <div class="mode-toolbar">
+        <WorkspaceIcon name="Code" size={11} />
+        <WorkspaceIcon name="Eye" size={11} />
+        <span class="mode-active">
+          <WorkspaceIcon name="Columns2" size={11} />
+        </span>
+      </div>
+      <div class="split">
+        <div class="source">
+          {code.map((line, i) => (
+            <div
+              class:list={[
+                'code-line',
+                {
+                  comment: line.startsWith('###'),
+                  method: line.startsWith('POST'),
+                },
+              ]}
+            >
+              <i>{i + 1}</i>
+              <span>{line}</span>
+            </div>
+          ))}
+        </div>
+        <div class="debugger">
+          <div class="limits">
+            {[
+              ['超时（秒）', '297'],
+              ['截断大小（MB）', '20'],
+              ['单张图片（MB）', '20'],
+              ['图片数量', '10'],
+            ].map(([label, value]) => (
+              <span>
+                {label}
+                <em>{value}</em>
+              </span>
+            ))}
+          </div>
+          <div class="debug-body">
+            <aside class="requests">
+              <div class="list-heading">请求列表 (4)</div>
+              {requests.map((name, i) => (
+                <div class:list={['request', { active: i === 0 }]}>
+                  <b>POST</b>
+                  <span>{name}</span>
+                  <WorkspaceIcon name="Play" size={10} />
+                </div>
+              ))}
+            </aside>
+            <section class="response">
+              <div class="request-url">
+                <b>POST</b>
+                <span>https://api.example.com/v1/chat/completions</span>
+                <span class="send">
+                  <WorkspaceIcon name="Play" size={10} />
+                  <span class="send-label">发送</span>
+                </span>
+              </div>
+              <div class="result">
+                <div class="status">
+                  <strong>
+                    <WorkspaceIcon name="Globe" size={10} />
+                    200 OK
+                  </strong>
+                  <span>
+                    <WorkspaceIcon name="Clock" size={10} />
+                    3413 ms
+                  </span>
+                  <span>
+                    <WorkspaceIcon name="HardDrive" size={10} />
+                    2.39 KB
+                  </span>
+                </div>
+                <div class="response-panel">
+                  <div class="response-tabs">
+                    <b class="body-tab">Response Body</b>
+                    <b class="extract-tab">流式提取</b>
+                    <span>URL 提取</span>
+                    <span>Base64 提取</span>
+                  </div>
+                  <div class="raw">
+                    {response.map((line) => <pre>{line}</pre>)}
+                    <pre>data: [DONE]</pre>
+                  </div>
+                  <div class="extraction">
+                    <div class="template-label">
+                      内容匹配模板（按请求自动保存）
+                    </div>
+                    <pre class="template">{template}</pre>
+                    <p>用 {'{{content}}'} 标记文本位置，按顺序拼接响应内容。</p>
+                    <pre class="extracted">Hi! How can I help?</pre>
+                  </div>
+                </div>
+                <div class="headers">
+                  <b>Response Headers</b>
+                  {[
+                    ['server', 'openresty/1.27.1.2'],
+                    ['content-type', 'text/event-stream'],
+                    ['transfer-encoding', 'chunked'],
+                    ['connection', 'keep-alive'],
+                    ['cache-control', 'no-cache'],
+                  ].map(([key, value]) => (
+                    <div>
+                      <span>{key}</span>
+                      <span>{value}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div class="loading">
+                <WorkspaceIcon name="LoaderCircle" size={13} />
+                请求中 · 正在等待响应…
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <PreviewDemoControls buttonClass="http-play">
+    <span class="demo-message">编辑 HTTP 文件，查看请求与响应。</span>
+    <small>模拟演示：发送请求 → 响应正文 → 流式提取</small>
+  </PreviewDemoControls>
+</figure>
+
+<script>
+  import { setDemoState } from '../lib/preview-demo';
+  document.querySelectorAll<HTMLElement>('.http-preview').forEach((preview) => {
+    if (preview.dataset.ready) return;
+    preview.dataset.ready = 'true';
+    const button = preview.querySelector<HTMLButtonElement>('.demo-button')!;
+    const message = preview.querySelector<HTMLElement>('.demo-message')!;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let elapsed = 0;
+    let started = 0;
+    const render = () => {
+      const phase = elapsed < 1500 ? 1 : elapsed < 3600 ? 2 : 3;
+      preview.dataset.phase = String(phase);
+      message.textContent =
+        phase === 1
+          ? '正在发送请求，等待接口响应…'
+          : phase === 2
+            ? '200 OK · 查看 SSE 响应正文。'
+            : '通过模板提取内容：Hi! How can I help?';
+    };
+    button.addEventListener('click', () => {
+      if (button.dataset.demoState === 'playing') {
+        elapsed += performance.now() - started;
+        clearInterval(timer);
+        setDemoState(button, 'paused');
+        return;
+      }
+      if (button.dataset.demoState !== 'paused') elapsed = 0;
+      started = performance.now();
+      setDemoState(button, 'playing');
+      render();
+      timer = setInterval(() => {
+        const previous = elapsed;
+        elapsed += performance.now() - started;
+        render();
+        if (elapsed >= 5600) {
+          clearInterval(timer);
+          setDemoState(button, 'done');
+        } else elapsed = previous;
+      }, 80);
+    });
+    document.addEventListener('astro:before-swap', () => clearInterval(timer), {
+      once: true,
+    });
+  });
+</script>
+
+<style>
+  .http-preview {
+    container-type: inline-size;
+    margin: 24px 0 30px;
+    min-width: 0;
+  }
+  .window {
+    display: grid;
+    grid-template-columns: 28px 150px minmax(0, 1fr);
+    grid-template-rows: 27px minmax(0, 1fr);
+    width: 100%;
+    aspect-ratio: 1.7;
+    overflow: hidden;
+    border: 1px solid #43464c;
+    border-radius: 4px;
+    background: #292b2e;
+    color: #b1bac8;
+    box-shadow: 0 16px 48px #0003;
+    font:
+      9px/1.4 'Segoe UI',
+      'Microsoft YaHei',
+      sans-serif;
+  }
+  .window *,
+  .window *::before {
+    box-sizing: border-box;
+  }
+  .window > *,
+  .split > *,
+  .debug-body > * {
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .window :global(svg) {
+    flex-shrink: 0;
+  }
+  .http-brand,
+  .titlebar,
+  .tab,
+  .secondary-tab,
+  .views,
+  .views > *,
+  .file,
+  .mode-toolbar,
+  .status,
+  .status > *,
+  .request-url,
+  .send,
+  .loading {
+    display: flex;
+    align-items: center;
+  }
+  .http-brand {
+    grid-column: 1/3;
+    padding-left: 9px;
+  }
+  .titlebar {
+    border-bottom: 1px solid #202225;
+    gap: 9px;
+    white-space: nowrap;
+  }
+  .tab,
+  .secondary-tab {
+    gap: 7px;
+    height: 100%;
+    padding: 0 8px;
+    border-right: 1px solid #202225;
+  }
+  .tab {
+    background: #202124;
+    color: #e4e8f0;
+  }
+  .tab > span {
+    max-width: 100px;
+    overflow: hidden;
+  }
+  .tab :global(svg:first-child) {
+    color: #eac567;
+  }
+  .secondary-tab {
+    color: #70bfe1;
+    max-width: 155px;
+    overflow: hidden;
+  }
+  .window-controls {
+    margin-left: auto;
+    padding-right: 7px;
+  }
+  .activity {
+    display: flex;
+    padding: 5px 3px;
+    border-right: 1px solid #202225;
+  }
+  .files {
+    border-right: 1px solid #202225;
+  }
+  .views {
+    height: 27px;
+    gap: 9px;
+    padding: 0 7px;
+    border-bottom: 1px solid #202225;
+    white-space: nowrap;
+  }
+  .views > * {
+    gap: 3px;
+  }
+  .views b {
+    background: #3266c7;
+    padding: 2px 4px;
+    font-weight: 400;
+    color: white;
+  }
+  .file {
+    height: 20px;
+    gap: 5px;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  .folder {
+    color: #d4b96b;
+    display: flex;
+  }
+  .nested {
+    padding-left: 26px;
+    color: #86b6e7;
+  }
+  .selected {
+    background: #3062bf;
+    color: #e0eaff;
+  }
+  .plain {
+    padding-left: 19px;
+  }
+  .editor {
+    display: grid;
+    grid-template-rows: 27px minmax(0, 1fr);
+  }
+  .mode-toolbar {
+    justify-content: flex-end;
+    gap: 13px;
+    padding: 0 8px;
+    border-bottom: 1px solid #202225;
+  }
+  .mode-active {
+    background: #3676ec;
+    color: white;
+    padding: 3px 5px;
+    border-radius: 3px;
+    display: flex;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: 25% minmax(0, 1fr);
+  }
+  .source {
+    padding-top: 6px;
+    border-right: 3px solid #424449;
+  }
+  .code-line {
+    height: 17px;
+    display: flex;
+    white-space: pre;
+    font:
+      8px/17px Consolas,
+      monospace;
+    color: #c1bfce;
+  }
+  .code-line i {
+    flex: 0 0 25px;
+    padding-right: 7px;
+    text-align: right;
+    color: #73767e;
+    font-style: normal;
+  }
+  .comment {
+    color: #e8b466;
+  }
+  .method {
+    color: #79c9dd;
+  }
+  .debugger {
+    display: grid;
+    grid-template-rows: 30px minmax(0, 1fr);
+  }
+  .limits {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 7px;
+    white-space: nowrap;
+    border-bottom: 1px solid #202225;
+    overflow: hidden;
+    font-size: 8px;
+  }
+  .limits > span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .limits em {
+    min-width: 30px;
+    border: 1px solid #202225;
+    padding: 3px 5px;
+    border-radius: 3px;
+    font-style: normal;
+  }
+  .debug-body {
+    display: grid;
+    grid-template-columns: 27% minmax(0, 1fr);
+  }
+  .requests {
+    border-right: 1px solid #202225;
+  }
+  .list-heading {
+    height: 25px;
+    padding: 6px;
+    border-bottom: 1px solid #202225;
+  }
+  .request {
+    position: relative;
+    height: 48px;
+    margin: 4px;
+    padding: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .request b {
+    display: block;
+    color: #5e9aff;
+    margin-bottom: 4px;
+  }
+  .request > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .request > :global(svg) {
+    position: absolute;
+    right: 6px;
+    top: 8px;
+    color: #4bdd87;
+    fill: currentColor;
+  }
+  .request.active {
+    background: #3063c6;
+    border: 1px solid #4179e8;
+    border-radius: 3px;
+    color: white;
+  }
+  .request.active b {
+    color: #e1edff;
+  }
+  .response {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 6px;
+  }
+  .request-url {
+    flex: 0 0 31px;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .request-url > b {
+    color: #5d98ff;
+  }
+  .request-url > span:not(.send) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .send {
+    flex-shrink: 0;
+    gap: 3px;
+    margin-left: auto;
+    background: #3473e7;
+    border-radius: 3px;
+    color: white;
+    padding: 5px;
+  }
+  .result {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .status {
+    flex: 0 0 26px;
+    gap: 10px;
+    border: 1px solid #202225;
+    padding: 4px 6px;
+    white-space: nowrap;
+  }
+  .status > * {
+    gap: 3px;
+    font-size: 8px;
+  }
+  .status strong {
+    color: #40da80;
+    font-weight: 600;
+  }
+  .response-panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid #202225;
+    background: #1e1f22;
+    overflow: hidden;
+  }
+  .response-tabs {
+    display: flex;
+    align-items: center;
+    flex: 0 0 25px;
+    gap: 12px;
+    padding: 0 7px;
+    background: #292b2e;
+    font-size: 8px;
+    white-space: nowrap;
+  }
+  .body-tab {
+    color: #5895ff;
+  }
+  .raw {
+    padding: 7px;
+    overflow: hidden;
+  }
+  .raw pre {
+    margin: 0 0 11px;
+    color: #dde5f4;
+    font:
+      8px/1.65 Consolas,
+      monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .headers {
+    flex: 0 0 114px;
+    border: 1px solid #202225;
+    background: #1e1f22;
+    overflow: hidden;
+    font-size: 8px;
+  }
+  .headers > b {
+    display: block;
+    background: #292b2e;
+    padding: 4px 7px;
+  }
+  .headers > div {
+    display: grid;
+    grid-template-columns: 38% 62%;
+    gap: 5px;
+    height: 18px;
+    padding: 2px 7px;
+    border-bottom: 1px solid #2c2e32;
+    white-space: nowrap;
+  }
+  .extraction {
+    display: none;
+    overflow: hidden;
+  }
+  .template-label {
+    padding: 9px 7px;
+  }
+  .template {
+    margin: 0 7px;
+    padding: 8px;
+    min-height: 58px;
+    border: 1px solid #41434a;
+    border-radius: 3px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font:
+      8px/1.7 Consolas,
+      monospace;
+  }
+  .extraction p {
+    font-size: 8px;
+    padding: 0 7px;
+  }
+  .extracted {
+    margin: 0;
+    padding: 12px 7px;
+    border-top: 1px solid #303238;
+    color: #e5eaf4;
+    font:
+      9px/1.6 Consolas,
+      monospace;
+  }
+  .loading {
+    display: none;
+    gap: 6px;
+    padding: 12px 8px;
+    border: 1px solid #41434a;
+    border-radius: 3px;
+    margin-top: 6px;
+  }
+  .loading :global(svg) {
+    animation: spin 1s linear infinite;
+  }
+  [data-phase='1'] .result {
+    display: none;
+  }
+  [data-phase='1'] .loading {
+    display: flex;
+  }
+  [data-phase='1'] .send {
+    background: #565e70;
+  }
+  [data-phase='3'] .raw {
+    display: none;
+  }
+  [data-phase='3'] .extraction {
+    display: block;
+  }
+  [data-phase='3'] .body-tab {
+    color: inherit;
+  }
+  [data-phase='3'] .extract-tab {
+    color: #5895ff;
+  }
+  [data-phase='2'] .raw {
+    animation: reveal 0.6s ease-out;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @container (min-width:1000px) {
+    .window {
+      grid-template-columns: 30px 195px minmax(0, 1fr);
+      aspect-ratio: 1.9;
+      font-size: 10px;
+    }
+    .split {
+      grid-template-columns: 28% minmax(0, 1fr);
+    }
+    .code-line {
+      font-size: 9px;
+    }
+    .debug-body {
+      grid-template-columns: 30% minmax(0, 1fr);
+    }
+  }
+  @container (max-width:640px) {
+    .window {
+      grid-template-columns: 25px 105px minmax(0, 1fr);
+      aspect-ratio: 1.25;
+    }
+    .secondary-tab {
+      display: none;
+    }
+    .split {
+      grid-template-columns: 0 minmax(0, 1fr);
+    }
+    .source {
+      visibility: hidden;
+    }
+    .debug-body {
+      grid-template-columns: 28% minmax(0, 1fr);
+    }
+    .views {
+      gap: 6px;
+      padding: 0 4px;
+    }
+    .views > span {
+      display: none;
+    }
+    .request {
+      font-size: 8px;
+      padding: 5px 3px;
+    }
+    .response-tabs {
+      gap: 8px;
+    }
+    .headers {
+      flex-basis: 96px;
+    }
+    .file {
+      font-size: 8px;
+    }
+    .status {
+      gap: 6px;
+    }
+    .titlebar {
+      gap: 6px;
+    }
+    .window-controls {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .loading :global(svg),
+    [data-phase='2'] .raw {
+      animation: none;
+    }
+  }
+</style>

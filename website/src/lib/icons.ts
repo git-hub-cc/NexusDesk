@@ -23,6 +23,12 @@ export const iconPaths = {
 } as const;
 
 export const workspaceIconNames = [
+  'Code',
+  'Eye',
+  'Columns2',
+  'Clock',
+  'HardDrive',
+  'LoaderCircle',
   'PanelLeft',
   'PanelRight',
   'Settings',
