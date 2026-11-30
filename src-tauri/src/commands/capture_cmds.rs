@@ -110,7 +110,7 @@ pub(crate) fn pin_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, Str
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?
-        .join("captures/latest.png"))
+        .join("captures/latest.webp"))
 }
 
 pub(crate) fn toggle_pin(app: &tauri::AppHandle) -> Result<(), String> {
@@ -161,9 +161,9 @@ pub(crate) fn complete(
             let path = pin_path(&app)?;
             std::fs::create_dir_all(path.parent().ok_or("Invalid capture path")?)
                 .map_err(|e| e.to_string())?;
-            let temporary = path.with_extension("tmp.png");
+            let temporary = path.with_extension("tmp.webp");
             image
-                .save_with_format(&temporary, image::ImageFormat::Png)
+                .save_with_format(&temporary, image::ImageFormat::WebP)
                 .map_err(|e| e.to_string())?;
             std::fs::rename(&temporary, &path).map_err(|e| e.to_string())?;
             let metadata = PinMetadata {
@@ -203,14 +203,14 @@ pub(crate) fn complete(
                     if let Some(path) = app
                         .dialog()
                         .file()
-                        .set_file_name("screenshot.png")
-                        .add_filter("PNG", &["png"])
+                        .set_file_name("screenshot.webp")
+                        .add_filter("WebP", &["webp"])
                         .blocking_save_file()
                     {
                         image
                             .save_with_format(
                                 path.into_path().map_err(|e| e.to_string())?,
-                                image::ImageFormat::Png,
+                                image::ImageFormat::WebP,
                             )
                             .map_err(|e| e.to_string())?;
                     } else {

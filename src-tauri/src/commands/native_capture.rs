@@ -198,9 +198,26 @@ struct Overlay {
     resize_edge: Option<(usize, [u32; 4])>,
     last_click: Option<(std::time::Instant, (u32, u32))>,
     modifiers: winit::keyboard::ModifiersState,
+    decimal_color: bool,
 }
 // 所有几何数据均以截图的物理像素为单位。
 impl Overlay {
+    fn color_text(&self) -> String {
+        let w = self.frame.image.width();
+        let h = self.frame.image.height();
+        let (x, y) = self.cursor;
+        let color = self.pixels[(y.min(h - 1) * w + x.min(w - 1)) as usize];
+        if self.decimal_color {
+            format!(
+                "rgb({}, {}, {})",
+                (color >> 16) & 255,
+                (color >> 8) & 255,
+                color & 255
+            )
+        } else {
+            format!("#{color:06X}")
+        }
+    }
     fn toolbar(&self) -> (u32, u32) {
         let [x, y, _, h] = self.rect.unwrap_or_default();
         (
@@ -290,7 +307,7 @@ impl Overlay {
             }
         }
         let (mx, my) = self.magnifier_position();
-        ui.push([mx, my, 180, 174]);
+        ui.push([mx, my, 180, 198]);
         regions.extend(ui.iter().copied());
         for &[x, y, rw, rh] in &regions {
             for py in y..y.saturating_add(rh).min(h) {
@@ -364,7 +381,7 @@ impl Overlay {
         }
         {
             let (mx, my) = self.magnifier_position();
-            self.panel(mx, my, 180, 174, 7, 0x252830);
+            self.panel(mx, my, 180, 198, 7, 0x252830);
             let (cx, cy) = self.cursor;
             for gy in 0..11u32 {
                 for gx in 0..11u32 {
@@ -381,8 +398,13 @@ impl Overlay {
             }
             self.box_fill(mx + 84, my + 8, 1, 110, 0x62a9ef);
             self.box_fill(mx + 35, my + 57, 110, 1, 0x62a9ef);
-            let color = self.pixels[(cy.min(h - 1) * w + cx.min(w - 1)) as usize];
-            self.label(mx + 10, my + 122, &format!("#{color:06X}"), 15.0);
+            self.label(mx + 10, my + 122, &self.color_text(), 15.0);
+            self.label(
+                mx + 10,
+                my + 170,
+                "C \u{590d}\u{5236} · Shift \u{5207}\u{6362}",
+                12.0,
+            );
             self.label(
                 mx + 10,
                 my + 146,
@@ -414,17 +436,17 @@ impl Overlay {
         let w = self.frame.image.width();
         let h = self.frame.image.height();
         let x = (self.cursor.0 + 24).min(w.saturating_sub(180));
-        let y = (self.cursor.1 + 24).min(h.saturating_sub(174));
+        let y = (self.cursor.1 + 24).min(h.saturating_sub(198));
         if self.rect.is_some() && !self.dragging {
             let (tx, ty) = self.toolbar();
-            if x < tx + 480 && x + 180 > tx && y < ty + 44 && y + 174 > ty {
+            if x < tx + 480 && x + 180 > tx && y < ty + 44 && y + 198 > ty {
                 // 精细预览应避开操作按钮。
                 return (
                     x,
-                    if ty >= 184 {
-                        ty - 184
+                    if ty >= 208 {
+                        ty - 208
                     } else {
-                        (ty + 54).min(h.saturating_sub(174))
+                        (ty + 54).min(h.saturating_sub(198))
                     },
                 );
             }
@@ -549,6 +571,11 @@ impl CaptureApp {
             return Ok(());
         }
         let path = capture_cmds::pin_path(&self.app)?;
+        let path = if path.exists() {
+            path
+        } else {
+            path.with_extension("png")
+        };
         if !path.exists() {
             return Ok(());
         }
@@ -755,6 +782,7 @@ impl ApplicationHandler<Message> for CaptureApp {
                             last_click: None,
                             resize_edge: None,
                             modifiers: winit::keyboard::ModifiersState::empty(),
+                            decimal_color: false,
                         };
                         overlay.paint()?;
                         self.overlays.push(overlay);
@@ -831,6 +859,23 @@ impl ApplicationHandler<Message> for CaptureApp {
                 use winit::keyboard::{Key, NamedKey};
                 if event.logical_key == Key::Named(NamedKey::Escape) {
                     self.cancel();
+                } else if event.logical_key == Key::Named(NamedKey::Shift) {
+                    let decimal_color = !o.decimal_color;
+                    for overlay in &mut self.overlays {
+                        overlay.decimal_color = decimal_color;
+                        overlay.window.request_redraw();
+                    }
+                } else if !o.modifiers.intersects(
+                    winit::keyboard::ModifiersState::CONTROL
+                        | winit::keyboard::ModifiersState::ALT
+                        | winit::keyboard::ModifiersState::SUPER,
+                ) && matches!(&event.logical_key, Key::Character(key) if key.eq_ignore_ascii_case("c"))
+                {
+                    if let Err(error) = arboard::Clipboard::new()
+                        .and_then(|mut clipboard| clipboard.set_text(o.color_text()))
+                    {
+                        log::error!("Copy screenshot color: {error}");
+                    }
                 } else if o.rect.is_some()
                     && !o.dragging
                     && o.modifiers == winit::keyboard::ModifiersState::CONTROL
