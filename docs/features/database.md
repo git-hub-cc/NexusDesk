@@ -1,5 +1,6 @@
 ---
 title: SQLite 数据库查看与编辑
+navTitle: SQLite 数据库查看与编辑
 description: 浏览本地 SQLite 表数据，编辑和保存记录，或通过 SQL 会话执行查询与修改。
 group: 功能介绍
 order: 15

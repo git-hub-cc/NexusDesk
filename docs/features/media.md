@@ -1,6 +1,7 @@
 ---
 title: 音乐与视频，随时切换
-description: 在音乐页管理曲库和歌单，在视频页观看内容，让日常影音也有自己的位置。
+navTitle: 音乐与视频播放
+description: 歌单收藏一路相伴，影像随时展开；让旋律与光影在忙碌间隙找到自己的位置。
 group: 功能介绍
 order: 7
 featured: true

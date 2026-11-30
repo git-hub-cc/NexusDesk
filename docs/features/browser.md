@@ -1,6 +1,7 @@
 ---
 title: 极简浏览，也能扩展
-description: 在工作台内使用极简浏览器查阅网页，通过插件市场安装扩展，按自己的习惯补充浏览能力。
+navTitle: 内置浏览器与扩展
+description: 在工作台里推开通往网页的窗，也可添上合用的扩展，让浏览顺着自己的习惯生长。
 group: 功能介绍
 order: 4
 featured: true

@@ -73,7 +73,7 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
                     href={docUrl(item.id)}
                     aria-current={item.id === entry.id ? 'page' : undefined}
                   >
-                    {item.data.title}
+                    {item.data.navTitle ?? item.data.title}
                   </a>
                 ))}
             </nav>
@@ -110,7 +110,7 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
               href={docUrl(item.id)}
               aria-current={item.id === entry.id ? 'page' : undefined}
             >
-              {item.data.title}
+              {item.data.navTitle ?? item.data.title}
             </a>
           ))}
         </nav>

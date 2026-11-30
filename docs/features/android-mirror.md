@@ -1,6 +1,7 @@
 ---
 title: 安卓屏幕，接入工作台
-description: 在工作台中打开安卓投屏，查看和操作设备画面，让手机与桌面工作衔接起来。
+navTitle: 安卓设备投屏
+description: 让手机画面落在桌面工作台上，查看与操作之间，移动设备和手边的工作自然衔接。
 group: 功能介绍
 order: 6
 featured: true

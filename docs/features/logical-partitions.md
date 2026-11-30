@@ -1,6 +1,7 @@
 ---
 title: 文件归一处，项目皆可达
-description: 将文件从物理分区拖入逻辑分区，按用途组织常用内容，在各个项目中直接访问。
+navTitle: 逻辑分区与文件管理
+description: 把散落各处的文件收进清晰的逻辑分区，让常用资料随项目而来，触手可及。
 group: 功能介绍
 order: 2
 featured: true

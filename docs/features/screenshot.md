@@ -1,5 +1,6 @@
 ---
 title: 截图、文字识别与贴图
+navTitle: 屏幕截图与 OCR 文字识别
 description: 框选屏幕区域，复制或保存图片，通过本地 OCR 提取文字，并将截图贴在桌面上参考。
 group: 功能介绍
 order: 11

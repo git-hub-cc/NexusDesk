@@ -1,6 +1,7 @@
 ---
 title: 文档，随手即阅
-description: 打开 PDF、Word、PowerPoint 和 Excel，在工作区内快速查看资料。
+navTitle: Office 与 PDF 文档查看
+description: PDF 与 Office 文档在工作区中逐一展开，让重要资料随手可读，不打断眼前的思路。
 group: 功能介绍
 order: 9
 featured: true

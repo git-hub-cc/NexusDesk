@@ -1,5 +1,6 @@
 ---
 title: HTTP 文件与接口调试
+navTitle: HTTP 文件与接口调试
 description: 在 .http 或 .rest 文件中编写请求，查看接口响应，并提取流式文本、URL 和 Base64 内容。
 group: 功能介绍
 order: 12

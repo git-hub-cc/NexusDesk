@@ -1,6 +1,7 @@
 ---
 title: 代码与工作区
-description: 在同一工作台中编辑代码、管理文件、使用终端和处理 Git 工作流。
+navTitle: 代码编辑与工作区管理
+description: 让代码、文件与终端在同一张工作台上相遇，Git 的每一步也都沿着思路清晰展开。
 group: 功能介绍
 order: 1
 featured: true

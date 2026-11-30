@@ -7,6 +7,7 @@ const documents = defineCollection({
   loader: glob({ pattern: '**/*.md', base: '../docs' }),
   schema: z.object({
     title: z.string(),
+    navTitle: z.string().optional(),
     description: z.string(),
     order: z.number().default(0),
     group: z

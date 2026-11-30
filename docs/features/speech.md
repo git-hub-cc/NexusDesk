@@ -1,6 +1,7 @@
 ---
 title: 说出来，留下来
-description: 使用本地 SenseVoice 模型把语音转换为文字，识别过程在本机完成。
+navTitle: 本地语音转文字
+description: 把说出的想法留成文字，由本地语音模型安静完成辨识，让声音不必远行也能被记下。
 group: 功能介绍
 order: 10
 featured: true

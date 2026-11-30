@@ -1,6 +1,7 @@
 ---
 title: 让 Codex 协助操作网页
-description: 从底部面板启动 Codex 网页会话，在内置浏览器中执行导航、点击和输入，边工作边查看操作结果。
+navTitle: Codex 网页自动化
+description: 与 Codex 并肩走进网页，让它导航、点击与输入；每一步都在眼前发生，结果随时可见。
 group: 功能介绍
 order: 8
 featured: true

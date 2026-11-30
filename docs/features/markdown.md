@@ -1,5 +1,6 @@
 ---
 title: Markdown 写作与预览
+navTitle: Markdown 写作与预览
 description: 在源码、预览和双栏之间切换，编写列表、链接和表格，并插入图片与附件。
 group: 功能介绍
 order: 14

@@ -1,6 +1,7 @@
 ---
 title: 思路成树，关联可循
-description: 在图谱分区组织树结构的思维图文件，通过节点查看反向生成树，从不同方向梳理关联。
+navTitle: 思维导图与关系图谱
+description: 将念头铺成枝叶交错的图谱，从一个节点出发，沿着线索看见想法之间的来路与去向。
 group: 功能介绍
 order: 3
 featured: true

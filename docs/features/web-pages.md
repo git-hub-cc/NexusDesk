@@ -1,6 +1,7 @@
 ---
 title: 导航与对话，各有入口
-description: 通过导航页访问常用网站，在对话页展开交流，与音乐页、视频页一起融入日常工作。
+navTitle: 网站导航与对话
+description: 常去的网站在导航中静候，想说的话在对话里回响；音乐与影像也为日常添一段节奏。
 group: 功能介绍
 order: 5
 featured: true

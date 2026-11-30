@@ -1,5 +1,6 @@
 ---
 title: HTML 编辑与本地预览
+navTitle: HTML 编辑与本地预览
 description: 编写 HTML 文件，选择资源根目录，在工作台中预览页面并加载本地样式、脚本和图片。
 group: 功能介绍
 order: 13

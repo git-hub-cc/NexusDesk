@@ -1,5 +1,6 @@
 ---
 title: SFTP 远程文件与终端
+navTitle: SFTP 远程文件与终端
 description: 连接 SSH 服务器，在文件树中浏览和编辑远程文件，并在底部使用远程 Shell。
 group: 功能介绍
 order: 17
