@@ -297,7 +297,7 @@ fn dropping_capture_preserves_completion_and_reports_unconfirmed_close() {
             started: Instant::now(),
             request_bytes: 0,
             response_bytes: body.len() as u64,
-            request_message: String::new(),
+            request_message: Arc::new(String::new()),
             response_headers: "content-type: text/event-stream".into(),
             response_encoding: None,
             response_body: body.as_bytes().to_vec(),
@@ -470,4 +470,64 @@ async fn forwards_exact_request_and_streams_before_completion() {
     );
     assert!(!record.response_message.contains("hidden-response-cookie"));
     upstream_task.abort();
+}
+
+#[test]
+fn image_request_is_shared_and_only_sent_when_changed_or_cursor_resets() {
+    let store = CaptureStore::default();
+    let message = Arc::new("A".repeat(1024 * 1024));
+    let record = CodexProxyRequest {
+        id: 0,
+        revision: 0,
+        request_revision: 0,
+        url: "/responses".into(),
+        method: "POST".into(),
+        status: None,
+        started_at: 0,
+        time_ms: 0,
+        failed: false,
+        stream_state: "receiving".into(),
+        request_bytes: message.len() as u64,
+        response_bytes: 0,
+        request_message: message.clone(),
+        response_message: String::new(),
+        truncated: false,
+        in_flight: true,
+    };
+    let id = push_capture(&store, record);
+    let first = capture_batch(&store, None);
+    assert_eq!(first.requests.len(), 1);
+    assert!(Arc::ptr_eq(
+        first.requests[0].request_message.as_ref().unwrap(),
+        &message
+    ));
+    let mut next = first.requests[0].record.clone();
+    next.response_message = "data: update".into();
+    push_capture(&store, next.clone());
+    let update = capture_batch(&store, Some(first.cursor));
+    let json = serde_json::to_value(&update).unwrap();
+    assert!(json["requests"][0].get("requestMessage").is_none());
+    assert_eq!(json["requests"][0]["responseMessage"], "data: update");
+    Arc::make_mut(&mut next.request_message).push_str("[fallback]");
+    push_capture(&store, next);
+    let changed = capture_batch(&store, Some(update.cursor));
+    assert!(
+        serde_json::to_value(&changed).unwrap()["requests"][0]["requestMessage"]
+            .as_str()
+            .unwrap()
+            .ends_with("[fallback]")
+    );
+    let snapshot = capture_batch(&store, None);
+    assert_eq!(snapshot.requests[0].record.id, id);
+    assert!(snapshot.requests[0].request_message.is_some());
+    assert!(
+        capture_batch(&store, Some(i64::MAX)).requests[0]
+            .request_message
+            .is_some()
+    );
+    assert!(
+        capture_batch(&store, Some(changed.cursor))
+            .requests
+            .is_empty()
+    );
 }

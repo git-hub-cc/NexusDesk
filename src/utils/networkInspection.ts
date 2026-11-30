@@ -42,7 +42,7 @@ export function operationDetails(
     added = after.input;
   } else {
     if (!Array.isArray(before.input) || after.input.length <= before.input.length ||
-        !before.input.every((item, index) => JSON.stringify(item) === JSON.stringify(input[index]))) return null;
+        !sameInputPrefix(before.input, input)) return null;
     added = after.input.slice(before.input.length);
   }
   // 仅统计工具调用的续接请求，避免把用户输入间隔或无法确认的请求计为操作耗时。
@@ -100,7 +100,40 @@ export type StreamEvent = {
   value: InspectionRecord;
   incomplete: boolean;
 };
+// 报文不可变，复用解析结果；限制条目与原文总量，避免长期保留大图。
+const inspectionCache = new Map<string, ReturnType<typeof parseMessage>>();
+let inspectionBytes = 0;
+const prefixCache = new WeakMap<unknown[], WeakMap<unknown[], boolean>>();
+
+function sameInputPrefix(before: unknown[], after: unknown[]) {
+  let matches = prefixCache.get(before);
+  if (!matches) { matches = new WeakMap(); prefixCache.set(before, matches); }
+  const cached = matches.get(after);
+  if (cached !== undefined) return cached;
+  const equal = before.every((item, index) => JSON.stringify(item) === JSON.stringify(after[index]));
+  matches.set(after, equal);
+  return equal;
+}
+
 export function inspectMessage(message: string) {
+  const cached = inspectionCache.get(message);
+  if (cached) {
+    inspectionCache.delete(message);
+    inspectionCache.set(message, cached);
+    return cached;
+  }
+  const parsed = parseMessage(message);
+  inspectionCache.set(message, parsed);
+  inspectionBytes += message.length * 2;
+  while (inspectionCache.size > 32 || inspectionBytes > 64 * 1024 * 1024) {
+    const oldest = inspectionCache.keys().next().value!;
+    inspectionBytes -= oldest.length * 2;
+    inspectionCache.delete(oldest);
+  }
+  return parsed;
+}
+
+function parseMessage(message: string) {
   let text = message;
   if (!/\r?\n\r?\n/.test(text)) {
     const decoded = decodeJson(text);

@@ -3,7 +3,8 @@ import type { NetworkRequest } from "./networkMonitor";
 
 type ProxyRecord = Pick<NetworkRequest,
   "id" | "url" | "method" | "status" | "startedAt" | "timeMs" | "failed" | "requestMessage" | "responseMessage" | "requestBytes" | "responseBytes" | "truncated" | "inFlight" | "streamState">;
-type ProxyBatch = { cursor: number; requests: ProxyRecord[] };
+type ProxyUpdate = Omit<ProxyRecord, "requestMessage"> & { requestMessage?: string };
+type ProxyBatch = { cursor: number; requests: ProxyUpdate[] };
 type CaptureRoute = { proxyBaseUrl: string; providerId: string };
 
 export async function prepareCodexLaunch(command: string) {
@@ -27,16 +28,23 @@ export function watchCodexProxy(onRequest: (request: NetworkRequest) => void) {
   if (!isTauri()) return () => {};
   let stopped = false;
   let cursor: number | undefined;
+  const requests = new Map<number, string>();
   let timer: ReturnType<typeof setTimeout>;
   const poll = async () => {
     try {
       const batch = await invoke<ProxyBatch>("codex_proxy_requests", { cursor: cursor ?? null });
       if (stopped) return;
       cursor = batch.cursor;
-      for (const request of batch.requests) onRequest({ ...request, id: -(1_000_000_000_000 + request.id), source: "codex", captureMode: "proxy" });
+      for (const request of batch.requests) {
+        const requestMessage = request.requestMessage ?? requests.get(request.id) ?? "";
+        requests.delete(request.id);
+        requests.set(request.id, requestMessage);
+        onRequest({ ...request, requestMessage, id: -(1_000_000_000_000 + request.id), source: "codex", captureMode: "proxy" });
+      }
+      while (requests.size > 12) requests.delete(requests.keys().next().value!);
     } catch { /* 下次轮询继续读取。 */ }
     if (!stopped) timer = setTimeout(() => void poll(), 500);
   };
   void poll();
-  return () => { stopped = true; clearTimeout(timer); };
+  return () => { stopped = true; clearTimeout(timer); requests.clear(); };
 }

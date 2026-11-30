@@ -75,6 +75,28 @@ test('cleanup suppresses late responses', async () => {
   assert.equal(monitor.timers.size, 0);
 });
 
+test('stream updates reuse image requests and accept changed bodies', async () => {
+  const image = `data:image/png;base64,${'A'.repeat(1024 * 1024)}`;
+  const updates = [image, undefined, `${image}\n[fallback]`, undefined];
+  const items = [];
+  let index = 0;
+  const monitor = setup(async () => {
+    const requestMessage = updates[index++];
+    return { cursor: index, requests: [{ id: 7, ...(requestMessage === undefined ? {} : { requestMessage }) }] };
+  });
+  const stop = monitor.watchCodexProxy(item => items.push(item));
+  await tick();
+  for (let i = 1; i < updates.length; i++) {
+    const [key, poll] = [...monitor.timers.entries()][0];
+    monitor.timers.delete(key); poll(); await tick();
+  }
+  assert.equal(items[0].requestMessage, image);
+  assert.equal(items[1].requestMessage, image);
+  assert.equal(items[2].requestMessage, `${image}\n[fallback]`);
+  assert.equal(items[3].requestMessage, items[2].requestMessage);
+  stop();
+});
+
 test('browser preview and other terminal tools do not start a capture proxy', async () => {
   const monitor = setup(() => assert.fail('desktop invocation'), false);
   monitor.watchCodexProxy(() => assert.fail())();

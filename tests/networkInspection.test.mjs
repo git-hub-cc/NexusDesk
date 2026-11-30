@@ -21,6 +21,29 @@ vm.runInContext(
 const { inspectMessage, readableItems, responseItems } = context.exports;
 const { operationDetails } = context.exports;
 const { findOperationDetails } = context.exports;
+test("image input parsing and prefix comparison are reused across stream updates", () => {
+  const image = { role: "user", content: [{ type: "input_image", image_url: 'A'.repeat(1024 * 1024) }] };
+  const previous = { url: '/responses', startedAt: 100, timeMs: 10,
+    requestMessage: JSON.stringify({ input: [image] }),
+    responseMessage: JSON.stringify({ output: [{ type: 'function_call', call_id: 'call', name: 'exec' }] }) };
+  const current = { url: '/responses', startedAt: 200,
+    requestMessage: JSON.stringify({ input: [image, { type: 'function_call_output', call_id: 'call', output: 'ok' }] }) };
+  assert.strictEqual(inspectMessage(current.requestMessage), inspectMessage(current.requestMessage));
+  let serialized = 0;
+  context.stringifyCounter = () => { serialized++; };
+  vm.runInContext('const originalStringify = JSON.stringify; JSON.stringify = (...args) => { if (args[0]?.role === "user") stringifyCounter(); return originalStringify(...args); };', context);
+  try {
+    assert.equal(operationDetails(current, previous).calls.length, 1);
+    const first = serialized;
+    assert.ok(first >= 2);
+    for (let i = 0; i < 10; i++) operationDetails({ ...current, timeMs: i }, previous);
+    assert.equal(serialized, first);
+    const changed = { ...current, requestMessage: current.requestMessage.replace('AAAA', 'BAAA') };
+    assert.equal(operationDetails(changed, previous), null);
+  } finally {
+    vm.runInContext('JSON.stringify = originalStringify;', context);
+  }
+});
 test("operation summary preserves original dispatcher commands", () => {
   const previous = {
     id: 1, url: "/responses", startedAt: 1000, timeMs: 200,

@@ -32,6 +32,8 @@ pub struct CodexProxyRequest {
     id: i64,
     #[serde(skip)]
     revision: i64,
+    #[serde(skip)]
+    request_revision: i64,
     url: String,
     method: String,
     status: Option<u16>,
@@ -41,7 +43,8 @@ pub struct CodexProxyRequest {
     stream_state: String,
     request_bytes: u64,
     response_bytes: u64,
-    request_message: String,
+    #[serde(skip)]
+    request_message: Arc<String>,
     response_message: String,
     truncated: bool,
     in_flight: bool,
@@ -58,7 +61,29 @@ pub struct CaptureRoute {
 #[serde(rename_all = "camelCase")]
 pub struct ProxyBatch {
     cursor: i64,
-    requests: Vec<CodexProxyRequest>,
+    requests: Vec<ProxyUpdate>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProxyUpdate {
+    #[serde(flatten)]
+    record: CodexProxyRequest,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_request"
+    )]
+    request_message: Option<Arc<String>>,
+}
+
+fn serialize_request<S: serde::Serializer>(
+    value: &Option<Arc<String>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    value
+        .as_ref()
+        .map(|text| text.as_str())
+        .serialize(serializer)
 }
 
 #[derive(Default)]
@@ -292,6 +317,11 @@ fn push_capture(store: &CaptureStore, mut request: CodexProxyRequest) -> i64 {
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     request.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
+    request.request_revision = items
+        .iter()
+        .find(|item| item.id == id)
+        .filter(|item| Arc::ptr_eq(&item.request_message, &request.request_message))
+        .map_or(request.revision, |item| item.request_revision);
     store.next_id.store(request.revision, Ordering::Relaxed);
     items.retain(|item| item.id != id);
     items.push_back(request);
@@ -594,15 +624,16 @@ async fn forward_request(
             .get(header::CONTENT_ENCODING)
             .and_then(|value| value.to_str().ok()),
     );
-    let mut request_message = format!(
+    let mut request_message = Arc::new(format!(
         "{method_text} {shown_url}\r\n{}\r\n\r\n{request_body}",
         display_headers(&headers)
-    );
+    ));
     let request_id = push_capture(
         &runtime.captures,
         CodexProxyRequest {
             id: 0,
             revision: 0,
+            request_revision: 0,
             url: shown_url.clone(),
             method: method_text.clone(),
             status: None,
@@ -629,6 +660,7 @@ async fn forward_request(
                 CodexProxyRequest {
                     id: request_id,
                     revision: 0,
+                    request_revision: 0,
                     url: shown_url,
                     method: method_text,
                     status: Some(502),
@@ -649,7 +681,9 @@ async fn forward_request(
     };
 
     shown_url = safe_url(&forwarded.target);
-    request_message.push_str(&forwarded.attempts);
+    if !forwarded.attempts.is_empty() {
+        Arc::make_mut(&mut request_message).push_str(&forwarded.attempts);
+    }
     let response = forwarded.response;
 
     let status = response.status();
@@ -736,7 +770,7 @@ struct ResponseCapture {
     started: Instant,
     request_bytes: u64,
     response_bytes: u64,
-    request_message: String,
+    request_message: Arc<String>,
     response_headers: String,
     response_encoding: Option<String>,
     response_body: Vec<u8>,
@@ -837,6 +871,7 @@ impl ResponseCapture {
             CodexProxyRequest {
                 id: self.id,
                 revision: 0,
+                request_revision: 0,
                 url: self.url.clone(),
                 method: self.method.clone(),
                 status: Some(self.status),
@@ -922,17 +957,23 @@ pub fn codex_proxy_requests(
     cursor: Option<i64>,
     state: TauriState<'_, CodexProxyState>,
 ) -> ProxyBatch {
-    let items = state
-        .captures
+    capture_batch(&state.captures, cursor)
+}
+
+fn capture_batch(store: &CaptureStore, cursor: Option<i64>) -> ProxyBatch {
+    let items = store
         .requests
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    let latest = state.captures.next_id.load(Ordering::Relaxed);
+    let latest = store.next_id.load(Ordering::Relaxed);
     let start = cursor.filter(|value| *value <= latest).unwrap_or(0);
     let requests = items
         .iter()
         .filter(|item| item.revision > start)
-        .cloned()
+        .map(|item| ProxyUpdate {
+            record: item.clone(),
+            request_message: (item.request_revision > start).then(|| item.request_message.clone()),
+        })
         .collect::<Vec<_>>();
     ProxyBatch {
         cursor: latest,
