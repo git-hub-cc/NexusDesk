@@ -48,6 +48,7 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
         {groups.map((group) => (
           <section>
             <h2>{group}</h2>
+            <nav aria-label={group}>
             {all
               .filter((item) => item.data.group === group)
               .map((item) => (
@@ -62,6 +63,7 @@ const sourceFile = entry.id === 'changelog' ? 'changelog/index' : entry.id;
                   {item.data.title}
                 </a>
               ))}
+            </nav>
           </section>
         ))}
       </nav>
