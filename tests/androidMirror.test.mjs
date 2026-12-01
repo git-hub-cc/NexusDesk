@@ -555,27 +555,27 @@ test("one screen power button alternates off and on, then resets after disconnec
   h.unmount();
 });
 
-test("disconnect wakes an automatically darkened phone before stopping the mirror", async () => {
+test("disconnect delegates screen restoration to backend stop", async () => {
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
   h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
   await tick(); await tick();
   const commands = h.calls.filter(call => ["mirror_control", "mirror_stop"].includes(call.command)).map(call => call.command);
-  assert.deepEqual(commands, ["mirror_control", "mirror_control", "mirror_stop", "mirror_stop"]);
-  assert.deepEqual(h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data), [[10, 0], [10, 2]]);
+  assert.deepEqual(commands, ["mirror_control", "mirror_stop", "mirror_stop"]);
+  assert.deepEqual(h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data), [[10, 0]]);
   await new Promise(resolve => setTimeout(resolve, 350));
-  assert.equal(h.calls.filter(call => call.command === "mirror_refresh_brightness").length, 1);
+  assert.equal(h.calls.filter(call => call.command === "mirror_refresh_brightness").length, 0);
   h.unmount();
 });
 
-test("unmount wakes an automatically darkened phone before stopping the mirror", async () => {
+test("unmount delegates screen restoration to backend stop", async () => {
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
   h.unmount();
   await tick(); await tick();
   const commands = h.calls.filter(call => ["mirror_control", "mirror_stop"].includes(call.command)).map(call => call.command);
-  assert.deepEqual(commands, ["mirror_control", "mirror_control", "mirror_stop", "mirror_stop"]);
-  assert.deepEqual(h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data), [[10, 0], [10, 2]]);
+  assert.deepEqual(commands, ["mirror_control", "mirror_stop", "mirror_stop"]);
+  assert.deepEqual(h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data), [[10, 0]]);
   await new Promise(resolve => setTimeout(resolve, 350));
-  assert.equal(h.calls.filter(call => call.command === "mirror_refresh_brightness").length, 1);
+  assert.equal(h.calls.filter(call => call.command === "mirror_refresh_brightness").length, 0);
 });
 
 for (const turnOffAgain of [false, true]) {
@@ -587,7 +587,7 @@ for (const turnOffAgain of [false, true]) {
     h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
     await tick(); await tick();
     assert.deepEqual(h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data),
-      turnOffAgain ? [[10, 0], [10, 2], [10, 0], [10, 2]] : [[10, 0], [10, 2]]);
+      turnOffAgain ? [[10, 0], [10, 2], [10, 0]] : [[10, 0], [10, 2]]);
     h.unmount();
   });
 }
@@ -605,11 +605,11 @@ for (const unmount of [false, true]) {
     h.releaseKey(); await tick(); await tick();
     assert.deepEqual(h.calls.filter(call => call.command === "mirror_stop" || (call.command === "mirror_control" && call.args.data[0] === 10))
       .map(call => [call.command, call.args.data]), [
-      ["mirror_control", [10, 0]], ["mirror_control", [10, 2]],
+      ["mirror_control", [10, 0]],
       ["mirror_stop", undefined], ["mirror_stop", undefined],
     ]);
     await new Promise(resolve => setTimeout(resolve, 350));
-    assert.ok(h.calls.some(call => call.command === "mirror_refresh_brightness"));
+    assert.equal(h.calls.some(call => call.command === "mirror_refresh_brightness"), false);
     if (!unmount) h.unmount();
   });
 }
@@ -626,11 +626,11 @@ for (const unmount of [false, true]) {
     h.releaseScreenOff(); await tick(); await tick();
     assert.deepEqual(h.calls.filter(call => ["mirror_control", "mirror_stop"].includes(call.command))
       .map(call => [call.command, call.args.data]), [
-      ["mirror_control", [10, 0]], ["mirror_control", [10, 2]],
+      ["mirror_control", [10, 0]],
       ["mirror_stop", undefined], ["mirror_stop", undefined],
     ]);
     await new Promise(resolve => setTimeout(resolve, 350));
-    assert.deepEqual(h.calls.filter(call => call.command === "mirror_refresh_brightness").map(call => call.args), [{ serial: "phone" }]);
+    assert.deepEqual(h.calls.filter(call => call.command === "mirror_refresh_brightness").map(call => call.args), []);
     if (!unmount) h.unmount();
   });
 }

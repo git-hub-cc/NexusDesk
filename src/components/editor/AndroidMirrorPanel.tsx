@@ -48,13 +48,6 @@ function codecFromConfig(data: Uint8Array): string | undefined {
   }
 }
 
-async function wakeMirrorScreen(serial: string, sendControl: () => Promise<unknown>, onRefreshError: (reason: unknown) => void) {
-  await sendControl();
-  void new Promise(resolve => setTimeout(resolve, 300))
-    .then(() => invoke("mirror_refresh_brightness", { serial }))
-    .catch(onRefreshError);
-}
-
 export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boolean; onFullscreenChange?: (fullscreen: boolean) => void }) {
   const [devices, setDevices] = useState<Device[]>([]);
   const [serial, setSerial] = useState("");
@@ -80,8 +73,6 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
   const displayWakeQueue = useRef(Promise.resolve());
   const previousWindow = useRef<{ fullscreen: boolean; maximized: boolean } | null>(null);
   const [screenOff, setScreenOff] = useState(false);
-  const screenOffRef = useRef(false);
-  const screenPowerRequest = useRef(0);
   const panel = useRef<HTMLDivElement>(null);
   const mirrorStage = useRef<HTMLDivElement>(null);
   const refreshRequest = useRef(0);
@@ -202,8 +193,6 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     if (pendingMove.current !== null) cancelAnimationFrame(pendingMove.current);
     pendingMove.current = null; lastMove.current = null;
     if (current) {
-      const restoreScreen = screenOffRef.current;
-      screenOffRef.current = false;
       current.ended = true;
       clearInterval(current.statsTimer);
       if (current.decoder && current.decoder.state !== "closed") current.decoder.close();
@@ -213,15 +202,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       // 先取消正在启动的会话，再等待启动返回并兜底停止，防止停止命令早于会话注册。
       const stopRequested = (async () => {
         await current.queue.catch(() => {});
-        try {
-          if (restoreScreen) {
-            await wakeMirrorScreen(current.serial,
-              () => invoke("mirror_control", { id: current.id, data: [10, 2] }),
-              reason => { if (mounted.current) setError(`手机亮度恢复失败：${String(reason)}`); });
-          }
-        } finally {
-          await invoke("mirror_stop", { id: current.id });
-        }
+        await invoke("mirror_stop", { id: current.id });
       })();
       stopping.current = (async () => {
         const results = await Promise.allSettled([audioClosed, stopRequested, current.startup]);
@@ -672,8 +653,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       if (current.ended || connection.current !== current) return;
       await invoke("mirror_visible", { id, visible: visible.current });
       if (connection.current === current && mounted.current) {
-        // 先记录恢复责任，确保熄屏命令尚未返回时取消连接也能点亮手机。
-        screenOffRef.current = true;
+        // 后端在发送熄屏命令前记录恢复责任。
         await send(new Uint8Array([10, 0]));
         if (current.ended || connection.current !== current) return;
         setScreenOff(true);
@@ -870,20 +850,8 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       {([["返回", ArrowLeft, () => key(4)], ["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
         <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
       <button aria-label={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} title={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} disabled={!connected} onClick={() => {
-        const waking = screenOff;
-        const current = connection.current;
-        const request = ++screenPowerRequest.current;
-        const queued = waking
-          ? wakeMirrorScreen(serial, () => send(new Uint8Array([10, 2])), reason => { if (mounted.current) setError(`手机亮度恢复失败：${String(reason)}`); })
-          : send(new Uint8Array([10, 0]));
-        if (!waking) screenOffRef.current = true;
+        void send(new Uint8Array([10, screenOff ? 2 : 0]));
         setScreenOff(!screenOff);
-        void queued.then(() => {
-          // 点亮命令完成前保留恢复责任，且旧请求不能覆盖后续熄屏或新会话。
-          if (waking && current && !current.ended && connection.current === current && screenPowerRequest.current === request) {
-            screenOffRef.current = false;
-          }
-        }).catch(reason => { if (mounted.current) setError(String(reason)); });
       }}><Power size={14} /></button>
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
       <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => setFilesOpen(!filesOpen)}><FolderOpen size={14} /><span>文件管理</span></button>

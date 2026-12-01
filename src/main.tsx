@@ -89,6 +89,7 @@ async function boot() {
       if (closing) return;
       closing = true;
       let savingFiles = true;
+      let stoppingMirror = false;
       try {
         snapshotUI();
         const { confirmOpenDatabaseChanges, flushPendingWrites } = await import("./stores/workspaceStore");
@@ -98,13 +99,15 @@ async function boot() {
         await flushSettingsAutosaves();
         snapshotUI();
         await flushGlobalSettings();
+        stoppingMirror = true;
+        await invoke("mirror_close_window");
         closeReady = true;
         await getCurrentWindow().close();
       }
       catch (error) {
         closeReady = false;
         const { showError } = await import("./utils/dialogs");
-        showError(`${savingFiles ? "文件保存失败，请先处理文件保存问题。" : "全局配置保存失败，请重试关闭窗口。"}\n${String(error)}`);
+        showError(`${savingFiles ? "文件保存失败，请先处理文件保存问题。" : stoppingMirror ? "安卓连接清理失败，请重试关闭窗口。" : "全局配置保存失败，请重试关闭窗口。"}\n${String(error)}`);
       } finally { closing = false; }
     });
   }

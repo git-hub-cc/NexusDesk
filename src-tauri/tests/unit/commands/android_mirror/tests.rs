@@ -261,9 +261,63 @@ fn session(owner: &str) -> Arc<Session> {
         audio: Mutex::new(None),
         control: Mutex::new(None),
         stopped: AtomicBool::new(false),
+        restore_screen: AtomicBool::new(false),
         visible: AtomicBool::new(true),
         display_wake_lock: Mutex::new(None),
     })
+}
+
+#[test]
+fn screen_restoration_precedes_socket_cleanup_and_is_idempotent() {
+    let session = session("restore-screen");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    *session.control.lock().unwrap() = Some(socket);
+    session.write_control(&[10, 0]).unwrap();
+    assert!(session.restore_screen.load(Ordering::Acquire));
+    let mut message = [0; 2];
+    peer.read_exact(&mut message).unwrap();
+    assert_eq!(message, [10, 0]);
+    session.restore_screen_with(|| {
+        peer.read_exact(&mut message).unwrap();
+        assert_eq!(message, [10, 2]);
+        assert!(session.control.lock().unwrap().is_some());
+        Ok(())
+    });
+    assert!(!session.restore_screen.load(Ordering::Acquire));
+    session.restore_screen_with(|| panic!("恢复成功后不应重复刷新亮度"));
+    session.stop();
+    assert!(session.control.lock().unwrap().is_none());
+    assert_eq!(peer.read(&mut message).unwrap(), 0);
+    assert!(session.write_control(&[10, 0]).is_err());
+}
+
+#[test]
+fn failed_screen_refresh_retains_restoration_responsibility() {
+    let session = session("retry-screen");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    *session.control.lock().unwrap() = Some(socket);
+    session.write_control(&[10, 0]).unwrap();
+    let mut message = [0; 2];
+    peer.read_exact(&mut message).unwrap();
+    session.restore_screen_with(|| Err("亮度刷新超时".into()));
+    assert!(session.restore_screen.load(Ordering::Acquire));
+    peer.read_exact(&mut message).unwrap();
+    assert_eq!(message, [10, 2]);
+    session.restore_screen_with(|| Ok(()));
+    assert!(!session.restore_screen.load(Ordering::Acquire));
+    session.stop();
+}
+
+#[test]
+fn untouched_screen_does_not_trigger_restoration() {
+    session("untouched-screen")
+        .restore_screen_with(|| panic!("未由本会话熄屏时不应唤醒手机"));
 }
 
 #[test]

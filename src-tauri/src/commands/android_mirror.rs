@@ -57,6 +57,7 @@ struct Session {
     audio: Mutex<Option<TcpStream>>,
     control: Mutex<Option<TcpStream>>,
     stopped: AtomicBool,
+    restore_screen: AtomicBool,
     visible: AtomicBool,
     display_wake_lock: Mutex<Option<DisplayWakeLock>>,
 }
@@ -560,11 +561,70 @@ impl Session {
         self.release_resources(cleanup_forward);
     }
 
+    fn restore_screen(&self) {
+        self.restore_screen_with(|| self.finish_screen_wake());
+    }
+
+    fn restore_screen_with(&self, refresh: impl FnOnce() -> Result<(), String>) {
+        if !self.restore_screen.load(Ordering::Acquire) {
+            return;
+        }
+        log::info!(target: "android_mirror", "screen restore begin id={} serial={}", self.id, self.serial);
+        let result = (|| {
+            let mut control = self.control.lock().unwrap();
+            control
+                .as_mut()
+                .ok_or("控制连接已关闭")?
+                .write_all(&[10, 2])
+                .map_err(|error| error.to_string())?;
+            drop(control);
+            refresh()?;
+            self.restore_screen.store(false, Ordering::Release);
+            Ok::<(), String>(())
+        })();
+        match result {
+            Ok(()) => {
+                log::info!(target: "android_mirror", "screen restored id={} serial={}", self.id, self.serial)
+            }
+            Err(error) => {
+                log::warn!(target: "android_mirror", "screen restore failed id={} serial={} error={error}", self.id, self.serial)
+            }
+        }
+    }
+
+    fn finish_screen_wake(&self) -> Result<(), String> {
+        thread::sleep(Duration::from_millis(300));
+        refresh_brightness(&self.serial)?;
+        self.restore_screen.store(false, Ordering::Release);
+        log::info!(target: "android_mirror", "screen wake complete id={} serial={}", self.id, self.serial);
+        Ok(())
+    }
+
+    fn write_control(&self, data: &[u8]) -> Result<(), String> {
+        let _guard = self.lifecycle.lock().unwrap();
+        if self.stopped.load(Ordering::Acquire) {
+            return Err("投屏已断开".into());
+        }
+        let mut control = self.control.lock().unwrap();
+        let stream = control.as_mut().ok_or("设备尚未连接")?;
+        // 写入失败也可能已发送部分数据，保留恢复责任直到完整亮屏成功。
+        if data == [10, 0] {
+            self.restore_screen.store(true, Ordering::Release);
+        }
+        stream.write_all(data).map_err(|error| error.to_string())?;
+        drop(control);
+        if data == [10, 2] {
+            self.finish_screen_wake()?;
+        }
+        Ok(())
+    }
+
     // 调用方持有设备锁，确保旧会话资源释放后才启动新会话。
     fn release_resources(&self, cleanup_forward: bool) {
         self.display_wake_lock.lock().unwrap().take();
         let started = Instant::now();
         log::info!(target: "android_mirror", "stop begin id={} serial={} owner={} cleanup_forward={cleanup_forward}", self.id, self.serial, self.owner);
+        self.restore_screen();
         for socket in [&self.video, &self.audio, &self.control] {
             if let Some(stream) = socket.lock().unwrap().take() {
                 let _ = stream.shutdown(Shutdown::Both);
@@ -639,6 +699,7 @@ impl MirrorState {
             audio: Mutex::new(None),
             control: Mutex::new(None),
             stopped: AtomicBool::new(false),
+            restore_screen: AtomicBool::new(false),
             visible: AtomicBool::new(true),
             display_wake_lock: Mutex::new(None),
         });
@@ -822,41 +883,44 @@ fn brightness_pulse_values(brightness: u8) -> [u8; 2] {
     }
 }
 
-#[tauri::command]
-pub async fn mirror_refresh_brightness(serial: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut get = adb();
-        get.args([
+fn refresh_brightness(serial: &str) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut get = adb();
+    get.args([
+        "-s",
+        &serial,
+        "shell",
+        "settings",
+        "get",
+        "system",
+        "screen_brightness",
+    ]);
+    let value = output_with_timeout(get, deadline.saturating_duration_since(Instant::now()))?
+        .parse::<u8>()
+        .map_err(|_| "无法读取手机当前亮度值".to_owned())?;
+    for brightness in brightness_pulse_values(value) {
+        let mut set = adb();
+        set.args([
             "-s",
             &serial,
             "shell",
             "settings",
-            "get",
+            "put",
             "system",
             "screen_brightness",
+            &brightness.to_string(),
         ]);
-        let value = output(get)?
-            .parse::<u8>()
-            .map_err(|_| "无法读取手机当前亮度值".to_owned())?;
-        for brightness in brightness_pulse_values(value) {
-            let mut set = adb();
-            set.args([
-                "-s",
-                &serial,
-                "shell",
-                "settings",
-                "put",
-                "system",
-                "screen_brightness",
-                &brightness.to_string(),
-            ]);
-            output(set)?;
-            thread::sleep(Duration::from_millis(100));
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+        output_with_timeout(set, deadline.saturating_duration_since(Instant::now()))?;
+        thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mirror_refresh_brightness(serial: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || refresh_brightness(&serial))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn tool_directories() -> Vec<PathBuf> {
@@ -1446,6 +1510,20 @@ pub async fn mirror_start(
 }
 
 #[tauri::command]
+pub async fn mirror_close_window(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+) -> Result<(), String> {
+    let owner = window.label().to_owned();
+    let sessions = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        MirrorState(sessions, Mutex::new(HashMap::new())).close_window(&owner);
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn mirror_stop(
     window: tauri::Window,
     state: tauri::State<'_, MirrorState>,
@@ -1582,12 +1660,7 @@ pub async fn mirror_control(
     }
     let session = state.session(window.label(), &id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut control = session.control.lock().unwrap();
-        let result = control
-            .as_mut()
-            .ok_or("设备尚未连接")?
-            .write_all(&data)
-            .map_err(|e| e.to_string());
+        let result = session.write_control(&data);
         if text_message {
             log::info!(target: "android_mirror", "clipboard stage=control-written id={} type={} success={} error={:?}", id, data[0], result.is_ok(), result.as_ref().err());
         }
