@@ -2,6 +2,7 @@ import type { TreeApi, NodeApi } from "react-arborist";
 import type { FileTreeEntry } from "@/utils/fileTree";
 import { displayPath, isWithinPath, pathKey } from "@/utils/paths";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
+import { canPreview, canReadAsText } from "@/utils/assets";
 import { FileIcon } from "./FileIcon";
 import { selectTreeNode, activateTreeFile } from "./treeInteraction";
 import { useTreeSpeedSearch } from "./useTreeSpeedSearch";
@@ -115,9 +116,14 @@ export const LogicalTree: React.FC = React.memo(() => {
 
     if (node.isLeaf) {
       try {
-        await openWorkspaceFile(node.data.id, { title: node.data.name });
+        const path = node.data.id;
+        if (!path.startsWith("android://") && !canReadAsText(path) && !canPreview(path) && !isRemotePath(path)) {
+          await openPath(path);
+        } else {
+          await openWorkspaceFile(path, { title: node.data.name });
+        }
       } catch (error) {
-        console.error("Failed to read file:", error);
+        setError(`打开文件失败：${String(error)}`);
       }
     }
   };

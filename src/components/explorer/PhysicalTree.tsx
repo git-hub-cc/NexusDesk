@@ -3,6 +3,7 @@ import type { TreeApi, NodeApi } from "react-arborist";
 import type { FileTreeEntry } from "@/utils/fileTree";
 import { isWithinPath, normalizePath, pathKey, samePath } from "@/utils/paths";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
+import { canPreview, canReadAsText } from "@/utils/assets";
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory } from "@/utils/fileOperationHistory";
 import { LocalHistoryDialog } from "@/components/editor/LocalHistoryDialog";
@@ -471,9 +472,14 @@ export const PhysicalTree: React.FC = React.memo(() => {
 
         if (node.isLeaf) {
             try {
-                await openWorkspaceFile(node.data.id, { title: node.data.name });
+                const path = node.data.id;
+                if (!path.startsWith("android://") && !canReadAsText(path) && !canPreview(path) && !isRemotePath(path)) {
+                    await openPath(path);
+                } else {
+                    await openWorkspaceFile(path, { title: node.data.name });
+                }
             } catch (error) {
-                setError(`无法预览此文件，可通过“打开文件”使用系统程序打开：${String(error)}`);
+                setError(`打开文件失败：${String(error)}`);
             }
         }
     };
