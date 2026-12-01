@@ -404,5 +404,10 @@
     "module": "tests",
     "test": "tests/unit/profiles/tests.rs",
     "windows": false
+  },
+  {
+    "source": "commands/music_lyrics.rs",
+    "test": "tests/unit/commands/music_lyrics/tests.rs",
+    "module": "tests"
   }
 ]

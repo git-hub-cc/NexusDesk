@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[path = "music_lyrics.rs"]
+mod lyrics_cache;
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MusicTrack {
@@ -112,12 +115,7 @@ pub async fn music_chorus(id: String) -> Result<Option<MusicChorus>, String> {
 
 #[tauri::command]
 pub async fn music_lyric(id: String) -> Result<Option<String>, String> {
-    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) { return Ok(None); }
-    let data: serde_json::Value = music_client()?.get("https://music.163.com/api/song/lyric")
-        .query(&[("id", id), ("lv", "-1".into()), ("tv", "-1".into())])
-        .header("Referer", "https://music.163.com/").send().await.map_err(|e| e.to_string())?
-        .error_for_status().map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
-    Ok(data.pointer("/lrc/lyric").and_then(serde_json::Value::as_str).map(str::to_owned))
+    lyrics_cache::get_lyrics(&music_dir()?, &id).await
 }
 
 fn music_dir() -> Result<PathBuf, String> {
@@ -461,6 +459,16 @@ pub async fn music_service_resource(path: String) -> Result<String, String> {
     response.text().await.map_err(|e| e.to_string())
 }
 
+async fn save_download_assets(client: &reqwest::Client, track: MusicTrack) -> MusicTrack {
+    let id = track.id.clone();
+    let (track, lyrics) = tokio::join!(save_artwork(client, track), music_lyric(id));
+    // 歌词失败会写入独立记录，不影响已下载歌曲和封面的保存。
+    if let Err(error) = lyrics {
+        log::warn!("Music lyrics unavailable: {error}");
+    }
+    track
+}
+
 #[tauri::command]
 pub async fn download_music(
     id: String,
@@ -474,7 +482,7 @@ pub async fn download_music(
     let directory = music_dir()?;
     let client = reqwest::Client::builder().user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36").timeout(std::time::Duration::from_secs(90)).build().map_err(|e| e.to_string())?;
     if let Some(track) = existing_track(&directory, &id, &title, &artist)? {
-        return Ok(save_artwork(&client, track).await);
+        return Ok(save_download_assets(&client, track).await);
     }
     let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
     if parsed.scheme() != "https" || parsed.host_str().is_none() {
@@ -525,7 +533,7 @@ pub async fn download_music(
                     let _ = std::fs::remove_file(&path);
                     return Err(error.to_string());
                 }
-                return Ok(save_artwork(
+                return Ok(save_download_assets(
                     &client,
                     MusicTrack {
                         id,
@@ -550,7 +558,7 @@ pub async fn download_music(
 pub async fn list_local_music() -> Result<Vec<MusicTrack>, String> {
     let directory = music_dir()?;
     let mut tracks = Vec::new();
-    for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
+    for entry in std::fs::read_dir(&directory).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
         let extension = path
@@ -594,5 +602,11 @@ pub async fn list_local_music() -> Result<Vec<MusicTrack>, String> {
         }));
     }
     tracks.sort_by_key(|left| left.title.to_lowercase());
+    let ids = tracks
+        .iter()
+        .filter(|track| !track.id.is_empty() && track.id.bytes().all(|byte| byte.is_ascii_digit()))
+        .map(|track| track.id.clone())
+        .collect();
+    lyrics_cache::backfill(directory, ids);
     Ok(tracks)
 }

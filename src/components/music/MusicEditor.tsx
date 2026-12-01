@@ -389,7 +389,7 @@ export function MusicEditor({ active }: { active: boolean }) {
     }
     let cancelled = false;
     void musicApi.lyric(lyricTrackId).then(value => { if (!cancelled) setLyrics(value?.trim() || "暂无歌词"); })
-      .catch(() => { if (!cancelled) setLyrics("歌词加载失败，请重新打开重试"); });
+      .catch(() => { if (!cancelled) setLyrics("歌词暂不可用"); });
     return () => { cancelled = true; };
   }, [lyricsOpen, lyricTrackId]);
 
