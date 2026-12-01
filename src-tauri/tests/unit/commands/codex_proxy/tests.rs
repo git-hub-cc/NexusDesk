@@ -578,3 +578,31 @@ fn image_request_is_shared_and_only_sent_when_changed_or_cursor_resets() {
             .is_empty()
     );
 }
+
+#[test]
+fn launch_configuration_is_structured() {
+    assert_eq!(launch_overrides("openai", "http://127.0.0.1:1234"), vec!["-c", "openai_base_url=\"http://127.0.0.1:1234\""]);
+    let custom = launch_overrides("custom", "http://127.0.0.1:1234");
+    assert_eq!(custom[1], "model_providers.custom.base_url=\"http://127.0.0.1:1234\"");
+    assert_eq!(custom[3], "model_providers.custom.supports_websockets=false");
+}
+
+#[test]
+fn backend_drafts_append_manual_edits_and_isolate_nested_repositories() {
+    let temp = tempfile::tempdir().unwrap();
+    git2::Repository::init(temp.path()).unwrap();
+    let root = temp.path().to_str().unwrap();
+    let subdir = temp.path().join("sub");
+    std::fs::create_dir(&subdir).unwrap();
+    codex_commit_draft_save(root.into(), "manual".into()).unwrap();
+    let result = append_commit_draft(subdir.to_str().unwrap(), Some(root), "first").unwrap().unwrap();
+    assert_eq!(result, (root.into(), "manual\nfirst".into()));
+    append_commit_draft(root, None, "second").unwrap();
+    assert_eq!(std::fs::read_to_string(draft_path(root).unwrap()).unwrap(), "manual\nfirst\nsecond");
+    assert!(append_commit_draft(root, None, "/help").unwrap().is_none());
+    assert!(append_commit_draft(root, None, "  ").unwrap().is_none());
+    git2::Repository::init(&subdir).unwrap();
+    let result = append_commit_draft(subdir.to_str().unwrap(), Some(root), "nested").unwrap().unwrap();
+    assert_eq!(result.0, subdir.to_str().unwrap());
+    assert_eq!(result.1, "nested");
+}

@@ -655,8 +655,7 @@ pub async fn codex_export_logs(
 pub fn codex_diagnostic_event(kind: String, details: Value) -> Result<(), String> {
     if !matches!(
         kind.as_str(),
-        "capture.poll_failed"
-            | "capture.poll_recovered"
+        "capture.subscribe_failed"
             | "capture.missing_request"
             | "capture.gap"
             | "continuation.updated"

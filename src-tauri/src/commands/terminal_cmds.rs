@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 use tauri::{
-    State,
+    Manager, State,
     ipc::{Channel, Response},
 };
 
@@ -600,6 +600,7 @@ fn enforce_utf8_console() {
 fn direct_terminal_command(
     command: &str,
     cwd: Option<&str>,
+    overrides: &[String],
 ) -> Result<Option<CommandBuilder>, String> {
     use std::os::windows::process::CommandExt;
     if command.trim().is_empty() {
@@ -667,7 +668,13 @@ fn direct_terminal_command(
     let invocation: Invocation =
         serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
     let mut cmd = CommandBuilder::new(invocation.path);
-    cmd.args(invocation.arguments);
+    let mut arguments = invocation.arguments;
+    let offset = usize::from(arguments.first().is_some_and(|arg| {
+        arg.replace('\\', "/")
+            .ends_with("/@openai/codex/bin/codex.js")
+    }));
+    arguments.splice(offset..offset, overrides.iter().cloned());
+    cmd.args(arguments);
     Ok(Some(cmd))
 }
 
@@ -688,16 +695,36 @@ pub async fn start_terminal(
     on_event: Channel<Response>,
     state: State<'_, TerminalState>,
     output_state: State<'_, TerminalOutputState>,
+    proxy_state: State<'_, super::codex_proxy::CodexProxyState>,
+    workspace_root: Option<String>,
 ) -> Result<(), String> {
     let state = state.inner().clone();
     let output_state = output_state.inner().clone();
     let startup = state.1.start(window.label())?;
+    let is_codex = is_codex_command(&command);
+    let command = if command.trim().eq_ignore_ascii_case("codex") {
+        "codex --no-alt-screen".to_owned()
+    } else {
+        command
+    };
+    let overrides = if is_codex {
+        super::codex_proxy::prepare_launch(
+            window.app_handle().clone(),
+            id.clone(),
+            cwd.clone().or_else(|| workspace_root.clone()),
+            workspace_root,
+            &proxy_state,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let _startup = startup;
         let started_at = Instant::now();
         let _watchdog = watch_terminal_operation(&id, "startup");
         log::info!(target: "terminal", "session startup begin id={id} owner={}", window.label());
-        let is_codex = command.to_ascii_lowercase().contains("codex");
+
         if is_codex {
             super::codex_diagnostics::event("terminal.codex_launch", serde_json::json!({
                 "terminalId": id, "owner": window.label(), "cwd": cwd,
@@ -716,9 +743,11 @@ pub async fn start_terminal(
             })
             .map_err(|e| e.to_string())?;
         #[cfg(windows)]
-        let mut cmd = if let Some(cmd) = direct_terminal_command(&command, cwd.as_deref())? {
+        let mut cmd = if let Some(cmd) = direct_terminal_command(&command, cwd.as_deref(), &overrides)? {
             cmd
         } else {
+            if is_codex { return Err("Codex 捕获会话需要字面形式的可执行文件和参数".into()); }
+
             let mut cmd = CommandBuilder::new("powershell.exe");
             cmd.arg("-NoLogo");
             // 让 Windows 控制台代码页与现代命令行工具的
@@ -733,7 +762,13 @@ pub async fn start_terminal(
             cmd
         };
         #[cfg(not(windows))]
-        let mut cmd = {
+        let mut cmd = if is_codex {
+            let values = literal_arguments(&command)?;
+            let mut cmd = CommandBuilder::new(&values[0]);
+            cmd.args(&overrides);
+            cmd.args(&values[1..]);
+            cmd
+        } else {
             let mut cmd =
                 CommandBuilder::new(std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()));
             if !command.trim().is_empty() {
@@ -1033,4 +1068,72 @@ pub async fn close_terminal(
     drop(session);
     log::info!(target: "terminal", "session detached id={id} owner={} elapsed_ms={}", window.label(), started_at.elapsed().as_millis());
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn literal_arguments(command: &str) -> Result<Vec<String>, String> {
+    let mut values = Vec::new();
+    let mut value = String::new();
+    let mut quote = None;
+    let mut escaped = false;
+    let mut active = false;
+    for c in command.chars() {
+        if escaped {
+            value.push(c);
+            escaped = false;
+            continue;
+        }
+        if c == '\\' && quote != Some('\'') {
+            escaped = true;
+            active = true;
+            continue;
+        }
+        if let Some(delimiter) = quote {
+            if c == delimiter {
+                quote = None;
+            } else if delimiter == '"' && matches!(c, '$' | '`') {
+                return Err("Codex 启动参数不支持 shell 展开".into());
+            } else {
+                value.push(c);
+            }
+        } else if c == '\'' || c == '"' {
+            quote = Some(c);
+            active = true;
+        } else if c.is_whitespace() {
+            if active {
+                values.push(std::mem::take(&mut value));
+                active = false;
+            }
+        } else if matches!(
+            c,
+            ';' | '|' | '&' | '<' | '>' | '$' | '`' | '*' | '?' | '(' | ')'
+        ) {
+            return Err("Codex 捕获会话需要字面形式的可执行文件和参数".into());
+        } else {
+            value.push(c);
+            active = true;
+        }
+    }
+    if quote.is_some() || escaped {
+        return Err("Codex 启动参数引号或转义不完整".into());
+    }
+    if active {
+        values.push(value);
+    }
+    if values.is_empty() {
+        return Err("Codex 启动命令为空".into());
+    }
+    Ok(values)
+}
+
+fn is_codex_command(command: &str) -> bool {
+    let launch =
+        regex::Regex::new(r#"^\s*(?:&\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;&|<>]+))(?:\s|$)"#).unwrap();
+    let Some(captures) = launch.captures(command) else {
+        return false;
+    };
+    let executable = (1..=3).find_map(|i| captures.get(i)).unwrap().as_str();
+    regex::Regex::new(r"(?i)(?:^|[\\/])codex(?:-[\w-]+-pc-windows-msvc)?(?:\.(?:exe|cmd|ps1))?$")
+        .unwrap()
+        .is_match(executable)
 }

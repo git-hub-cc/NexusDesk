@@ -8,7 +8,7 @@ import { GitFileTree, type GitTreeTarget } from "./GitFileTree";
 import { isBinaryAsset, isImage } from "@/utils/assets";
 import { confirmAction } from "@/utils/dialogs";
 import { isRemotePath } from "@/utils/remote";
-import { codexCommitMessagePath, commitDraftEvent, getCommitDraft, rememberCommitDraft } from "@/utils/codexCommitMessage";
+import { codexCommitMessagePath, commitDraftEvent, getCommitDraft, rememberCommitDraft, receiveCommitDraft } from "@/utils/codexCommitMessage";
 import { setSpeechTarget } from "@/utils/speechTarget";
 import { OperationProgress } from "@/components/OperationProgress";
 
@@ -41,7 +41,7 @@ function RepositoryPanel({ root }: { root: string }) {
     useEffect(() => {
         const receive = (event: Event) => {
             const detail = (event as CustomEvent<{ root: string; message: string }>).detail;
-            if (detail.root === root) changeMessage(detail.message);
+            if (detail.root === root) { messageHistory.current = null; updateMessage(detail.message); }
         };
         window.addEventListener(commitDraftEvent, receive);
         return () => window.removeEventListener(commitDraftEvent, receive);
@@ -74,7 +74,6 @@ function RepositoryPanel({ root }: { root: string }) {
             input.setSelectionRange(position, position);
         });
     }
-    const [msgLoaded, setMsgLoaded] = useState(false);
     const [error, setError] = useState("");
     const [isRepository, setIsRepository] = useState<boolean | null>(null);
     const [notice, setNotice] = useState("");
@@ -102,21 +101,10 @@ function RepositoryPanel({ root }: { root: string }) {
     useEffect(() => {
         let alive = true;
         codexCommitMessagePath(root).then(path => fsApi.readFile(path)).then(content => {
-            if (alive) setMessage(getCommitDraft(root) ?? content);
-        }).catch(() => {}).finally(() => { if (alive) setMsgLoaded(true); });
+            if (alive) receiveCommitDraft(root, getCommitDraft(root) ?? content);
+        }).catch(() => {});
         return () => { alive = false; };
-    }, [root, setMessage]);
-
-    useEffect(() => {
-        if (!msgLoaded) return;
-        let alive = true;
-        const timer = setTimeout(() => {
-            codexCommitMessagePath(root).then(path => {
-                if (alive) return fsApi.writeFile(path, message);
-            }).catch(() => {});
-        }, 500);
-        return () => { alive = false; clearTimeout(timer); };
-    }, [message, root, msgLoaded]);
+    }, [root]);
 
     const refreshStatus = useCallback(async () => {
         const request = ++statusRequest.current;

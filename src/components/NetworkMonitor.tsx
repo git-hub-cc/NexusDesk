@@ -63,7 +63,7 @@ export const NetworkMonitor: React.FC = () => {
         context: {
           startedAt: items.length ? Math.min(...items.map(item => item.startedAt)) : null,
           sessionIds: [...sessionIds], callIds: [...callIds],
-          requestReport: exportCodexMarkdown(items, operations),
+          requestReport: await exportCodexMarkdown(items, operations),
           correlations: operationSummaries(items, operations),
         },
       });
@@ -76,7 +76,7 @@ export const NetworkMonitor: React.FC = () => {
     setExporting(true);
     setExportStatus("");
     try {
-      const content = exportCodexMarkdown(items, operations);
+      const content = await exportCodexMarkdown(items, operations);
       const filename = `codex-requests-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
       if (isTauri()) {
         const path = await save({ title: "导出 Codex 请求", defaultPath: filename, filters: [{ name: "Markdown", extensions: ["md"] }] });

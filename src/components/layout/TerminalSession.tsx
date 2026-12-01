@@ -16,8 +16,7 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { resolveTerminalPath, terminalBufferFileLinks, terminalBufferUrlLinks } from "@/utils/terminalLinks";
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 import { matchTerminalHistory, terminalPromptInput } from "@/utils/terminalHistory";
-import { fillCodexCommitMessage } from "@/utils/codexCommitMessage";
-import { prepareCodexLaunch } from "@/utils/codexProxy";
+import { receiveCommitDraft } from "@/utils/codexCommitMessage";
 import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/utils/terminalDrop";
 
 export function TerminalSession({ session, active, autoResize, resizeRequest, onExit }: {
@@ -554,34 +553,22 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
 
     const releaseProxy = () => remoteId ? Promise.resolve() : invoke<void>("codex_proxy_stop", { sessionId: id }).catch(report);
     const captureWorkspaceRoot = useWorkspaceStore.getState().rootPath;
-    const captureRoot = session.cwd ?? captureWorkspaceRoot;
-    const submissionListener = !remoteId && captureRoot && !isRemotePath(captureRoot)
-      ? listen<{ sessionId: string; message: string }>("codex-user-submission", event => {
-        if (event.payload.sessionId !== id) return;
-        void fillCodexCommitMessage(captureRoot, event.payload.message,
-          captureWorkspaceRoot && !isRemotePath(captureWorkspaceRoot) ? captureWorkspaceRoot : undefined).then(() => {
-          if (!disposed) setCommitCaptureNotice('');
-        }).catch(error => {
-          if (!disposed) setCommitCaptureNotice(`无法写入 Codex 提交说明：${String(error)}`);
-        });
+    const submissionListener = !remoteId
+      ? listen<{ sessionId: string; root?: string; message?: string; error?: string }>("codex-commit-draft", event => {
+        const { sessionId, root, message, error } = event.payload;
+        if (root && message !== undefined) receiveCommitDraft(root, message);
+        if (sessionId === id && !disposed) setCommitCaptureNotice(error ? `无法写入 Codex 提交说明：${error}` : '');
       }) : Promise.resolve(() => {});
     const start = layoutReady.then(async () => {
       if (disposed) return;
       try {
         const initialSize = dimensions();
         lastSize = sizeKey(initialSize);
-        let command = /^\s*codex\s*$/i.test(session.command) ? 'codex --no-alt-screen' : session.command;
-        if (!remoteId) {
-          try {
-            await submissionListener;
-            command = await prepareCodexLaunch(command, id);
-          } catch (error) {
-            report(`无法捕获当前 Codex 会话的请求：${String(error)}`);
-          }
-        }
+        const command = remoteId && /^\s*codex\s*$/i.test(session.command) ? 'codex --no-alt-screen' : session.command;
+        await submissionListener;
         if (disposed) return;
         startRequested = true;
-        await terminalInvoke("start_terminal", { ...session, command, ...initialSize, onEvent: channel });
+        await terminalInvoke("start_terminal", { ...session, command, workspaceRoot: captureWorkspaceRoot && !isRemotePath(captureWorkspaceRoot) ? captureWorkspaceRoot : null, ...initialSize, onEvent: channel });
         started = true;
         if (disposed) {
           await terminalInvoke("close_terminal", { id });

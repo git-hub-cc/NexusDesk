@@ -184,19 +184,19 @@ fn scoop_shim_resolves_target_and_preserves_arguments() {
 #[cfg(windows)]
 #[test]
 fn native_launch_preserves_literal_arguments_and_rejects_shell_expressions() {
-    let cmd = super::direct_terminal_command("cmd.exe /D /C 'exit 73'", None)
+    let cmd = super::direct_terminal_command("cmd.exe /D /C 'exit 73'", None, &[])
         .unwrap()
         .unwrap();
     let argv = cmd.get_argv();
     assert_eq!(argv[1], "/D");
     assert_eq!(argv[3], "exit 73");
     assert!(
-        super::direct_terminal_command("powershell.exe; Write-Output dirty", None)
+        super::direct_terminal_command("powershell.exe; Write-Output dirty", None, &[])
             .unwrap()
             .is_none()
     );
     assert!(
-        super::direct_terminal_command("powershell.exe $env:PATH", None)
+        super::direct_terminal_command("powershell.exe $env:PATH", None, &[])
             .unwrap()
             .is_none()
     );
@@ -221,4 +221,25 @@ fn detection_does_not_execute_startup_arguments() {
     #[cfg(not(windows))]
     let command = "'/bin/sh' -c 'exit 73'";
     assert!(validate_terminal_command(command, None).is_ok());
+}
+
+#[test]
+fn identifies_only_codex_executables() {
+    for command in ["codex", "codex resume", "& 'C:/Program Files/codex.exe' --no-alt-screen", "codex-x86_64-pc-windows-msvc.exe"] {
+        assert!(super::is_codex_command(command), "{command}");
+    }
+    for command in ["echo codex", "mycodex", "codex-helper", ""] {
+        assert!(!super::is_codex_command(command), "{command}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn structured_overrides_precede_literal_prompt() {
+    let args = vec!["-c".into(), "openai_base_url=\"http://127.0.0.1:1234\"".into()];
+    let cmd = super::direct_terminal_command("cmd.exe -- 'a b; $literal'", None, &args).unwrap().unwrap();
+    assert_eq!(cmd.get_argv()[1], "-c");
+    assert_eq!(cmd.get_argv()[2], args[1].as_str());
+    assert_eq!(cmd.get_argv()[3], "--");
+    assert_eq!(cmd.get_argv()[4], "a b; $literal");
 }

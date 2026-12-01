@@ -52,21 +52,14 @@ pub struct CodexProxyRequest {
     in_flight: bool,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CaptureRoute {
-    proxy_base_url: String,
-    provider_id: String,
-}
-
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyBatch {
     cursor: i64,
     requests: Vec<ProxyUpdate>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ProxyUpdate {
     #[serde(flatten)]
@@ -92,6 +85,8 @@ fn serialize_request<S: serde::Serializer>(
 struct CaptureStore {
     next_id: AtomicI64,
     requests: Mutex<VecDeque<CodexProxyRequest>>,
+    changed: tokio::sync::Notify,
+    publisher: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 #[derive(Clone)]
@@ -117,6 +112,7 @@ impl Drop for RunningProxy {
 
 #[derive(Default)]
 pub struct CodexProxyState {
+    contexts: Mutex<HashMap<String, (String, Option<String>)>>,
     proxies: tokio::sync::Mutex<HashMap<(Option<Url>, String), RunningProxy>>,
     captures: Arc<CaptureStore>,
 }
@@ -348,6 +344,8 @@ fn push_capture(store: &CaptureStore, mut request: CodexProxyRequest) -> i64 {
             );
         }
     }
+    drop(items);
+    store.changed.notify_one();
     id
 }
 
@@ -730,22 +728,51 @@ async fn forward_request(
     };
     if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) {
         if let (Some(app), Some((key, message))) = (&runtime.app, user_submission(&value)) {
-            let mut seen = runtime
-                .submissions
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            if !seen.contains(&key)
-                && app
-                    .emit(
-                        "codex-user-submission",
-                        json!({
-                            "sessionId": runtime.session_id, "message": message
-                        }),
-                    )
-                    .is_ok()
-            {
-                seen.insert(key);
-            }
+            let runtime = runtime.clone();
+            let app = app.clone();
+            let _ =
+                tauri::async_runtime::spawn_blocking(move || {
+                    use tauri::Manager;
+                    let mut seen = runtime
+                        .submissions
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if seen.contains(&key) {
+                        return;
+                    }
+                    let state = app.state::<CodexProxyState>();
+                    let context = state
+                        .contexts
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .get(&runtime.session_id)
+                        .cloned();
+                    let Some((root, workspace)) = context else {
+                        return;
+                    };
+                    match append_commit_draft(&root, workspace.as_deref(), &message) {
+                        Ok(Some((root, message))) => {
+                            seen.insert(key);
+                            let _ = app.emit("codex-commit-draft", json!({
+                            "sessionId": runtime.session_id, "root": root, "message": message
+                        }));
+                        }
+                        Ok(None) => {
+                            seen.insert(key);
+                        }
+                        Err(error) => {
+                            codex_diagnostics::event(
+                                "commit.write_failed",
+                                json!({"sessionId": runtime.session_id, "error": error}),
+                            );
+                            let _ = app.emit(
+                                "codex-commit-draft",
+                                json!({"sessionId": runtime.session_id, "error": error}),
+                            );
+                        }
+                    }
+                })
+                .await;
         }
     }
     let request_bytes = body.len() as u64;
@@ -1122,25 +1149,72 @@ fn user_submission(value: &serde_json::Value) -> Option<(String, String)> {
     Some((blake3::hash(&prefix).to_hex().to_string(), message))
 }
 
-#[tauri::command]
-pub async fn codex_proxy_start(
+pub(super) async fn prepare_launch(
     app: tauri::AppHandle,
-    session_id: Option<String>,
-    state: TauriState<'_, CodexProxyState>,
-) -> Result<CaptureRoute, String> {
+    session_id: String,
+    root: Option<String>,
+    workspace: Option<String>,
+    state: &CodexProxyState,
+) -> Result<Vec<String>, String> {
     let (provider_id, upstream) = tauri::async_runtime::spawn_blocking(current_provider)
         .await
         .map_err(|error| error.to_string())??;
-    let proxy_base_url =
-        ensure_proxy(&state, upstream, Some(app), session_id.unwrap_or_default()).await?;
+    if !provider_id
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        || provider_id.is_empty()
+    {
+        return Err("Codex 捕获代理配置无效".into());
+    }
+    if let Some(root) = root {
+        state
+            .contexts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session_id.clone(), (root, workspace));
+    }
+    start_publisher(&state.captures, app.clone());
+    let proxy_base_url = ensure_proxy(state, upstream, Some(app), session_id).await?;
     codex_diagnostics::event(
         "proxy.prepared",
         json!({ "providerId": provider_id, "proxyBaseUrl": proxy_base_url }),
     );
-    Ok(CaptureRoute {
-        proxy_base_url,
-        provider_id,
-    })
+    Ok(launch_overrides(&provider_id, &proxy_base_url))
+}
+
+fn launch_overrides(provider: &str, url: &str) -> Vec<String> {
+    if provider == "openai" {
+        vec!["-c".into(), format!("openai_base_url=\"{url}\"")]
+    } else {
+        vec![
+            "-c".into(),
+            format!("model_providers.{provider}.base_url=\"{url}\""),
+            "-c".into(),
+            format!("model_providers.{provider}.supports_websockets=false"),
+        ]
+    }
+}
+
+fn start_publisher(store: &Arc<CaptureStore>, app: tauri::AppHandle) {
+    let mut publisher = store.publisher.lock().unwrap_or_else(|e| e.into_inner());
+    if publisher.as_ref().is_some_and(|task| !task.is_finished()) {
+        return;
+    }
+    let weak = Arc::downgrade(store);
+    *publisher = Some(tokio::spawn(async move {
+        let mut cursor = None;
+        loop {
+            let Some(store) = weak.upgrade() else {
+                break;
+            };
+            store.changed.notified().await;
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let batch = capture_batch(&store, cursor);
+            if !batch.requests.is_empty() && app.emit("codex-proxy-requests", &batch).is_ok() {
+                cursor = Some(batch.cursor);
+            }
+        }
+    }));
 }
 
 #[tauri::command]
@@ -1153,6 +1227,11 @@ pub async fn codex_proxy_stop(
 }
 
 async fn stop_session(state: &CodexProxyState, session_id: &str) {
+    state
+        .contexts
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(session_id);
     state
         .proxies
         .lock()
@@ -1285,4 +1364,49 @@ mod submission_tests {
         );
         assert!(user_submission(&json!({"input":[{"role":"user","content":[{"type":"input_image","image_url":"image"}]}]})).is_none());
     }
+}
+
+fn draft_lock() -> &'static Mutex<()> {
+    static LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn draft_path(root: &str) -> Result<std::path::PathBuf, String> {
+    Ok(
+        std::path::PathBuf::from(crate::core::git::repository_git_dir(root)?)
+            .join("nexusdesk_commit_msg.txt"),
+    )
+}
+
+#[tauri::command]
+pub fn codex_commit_draft_save(root: String, message: String) -> Result<(), String> {
+    let _guard = draft_lock().lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::write(draft_path(&root)?, message).map_err(|e| e.to_string())
+}
+
+fn append_commit_draft(
+    root: &str,
+    workspace: Option<&str>,
+    message: &str,
+) -> Result<Option<(String, String)>, String> {
+    if message.trim().is_empty() || message.trim_start().starts_with('/') {
+        return Ok(None);
+    }
+    let _guard = draft_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = draft_path(root)?;
+    let root = workspace
+        .filter(|workspace| draft_path(workspace).is_ok_and(|other| other == path))
+        .unwrap_or(root);
+    let current = match std::fs::read_to_string(&path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.to_string()),
+    };
+    let next = if current.trim().is_empty() {
+        message.into()
+    } else {
+        format!("{current}\n{message}")
+    };
+    std::fs::write(path, &next).map_err(|e| e.to_string())?;
+    Ok(Some((root.into(), next)))
 }

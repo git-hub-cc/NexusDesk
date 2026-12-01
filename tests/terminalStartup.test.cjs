@@ -58,7 +58,6 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     '@/stores/terminalStore': { useTerminalStore: selector => selector({ historyTransparency: 0 }) },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: effect => effects.push(effect) },
     '@/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
-    '@/utils/codexProxy': { prepareCodexLaunch: async command => command },
     '@/utils/speechTarget': { getSpeechTarget: () => null, setSpeechTarget() {} },
     'react/jsx-runtime': { jsx() {}, jsxs() {} },
     '@tauri-apps/api/core': {
@@ -137,7 +136,8 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   element.clientWidth = 960;
   await flushLayout();
   assert.equal(startSizes[0].pixelWidth, 960, "startup uses settled container pixels");
-  assert.equal(startSizes[0].command, 'codex --no-alt-screen', 'default Codex startup preserves scrollback');
+  assert.equal(startSizes[0].command, 'codex', 'local startup passes the original command to Rust');
+  assert.equal(startSizes[0].workspaceRoot, '/work');
   assert.deepEqual(writes, [], 'probe reply waits until the backend registers its session');
   assert.deepEqual(acknowledgements, [], 'receipt alone does not release backend capacity');
   parsed.shift()();
