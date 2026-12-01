@@ -766,10 +766,10 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       : [
         ...Array.from({ length: 11 }, (_, index) => ({
           x: horizontal ? startX + (endX - startX) * index / 10 : width * 0.5,
-          y: horizontal ? height * 0.5 : startY + (endY - startY) * index / 10,
+          y: horizontal ? height * 0.6 : startY + (endY - startY) * index / 10,
           action: index === 0 ? 0 : 2, delay: index === 10 ? 0 : 25,
         })),
-        { x: horizontal ? endX : width * 0.5, y: horizontal ? height * 0.5 : endY, action: 1, delay: 0 },
+        { x: horizontal ? endX : width * 0.5, y: horizontal ? height * 0.6 : endY, action: 1, delay: 0 },
       ];
     const current: Gesture = { connection: session, width, height, x: steps[0].x, y: steps[0].y, pressed: false, pendingTaps: action === "tap" ? 0 : undefined };
     gesture.current = current;
