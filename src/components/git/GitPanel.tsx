@@ -400,6 +400,15 @@ function RepositoryPanel({ root }: { root: string }) {
         <div className="flex items-center gap-3 px-2 py-1 border-b border-ide-panel-border">
             <button className={revision ? "text-gray-400 hover:text-white" : "text-blue-400"} onClick={returnToLocal}>本地更改 ({files.length})</button>
             <button title="刷新 Git 状态" aria-label="刷新 Git 状态" disabled={operationsPending} onClick={() => void run(refresh, false, "正在刷新 Git 状态")}><RefreshCw size={14} className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} /></button>
+            <button title="检查远程更新" aria-label="检查远程更新" disabled={operationsPending || !hasRemote} className="text-sky-400 enabled:hover:text-sky-300 disabled:opacity-40" onClick={() => void run(async () => {
+                await gitApi.fetch(root);
+                const [, history, behind] = await Promise.all([refreshStatus(), gitApi.log(root, limit), gitApi.behindCount(root)]);
+                if (mounted.current) {
+                    setLog(history);
+                    setBehindCount(behind);
+                    setNotice(behind > 0 ? `发现远程更新（落后 ${behind} 个提交）` : "远程分支已是最新");
+                }
+            }, false, "正在检查远程更新")}><RefreshCw size={14} className={busy && stage === "正在检查远程更新" ? "animate-spin" : ""} /></button>
             {revision ? <span className="text-blue-400 truncate">历史快照 {revision.id.slice(0, 8)}</span> : <span className="text-gray-400">勾选暂存 · 点击文件查看差异</span>}
         </div>
         {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="text-red-400 px-2 whitespace-pre-wrap select-text">{error}</p>}

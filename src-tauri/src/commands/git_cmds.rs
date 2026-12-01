@@ -318,6 +318,13 @@ pub async fn pull_git_repository(repo_path: String) -> Result<usize, String> {
         .await
         .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn fetch_git_repository(repo_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || git::fetch(&repo_path))
+        .await
+        .map_err(|e| e.to_string())?
+}
 #[tauri::command]
 pub async fn get_git_behind_count(repo_path: String) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || git::behind_count(&repo_path))

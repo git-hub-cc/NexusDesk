@@ -436,6 +436,38 @@ pub fn behind_count(repo_path: &str) -> Result<usize, String> {
         .map_err(|e| e.to_string())
 }
 
+pub fn fetch(repo_path: &str) -> Result<(), String> {
+    let repo = open(repo_path)?;
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let branch = head.shorthand().ok_or("无法读取当前分支")?;
+    let config = repo.config().map_err(|e| e.to_string())?;
+    let remote_name = config
+        .get_string(&format!("branch.{branch}.remote"))
+        .unwrap_or_else(|_| "origin".into());
+    let remote_ref = config
+        .get_string(&format!("branch.{branch}.merge"))
+        .map_err(|_| "当前分支没有配置上游远程分支".to_string())?;
+    let mut remote = repo.find_remote(&remote_name).map_err(|e| e.to_string())?;
+    let (username, token) = load_credentials(&repo)?;
+    let mut callbacks = RemoteCallbacks::new();
+    callbacks.credentials(move |url, user, allowed| {
+        if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
+            push_https_credentials(&config, url, user, &username, &token)
+        } else if allowed.contains(CredentialType::USERNAME) {
+            Cred::username(user.unwrap_or("git"))
+        } else if allowed.contains(CredentialType::SSH_KEY) {
+            Cred::ssh_key_from_agent(user.unwrap_or("git"))
+        } else {
+            Cred::default()
+        }
+    });
+    let mut options = git2::FetchOptions::new();
+    options.remote_callbacks(callbacks);
+    remote
+        .fetch(&[&remote_ref], Some(&mut options), None)
+        .map_err(|e| e.to_string())
+}
+
 pub fn pull(repo_path: &str) -> Result<usize, String> {
     let repo = open(repo_path)?;
     if repo.state() != git2::RepositoryState::Clean || !get_status(repo_path)?.is_empty() {

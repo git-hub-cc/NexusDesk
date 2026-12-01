@@ -247,6 +247,7 @@ export const gitApi = {
     cancelClone: (requestId: string): Promise<boolean> => invoke("cancel_git_clone", { requestId }),
     push: (repoPath: string): Promise<void> => mutateGit("push_git_repository", { repoPath }),
     pull: (repoPath: string): Promise<number> => mutateGit("pull_git_repository", { repoPath }),
+    fetch: (repoPath: string): Promise<void> => mutateGit("fetch_git_repository", { repoPath }),
     behindCount: (repoPath: string): Promise<number> => invoke("get_git_behind_count", { repoPath }),
     resolveConflict: (repoPath: string, path: string): Promise<void> => mutateGit("resolve_git_conflict", { repoPath, path }),
     conflictVersions: (repoPath: string, path: string): Promise<[string, string]> => invoke("get_git_conflict_versions", { repoPath, path }),
