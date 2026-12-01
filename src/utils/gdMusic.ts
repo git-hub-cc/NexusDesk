@@ -45,7 +45,7 @@ async function currentSigner() {
 // 其同步 /time 请求由本地服务端时间缓存响应。
 export function signerWorkerSource(script: string, version: string): string {
   return `
-    self.window = { location: { hostname: "music.gdstudio.org" } };
+    self.window = { location: { hostname: ${JSON.stringify(new URL(ORIGIN).hostname)} } };
     self.mkPlayer = { version: ${JSON.stringify(version)} };
     let timestamp;
     self.XMLHttpRequest = class {
@@ -95,11 +95,19 @@ async function signature(input: string): Promise<string> {
   });
 }
 
+function encodeApiValue(value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*]/g, character =>
+    `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
 async function apiRequest<T>(params: Record<string, string>): Promise<T> {
+  // 签名和请求必须复用官网编码结果，避免特殊字符和空格的编码差异。
+  const encoded = Object.fromEntries(Object.entries(params).map(([key, value]) => [key, encodeApiValue(value)]));
+  const query = Object.entries(encoded).map(([key, value]) => `${encodeApiValue(key)}=${value}`).join("&");
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const s = await signature(encodeURIComponent(params.id ?? params.name ?? ""));
-      const text = await resource(`/api.php?${new URLSearchParams({ ...params, s })}`);
+      const s = await signature(encoded.id ?? encoded.name ?? "");
+      const text = await resource(`/api.php?${query}&s=${s}`);
       const data = JSON.parse(text);
       if (params.types === "search" ? !Array.isArray(data) : !data || typeof data.url !== "string") {
         throw new Error("音乐服务返回了无效数据");

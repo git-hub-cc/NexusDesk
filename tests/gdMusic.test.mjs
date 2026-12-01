@@ -7,6 +7,8 @@ import test from 'node:test';
 const source = fs.readFileSync(new URL('../src/utils/gdMusic.ts', import.meta.url), 'utf8');
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
 const upstream = fs.readFileSync(new URL('./fixtures/gdstudio-crc32-20261026.js', import.meta.url), 'utf8');
+const capturedUpstream = fs.readFileSync(new URL('./fixtures/gdstudio-crc32-20261130.js', import.meta.url), 'utf8');
+const capture = JSON.parse(fs.readFileSync(new URL('./fixtures/gdstudio-search-20261201.json', import.meta.url), 'utf8'));
 let moduleId = 0;
 const load = () => import('data:text/javascript;base64,' + Buffer.from(js + `\n// instance ${moduleId++}`).toString('base64'));
 const html = '<script src="js/player.js?v=20260925"></script><script src="js/crc32.min.js?v=20261026"></script>';
@@ -39,9 +41,9 @@ function environment(api, options = {}) {
     const url = new URL(input);
     requests.push(url);
     if (url.pathname === '/') return new Response(html);
-    if (url.pathname === '/js/player.js') return new Response('var mkPlayer={version:"2026.09.25"};');
+    if (url.pathname === '/js/player.js') return new Response(`var mkPlayer={version:"${options.version ?? '2026.09.25'}"};`);
     if (url.pathname === '/js/crc32.min.js') return new Response(options.script?.() ?? upstream);
-    if (url.pathname === '/time') return new Response('1793252596');
+    if (url.pathname === '/time') return new Response(String(options.timestamp ?? '1793252596'));
     return api(url);
   };
   return { requests, workers, restore() { globalThis.fetch = originalFetch; globalThis.Worker = originalWorker; } };
@@ -77,16 +79,46 @@ test('search discovers versioned assets, preserves paging and caches the signer'
   } finally { env.restore(); }
 });
 
-test('Chinese and punctuation are encoded once for the upstream signer', async () => {
+test('Chinese and punctuation use the same website encoding for signing and transport', async () => {
   const music = await load();
-  const query = "邓紫棋 & A+B!'()";
-  const script = `function crc32(input) { if (input !== ${JSON.stringify(encodeURIComponent(query))}) throw Error('encoding'); return '1234ABCD'; }`;
+  const query = "邓紫棋 & A+B!'()*%21#?";
+  const expected = '%E9%82%93%E7%B4%AB%E6%A3%8B%20%26%20A%2BB%21%27%28%29%2A%2521%23%3F';
+  const script = `function crc32(input) { if (input !== ${JSON.stringify(expected)}) throw Error('encoding'); return '1234ABCD'; }`;
   const env = environment(url => {
     assert.equal(url.searchParams.get('name'), query);
+    assert.equal(url.searchParams.size, 6);
+    assert.equal(url.searchParams.get('pages'), '1');
+    assert.equal(url.search.split('name=')[1].split('&')[0], expected);
     assert.equal(url.searchParams.get('s'), '1234ABCD');
     return Response.json([]);
   }, { script: () => script });
   try { assert.deepEqual(await music.searchGDStudio(query), []); } finally { env.restore(); }
+});
+
+test('HAR search signature matches captured hostname, version, time and encoded keyword', async () => {
+  const music = await load();
+  const context = vm.createContext({ setTimeout, clearTimeout });
+  context.self = context;
+  let result;
+  context.postMessage = data => { result = data; };
+  vm.runInContext(music.signerWorkerSource(capturedUpstream, capture.version), context, { timeout: 2000 });
+  context.window.location.hostname = capture.hostname;
+  vm.runInContext(`onmessage({data:${JSON.stringify({ input: capture.encodedName, timestamp: capture.timestamp * 1000 })}})`, context, { timeout: 2000 });
+  assert.equal(result.signature, capture.signature);
+  vm.runInContext(`onmessage({data:${JSON.stringify({ input: encodeURIComponent(capture.name), timestamp: capture.timestamp * 1000 })}})`, context, { timeout: 2000 });
+  assert.notEqual(result.signature, capture.signature);
+});
+
+test('search signs the captured punctuation with the request hostname', async () => {
+  const music = await load();
+  const env = environment(url => {
+    assert.equal(url.hostname, 'music.gdstudio.org');
+    assert.equal(url.search.split('name=')[1].split('&')[0], capture.encodedName);
+    assert.equal(url.searchParams.get('name'), capture.name);
+    assert.equal(url.searchParams.get('s'), '20849979');
+    return Response.json([]);
+  }, { script: () => capturedUpstream, version: capture.version, timestamp: capture.timestamp });
+  try { assert.deepEqual(await music.searchGDStudio(capture.name), []); } finally { env.restore(); }
 });
 
 test('rejected signatures refresh website assets and time once', async () => {
