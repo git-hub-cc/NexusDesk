@@ -186,9 +186,81 @@ test('ignores paths that do not start with a drive and root separator', () => {
     'README.md', 'src/main.ts', './src/main.ts', '../main.ts',
     'src/main.rs:22:5', 'src/app.ts(3,7): error',
     'File "/tmp/a b.py", line 9', "'/tmp/my notes.md'",
-    '/tmp/app.ts:3', 'C:notes.md', 'file:///C:/work/app.ts',
+    '/tmp/app.ts:3', 'C:notes.md',
     'file:///C:/work/app.ts:3', String.raw`\\server\share\app.ts`,
   ]) {
     assert.equal(terminalFileLinks(text).length, 0, text);
+  }
+});
+
+test('keeps web URLs separate from Windows drive paths', () => {
+  const url = 'https://github.com/Genymobile/scrcpy/blob/master/server/src/main/java/com/genymobile/scrcpy/CleanUp.java';
+  for (const text of [url, `(${url})`, `${url}:12:3`, `"${url}"`, 'http://example.com/app.ts']) {
+    assert.equal(terminalFileLinks(text).length, 0, text);
+    assert.equal(context.exports.terminalUrlLinks(text).length, 1);
+  }
+  const links = terminalFileLinks(`${url} S:/work/app.ts`);
+  assert.equal(links.length, 1);
+  assert.equal(links[0].path, 'S:/work/app.ts');
+  assert.equal(terminalFileLinks('prefixC:/work/app.ts').length, 0);
+});
+
+test('recognizes slash-prefixed Windows paths and file URIs without changing highlight text', () => {
+  for (const path of ['/C:/Users/user/Desktop/ReadGap/cat.html', 'file:///C:/my%20project/cat.html']) {
+    const text = `cat.html (${path})`;
+    const links = terminalFileLinks(text);
+    assert.equal(links.length, 1);
+    assert.equal(text.slice(links[0].start, links[0].start + links[0].length), path);
+    assert.equal(resolveTerminalPath(links[0].path, null), path.startsWith('file:') ? 'C:/my project/cat.html' : 'C:/Users/user/Desktop/ReadGap/cat.html');
+  }
+});
+
+test('maps complete URLs across real terminal wrapping, wide characters and resize', async () => {
+  const { Terminal } = require('@xterm/xterm');
+  const terminal = new Terminal({ cols: 16, rows: 40, allowProposedApi: true });
+  const url = 'https://github.com/Genymobile/scrcpy/blob/master/server/src/main/java/com/genymobile/scrcpy/CleanUp.java';
+  try {
+    await new Promise(resolve => terminal.write(`中文 ${url}\r\n`, resolve));
+    for (const cols of [16, 9, 30, 160]) {
+      terminal.resize(cols, 40);
+      let found = false;
+      let range;
+      for (let row = 1; row <= terminal.buffer.active.length; row++) {
+        assert.equal(context.exports.terminalBufferFileLinks(terminal.buffer.active, row, cols).length, 0);
+        const links = context.exports.terminalBufferUrlLinks(terminal.buffer.active, row, cols);
+        for (const link of links) {
+          found = true;
+          assert.equal(link.url, url);
+          assert.equal(link.text, url);
+          assert.equal(link.range.start.x, 6);
+          if (range) assert.deepEqual(link.range, range);
+          range = link.range;
+          assert.ok(range.start.y <= row && range.end.y >= row);
+        }
+      }
+      assert.ok(found, `no URL at width ${cols}`);
+    }
+  } finally {
+    terminal.dispose();
+  }
+});
+
+test('recovers URLs after ConPTY repaint while preserving ordinary hard breaks', async () => {
+  const { Terminal } = require('@xterm/xterm');
+  const first = 'https://github.com/Genymobile/';
+  const tail = 'scrcpy/blob/master/CleanUp.java';
+  const terminal = new Terminal({ cols: first.length, rows: 12, allowProposedApi: true });
+  try {
+    await new Promise(resolve => terminal.write(`${first}\r\n${tail}\r\n`, resolve));
+    for (const row of [1, 2]) {
+      const links = context.exports.terminalBufferUrlLinks(terminal.buffer.active, row, terminal.cols, true);
+      assert.equal(links.length, 1);
+      assert.equal(links[0].url, first + tail);
+      assert.equal(links[0].range.start.y, 1);
+      assert.equal(links[0].range.end.y, 3);
+    }
+    assert.equal(context.exports.terminalBufferUrlLinks(terminal.buffer.active, 2, terminal.cols).length, 0);
+  } finally {
+    terminal.dispose();
   }
 });

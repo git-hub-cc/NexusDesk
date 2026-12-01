@@ -1,9 +1,9 @@
 import type { IBuffer, ILink } from '@xterm/xterm';
 
 // 自动换行的缓冲行仍属于同一逻辑行，重排后也是如此。
-export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap = false) {
+function terminalBufferMatches<T extends { start: number; length: number }>(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap: boolean, parse: (text: string) => T[]) {
   // ConPTY 可通过 CR/LF 或光标定位重绘自动换行的行，导致
-  // xterm 的 isWrapped 标志丢失；仅恢复横跨整行边界的 Windows 路径片段，
+  // xterm 的 isWrapped 标志丢失；仅恢复横跨整行边界的 Windows 路径和网址片段，
   // 普通硬换行和缩进输出仍保持分离。
   const continues = (row: number): boolean => {
     const line = buffer.getLine(row);
@@ -20,6 +20,7 @@ export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, col
       if (!before || !before.getCell(cols - 1)?.getChars()) break;
       prefix = before.translateToString(false, 0, cols) + prefix;
       if (terminalFileLinks(prefix).some(link => link.start + link.length === prefix.length)) return true;
+      if (terminalUrlLinks(prefix).some(link => link.start + link.length === prefix.length)) return true;
       if (/\s/.test(before.getCell(0)?.getChars() ?? '')) break;
     }
     return false;
@@ -56,10 +57,25 @@ export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, col
       }
     }
   }
-  return terminalFileLinks(text).flatMap(link => {
+  return parse(text).flatMap(link => {
     const range: ILink['range'] = { start: starts[link.start], end: ends[link.start + link.length - 1] };
     if (lineNumber < range.start.y || lineNumber > range.end.y) return [];
     return [{ ...link, text: text.slice(link.start, link.start + link.length), range }];
+  });
+}
+
+export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap = false) {
+  return terminalBufferMatches(buffer, lineNumber, cols, recoverWindowsWrap, terminalFileLinks);
+}
+
+export function terminalBufferUrlLinks(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap = false) {
+  return terminalBufferMatches(buffer, lineNumber, cols, recoverWindowsWrap, terminalUrlLinks);
+}
+
+export function terminalUrlLinks(text: string) {
+  return Array.from(text.matchAll(/https?:\/\/[^\s<>"'`]+/gi), match => {
+    const url = match[0].replace(/[),.;!?\]}]+$/, '');
+    return { start: match.index!, length: url.length, url };
   });
 }
 
@@ -73,6 +89,8 @@ export interface TerminalFileLink {
 
 export function terminalFileLinks(text: string): TerminalFileLink[] {
   const links: TerminalFileLink[] = [];
+  const urls = terminalUrlLinks(text);
+  const overlapsUrl = (start: number, length: number) => urls.some(url => start < url.start + url.length && start + length > url.start);
   const patterns = [
     /File "([A-Za-z]:[/\\][^"]+)", line (\d+)/g,
     /(?<![\w/\\:])([A-Za-z]:[/\\][^"<>|\r\n]*?\.[\w]+)(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s*(\d+))?\)|:line (\d+))/g,
@@ -81,17 +99,19 @@ export function terminalFileLinks(text: string): TerminalFileLink[] {
     for (const match of text.matchAll(pattern)) {
       const start = match.index!;
       const end = start + match[0].length;
+      if (overlapsUrl(start, match[0].length)) continue;
       if (links.some(link => start < link.start + link.length && end > link.start)) continue;
       links.push({ start, length: match[0].length, path: match[1],
         line: Number(index === 0 ? match[2] : match[2] || match[4] || match[6]),
         column: Number(index === 0 ? 1 : match[3] || match[5] || 1) });
     }
   }
-  const paths = /"([^"\r\n]+)"|'([^'\r\n]+)'|(?:file:\/\/\/|[A-Za-z]:[/\\]|\\\\|\.{1,2}[/\\]|\/)[^\s"'<>|()]+|[\w@.-]+(?:[/\\][\w@.-]+)+|[\w@-]+\.[A-Za-z][\w]*/g;
+  const paths = /"([^"\r\n]+)"|'([^'\r\n]+)'|(?:file:\/\/\/|(?<![\w/\\:])[A-Za-z]:[/\\]|\\\\|\.{1,2}[/\\]|\/)[^\s"'<>|()]+|[\w@.-]+(?:[/\\][\w@.-]+)+|[\w@-]+\.[A-Za-z][\w]*/g;
   for (const match of text.matchAll(paths)) {
     const path = match[1] ?? match[2] ?? match[0].replace(/[.,;:]+$/, '');
-    if (!/^[A-Za-z]:[/\\]/.test(path)) continue;
+    if (!/^(?:file:\/\/\/|\/)?[A-Za-z]:[/\\]/.test(path)) continue;
     const start = match.index! + (match[1] !== undefined || match[2] !== undefined ? 1 : 0);
+    if (overlapsUrl(start, path.length)) continue;
     if (links.some(link => start < link.start + link.length && start + path.length > link.start)) continue;
     // 无效的源码位置不应转换为普通文件链接。
     if (/[:(]\d/.test(path)) continue;
@@ -104,6 +124,7 @@ export function resolveTerminalPath(path: string, cwd: string | null): string {
   if (path.startsWith("file://")) {
     path = decodeURIComponent(new URL(path).pathname).replace(/^\/([A-Za-z]:)/, "$1");
   }
+  path = path.replace(/^\/([A-Za-z]:[/\\])/, "$1");
   const absolute = /^(?:[A-Za-z]:[/\\]|[/\\])/.test(path);
   if (!absolute && !cwd) throw new Error("无法解析相对路径：终端没有工作目录");
   const full = (absolute ? path : `${cwd}/${path}`).replace(/\\/g, "/");

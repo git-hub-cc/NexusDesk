@@ -12,7 +12,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useTerminalStore, type SessionInfo } from "@/stores/terminalStore";
 import { fsApi } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { resolveTerminalPath, terminalBufferFileLinks } from "@/utils/terminalLinks";
+import { resolveTerminalPath, terminalBufferFileLinks, terminalBufferUrlLinks } from "@/utils/terminalLinks";
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 import { matchTerminalHistory, terminalPromptInput } from "@/utils/terminalHistory";
 import { captureCodexSubmission, fillCodexCommitMessage } from "@/utils/codexCommitMessage";
@@ -279,31 +279,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     const linkProvider = terminal.registerLinkProvider({
       provideLinks: (lineNumber, callback) => {
         if (terminal.buffer.active.type === 'alternate') { callback([]); return; }
-        const buffer = terminal.buffer.active;
-        const urlLinks: { text: string; range: ILink['range']; url: string }[] = [];
-        const current = buffer.getLine(lineNumber - 1);
-        if (current) {
-          let start = lineNumber - 1;
-          while (start > 0 && buffer.getLine(start)?.isWrapped) start--;
-          let end = lineNumber - 1;
-          while (buffer.getLine(end + 1)?.isWrapped) end++;
-          let text = '';
-          for (let row = start; row <= end; row++) text += buffer.getLine(row)?.translateToString(true) ?? '';
-          const pattern = /https?:\/\/[^\s<>"'`]+/gi;
-          for (const match of text.matchAll(pattern)) {
-            const url = match[0].replace(/[),.;!?\]}]+$/, '');
-            if (!url) continue;
-            const offset = match.index ?? 0;
-            const firstRow = Math.floor(offset / terminal.cols);
-            const lastOffset = offset + url.length - 1;
-            const lastRow = Math.floor(lastOffset / terminal.cols);
-            const targetRow = lineNumber - 1;
-            if (targetRow < start + firstRow || targetRow > start + lastRow) continue;
-            const from = targetRow === start + firstRow ? offset % terminal.cols : 0;
-            const to = targetRow === start + lastRow ? lastOffset % terminal.cols : terminal.cols - 1;
-            urlLinks.push({ text: url, url, range: { start: { x: from + 1, y: targetRow + 1 }, end: { x: to + 1, y: targetRow + 1 } } });
-          }
-        }
+        const urlLinks = terminalBufferUrlLinks(terminal.buffer.active, lineNumber, terminal.cols, !remoteId);
         callback(terminalBufferFileLinks(terminal.buffer.active, lineNumber, terminal.cols, !remoteId).map(link => {
           const terminalLink: ILink = {
           text: link.text,
