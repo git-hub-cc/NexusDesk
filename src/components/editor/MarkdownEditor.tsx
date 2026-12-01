@@ -5,7 +5,8 @@ import { memo, useEffect, useLayoutEffect, useState, useMemo, useRef } from "rea
 import { imageUrl, resolveAsset } from "@/utils/assets";
 import { SvgEditor } from "./SvgEditor";
 import { HtmlEditor } from "./HtmlEditor";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { openMarkdownFileLink, resolveMarkdownFileLink } from "@/utils/markdownFileLink";
+import { samePath } from "@/utils/paths";
 import { EditorModeButtons } from "./EditorModeButtons";
 import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { TreeGraphPreview } from "./TreeGraphPreview";
@@ -228,7 +229,7 @@ function MarkdownPreviewPane({ pane, tabId, previewRef, className, children }: {
   }}>{children}</div>;
 }
 
-const MarkdownPreview = memo(({ content, path }: { content: string; path: string }) => {
+const MarkdownPreview = memo(({ content, path, pane }: { content: string; path: string; pane: "left" | "right" }) => {
   const [html, setHtml] = useState("");
   const articleRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -267,11 +268,29 @@ const MarkdownPreview = memo(({ content, path }: { content: string; path: string
           const url = new URL(href);
           const state = useWorkspaceStore.getState();
           const id = `browser:${crypto.randomUUID()}`;
-          state.openTab({ id, path: id, title: url.hostname, browser: { root: state.rootPath ?? "", url: url.href } });
+          state.openTab({ id, path: id, title: url.hostname, browser: { root: state.rootPath ?? "", url: url.href } }, { pane });
         } catch (error) { showError(`打开链接失败：${String(error)}`); }
       } else if (!/^(mailto:|#)/i.test(href)) {
         event.preventDefault();
-        try { void openPath(resolveAsset(path, href)).catch(error => showError(`打开附件失败：${String(error)}`)); } catch (error) { showError(String(error)); }
+        if (!href) return;
+        void (async () => {
+          const target = resolveMarkdownFileLink(path, href);
+          if (!await openMarkdownFileLink(target.path, pane) || !target.fragment) return;
+          const state = useWorkspaceStore.getState();
+          const tabs = pane === "left" ? state.leftTabs : state.rightTabs;
+          const opened = tabs.find(tab => samePath(tab.path, target.path));
+          if (!opened || !/\.(md|markdown|mdown|mkd)$/i.test(target.path)) return;
+          const rendered = await invoke<string>("render_markdown", { markdown: opened.content ?? "" });
+          const document = new DOMParser().parseFromString(rendered, "text/html");
+          const heading = document.getElementById(`user-content-${target.fragment}`);
+          if (!heading) return;
+          const title = heading.textContent?.trim();
+          const line = (opened.content ?? "").split("\n").findIndex(text => text.replace(/^\s{0,3}#{1,6}\s+/, "").replace(/\s+#+\s*$/, "").trim() === title);
+          if (line >= 0) {
+            useWorkspaceStore.getState().setMarkdownMode(opened.id, pane, "source");
+            useWorkspaceStore.getState().locateGraph(opened.path, line + 1, pane);
+          }
+        })().catch(error => showError(`打开链接失败：${String(error)}`));
       }
     };
     const doubleClick = (event: MouseEvent) => {
@@ -282,7 +301,7 @@ const MarkdownPreview = memo(({ content, path }: { content: string; path: string
     };
     article.addEventListener("click", click); article.addEventListener("dblclick", doubleClick);
     return () => { article.removeEventListener("click", click); article.removeEventListener("dblclick", doubleClick); };
-  }, [path, html]);
+  }, [path, html, pane]);
   return <article ref={articleRef} className="markdown-preview" aria-label="Markdown 预览" dangerouslySetInnerHTML={{ __html: html || (content ? "" : '<p class="markdown-empty">暂无内容，在源码模式下开始编写 Markdown。</p>') }} />;
 });
 
@@ -376,7 +395,7 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
           {mode === "split" && splitHandle}
           {mode !== "source" && (
               <MarkdownPreviewPane pane={pane} tabId={tab?.id ?? ""} previewRef={previewRef} key={tab?.id} className={`min-w-0 overflow-auto select-text outline-none ${mode === "split" ? "flex-1" : "w-full"}`}>
-                {isTree ? <TreeGraphPreview content={tab?.content ?? ""} path={tab?.path ?? ""} pane={pane} previewOnly={mode === "preview"} onScrollLine={syncTreeToSource} /> : <MarkdownPreview content={tab?.content ?? ""} path={tab?.path ?? ""} />}
+                {isTree ? <TreeGraphPreview content={tab?.content ?? ""} path={tab?.path ?? ""} pane={pane} previewOnly={mode === "preview"} onScrollLine={syncTreeToSource} /> : <MarkdownPreview content={tab?.content ?? ""} path={tab?.path ?? ""} pane={pane} />}
               </MarkdownPreviewPane>
           )}
         </div>
