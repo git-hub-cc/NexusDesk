@@ -261,7 +261,15 @@ const MarkdownPreview = memo(({ content, path }: { content: string; path: string
         event.preventDefault();
         let fragment = href.slice(1); try { fragment = decodeURIComponent(fragment); } catch { /* 保留格式错误的片段。 */ }
         article.querySelector<HTMLElement>(`#user-content-${CSS.escape(fragment)}`)?.scrollIntoView({ block: "start" });
-      } else if (!/^(https?:|mailto:|#)/i.test(href)) {
+      } else if (/^https?:/i.test(href)) {
+        event.preventDefault();
+        try {
+          const url = new URL(href);
+          const state = useWorkspaceStore.getState();
+          const id = `browser:${crypto.randomUUID()}`;
+          state.openTab({ id, path: id, title: url.hostname, browser: { root: state.rootPath ?? "", url: url.href } });
+        } catch (error) { showError(`打开链接失败：${String(error)}`); }
+      } else if (!/^(mailto:|#)/i.test(href)) {
         event.preventDefault();
         try { void openPath(resolveAsset(path, href)).catch(error => showError(`打开附件失败：${String(error)}`)); } catch (error) { showError(String(error)); }
       }
