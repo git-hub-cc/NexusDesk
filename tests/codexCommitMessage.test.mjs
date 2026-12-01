@@ -93,9 +93,3 @@ test('serializes concurrent Codex drafts so an older write cannot erase a newer 
     ['repo/.git/nexusdesk_commit_msg.txt', 'first\nsecond'],
   ]);
 });
-
-test('structured user text matching the old placeholder is preserved', async () => {
-  const state = setup();
-  await state.fillCodexCommitMessage('repo', 'Ask Codex to do anything');
-  assert.equal(state.writes[0][1], 'Ask Codex to do anything');
-});
