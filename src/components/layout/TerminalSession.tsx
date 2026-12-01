@@ -404,6 +404,9 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       }).catch(report);
     };
     let fontsReady = false;
+    const launch = session.command.match(/^\s*(?:&\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;&|<>]+))(?:\s|$)/);
+    const executable = launch?.slice(1).find(value => value !== undefined) ?? "";
+    const isCodex = /(?:^|[\\/])codex(?:-[\w-]+-pc-windows-msvc)?(?:\.(?:exe|cmd|ps1))?$/i.test(executable);
     const dimensions = () => ({ id, cols: Math.max(1, terminal.cols), rows: Math.max(1, terminal.rows),
       pixelWidth: Math.min(65535, Math.round(element.clientWidth * (window.devicePixelRatio || 1))),
       pixelHeight: Math.min(65535, Math.round(element.clientHeight * (window.devicePixelRatio || 1))) });
@@ -482,10 +485,11 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         // xterm 重排网格时可能把视口重置到第一行，这里保留 PTY 调整前的位置。
         const buffer = terminal.buffer.active;
         const normalBuffer = buffer.type === "normal";
+        const clearCodexScreen = normalBuffer && isCodex;
         const viewportY = normalBuffer ? buffer.viewportY : 0;
         const wasAtBottom = normalBuffer && viewportY >= buffer.baseY;
         const restoreViewport = () => {
-          if (!normalBuffer || disposed || terminal.buffer.active.type !== "normal") return;
+          if (!normalBuffer || clearCodexScreen || disposed || terminal.buffer.active.type !== "normal") return;
           if (wasAtBottom) terminal.scrollToBottom();
           else terminal.scrollToLine(viewportY);
         };
@@ -494,6 +498,10 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         const size = dimensions();
         const key = sizeKey(size);
         if (!started || key === lastSize) return;
+        if (clearCodexScreen) {
+          while (outputQueue.length) flushOutputQueue();
+          terminal.write("\x1b[2J\x1b[3J");
+        }
         // PTY 调整尺寸可能要等输出管道腾出空间，因此这里只短暂延后解析。
         resizeOutputTimer = setTimeout(flushDeferredOutput, 32);
         try {

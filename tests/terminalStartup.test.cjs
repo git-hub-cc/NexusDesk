@@ -11,6 +11,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const stops = [];
   const parsed = [];
   const output = [];
+  const screenClears = [];
   let terminal, channel, finishStart;
   const starts = [];
   const sizes = [];
@@ -45,6 +46,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     onData(handler) { this.data = handler; return { dispose() {} }; }
     input(data) { this.data(data); }
     write(bytes, callback) {
+      if (typeof bytes === 'string') { screenClears.push(bytes); return; }
       output.push(Array.from(bytes));
       if (bytes[0] === 27) this.data('\x1b[1;1R');
       if (callback) parsed.push(callback);
@@ -219,10 +221,12 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.equal(sizes[2].rows, 30);
 
   holdResize = true;
+  terminal.buffer.active.type = 'normal';
   element.clientHeight = 400;
   observers[0]();
   await flushLayout();
   assert.equal(sizes.length, 4);
+  assert.deepEqual(screenClears, ['\x1b[2J\x1b[3J'], 'Codex clears the display and scrollback when its normal-buffer dimensions change');
   firstChannel.onmessage(Uint8Array.of(0xe4, 0xb8).buffer);
   firstChannel.onmessage(Uint8Array.of(0xad).buffer);
   assert.equal(output.length, 2, 'output waits briefly for an ongoing PTY resize');
