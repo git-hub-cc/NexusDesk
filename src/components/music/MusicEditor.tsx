@@ -24,6 +24,18 @@ const PLAYBACK_MODES = [
 const SEARCH_PAGE_SIZE = 30;
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
+function MusicSearchButton({ term, kind, onSearch, className = "" }: {
+  term: string;
+  kind: "歌曲" | "歌手" | "专辑";
+  onSearch: (term: string) => void;
+  className?: string;
+}) {
+  return <button type="button" className={`music-search-link ${className}`} disabled={!term.trim()}
+    title={`点击搜索${kind}“${term}”`} aria-label={`搜索${kind}：${term}`}
+    onClick={event => { event.stopPropagation(); onSearch(term); }}
+    onKeyDown={event => { event.stopPropagation(); }}>{term}</button>;
+}
+
 export function MusicEditor({ active }: { active: boolean }) {
   const audio = useRef<HTMLAudioElement>(null);
   const playbackRequest = useRef(0);
@@ -268,8 +280,8 @@ export function MusicEditor({ active }: { active: boolean }) {
     } else { audio.current.pause(); setPlaying(false); }
   };
 
-  const searchAlbum = (album: string) => {
-    const term = album.trim();
+  const searchByKeyword = (keyword: string) => {
+    const term = keyword.trim();
     if (!term) return;
     setTab("online");
     setQuery(term);
@@ -366,6 +378,7 @@ export function MusicEditor({ active }: { active: boolean }) {
       if (!["ArrowUp", "ArrowDown", "Enter"].includes(event.key)) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"], [role="menuitem"]')) return;
+      if (target?.closest(".music-search-link")) return;
       if (target?.closest("button, a, [role=button]") && !target.closest(".music-track-index, .music-track-main")) return;
       const playable = visibleTracks.filter(track => !tab.startsWith("playlist:") || downloadedIds.has(track.id));
       if (!playable.length) return;
@@ -439,8 +452,8 @@ export function MusicEditor({ active }: { active: boolean }) {
               else void playTrack(track, visibleTracks, tab === "online" ? "online" : "local");
             }}>
               <span className="music-track-index" aria-hidden="true">{isCurrent ? <span className={`music-playing-bars ${playing ? "" : "is-paused"}`}><i /><i /><i /></span> : <><span>{String(index + 1).padStart(2, "0")}</span><Play size={14} /></>}</span>
-              <div className="music-track-main"><span className="music-row-cover">{track.coverPath ? <img src={convertFileSrc(track.coverPath)} alt="" /> : <Music2 size={14} />}</span><span className="music-row-copy"><strong>{track.title}</strong><span>{missing ? "本地文件已删除" : track.artist}</span></span></div>
-              <span className="music-track-album music-album-col" title={`点击搜索专辑“${track.album}”`} aria-label={`搜索专辑：${track.album}`} role="button" tabIndex={0} onClick={event => { event.stopPropagation(); searchAlbum(track.album); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); searchAlbum(track.album); } }}>{track.album}</span>
+              <div className="music-track-main"><span className="music-row-cover">{track.coverPath ? <img src={convertFileSrc(track.coverPath)} alt="" /> : <Music2 size={14} />}</span><span className="music-row-copy"><strong><MusicSearchButton term={track.title} kind="歌曲" onSearch={searchByKeyword} /></strong><span>{missing ? "本地文件已删除" : <MusicSearchButton term={track.artist} kind="歌手" onSearch={searchByKeyword} />}</span></span></div>
+              <MusicSearchButton className="music-track-album music-album-col" term={track.album} kind="专辑" onSearch={searchByKeyword} />
               <span className="music-track-duration">{track.duration ? formatTime(track.duration / 1000) : "--:--"}</span>
               {isLocal ? <div className="music-row-actions"><button type="button" title="打开所在目录并选中音频文件" aria-label={`打开 ${track.title} 所在目录并选中音频文件`} className="music-row-action" disabled={!track.path} onClick={() => { if (track.path) void revealItemInDir(track.path).catch(reason => setError(String(reason))); }}><FolderOpen size={14} /></button><button type="button" title="删除歌曲" aria-label="删除歌曲" className="music-row-action" onClick={() => setConfirmDialog({ kind: "track", track })}><Trash2 size={14} /></button></div> : tab.startsWith("playlist:") ? <span className="music-local-mark">{missing ? "已删除" : "本地"}</span> : <button type="button" title={downloadedIds.has(track.id) ? "已下载" : "下载歌曲"} aria-label={downloadedIds.has(track.id) ? "已下载" : "下载歌曲"} className={`music-row-action ${downloadedIds.has(track.id) ? "is-done" : ""}`} disabled={downloading.has(track.id) || downloadedIds.has(track.id)} onClick={() => void download(track)}>{downloadedIds.has(track.id) ? <CircleCheck size={15} /> : downloading.has(track.id) ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />}</button>}
             </div></ContextMenu.Trigger>
@@ -474,7 +487,7 @@ export function MusicEditor({ active }: { active: boolean }) {
     </Dialog.Root>
 
     <footer className="music-player shrink-0 border-t border-ide-panel-border">
-      <div className="music-now-playing"><div className={`music-cover ${playing ? "is-playing" : ""}`}>{coverSource && current && !coverFailed ? <img src={coverSource} alt={current.album || current.title} onError={() => setCoverFailed(true)} /> : <Music2 size={22} />}</div><div className="min-w-0"><strong>{current?.title ?? "尚未播放"}</strong><span>{current?.artist ?? "从曲库选择一首歌曲"}</span></div></div>
+      <div className="music-now-playing"><div className={`music-cover ${playing ? "is-playing" : ""}`}>{coverSource && current && !coverFailed ? <img src={coverSource} alt={current.album || current.title} onError={() => setCoverFailed(true)} /> : <Music2 size={22} />}</div><div className="min-w-0"><strong>{current ? <MusicSearchButton term={current.title} kind="歌曲" onSearch={searchByKeyword} /> : "尚未播放"}</strong><span>{current ? <MusicSearchButton term={current.artist} kind="歌手" onSearch={searchByKeyword} /> : "从曲库选择一首歌曲"}</span></div></div>
       <div className="music-transport"><div className="music-transport-buttons"><button type="button" title={`${playbackMode.label}（点击切换播放模式）`} aria-label={`播放模式：${playbackMode.label}，点击切换`} onClick={() => setModeIndex(index => (index + 1) % PLAYBACK_MODES.length)}><ModeIcon size={16} /></button><button type="button" title="上一首" aria-label="上一首" onClick={() => playNext(-1)}><SkipBack size={16} /></button><button type="button" title={playing ? "暂停" : "播放"} aria-label={playing ? "暂停" : "播放"} className="music-play-button" onKeyDown={event => { if (event.code === "Space" || event.key === " ") event.preventDefault(); }} disabled={!current} onClick={() => void togglePlayback()}>{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button><button type="button" title="下一首" aria-label="下一首" onClick={() => playNext(1)}><SkipForward size={16} /></button></div><div className="music-progress"><span>{formatTime(position)}</span><label className="music-range" title={chorusLabel} style={{"--value": `${progressPercent}%`} as React.CSSProperties}>{highlightedChorus && <span className="music-chorus-highlight" role="img" aria-label={chorusLabel} style={{ left: `${highlightedChorus.start / duration * 100}%`, width: `${(highlightedChorus.end - highlightedChorus.start) / duration * 100}%` }} />}<input aria-label="播放进度" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(position, duration || 0)} onChange={event => seekTo(Number(event.target.value))} onPointerUp={handleProgressPointerUp} /><output>{formatTime(position)}</output></label><span>{formatTime(duration)}</span></div></div>
       <label className="music-volume"><button type="button" aria-label={volume === 0 ? "恢复音量" : "静音"} onClick={() => setVolume(value => value === 0 ? .75 : 0)}><VolumeIcon size={17} /></button><span className="music-range" style={{"--value": `${volume * 100}%`} as React.CSSProperties}><input type="range" aria-label="音量" min={0} max={1} step={0.01} value={volume} onChange={event => setVolume(Number(event.target.value))} /></span></label>
     </footer>
