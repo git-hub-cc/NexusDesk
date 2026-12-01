@@ -9,6 +9,10 @@ NexusDesk 是一个集成代码编辑、文件管理、浏览器、音乐、视�
 - [快速开始](https://git-hub-cc.github.io/NexusDesk/docs/guide/quick-start/)：安装后的基本操作。
 - [常见问题](https://git-hub-cc.github.io/NexusDesk/docs/guide/faq/)：依赖、网络与使用问题。
 
+## AI 模型中转站
+
+开发者可通过 [AI 模型中转站](https://api.apichatgpt.org/) 接入多款主流模型，并免费体验部分国产模型。模型清单与可用套餐以站内实时信息为准。
+
 ## 开发与维护
 
 - [开发与构建](docs/development/getting-started.md)：环境配置、代码检查、Windows 打包与自动发布。
