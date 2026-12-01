@@ -403,7 +403,7 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
       <button title="关闭" aria-label="关闭" disabled={isStopping} onClick={() => void stop()}><X size={17} /></button>
     </div>
     <div className={`stt-waveform ${paused || preparing ? "is-idle" : ""}`} role="img" aria-label={`麦克风音量 ${Math.round(level * 100)}%`}>
-      {Array.from({ length: 25 }, (_, i) => { const shape = Math.abs(Math.sin(i * .67) * Math.cos(i * .19)); return <span key={i} style={{ height: 4 + shape * (5 + level * 24), opacity: .35 + shape * .65 }} />; })}
+      {Array.from({ length: 25 }, (_, i) => { const shape = Math.abs(Math.sin(i * .67) * Math.cos(i * .19)); const scale = Math.min(32, 4 + shape * (5 + level * 24)) / 32; return <span key={i} style={{ transform: `scaleY(${scale})`, opacity: .35 + shape * .65 }} />; })}
     </div>
     <label className="flex min-w-0 items-center gap-2 text-xs text-gray-400">麦克风
       <select className="min-w-0 flex-1 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent" aria-label="输入麦克风" data-allow-native-focus value={inputDeviceId} disabled={preparing || busy || finishing || isStopping} title={microphoneLabel} onChange={event => {
