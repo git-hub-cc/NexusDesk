@@ -121,33 +121,57 @@ pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>
         if raw.is_empty() && anchor.is_empty() {
             continue;
         }
-        let mut target = if raw.is_empty() {
-            path.to_path_buf()
-        } else {
-            path.parent().unwrap_or(Path::new(".")).join(raw)
+        links.push((resolve_link_path(path, &raw, true), anchor));
+    }
+    for event in pulldown_cmark::Parser::new(content) {
+        let pulldown_cmark::Event::Start(pulldown_cmark::Tag::Link { dest_url, .. }) = event else {
+            continue;
         };
-        if target.extension().is_none() {
-            target.set_extension("md");
+        let destination = dest_url.trim();
+        // URL 协议和协议相对地址不是项目文件关系。
+        static SCHEME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let scheme = SCHEME.get_or_init(|| regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").unwrap());
+        if destination.starts_with("//") || scheme.is_match(destination) {
+            continue;
         }
-        // 解析父级路径段时，不要求目标已经存在。
-        let mut normalized = std::path::PathBuf::new();
-        for component in target.components() {
-            match component {
-                std::path::Component::CurDir => {}
-                std::path::Component::ParentDir => {
-                    if normalized.file_name().is_some_and(|name| name != "..") {
-                        normalized.pop();
-                    } else if !normalized.has_root() {
-                        normalized.push("..");
-                    }
-                }
-                other => normalized.push(other.as_os_str()),
-            }
+        let (raw, anchor) = destination.split_once('#').unwrap_or((destination, ""));
+        let raw = raw.split_once('?').map_or(raw, |(path, _)| path);
+        if raw.is_empty() && anchor.is_empty() {
+            continue;
         }
-        target = normalized;
-        links.push((target.to_string_lossy().to_string(), anchor));
+        let raw = percent_encoding::percent_decode_str(raw).decode_utf8_lossy();
+        let anchor = percent_encoding::percent_decode_str(anchor).decode_utf8_lossy();
+        // Markdown 链接使用完整文件名，不能给 LICENSE 等无扩展名文件补 .md。
+        links.push((resolve_link_path(path, &raw, false), anchor.into_owned()));
     }
     Ok(links)
+}
+
+fn resolve_link_path(path: &Path, raw: &str, infer_markdown: bool) -> String {
+    let mut target = if raw.is_empty() {
+        path.to_path_buf()
+    } else {
+        path.parent().unwrap_or(Path::new(".")).join(raw)
+    };
+    if infer_markdown && target.extension().is_none() {
+        target.set_extension("md");
+    }
+    // 解析父级路径段时，不要求目标已经存在。
+    let mut normalized = PathBuf::new();
+    for component in target.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if normalized.file_name().is_some_and(|name| name != "..") {
+                    normalized.pop();
+                } else if !normalized.has_root() {
+                    normalized.push("..");
+                }
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    normalized.to_string_lossy().into_owned()
 }
 
 pub fn create_empty_file<P: AsRef<Path>>(path: P) -> Result<(), String> {

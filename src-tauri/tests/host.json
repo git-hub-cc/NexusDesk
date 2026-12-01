@@ -331,6 +331,13 @@
   {
     "source": "core/fs.rs",
     "scope": null,
+    "module": "markdown_link_tests",
+    "test": "tests/unit/core/fs/markdown_link_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "core/fs.rs",
+    "scope": null,
     "module": "workspace_watcher_tests",
     "test": "tests/unit/core/fs/workspace_watcher_tests.rs",
     "windows": false
