@@ -369,6 +369,9 @@ pub fn commit(repo_path: &str, message: &str) -> Result<String, String> {
         return Err("提交说明不能为空".into());
     }
     let repo = open(repo_path)?;
+    if repo.state() == git2::RepositoryState::Merge {
+        return finish_merge(repo_path, message);
+    }
     if repo.state() != git2::RepositoryState::Clean {
         return Err("请先通过 Git 完成当前合并或变基操作".into());
     }
@@ -580,7 +583,7 @@ pub fn mark_conflict_resolved(repo_path: &str, path: &str) -> Result<(), String>
     index.write().map_err(|e| e.to_string())
 }
 
-pub fn conflict_versions(repo_path: &str, path: &str) -> Result<(String, String), String> {
+pub fn conflict_versions(repo_path: &str, path: &str) -> Result<(String, String, String), String> {
     valid_path(path)?;
     let repo = open(repo_path)?;
     let index = repo.index().map_err(|e| e.to_string())?;
@@ -592,21 +595,27 @@ pub fn conflict_versions(repo_path: &str, path: &str) -> Result<(String, String)
                 .as_ref()
                 .is_some_and(|e| std::str::from_utf8(&e.path).ok() == Some(path))
         };
-        if matches(&conflict.our) && matches(&conflict.their) {
+        if matches(&conflict.our) || matches(&conflict.their) || matches(&conflict.ancestor) {
             let read = |entry: &Option<git2::IndexEntry>| -> Result<String, String> {
-                let entry = entry.as_ref().ok_or("冲突版本不存在")?;
+                let Some(entry) = entry.as_ref() else {
+                    return Ok(String::new());
+                };
                 let blob = repo.find_blob(entry.id).map_err(|e| e.to_string())?;
                 std::str::from_utf8(blob.content())
                     .map(|s| s.replace("\r\n", "\n"))
                     .map_err(|_| "冲突文件不是 UTF-8 文本".into())
             };
-            return Ok((read(&conflict.our)?, read(&conflict.their)?));
+            return Ok((
+                read(&conflict.our)?,
+                read(&conflict.their)?,
+                read(&conflict.ancestor)?,
+            ));
         }
     }
     Err("未找到该文件的双方冲突版本".into())
 }
 
-pub fn finish_merge(repo_path: &str) -> Result<String, String> {
+pub fn finish_merge(repo_path: &str, message: &str) -> Result<String, String> {
     let repo = open(repo_path)?;
     if repo.state() != git2::RepositoryState::Merge {
         return Err("当前没有待完成的合并".into());
@@ -635,7 +644,11 @@ pub fn finish_merge(repo_path: &str) -> Result<String, String> {
             Some("HEAD"),
             &signature,
             &signature,
-            "Merge remote changes",
+            if message.trim().is_empty() {
+                "Merge remote changes"
+            } else {
+                message.trim()
+            },
             &tree,
             &[&head, &merge_head],
         )

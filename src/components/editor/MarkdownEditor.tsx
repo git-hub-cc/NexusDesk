@@ -15,6 +15,7 @@ import { previewPositions } from "./previewPositions";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { writeUI } from "@/utils/uiPersistence";
 import { GitComparison } from "./GitComparison";
+import { MergeConflictEditor } from "./MergeConflictEditor";
 import { GitImageDiffEditor } from "./GitImageDiffEditor";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
 import { fsApi } from "@/utils/api";
@@ -371,6 +372,7 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
   };
 
   if (tab?.imageDiff) return <GitImageDiffEditor key={tab.id} tab={tab} />;
+  if (tab?.mergeConflict) return <MergeConflictEditor key={tab.id} tab={tab} />;
   if (tab?.diff !== undefined) return <GitComparison key={`${tab.id}:${tab.diffEntry?.token ?? 0}`} tab={tab} pane={pane} onChange={handleDiffChange} />;
   if (tab?.revision) return <div className="absolute inset-0 flex flex-col bg-ide-bg select-text">
     <div className="workspace-toolbar flex items-center px-2 text-xs border-b border-ide-panel-border text-blue-400">{tab.path} · {tab.revision.slice(0, 8)} · 历史快照（只读）</div>

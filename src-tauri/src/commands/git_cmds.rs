@@ -341,14 +341,14 @@ pub async fn resolve_git_conflict(repo_path: String, path: String) -> Result<(),
 pub async fn get_git_conflict_versions(
     repo_path: String,
     path: String,
-) -> Result<(String, String), String> {
+) -> Result<(String, String, String), String> {
     tauri::async_runtime::spawn_blocking(move || git::conflict_versions(&repo_path, &path))
         .await
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub async fn finish_git_merge(repo_path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || git::finish_merge(&repo_path))
+pub async fn finish_git_merge(repo_path: String, message: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::finish_merge(&repo_path, &message))
         .await
         .map_err(|e| e.to_string())?
 }

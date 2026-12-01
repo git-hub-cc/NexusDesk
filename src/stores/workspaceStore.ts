@@ -29,6 +29,7 @@ export interface Tab {
   diffReadOnly?: boolean;
   diffLabels?: [string, string];
   diffContext?: { root: string; path: string };
+  mergeConflict?: { root: string; ours: string; theirs: string; base: string };
   diffEntry?: { edge: "first" | "last"; token: number };
   imageDiff?: { repoPath: string; staged: boolean; commitId?: string };
   revision?: string;
