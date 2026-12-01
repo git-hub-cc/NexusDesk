@@ -3,10 +3,10 @@ use super::*;
 #[tokio::test]
 async fn stopping_session_releases_listener_and_preserves_other_sessions() {
     let state = CodexProxyState::default();
-    let first = ensure_proxy(&state, None, None, "first".into())
+    let first = ensure_proxy(&state, None, None, "first".into(), false)
         .await
         .unwrap();
-    let second = ensure_proxy(&state, None, None, "second".into())
+    let second = ensure_proxy(&state, None, None, "second".into(), false)
         .await
         .unwrap();
     assert_ne!(first, second);
@@ -31,7 +31,7 @@ async fn stopping_session_releases_listener_and_preserves_other_sessions() {
     let listener = tokio::net::TcpListener::bind(address).await.unwrap();
     assert_eq!(state.proxies.lock().await.len(), 1);
     assert_eq!(
-        ensure_proxy(&state, None, None, "second".into())
+        ensure_proxy(&state, None, None, "second".into(), false)
             .await
             .unwrap(),
         second
@@ -73,6 +73,7 @@ async fn timeout_fallback_replaces_model_and_credentials_and_disabled_sends_once
     let (primary, primary_task) = mock_upstream(true, primary_calls.clone()).await;
     let (backup, backup_task) = mock_upstream(false, backup_calls.clone()).await;
     let runtime = ProxyRuntime {
+        browser_automation: false,
         app: None,
         session_id: String::new(),
         submissions: Default::default(),
@@ -192,6 +193,7 @@ async fn error_limit_retries_then_falls_back_and_preserves_disabled_behavior() {
     let backup_calls = Arc::new(Mutex::new(Vec::new()));
     let (backup, backup_task) = mock_upstream(false, backup_calls.clone()).await;
     let runtime = ProxyRuntime {
+        browser_automation: false,
         app: None,
         session_id: String::new(),
         submissions: Default::default(),
@@ -451,8 +453,8 @@ async fn forwards_exact_request_and_streams_before_completion() {
     let state = CodexProxyState::default();
     let upstream = Some(Url::parse(&upstream_url).unwrap());
     let (first, second) = tokio::join!(
-        ensure_proxy(&state, upstream.clone(), None, "session".into()),
-        ensure_proxy(&state, upstream, None, "session".into()),
+        ensure_proxy(&state, upstream.clone(), None, "session".into(), false),
+        ensure_proxy(&state, upstream, None, "session".into(), false),
     );
     let proxy_base_url = first.unwrap();
     assert_eq!(proxy_base_url, second.unwrap());

@@ -177,9 +177,8 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
       setBottomPanelTab("terminal");
       return;
     }
-    const prompt = `运行 winget list，查看本机已安装的软件和工具，优先使用已安装且可直接调用的工具完成任务。网页任务只使用 nexusdesk-browser MCP，它已绑定本次打开的网页。使用 navigate_page 在该网页打开地址，使用 evaluate_script 点击和输入；禁止访问其他网页、另开网页或使用其他浏览器工具。绑定网页关闭或连接断开时停止操作并提示重新创建会话。`;
     const configArgs = browserConfig.map(value => `-c '${value.replace(/'/g, "''")}'`).join(" ");
-    const profile = { ...codexBrowserProfile, command: `codex ${configArgs} --no-alt-screen '${prompt.replace(/'/g, "''")}'` };
+    const profile = { ...codexBrowserProfile, command: `codex ${configArgs} --no-alt-screen` };
     if (await createSession(profile, workspace.rootPath)) {
       const id = useTerminalStore.getState().activeSessionId;
       setExitedSessions(prev => { const next = { ...prev }; delete next[id]; return next; });
@@ -224,6 +223,12 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           </ContextMenu.Trigger></SessionTab>
           <ContextMenu.Portal>
             <ContextMenu.Content aria-label="终端标签操作" className="ide-menu w-48 text-sm" onClick={event => event.stopPropagation()}>
+              {session.icon === "codex-browser" && <ContextMenu.Item className="ide-menu-item" onSelect={() => void (async () => {
+                if (await createSession({ ...codexBrowserProfile, command: session.command }, session.cwd)) {
+                  removeSession(session.id);
+                  setBottomPanelTab("terminal");
+                }
+              })()}>开始新对话（保留网页）</ContextMenu.Item>}
               <ContextMenu.Item className="ide-menu-item" onSelect={() => toggleSessionPin(session.id)}>{session.isPinned ? "取消固定" : "固定"}</ContextMenu.Item>
               <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
               <ContextMenu.Item className="ide-menu-item" onSelect={() => closeSessions(sessions.filter(item => item.id !== session.id && !item.isPinned).map(item => item.id))}>关闭其他</ContextMenu.Item>

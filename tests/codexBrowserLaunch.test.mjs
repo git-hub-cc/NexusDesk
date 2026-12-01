@@ -47,6 +47,8 @@ for (const configureFails of [false, true]) {
       assert.equal(launched[0].profile.name, 'Codex · 网页');
       assert.equal(launched[0].profile.icon, 'codex-browser');
       assert.match(launched[0].profile.command, /^codex /);
+      assert.ok(launched[0].profile.command.endsWith('--no-alt-screen'));
+      assert.ok(!launched[0].profile.command.includes('winget'));
       assert.ok(launched[0].profile.command.includes(`-c 'mcp_servers.nexusdesk-browser.initial_url="${opened[0].tab.browser.url}"'`));
     }
   });

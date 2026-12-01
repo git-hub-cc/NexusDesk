@@ -91,6 +91,7 @@ struct CaptureStore {
 
 #[derive(Clone)]
 struct ProxyRuntime {
+    browser_automation: bool,
     app: Option<tauri::AppHandle>,
     session_id: String,
     submissions: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -378,29 +379,30 @@ fn upstream_target(upstream: &Url, uri: &axum::http::Uri) -> Url {
     target
 }
 
-fn fallback_body(body: &[u8], encoding: Option<&str>, model: &str) -> Result<Vec<u8>, String> {
+fn decode_request(body: &[u8], encoding: Option<&str>) -> Result<serde_json::Value, String> {
     use std::io::Read;
     let mut reader: Box<dyn Read + '_> =
         match encoding.unwrap_or("").trim().to_ascii_lowercase().as_str() {
             "" | "identity" => Box::new(body),
             "gzip" => Box::new(flate2::read::GzDecoder::new(body)),
             "deflate" => Box::new(flate2::read::ZlibDecoder::new(body)),
-            "zstd" => {
-                Box::new(zstd::stream::read::Decoder::new(body).map_err(|_| "无法解压降级请求")?)
-            }
-            _ => return Err("不支持此请求压缩格式的自动降级".into()),
+            "zstd" => Box::new(zstd::stream::read::Decoder::new(body).map_err(|_| "无法解压请求")?),
+            _ => return Err("不支持此请求压缩格式".into()),
         };
     let mut decoded = Vec::new();
     reader
         .by_ref()
         .take((MAX_REQUEST_BYTES + 1) as u64)
         .read_to_end(&mut decoded)
-        .map_err(|_| "无法解压降级请求")?;
+        .map_err(|_| "无法解压请求")?;
     if decoded.len() > MAX_REQUEST_BYTES {
-        return Err("降级请求解压后超过大小限制".into());
+        return Err("请求解压后超过大小限制".into());
     }
-    let mut value: serde_json::Value =
-        serde_json::from_slice(&decoded).map_err(|_| "自动降级仅支持 JSON 请求")?;
+    serde_json::from_slice(&decoded).map_err(|_| "仅支持 JSON 请求".into())
+}
+
+fn fallback_body(body: &[u8], encoding: Option<&str>, model: &str) -> Result<Vec<u8>, String> {
+    let mut value = decode_request(body, encoding)?;
     let object = value.as_object_mut().ok_or("自动降级仅支持 JSON 对象")?;
     object.insert("model".into(), serde_json::Value::String(model.into()));
     // 不同提供方不能复用服务端响应标识，也不能丢弃它导致上下文缺失。
@@ -409,6 +411,25 @@ fn fallback_body(body: &[u8], encoding: Option<&str>, model: &str) -> Result<Vec
         .is_some_and(|id| !id.is_null())
     {
         return Err("当前请求依赖上游保存的上下文，无法安全自动降级".into());
+    }
+    serde_json::to_vec(&value).map_err(|error| error.to_string())
+}
+
+const BROWSER_PROMPT: &str = include_str!("../../resources/prompts/codex-browser.md");
+const BROWSER_PROMPT_MARKER: &str = "[NexusDesk browser instructions]";
+
+fn browser_request_body(body: &[u8], encoding: Option<&str>) -> Result<Vec<u8>, String> {
+    let mut value = decode_request(body, encoding)?;
+    let object = value.as_object_mut().ok_or("网页会话仅支持 JSON 对象")?;
+    // 规则放在独立指令字段中，不修改用户原文，也不依赖之前的对话历史。
+    let instructions = match object.get("instructions") {
+        None | Some(serde_json::Value::Null) => "",
+        Some(serde_json::Value::String(text)) => text.as_str(),
+        _ => return Err("网页会话的 instructions 必须是字符串".into()),
+    };
+    if !instructions.contains(BROWSER_PROMPT_MARKER) {
+        let instructions = format!("{instructions}\n\n{BROWSER_PROMPT_MARKER}\n{BROWSER_PROMPT}");
+        object.insert("instructions".into(), json!(instructions));
     }
     serde_json::to_vec(&value).map_err(|error| error.to_string())
 }
@@ -699,7 +720,7 @@ async fn forward_request(
     let method = request.method().clone();
     let method_text = method.to_string();
     let uri = request.uri().clone();
-    let headers = request.headers().clone();
+    let mut headers = request.headers().clone();
     if headers
         .get(header::UPGRADE)
         .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"websocket"))
@@ -775,6 +796,26 @@ async fn forward_request(
                 .await;
         }
     }
+    let body = if runtime.browser_automation
+        && method == axum::http::Method::POST
+        && uri.path().trim_end_matches('/').ends_with("/responses")
+    {
+        match browser_request_body(
+            &body,
+            headers
+                .get(header::CONTENT_ENCODING)
+                .and_then(|value| value.to_str().ok()),
+        ) {
+            Ok(body) => {
+                headers.remove(header::CONTENT_ENCODING);
+                headers.remove(header::CONTENT_LENGTH);
+                bytes::Bytes::from(body)
+            }
+            Err(error) => return response_error(StatusCode::BAD_REQUEST, &error),
+        }
+    } else {
+        body
+    };
     let request_bytes = body.len() as u64;
     let (request_body, request_truncated) = captured_body(
         &body[..body.len().min(MAX_CAPTURE_BYTES)],
@@ -1155,6 +1196,7 @@ pub(super) async fn prepare_launch(
     root: Option<String>,
     workspace: Option<String>,
     state: &CodexProxyState,
+    browser_automation: bool,
 ) -> Result<Vec<String>, String> {
     let (provider_id, upstream) = tauri::async_runtime::spawn_blocking(current_provider)
         .await
@@ -1174,7 +1216,8 @@ pub(super) async fn prepare_launch(
             .insert(session_id.clone(), (root, workspace));
     }
     start_publisher(&state.captures, app.clone());
-    let proxy_base_url = ensure_proxy(state, upstream, Some(app), session_id).await?;
+    let proxy_base_url =
+        ensure_proxy(state, upstream, Some(app), session_id, browser_automation).await?;
     codex_diagnostics::event(
         "proxy.prepared",
         json!({ "providerId": provider_id, "proxyBaseUrl": proxy_base_url }),
@@ -1244,6 +1287,7 @@ async fn ensure_proxy(
     upstream: Option<Url>,
     app: Option<tauri::AppHandle>,
     session_id: String,
+    browser_automation: bool,
 ) -> Result<String, String> {
     let key = (upstream.clone(), session_id.clone());
     let mut proxies = state.proxies.lock().await;
@@ -1260,6 +1304,7 @@ async fn ensure_proxy(
     let address = listener.local_addr().map_err(|error| error.to_string())?;
     let proxy_base_url = format!("http://{address}");
     let runtime = ProxyRuntime {
+        browser_automation,
         app,
         session_id,
         submissions: Default::default(),
@@ -1320,6 +1365,42 @@ fn capture_batch(store: &CaptureStore, cursor: Option<i64>) -> ProxyBatch {
 #[cfg(test)]
 mod submission_tests {
     use super::*;
+
+    #[test]
+    fn browser_rules_preserve_user_input_and_survive_new_conversations() {
+        for input in ["first request", "new conversation"] {
+            let original = json!({"instructions":"existing rules", "input":[{"role":"user", "content":input}], "stream":true});
+            let body = browser_request_body(&serde_json::to_vec(&original).unwrap(), None).unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["input"], original["input"]);
+            assert_eq!(value["stream"], true);
+            let instructions = value["instructions"].as_str().unwrap();
+            assert!(instructions.starts_with("existing rules"));
+            assert!(instructions.contains(BROWSER_PROMPT));
+            assert_eq!(user_submission(&value), user_submission(&original));
+            assert_eq!(browser_request_body(&body, None).unwrap(), body);
+        }
+    }
+
+    #[test]
+    fn browser_rules_support_compressed_requests_and_tool_continuations() {
+        use std::io::Write;
+        let original =
+            json!({"input":[{"type":"function_call_output", "call_id":"call", "output":"done"}]});
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder
+            .write_all(&serde_json::to_vec(&original).unwrap())
+            .unwrap();
+        let body = browser_request_body(&encoder.finish().unwrap(), Some("gzip")).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["input"], original["input"]);
+        assert!(
+            value["instructions"]
+                .as_str()
+                .unwrap()
+                .contains(BROWSER_PROMPT)
+        );
+    }
 
     #[test]
     fn excludes_internal_title_requests_without_losing_user_text() {

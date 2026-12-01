@@ -59,6 +59,32 @@ function contains(tree, type) {
   return !!tree && typeof tree === 'object' && (tree.type === type || contains(tree.props?.children, type));
 }
 
+test('new browser conversation reuses the binding and only closes the old session after creation', async () => {
+  for (const succeeds of [true, false]) {
+    const f = harness(false);
+    const session = { id: 'old', name: 'Codex · 网页', icon: 'codex-browser', cwd: 'project', command: 'codex -c bound-target --no-alt-screen' };
+    f.terminal.sessions = [session];
+    const calls = [];
+    f.terminal.createSession = async (profile, cwd) => { calls.push({ profile, cwd }); return succeeds; };
+    f.terminal.removeSession = id => calls.push(id);
+    function find(node) {
+      if (Array.isArray(node)) return node.map(find).find(Boolean);
+      if (!node || typeof node !== 'object') return undefined;
+      if (node.props?.children === '开始新对话（保留网页）') return node;
+      return find(node.props?.children);
+    }
+    const menu = find(f.render());
+    assert.ok(menu);
+    menu.props.onSelect();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls[0].profile.command, session.command);
+    assert.equal(calls[0].profile.icon, 'codex-browser');
+    assert.equal(calls[0].cwd, session.cwd);
+    assert.equal(calls.length, succeeds ? 2 : 1);
+    if (succeeds) assert.equal(calls[1], session.id);
+  }
+});
+
 test('restored terminal tab without sessions shows Git once detection completes', async () => {
   const f = harness(true);
   f.render();

@@ -697,6 +697,7 @@ pub async fn start_terminal(
     output_state: State<'_, TerminalOutputState>,
     proxy_state: State<'_, super::codex_proxy::CodexProxyState>,
     workspace_root: Option<String>,
+    browser_automation: Option<bool>,
 ) -> Result<(), String> {
     let state = state.inner().clone();
     let output_state = output_state.inner().clone();
@@ -714,6 +715,7 @@ pub async fn start_terminal(
             cwd.clone().or_else(|| workspace_root.clone()),
             workspace_root,
             &proxy_state,
+            browser_automation.unwrap_or(false),
         )
         .await?
     } else {

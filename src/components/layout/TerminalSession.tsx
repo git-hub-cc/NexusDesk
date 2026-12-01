@@ -568,7 +568,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         await submissionListener;
         if (disposed) return;
         startRequested = true;
-        await terminalInvoke("start_terminal", { ...session, command, workspaceRoot: captureWorkspaceRoot && !isRemotePath(captureWorkspaceRoot) ? captureWorkspaceRoot : null, ...initialSize, onEvent: channel });
+        await terminalInvoke("start_terminal", { ...session, command, browserAutomation: session.icon === "codex-browser", workspaceRoot: captureWorkspaceRoot && !isRemotePath(captureWorkspaceRoot) ? captureWorkspaceRoot : null, ...initialSize, onEvent: channel });
         started = true;
         if (disposed) {
           await terminalInvoke("close_terminal", { id });
