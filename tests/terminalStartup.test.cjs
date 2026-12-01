@@ -4,10 +4,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-test('terminal preserves early TUI probe replies and passes alternate-screen keys through', async () => {
+test('terminal preserves startup and releases proxy when closed', async () => {
   const effects = [];
   const writes = [];
   const acknowledgements = [];
+  const stops = [];
   const parsed = [];
   const output = [];
   let terminal, channel, finishStart;
@@ -22,6 +23,7 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
   let finishWrite;
   const frames = new Map();
   let frameId = 0;
+  let generatedId = 0;
   const flushLayout = async () => {
     await Promise.resolve();
     for (let i = 0; i < 3; i++) {
@@ -50,6 +52,7 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
     writeln() {} hasSelection() { return false; }
   }
   const mocks = {
+    '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: '/work' }) } },
     '@/utils/remote': { isRemotePath: () => false },
     '@tauri-apps/api/event': { listen: async () => () => {} },
     '@/stores/terminalStore': { useTerminalStore: selector => selector({ historyTransparency: 0 }) },
@@ -61,6 +64,7 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
     '@tauri-apps/api/core': {
       Channel: class { constructor() { channel = this; } },
       invoke: async (command, args) => {
+        if (command === 'codex_proxy_stop') { stops.push(args.sessionId); return; }
         if (command === 'load_terminal_history') return [];
         if (command === 'start_terminal') {
           starts.push(args.id);
@@ -92,7 +96,7 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
     performance: require('node:perf_hooks').performance,
     navigator: { userAgent: 'Windows' },
     exports: {}, require: name => mocks[name] ?? {},
-    crypto: { randomUUID: () => 'test' },
+    crypto: { randomUUID: () => `test-${++generatedId}` },
     window: { clearTimeout, setTimeout,
       addEventListener(type, handler) {
         if (!windowHandlers.has(type)) windowHandlers.set(type, new Set());
@@ -258,5 +262,9 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
   finishWrite();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(writes.slice(beforeWrites + 1), ['first', 'secondthird'], 'pending input is merged behind an in-flight write');
+  assert.ok(stops.includes(starts[1]), 'closing the second terminal releases its proxy');
+  assert.ok(!stops.includes(starts[0]), 'first proxy stays alive while its terminal runs');
   cleanup();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(stops.includes(starts[0]), 'unmount releases the first proxy');
 });

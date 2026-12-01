@@ -1,4 +1,5 @@
 import { fsApi, gitApi } from "./api";
+import { samePath } from "./paths";
 
 const drafts = new Map<string, string>();
 const updates = new Map<string, Promise<void>>();
@@ -13,11 +14,17 @@ export async function codexCommitMessagePath(root: string): Promise<string> {
   return `${gitDir.replace(/[\\/]$/, "")}/nexusdesk_commit_msg.txt`;
 }
 
-export async function fillCodexCommitMessage(root: string, message: string): Promise<void> {
+export async function fillCodexCommitMessage(root: string, message: string, workspaceRoot?: string | null): Promise<void> {
   if (!message.trim() || message.trimStart().startsWith("/")) return;
+  const gitDir = await gitApi.directory(root);
+  // 子目录会话与所属工作区共用草稿，嵌套仓库和独立 worktree 保持隔离。
+  if (workspaceRoot && !samePath(root, workspaceRoot)) {
+    const workspaceGitDir = await gitApi.directory(workspaceRoot).catch(() => undefined);
+    if (workspaceGitDir && samePath(gitDir, workspaceGitDir)) root = workspaceRoot;
+  }
   const previous = updates.get(root) ?? Promise.resolve();
   const update = previous.catch(() => {}).then(async () => {
-    const path = await codexCommitMessagePath(root);
+    const path = `${gitDir.replace(/[\\/]$/, "")}/nexusdesk_commit_msg.txt`;
     let saved = drafts.get(root);
     if (saved === undefined) {
       try { saved = await fsApi.readFile(path); } catch { saved = ""; }

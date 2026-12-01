@@ -96,7 +96,7 @@ struct CaptureStore {
 
 #[derive(Clone)]
 struct ProxyRuntime {
-    app: tauri::AppHandle,
+    app: Option<tauri::AppHandle>,
     session_id: String,
     submissions: Arc<Mutex<std::collections::HashSet<String>>>,
     upstream: Option<Url>,
@@ -729,14 +729,13 @@ async fn forward_request(
         }
     };
     if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) {
-        if let Some((key, message)) = user_submission(&value) {
+        if let (Some(app), Some((key, message))) = (&runtime.app, user_submission(&value)) {
             let mut seen = runtime
                 .submissions
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
             if !seen.contains(&key)
-                && runtime
-                    .app
+                && app
                     .emit(
                         "codex-user-submission",
                         json!({
@@ -1133,7 +1132,7 @@ pub async fn codex_proxy_start(
         .await
         .map_err(|error| error.to_string())??;
     let proxy_base_url =
-        ensure_proxy(&state, upstream, app, session_id.unwrap_or_default()).await?;
+        ensure_proxy(&state, upstream, Some(app), session_id.unwrap_or_default()).await?;
     codex_diagnostics::event(
         "proxy.prepared",
         json!({ "providerId": provider_id, "proxyBaseUrl": proxy_base_url }),
@@ -1144,10 +1143,27 @@ pub async fn codex_proxy_start(
     })
 }
 
+#[tauri::command]
+pub async fn codex_proxy_stop(
+    session_id: String,
+    state: TauriState<'_, CodexProxyState>,
+) -> Result<(), String> {
+    stop_session(&state, &session_id).await;
+    Ok(())
+}
+
+async fn stop_session(state: &CodexProxyState, session_id: &str) {
+    state
+        .proxies
+        .lock()
+        .await
+        .retain(|(_, id), _| id != session_id);
+}
+
 async fn ensure_proxy(
     state: &CodexProxyState,
     upstream: Option<Url>,
-    app: tauri::AppHandle,
+    app: Option<tauri::AppHandle>,
     session_id: String,
 ) -> Result<String, String> {
     let key = (upstream.clone(), session_id.clone());

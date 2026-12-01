@@ -311,6 +311,7 @@ pub fn run() {
             commands::stt_cmds::stt_prepare,
             commands::stt_cmds::stt_cancel,
             commands::codex_proxy::codex_proxy_start,
+            commands::codex_proxy::codex_proxy_stop,
             commands::codex_proxy::codex_proxy_requests,
             commands::codex_diagnostics::codex_export_logs,
             commands::codex_diagnostics::codex_diagnostic_event,

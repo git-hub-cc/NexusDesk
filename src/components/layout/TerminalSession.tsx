@@ -547,15 +547,19 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         else enqueueOutput(data);
       } else {
         exited = true;
+        void releaseProxy();
         onExitRef.current?.(session.id);
       }
     };
 
-    const captureRoot = session.cwd ?? useWorkspaceStore.getState().rootPath;
+    const releaseProxy = () => remoteId ? Promise.resolve() : invoke<void>("codex_proxy_stop", { sessionId: id }).catch(report);
+    const captureWorkspaceRoot = useWorkspaceStore.getState().rootPath;
+    const captureRoot = session.cwd ?? captureWorkspaceRoot;
     const submissionListener = !remoteId && captureRoot && !isRemotePath(captureRoot)
       ? listen<{ sessionId: string; message: string }>("codex-user-submission", event => {
         if (event.payload.sessionId !== id) return;
-        void fillCodexCommitMessage(captureRoot, event.payload.message).then(() => {
+        void fillCodexCommitMessage(captureRoot, event.payload.message,
+          captureWorkspaceRoot && !isRemotePath(captureWorkspaceRoot) ? captureWorkspaceRoot : undefined).then(() => {
           if (!disposed) setCommitCaptureNotice('');
         }).catch(error => {
           if (!disposed) setCommitCaptureNotice(`无法写入 Codex 提交说明：${String(error)}`);
@@ -589,6 +593,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         }
       } catch (e) {
         report(e);
+      } finally {
+        if (!started || disposed || exited) await releaseProxy();
       }
     });
 
@@ -676,8 +682,11 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       input.dispose();
       terminal.dispose();
       terminalRef.current = null;
-      void start.then(() => {
-        if (started && !exited) terminalInvoke("close_terminal", { id }).catch(() => {});
+      void start.then(async () => {
+        try {
+          if (started && !exited) await terminalInvoke("close_terminal", { id });
+        } catch { /* 终端可能已经退出。 */ }
+        finally { await releaseProxy(); }
       });
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 终端进程按这些启动字段持有，父组件生成等值 session 对象时不应销毁进程。
