@@ -349,6 +349,7 @@ pub fn run() {
             commands::git_cmds::list_git_repositories,
             commands::git_cmds::push_git_repository,
             commands::git_cmds::pull_git_repository,
+            commands::git_cmds::get_git_behind_count,
             commands::git_cmds::resolve_git_conflict,
             commands::git_cmds::get_git_conflict_versions,
             commands::git_cmds::finish_git_merge,

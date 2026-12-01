@@ -410,6 +410,32 @@ pub fn push(repo_path: &str) -> Result<(), String> {
     push_ref(repo_path, false)
 }
 
+pub fn behind_count(repo_path: &str) -> Result<usize, String> {
+    let repo = open(repo_path)?;
+    let head = match repo.head() {
+        Ok(head) if head.is_branch() => head,
+        _ => return Ok(0),
+    };
+    let branch = head.shorthand().ok_or("无法读取当前分支")?;
+    let config = repo.config().map_err(|e| e.to_string())?;
+    let remote = config
+        .get_string(&format!("branch.{branch}.remote"))
+        .unwrap_or_else(|_| "origin".into());
+    let merge = match config.get_string(&format!("branch.{branch}.merge")) {
+        Ok(merge) => merge,
+        Err(_) => return Ok(0),
+    };
+    let remote_branch = merge.rsplit('/').next().unwrap_or(&merge);
+    let remote_oid = match repo.refname_to_id(&format!("refs/remotes/{remote}/{remote_branch}")) {
+        Ok(id) => id,
+        Err(_) => return Ok(0),
+    };
+    let local_oid = head.target().ok_or("无法读取当前提交")?;
+    repo.graph_ahead_behind(local_oid, remote_oid)
+        .map(|(_, behind)| behind)
+        .map_err(|e| e.to_string())
+}
+
 pub fn pull(repo_path: &str) -> Result<usize, String> {
     let repo = open(repo_path)?;
     if repo.state() != git2::RepositoryState::Clean || !get_status(repo_path)?.is_empty() {

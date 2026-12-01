@@ -28,6 +28,7 @@ function RepositoryPanel({ root }: { root: string }) {
     const normalizedHistoryQuery = historyQuery.trim().toLowerCase();
     const filteredLog = log.filter(commit => commit.message.toLowerCase().includes(normalizedHistoryQuery));
     const [hasRemote, setHasRemote] = useState(false);
+    const [behindCount, setBehindCount] = useState(0);
     const [mergeInProgress, setMergeInProgress] = useState(false);
     const [mergeEditor, setMergeEditor] = useState<{ path: string; ours: string; theirs: string; result: string } | null>(null);
     const [message, updateMessage] = useState(() => getCommitDraft(root) ?? "");
@@ -146,9 +147,11 @@ function RepositoryPanel({ root }: { root: string }) {
             return;
         }
         const [, history, settings] = await Promise.all([refreshStatus(), gitApi.log(root, limit), gitApi.settings(root)]);
+        const behind = settings.remote.trim() ? await gitApi.behindCount(root) : 0;
         if (mounted.current) {
             setLog(history);
             setHasRemote(!!settings.remote.trim());
+            setBehindCount(behind);
             setError("");
         }
     }, [root, limit, refreshStatus]);
@@ -423,8 +426,8 @@ function RepositoryPanel({ root }: { root: string }) {
                     </div>}
                     {(mergeInProgress || files.some(file => file.conflict)) && <div className="mb-2 flex items-center gap-2 border border-orange-700 p-2 text-sm">
                         <span className="flex-1 text-orange-300">{files.filter(file => file.conflict).length ? `待解决冲突：${files.filter(file => file.conflict).length}` : "冲突已解决，可以完成合并"}</span>
-                        <button disabled={operationsPending || files.some(file => file.conflict)} className="border border-emerald-700 px-2 py-1 disabled:opacity-50" onClick={() => void run(async () => { const id = await gitApi.finishMerge(root); setMergeInProgress(false); setNotice(`合并完成 ${id.slice(0, 8)}`); }, true, "正在完成合并")}>完成合并</button>
-                        <button disabled={operationsPending} className="border border-red-800 px-2 py-1 disabled:opacity-50" onClick={() => void run(async () => { await gitApi.abortMerge(root); setMergeInProgress(false); setNotice("已中止合并"); }, true, "正在中止合并")}>中止</button>
+                        <button disabled={operationsPending || files.some(file => file.conflict)} className="border border-emerald-700 px-2 py-1 disabled:opacity-50" onClick={() => void run(async () => { const id = await gitApi.finishMerge(root); setMergeEditor(null); setMergeInProgress(false); setNotice(`合并完成 ${id.slice(0, 8)}`); }, true, "正在完成合并")}>完成合并</button>
+                        <button disabled={operationsPending} className="border border-red-800 px-2 py-1 disabled:opacity-50" onClick={() => void run(async () => { await gitApi.abortMerge(root); setMergeEditor(null); setMergeInProgress(false); setNotice("已中止合并"); }, true, "正在中止合并")}>中止</button>
                     </div>}
                     {!files.length && (isRepository === false ? <div className="flex flex-col items-start gap-2 text-sm text-gray-400">
                         <span>当前项目尚未初始化 Git 仓库。</span>
@@ -470,7 +473,7 @@ function RepositoryPanel({ root }: { root: string }) {
                         const id = await gitApi.commit(root, message);
                         if (mounted.current) { changeMessage(""); setNotice(`提交成功 ${id.slice(0, 8)}`); }
                     }, true, "正在提交")}><GitCommit size={14} aria-hidden="true" />{busy && operation === "正在提交" ? "正在提交…" : "提交"}</button>
-                    {hasRemote && <button className="flex w-24 shrink-0 items-center justify-center gap-1 border border-sky-700 bg-sky-800 text-white enabled:hover:bg-sky-700 disabled:opacity-50" disabled={operationsPending || !!revision || !files.every(file => !file.conflict)} title="拉取远程分支；工作区有更改时需先提交或暂存" onClick={() => void run(async () => {
+                    {hasRemote && behindCount > 0 && <button className="flex w-24 shrink-0 items-center justify-center gap-1 border border-sky-700 bg-sky-800 text-white enabled:hover:bg-sky-700 disabled:opacity-50" disabled={operationsPending || !!revision || !files.every(file => !file.conflict)} title={`拉取远程分支（落后 ${behindCount} 个提交）；工作区有更改时需先提交或暂存`} onClick={() => void run(async () => {
                         const count = await gitApi.pull(root);
                         if (count && mounted.current) setMergeInProgress(true);
                         if (mounted.current) setNotice(count ? `已拉取远程更新（${count} 个提交）` : "当前分支已是最新");
