@@ -49,6 +49,7 @@ export interface MusicTrack { id: string; title: string; artist: string; album: 
 export type MusicPlaylistTrack = Pick<MusicTrack, "title" | "artist" | "album" | "duration">;
 export interface MusicPlaylist { id: string; name: string; trackIds: string[]; trackMetadata?: Record<string, MusicPlaylistTrack> }
 export const musicApi = {
+    lyric: (id: string): Promise<string | null> => invoke("music_lyric", { id }),
     chorus: (id: string): Promise<MusicChorus | null> =>
         getMusicChorus(id, songId => invoke("music_chorus", { id: songId })),
     coverUrl: (id: string): Promise<string | null> => {
