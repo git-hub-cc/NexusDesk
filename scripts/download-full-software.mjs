@@ -18,18 +18,36 @@ const packages = [
   { name: "libreoffice", id: "TheDocumentFoundation.LibreOffice", entry: "libreoffice.msi", type: "msi" },
 ];
 
-async function request(url, json = false) {
-  const headers = { "User-Agent": "NexusDesk-release" };
-  if (new URL(url).hostname === "api.github.com" && process.env.GH_TOKEN) {
+export async function request(url, json = false, accept = "application/vnd.github+json") {
+  const isGitHubApi = new URL(url).hostname === "api.github.com";
+  const headers = { "User-Agent": "NexusDesk-release", Accept: isGitHubApi ? accept : "*/*" };
+  if (isGitHubApi && process.env.GH_TOKEN) {
     headers.Authorization = `Bearer ${process.env.GH_TOKEN}`;
   }
   for (let attempt = 0; attempt < 3; attempt++) {
+    let delay = 1000 * 2 ** attempt;
     try {
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(20 * 60 * 1000) });
-      if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
+      if (!response.ok) {
+        const rateLimited = response.status === 429 || (response.status === 403
+          && (response.headers.has("retry-after") || response.headers.get("x-ratelimit-remaining") === "0"));
+        if (rateLimited) {
+          const retryAfter = response.headers.get("retry-after");
+          const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000 - Date.now();
+          const retryDelay = retryAfter === null ? NaN
+            : /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+          delay = Math.max(delay, Number.isFinite(retryDelay) ? retryDelay : reset > 0 ? reset : 60000);
+        }
+        await response.body?.cancel();
+        const error = new Error(`HTTP ${response.status}: ${url}`);
+        if (!rateLimited && response.status < 500) throw Object.assign(error, { retryable: false });
+        throw error;
+      }
       return json ? await response.json() : response;
     } catch (error) {
-      if (attempt === 2) throw error;
+      if (attempt === 2 || error.retryable === false) throw error;
+      console.warn(`请求失败，${Math.ceil(delay / 1000)} 秒后重试：${url}`);
+      await new Promise(resolve => setTimeout(resolve, delay));
     }
   }
 }
@@ -58,7 +76,8 @@ async function resolvePackages() {
     const files = await request(`${base}/${encodeURIComponent(versions[0].name)}?ref=${snapshot.sha}`, true);
     const installerFile = files.find(item => item.name.endsWith(".installer.yaml"));
     if (!installerFile) throw new Error(`${pkg.id} 缺少安装清单`);
-    const manifest = parse(await (await request(installerFile.download_url)).text());
+    const manifestUrl = `${base}/${encodeURIComponent(versions[0].name)}/${encodeURIComponent(installerFile.name)}?ref=${snapshot.sha}`;
+    const manifest = parse(await (await request(manifestUrl, false, "application/vnd.github.raw+json")).text());
     const installer = selectInstaller(manifest, pkg.type);
     resolved.push({ ...pkg, version: String(manifest.PackageVersion), url: installer.InstallerUrl,
       sha256: installer.InstallerSha256.toLowerCase(), manifest: installerFile.html_url });
