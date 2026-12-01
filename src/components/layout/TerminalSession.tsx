@@ -15,7 +15,7 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { resolveTerminalPath, terminalBufferFileLinks } from "@/utils/terminalLinks";
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 import { matchTerminalHistory, terminalPromptInput } from "@/utils/terminalHistory";
-import { codexComposerInput, fillCodexCommitMessage } from "@/utils/codexCommitMessage";
+import { captureCodexSubmission, fillCodexCommitMessage } from "@/utils/codexCommitMessage";
 import { prepareCodexLaunch } from "@/utils/codexProxy";
 import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/utils/terminalDrop";
 
@@ -34,6 +34,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
   const queryRef = useRef(query);
   queryRef.current = query;
   const [historyError, setHistoryError] = useState("");
+  const [commitCaptureNotice, setCommitCaptureNotice] = useState("");
   const [draggingFiles, setDraggingFiles] = useState(false);
   const terminalRef = useRef<Terminal | null>(null);
   const clearScrollbackAfterCommand = useRef(false);
@@ -406,6 +407,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     let acknowledgingOutput = false;
     let acknowledgementScheduled = false;
     let writeQueue: Promise<void> = Promise.resolve();
+    let inputWriting = false;
     let pendingWrite = "";
     let writeScheduled = false;
     // 合并连续输出，减少 xterm 解析和布局次数。
@@ -421,7 +423,11 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         writeScheduled = false;
         const batch = pendingWrite;
         pendingWrite = "";
-        if (!disposed && !exited) await terminalInvoke<void>("write_terminal", { id, data: batch });
+          if (!disposed && !exited) {
+            inputWriting = true;
+            try { await terminalInvoke<void>("write_terminal", { id, data: batch }); }
+            finally { inputWriting = false; }
+          }
       }).catch(report);
     };
     let fontsReady = false;
@@ -613,8 +619,14 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         return;
       }
       if (started && !exited) {
-        const codexMessage = data === '\r' && !composing && /\bcodex\b/i.test(session.command)
-          ? codexComposerInput(terminal.buffer.active) : undefined;
+        const captureSubmission = data === '\r' && !composing && !historySubmission
+          && /\bcodex\b/i.test(session.command) && !remoteId;
+        const root = captureSubmission ? useWorkspaceStore.getState().rootPath : null;
+        // 只保存发送 Enter 前的画面；提交后的输入框可能已变成占位提示。
+        const submission = captureSubmission && !isRemotePath(root)
+          ? captureCodexSubmission(terminal.buffer.active, root,
+            !pendingWrite && !writeScheduled && !inputWriting && parsedBatches === receivedBatches && deferredOutput.length === 0)
+          : undefined;
         if (data === '\r' && !historySubmission) {
           const command = readCommand();
           if (/^\s*(?:cls|clear)\s*$/i.test(command ?? '')) clearScrollbackAfterCommand.current = true;
@@ -628,19 +640,16 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         // Enter 也会提交历史条目和粘贴的命令，仅靠本地按键
         // 缓冲无法判断应用是否有命令需要执行。
         queueInput(data);
-        if (data === '\r' && !composing && /\bcodex\b/i.test(session.command)) {
-          const fillDraft = (message: string | undefined) => {
-            const root = useWorkspaceStore.getState().rootPath;
-            if (!message || !root || isRemotePath(root) || remoteId) return;
-            void fillCodexCommitMessage(root, message).catch(error => {
+        if (captureSubmission && root && !isRemotePath(root)) {
+          if (submission) {
+            setCommitCaptureNotice('');
+            void fillCodexCommitMessage(submission.root, submission.message).catch(error => {
               console.error("Cannot fill commit message", error);
               report(`无法写入 Codex 提交说明：${String(error)}`);
             });
-          };
-          if (codexMessage) fillDraft(codexMessage);
-          else void writeQueue.then(() => new Promise<void>(resolve => setTimeout(resolve, 100))).then(() => {
-            if (!disposed && !exited) fillDraft(codexComposerInput(terminal.buffer.active));
-          });
+          } else {
+            setCommitCaptureNotice('未能确认完整的 Codex 输入，已跳过自动填充提交说明。');
+          }
         }
       }
     });
@@ -765,6 +774,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
             </div>)}
           </div>
         </div>}
+        {commitCaptureNotice && <div role="status" className="shrink-0 text-xs text-amber-400">{commitCaptureNotice}</div>}
         {historyError && <div role="status" className="shrink-0 text-xs text-amber-400" title={historyError}>命令历史读取或保存失败</div>}
       </div>
     </>

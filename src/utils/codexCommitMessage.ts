@@ -8,13 +8,17 @@ export function rememberCommitDraft(root: string, message: string) {
   drafts.set(root, message);
 }
 
+function isComposerPlaceholder(message: string): boolean {
+  return /^Ask Codex to do anything[.…]*$/i.test(message.trim());
+}
+
 export async function codexCommitMessagePath(root: string): Promise<string> {
   const gitDir = await gitApi.directory(root);
   return `${gitDir.replace(/[\\/]$/, "")}/nexusdesk_commit_msg.txt`;
 }
 
 export async function fillCodexCommitMessage(root: string, message: string): Promise<void> {
-  if (!message.trim() || message.trimStart().startsWith("/")) return;
+  if (!message.trim() || message.trimStart().startsWith("/") || isComposerPlaceholder(message)) return;
   const previous = updates.get(root) ?? Promise.resolve();
   const update = previous.catch(() => {}).then(async () => {
     const path = await codexCommitMessagePath(root);
@@ -45,8 +49,27 @@ export function codexComposerInput(buffer: {
     if (!line) return;
     const text = line.translateToString(true);
     const prompt = /^\s*› ?(.*)$/.exec(text);
-    if (prompt) return [prompt[1], ...lines].join("").trim();
+    if (prompt) {
+      // 光标可能位于输入中间，需同时读取光标后的自动换行内容。
+      for (let next = buffer.baseY + buffer.cursorY + 1; ; next++) {
+        const continuation = buffer.getLine(next);
+        if (!continuation?.isWrapped) break;
+        lines.push(continuation.translateToString(true));
+      }
+      const message = [prompt[1], ...lines].join("").trim();
+      return message && !isComposerPlaceholder(message) ? message : undefined;
+    }
     if (!line.isWrapped) return;
     lines.unshift(text);
   }
+}
+
+export function captureCodexSubmission(
+  buffer: Parameters<typeof codexComposerInput>[0],
+  root: string | null,
+  synchronized: boolean,
+): { root: string; message: string } | undefined {
+  if (!root || !synchronized) return;
+  const message = codexComposerInput(buffer);
+  return message ? { root, message } : undefined;
 }
