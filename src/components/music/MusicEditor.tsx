@@ -13,6 +13,7 @@ import { rememberPlaylistTracks, removePlaylistTrack, resolvePlaylistTracks } fr
 import { importMedia, importSummary } from "@/utils/mediaImport";
 import { useVirtualList } from "@/hooks/useVirtualList";
 import { chorusRange, type MusicChorus } from "@/utils/musicChorus";
+import { parseLyrics, activeLyricIndex } from "@/utils/musicLyrics";
 
 type LibraryTab = "online" | "local" | `playlist:${string}`;
 const LIBRARY_TAB_KEY = "nexusdesk.music.libraryTab";
@@ -374,13 +375,31 @@ export function MusicEditor({ active }: { active: boolean }) {
   const highlightedChorus = chorusRange(chorus, duration);
   const chorusLabel = highlightedChorus ? `副歌 ${formatTime(highlightedChorus.start)}–${formatTime(highlightedChorus.end)}` : undefined;
 
+  const lyricTrackId = current?.id;
+  const lyricLines = useMemo(() => parseLyrics(lyrics), [lyrics]);
+  const lyricIndex = activeLyricIndex(lyricLines, position);
+  const lyricViewport = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    if (!lyricsOpen || !current || !/^\d+$/.test(current.id)) return;
+    if (!lyricsOpen) return;
+    setLyrics("");
+    if (!lyricTrackId || !/^\d+$/.test(lyricTrackId)) {
+      setLyrics(lyricTrackId ? "本地歌曲暂无在线歌词" : "选择歌曲后查看歌词");
+      return;
+    }
     let cancelled = false;
-    void musicApi.lyric(current.id).then(value => { if (!cancelled) setLyrics(value || "暂无歌词"); })
-      .catch(() => { if (!cancelled) setLyrics("歌词加载失败"); });
+    void musicApi.lyric(lyricTrackId).then(value => { if (!cancelled) setLyrics(value?.trim() || "暂无歌词"); })
+      .catch(() => { if (!cancelled) setLyrics("歌词加载失败，请重新打开重试"); });
     return () => { cancelled = true; };
-  }, [lyricsOpen, current?.id]);
+  }, [lyricsOpen, lyricTrackId]);
+
+  useEffect(() => {
+    const viewport = lyricViewport.current;
+    if (!viewport) return;
+    // 仅滚动歌词容器，避免连带移动外层曲库或整个页面。
+    viewport.scrollTo({ top: Math.max(0, lyricIndex) * 32,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }, [lyricsOpen, lyricIndex, lyricLines]);
 
   useEffect(() => {
     if (!active || playlistDialogOpen || confirmDialog || searching) return;
@@ -497,9 +516,20 @@ export function MusicEditor({ active }: { active: boolean }) {
       </DialogShell>
     </Dialog.Root>
 
-    {lyricsOpen && <aside className="music-lyrics" aria-label="歌词"><header><div><strong>{current?.title || "歌词"}</strong><span>{current?.artist || ""}</span></div><button type="button" aria-label="关闭歌词" onClick={() => setLyricsOpen(false)}><X size={15} /></button></header><pre>{current ? lyrics || "正在加载歌词…" : "选择歌曲后查看歌词"}</pre></aside>}\n    <footer className="music-player shrink-0 border-t border-ide-panel-border">
+    {lyricsOpen && <section className="music-lyrics" aria-label="歌词">
+      <div className="music-lyrics-viewport" ref={lyricViewport}>
+        <div className="music-lyrics-lines">
+          {lyricLines.length ? lyricLines.map((line, index) => <p key={index}
+            className={index === lyricIndex ? "is-current" : ""} aria-current={index === lyricIndex ? "true" : undefined}
+            title={line.text}>{line.text || "\u00a0"}</p>)
+            : <p className="music-lyrics-status" role="status">{lyrics || "正在加载歌词…"}</p>}
+        </div>
+      </div>
+      <button type="button" className="music-lyrics-close" aria-label="关闭歌词" onClick={() => setLyricsOpen(false)}><X size={14} /></button>
+    </section>}
+    <footer className="music-player shrink-0 border-t border-ide-panel-border">
       <div className="music-now-playing"><div className={`music-cover ${playing ? "is-playing" : ""}`}>{coverSource && current && !coverFailed ? <img src={coverSource} alt={current.album || current.title} onError={() => setCoverFailed(true)} /> : <Music2 size={22} />}</div><div className="min-w-0"><strong>{current ? <MusicSearchButton term={current.title} kind="歌曲" onSearch={searchByKeyword} /> : "尚未播放"}</strong><span>{current ? <MusicSearchButton term={current.artist} kind="歌手" onSearch={searchByKeyword} /> : "从曲库选择一首歌曲"}</span></div></div>
-      <div className="music-transport"><div className="music-transport-buttons"><button type="button" title="显示歌词" aria-label="显示歌词" disabled={!current} aria-pressed={lyricsOpen} onClick={() => setLyricsOpen(value => !value)}><Captions size={16} /></button><button type="button" title={`${playbackMode.label}（点击切换播放模式）`} aria-label={`播放模式：${playbackMode.label}，点击切换`} onClick={() => setModeIndex(index => (index + 1) % PLAYBACK_MODES.length)}><ModeIcon size={16} /></button><button type="button" title="上一首" aria-label="上一首" onClick={() => playNext(-1)}><SkipBack size={16} /></button><button type="button" title={playing ? "暂停" : "播放"} aria-label={playing ? "暂停" : "播放"} className="music-play-button" onKeyDown={event => { if (event.code === "Space" || event.key === " ") event.preventDefault(); }} disabled={!current} onClick={() => void togglePlayback()}>{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button><button type="button" title="下一首" aria-label="下一首" onClick={() => playNext(1)}><SkipForward size={16} /></button></div><div className="music-progress"><span>{formatTime(position)}</span><label className="music-range" title={chorusLabel} style={{"--value": `${progressPercent}%`} as React.CSSProperties}>{highlightedChorus && <span className="music-chorus-highlight" role="img" aria-label={chorusLabel} style={{ left: `${highlightedChorus.start / duration * 100}%`, width: `${(highlightedChorus.end - highlightedChorus.start) / duration * 100}%` }} />}<input aria-label="播放进度" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(position, duration || 0)} onChange={event => seekTo(Number(event.target.value))} onPointerUp={handleProgressPointerUp} /><output>{formatTime(position)}</output></label><span>{formatTime(duration)}</span></div></div>
+      <div className="music-transport"><div className="music-transport-buttons"><button type="button" title={lyricsOpen ? "收起歌词" : "显示歌词"} aria-label={lyricsOpen ? "收起歌词" : "显示歌词"} disabled={!current} aria-pressed={lyricsOpen} onClick={() => setLyricsOpen(value => !value)}><Captions size={16} /></button><button type="button" title={`${playbackMode.label}（点击切换播放模式）`} aria-label={`播放模式：${playbackMode.label}，点击切换`} onClick={() => setModeIndex(index => (index + 1) % PLAYBACK_MODES.length)}><ModeIcon size={16} /></button><button type="button" title="上一首" aria-label="上一首" onClick={() => playNext(-1)}><SkipBack size={16} /></button><button type="button" title={playing ? "暂停" : "播放"} aria-label={playing ? "暂停" : "播放"} className="music-play-button" onKeyDown={event => { if (event.code === "Space" || event.key === " ") event.preventDefault(); }} disabled={!current} onClick={() => void togglePlayback()}>{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button><button type="button" title="下一首" aria-label="下一首" onClick={() => playNext(1)}><SkipForward size={16} /></button></div><div className="music-progress"><span>{formatTime(position)}</span><label className="music-range" title={chorusLabel} style={{"--value": `${progressPercent}%`} as React.CSSProperties}>{highlightedChorus && <span className="music-chorus-highlight" role="img" aria-label={chorusLabel} style={{ left: `${highlightedChorus.start / duration * 100}%`, width: `${(highlightedChorus.end - highlightedChorus.start) / duration * 100}%` }} />}<input aria-label="播放进度" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(position, duration || 0)} onChange={event => seekTo(Number(event.target.value))} onPointerUp={handleProgressPointerUp} /><output>{formatTime(position)}</output></label><span>{formatTime(duration)}</span></div></div>
       <label className="music-volume"><button type="button" aria-label={volume === 0 ? "恢复音量" : "静音"} onClick={() => setVolume(value => value === 0 ? .75 : 0)}><VolumeIcon size={17} /></button><span className="music-range" style={{"--value": `${volume * 100}%`} as React.CSSProperties}><input type="range" aria-label="音量" min={0} max={1} step={0.01} value={volume} onChange={event => setVolume(Number(event.target.value))} /></span></label>
     </footer>
   </div>;
