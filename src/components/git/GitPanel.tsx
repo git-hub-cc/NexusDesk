@@ -1,7 +1,7 @@
 import { storedNumber, useProjectUIState } from "@/hooks/usePersistentState";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import { Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload } from "lucide-react";
+import { Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload, Download } from "lucide-react";
 import { gitApi, fsApi, type GitFileStatus, type GitLogEntry, type GitRevisionChange } from "@/utils/api";
 import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { GitFileTree, type GitTreeTarget } from "./GitFileTree";
@@ -28,6 +28,8 @@ function RepositoryPanel({ root }: { root: string }) {
     const normalizedHistoryQuery = historyQuery.trim().toLowerCase();
     const filteredLog = log.filter(commit => commit.message.toLowerCase().includes(normalizedHistoryQuery));
     const [hasRemote, setHasRemote] = useState(false);
+    const [mergeInProgress, setMergeInProgress] = useState(false);
+    const [mergeEditor, setMergeEditor] = useState<{ path: string; ours: string; theirs: string; result: string } | null>(null);
     const [message, updateMessage] = useState(() => getCommitDraft(root) ?? "");
     const setMessage = useCallback((value: string) => {
         rememberCommitDraft(root, value);
@@ -218,6 +220,14 @@ function RepositoryPanel({ root }: { root: string }) {
         const content = isBinaryAsset(file.path) ? "" : await gitApi.diff(root, file.path, staged);
         if (!mounted.current) return;
         useWorkspaceStore.getState().openTab({ id: `git-diff:${root}:${file.path}:${staged}`, path: isImage(file.path) ? file.path : file.worktreePath, diffContext: { root, path: file.path }, diffReadOnly: file.status === "删除", title: `${file.path.split("/").pop()} (${staged ? "已暂存" : "工作区"})`, diff: content, diffStaged: staged, imageDiff: isImage(file.path) ? { repoPath: root, staged } : undefined });
+    }
+    async function openMergeEditor(file: GitFileStatus) {
+        try {
+            const [ours, theirs] = await gitApi.conflictVersions(root, file.path);
+            const path = await gitApi.worktreeFilePath(root, file.path);
+            const result = await fsApi.readFile(path);
+            setMergeEditor({ path: file.path, ours, theirs, result });
+        } catch (e) { setError(String(e)); }
     }
     async function selectRevision(commit: GitLogEntry) {
         const request = ++revisionRequest.current;
@@ -411,6 +421,11 @@ function RepositoryPanel({ root }: { root: string }) {
                             {selectedStats.binary > 0 && <span className="text-gray-400">{selectedStats.binary} 个二进制文件不计行数</span>}
                         </>}
                     </div>}
+                    {(mergeInProgress || files.some(file => file.conflict)) && <div className="mb-2 flex items-center gap-2 border border-orange-700 p-2 text-sm">
+                        <span className="flex-1 text-orange-300">{files.filter(file => file.conflict).length ? `待解决冲突：${files.filter(file => file.conflict).length}` : "冲突已解决，可以完成合并"}</span>
+                        <button disabled={operationsPending || files.some(file => file.conflict)} className="border border-emerald-700 px-2 py-1 disabled:opacity-50" onClick={() => void run(async () => { const id = await gitApi.finishMerge(root); setMergeInProgress(false); setNotice(`合并完成 ${id.slice(0, 8)}`); }, true, "正在完成合并")}>完成合并</button>
+                        <button disabled={operationsPending} className="border border-red-800 px-2 py-1 disabled:opacity-50" onClick={() => void run(async () => { await gitApi.abortMerge(root); setMergeInProgress(false); setNotice("已中止合并"); }, true, "正在中止合并")}>中止</button>
+                    </div>}
                     {!files.length && (isRepository === false ? <div className="flex flex-col items-start gap-2 text-sm text-gray-400">
                         <span>当前项目尚未初始化 Git 仓库。</span>
                         <button type="button" disabled={operationsPending} onClick={() => void initializeRepository()} className="rounded bg-ide-accent px-3 py-1.5 text-white disabled:opacity-50">{busy ? "正在初始化..." : "初始化 Git"}</button>
@@ -423,7 +438,7 @@ function RepositoryPanel({ root }: { root: string }) {
                         <input type="checkbox" className={`shrink-0 accent-blue-500 ${file.conflict ? "cursor-not-allowed" : busy || pending.has(file.path) ? "cursor-wait" : "cursor-pointer"}`} onClick={event => event.stopPropagation()} aria-label={`暂存 ${file.path}`} checked={file.staged} disabled={busy || pending.has(file.path) || file.conflict} onChange={e => stageMany([file], e.currentTarget.checked)} />
                         <span className="min-w-0 flex-1 truncate" title={file.path}>{name}</span>
                         <span className="shrink-0">{file.status}</span>
-                        {pending.has(file.path) ? <span className="text-gray-400 shrink-0">暂存处理中…</span> : file.staged && <button className="shrink-0 text-green-400" onClick={event => { event.stopPropagation(); void run(() => openDiff(file, true), false, "正在读取暂存差异"); }}>已暂存</button>}
+                        {file.conflict ? <button className="shrink-0 border border-orange-700 px-1" onClick={event => { event.stopPropagation(); void openMergeEditor(file); }}>三方合并</button> : pending.has(file.path) ? <span className="text-gray-400 shrink-0">暂存处理中…</span> : file.staged && <button className="shrink-0 text-green-400" onClick={event => { event.stopPropagation(); void run(() => openDiff(file, true), false, "正在读取暂存差异"); }}>已暂存</button>}
                         {file.staged && file.unstaged && <span title="暂存后又有修改" className="text-yellow-400">+修改</span>}
                     </div>} />
                     </div></ContextMenu.Trigger>
@@ -434,6 +449,17 @@ function RepositoryPanel({ root }: { root: string }) {
                     </ContextMenu.Root>
                 </>}
             </div>
+            {mergeEditor && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5" role="dialog" aria-modal="true" aria-label={`合并冲突：${mergeEditor.path}`}>
+                <section className="flex h-[min(80vh,760px)] w-[min(96vw,1400px)] flex-col border border-ide-panel-border bg-ide-panel">
+                    <header className="flex items-center gap-3 border-b border-ide-panel-border p-3"><strong className="min-w-0 flex-1 truncate">合并冲突 · {mergeEditor.path}</strong><button aria-label="关闭" onClick={() => setMergeEditor(null)}>关闭</button></header>
+                    <div className="grid min-h-0 flex-1 grid-cols-3 divide-x divide-ide-panel-border">
+                        <label className="flex min-w-0 flex-col p-2"><span className="mb-2 text-sm text-sky-300">本地版本</span><textarea readOnly value={mergeEditor.ours} className="min-h-0 flex-1 resize-none bg-ide-bg p-2 font-mono text-xs" /></label>
+                        <label className="flex min-w-0 flex-col p-2"><span className="mb-2 text-sm text-emerald-300">远端版本</span><textarea readOnly value={mergeEditor.theirs} className="min-h-0 flex-1 resize-none bg-ide-bg p-2 font-mono text-xs" /></label>
+                        <label className="flex min-w-0 flex-col p-2"><span className="mb-2 text-sm text-amber-300">合并结果</span><textarea autoFocus value={mergeEditor.result} onChange={event => setMergeEditor(current => current ? { ...current, result: event.target.value } : current)} className="min-h-0 flex-1 resize-none bg-ide-bg p-2 font-mono text-xs" /></label>
+                    </div>
+                    <footer className="flex justify-end gap-2 border-t border-ide-panel-border p-3"><button className="border border-ide-panel-border px-3 py-1" onClick={() => setMergeEditor(null)}>取消</button><button className="bg-ide-accent px-3 py-1 text-white" onClick={() => void run(async () => { const fullPath = await gitApi.worktreeFilePath(root, mergeEditor.path); await fsApi.writeFile(fullPath, mergeEditor.result); await gitApi.resolveConflict(root, mergeEditor.path); setMergeInProgress(true); setMergeEditor(null); setNotice(`已解决冲突：${mergeEditor.path}`); }, true, "正在保存合并结果")}>保存并标记已解决</button></footer>
+                </section>
+            </div>}
             {renderSeparator(0, "调整文件预览与提交说明宽度")}
             <div className="box-border min-w-[13rem] shrink-0 p-2 flex flex-col gap-2" style={{ width: `${messageWidth}%` }}>
                 <textarea ref={textareaRef} aria-label="提交说明" value={revision?.message ?? message} onChange={e => { if (!e.currentTarget.readOnly) changeMessage(e.target.value); }} onKeyDown={navigateMessageHistory} onPointerDown={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} onFocus={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} title="↑/↓ 切换历史提交说明（首行/末行）" readOnly={busy || !!revision} placeholder={revision ? "历史预览中，返回本地后提交" : "提交说明…"} className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
@@ -444,6 +470,11 @@ function RepositoryPanel({ root }: { root: string }) {
                         const id = await gitApi.commit(root, message);
                         if (mounted.current) { changeMessage(""); setNotice(`提交成功 ${id.slice(0, 8)}`); }
                     }, true, "正在提交")}><GitCommit size={14} aria-hidden="true" />{busy && operation === "正在提交" ? "正在提交…" : "提交"}</button>
+                    {hasRemote && <button className="flex w-24 shrink-0 items-center justify-center gap-1 border border-sky-700 bg-sky-800 text-white enabled:hover:bg-sky-700 disabled:opacity-50" disabled={operationsPending || !!revision || !files.every(file => !file.conflict)} title="拉取远程分支；工作区有更改时需先提交或暂存" onClick={() => void run(async () => {
+                        const count = await gitApi.pull(root);
+                        if (count && mounted.current) setMergeInProgress(true);
+                        if (mounted.current) setNotice(count ? `已拉取远程更新（${count} 个提交）` : "当前分支已是最新");
+                    }, true, "正在拉取")}><Download size={14} aria-hidden="true" />{busy && operation === "正在拉取" ? "正在拉取…" : "拉取"}</button>}
                     <button className="flex w-24 shrink-0 items-center justify-center gap-1 border border-emerald-600 bg-emerald-700 text-white enabled:bg-emerald-600 enabled:hover:bg-emerald-500 disabled:border-emerald-800 disabled:bg-emerald-900 disabled:text-gray-300" disabled={!hasRemote || operationsPending || !!revision || !log.some(commit => !commit.pushed)} title={hasRemote ? "推送当前分支到远程" : "请先在版本控制设置中配置远程仓库"} onClick={() => void run(async () => {
                         await gitApi.push(root);
                         if (mounted.current) setNotice("推送成功");

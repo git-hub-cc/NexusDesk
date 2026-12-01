@@ -409,6 +409,201 @@ pub fn commit(repo_path: &str, message: &str) -> Result<String, String> {
 pub fn push(repo_path: &str) -> Result<(), String> {
     push_ref(repo_path, false)
 }
+
+pub fn pull(repo_path: &str) -> Result<usize, String> {
+    let repo = open(repo_path)?;
+    if repo.state() != git2::RepositoryState::Clean || !get_status(repo_path)?.is_empty() {
+        return Err("拉取前请先提交或暂存工作区更改".into());
+    }
+    let head = repo.head().map_err(|e| e.to_string())?;
+    let branch = head.shorthand().ok_or("当前 HEAD 不是本地分支")?;
+    let config = repo.config().map_err(|e| e.to_string())?;
+    let remote_name = config
+        .get_string(&format!("branch.{branch}.remote"))
+        .unwrap_or_else(|_| "origin".into());
+    let remote_ref = config
+        .get_string(&format!("branch.{branch}.merge"))
+        .map_err(|_| "当前分支没有配置上游远程分支".to_string())?;
+    let mut remote = repo.find_remote(&remote_name).map_err(|e| e.to_string())?;
+    let (username, token) = load_credentials(&repo)?;
+    let mut callbacks = RemoteCallbacks::new();
+    callbacks.credentials(move |url, user, allowed| {
+        if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
+            push_https_credentials(&config, url, user, &username, &token)
+        } else if allowed.contains(CredentialType::USERNAME) {
+            Cred::username(user.unwrap_or("git"))
+        } else if allowed.contains(CredentialType::SSH_KEY) {
+            Cred::ssh_key_from_agent(user.unwrap_or("git"))
+        } else {
+            Cred::default()
+        }
+    });
+    let mut options = git2::FetchOptions::new();
+    options.remote_callbacks(callbacks);
+    remote
+        .fetch(&[&remote_ref], Some(&mut options), None)
+        .map_err(|e| e.to_string())?;
+    let remote_oid = repo
+        .refname_to_id(&format!(
+            "refs/remotes/{remote_name}/{}",
+            remote_ref.rsplit('/').next().unwrap_or(&remote_ref)
+        ))
+        .map_err(|e| e.to_string())?;
+    let local_oid = head.target().ok_or("无法读取当前分支提交")?;
+    let (ahead, behind) = repo
+        .graph_ahead_behind(local_oid, remote_oid)
+        .map_err(|e| e.to_string())?;
+    if behind == 0 {
+        return Ok(0);
+    }
+    let annotated = repo
+        .find_annotated_commit(remote_oid)
+        .map_err(|e| e.to_string())?;
+    let analysis = repo
+        .merge_analysis(&[&annotated])
+        .map_err(|e| e.to_string())?;
+    if analysis.0.is_fast_forward() {
+        let mut reference = repo
+            .find_reference(head.name().ok_or("无法读取分支引用")?)
+            .map_err(|e| e.to_string())?;
+        reference
+            .set_target(remote_oid, "pull fast-forward")
+            .map_err(|e| e.to_string())?;
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().safe()))
+            .map_err(|e| e.to_string())?;
+        return Ok(behind);
+    }
+    if ahead > 0 {
+        repo.merge(&[&annotated], None, None)
+            .map_err(|e| e.to_string())?;
+        if repo.index().map_err(|e| e.to_string())?.has_conflicts() {
+            return Ok(behind);
+        }
+        let mut index = repo.index().map_err(|e| e.to_string())?;
+        let tree_id = index.write_tree().map_err(|e| e.to_string())?;
+        let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
+        let ours = repo.find_commit(local_oid).map_err(|e| e.to_string())?;
+        let theirs = repo.find_commit(remote_oid).map_err(|e| e.to_string())?;
+        let signature = repo.signature().map_err(|e| e.to_string())?;
+        repo.commit(
+            Some("HEAD"),
+            &signature,
+            &signature,
+            "Merge remote changes",
+            &tree,
+            &[&ours, &theirs],
+        )
+        .map_err(|e| e.to_string())?;
+        repo.cleanup_state().map_err(|e| e.to_string())?;
+        return Ok(behind);
+    }
+    Err("无法快进或合并远程分支".into())
+}
+
+pub fn mark_conflict_resolved(repo_path: &str, path: &str) -> Result<(), String> {
+    valid_path(path)?;
+    let repo = open(repo_path)?;
+    let mut index = repo.index().map_err(|e| e.to_string())?;
+    if !index.has_conflicts()
+        || repo
+            .status_file(Path::new(path))
+            .map_err(|e| e.to_string())?
+            .is_conflicted()
+            == false
+    {
+        return Err("所选文件当前没有待解决的冲突".into());
+    }
+    let workdir = repo.workdir().ok_or("Bare repository")?;
+    let absolute = workdir.join(path);
+    if !absolute.is_file() {
+        return Err("工作区文件不存在；请先在文件管理器中处理删除冲突".into());
+    }
+    index.add_path(Path::new(path)).map_err(|e| e.to_string())?;
+    index.write().map_err(|e| e.to_string())
+}
+
+pub fn conflict_versions(repo_path: &str, path: &str) -> Result<(String, String), String> {
+    valid_path(path)?;
+    let repo = open(repo_path)?;
+    let index = repo.index().map_err(|e| e.to_string())?;
+    let conflicts = index.conflicts().map_err(|e| e.to_string())?;
+    for conflict in conflicts {
+        let conflict = conflict.map_err(|e| e.to_string())?;
+        let matches = |entry: &Option<git2::IndexEntry>| {
+            entry
+                .as_ref()
+                .is_some_and(|e| std::str::from_utf8(&e.path).ok() == Some(path))
+        };
+        if matches(&conflict.our) && matches(&conflict.their) {
+            let read = |entry: &Option<git2::IndexEntry>| -> Result<String, String> {
+                let entry = entry.as_ref().ok_or("冲突版本不存在")?;
+                let blob = repo.find_blob(entry.id).map_err(|e| e.to_string())?;
+                std::str::from_utf8(blob.content())
+                    .map(|s| s.replace("\r\n", "\n"))
+                    .map_err(|_| "冲突文件不是 UTF-8 文本".into())
+            };
+            return Ok((read(&conflict.our)?, read(&conflict.their)?));
+        }
+    }
+    Err("未找到该文件的双方冲突版本".into())
+}
+
+pub fn finish_merge(repo_path: &str) -> Result<String, String> {
+    let repo = open(repo_path)?;
+    if repo.state() != git2::RepositoryState::Merge {
+        return Err("当前没有待完成的合并".into());
+    }
+    let mut index = repo.index().map_err(|e| e.to_string())?;
+    if index.has_conflicts() {
+        return Err("仍有冲突文件尚未解决".into());
+    }
+    let tree_id = index.write_tree().map_err(|e| e.to_string())?;
+    let tree = repo.find_tree(tree_id).map_err(|e| e.to_string())?;
+    let head = repo
+        .head()
+        .map_err(|e| e.to_string())?
+        .peel_to_commit()
+        .map_err(|e| e.to_string())?;
+    let merge_head = repo
+        .find_reference("MERGE_HEAD")
+        .map_err(|e| e.to_string())?
+        .peel_to_commit()
+        .map_err(|e| e.to_string())?;
+    let signature = repo
+        .signature()
+        .map_err(|_| "请先配置 Git user.name 和 user.email".to_string())?;
+    let id = repo
+        .commit(
+            Some("HEAD"),
+            &signature,
+            &signature,
+            "Merge remote changes",
+            &tree,
+            &[&head, &merge_head],
+        )
+        .map_err(|e| e.to_string())?;
+    repo.cleanup_state().map_err(|e| e.to_string())?;
+    Ok(id.to_string())
+}
+
+pub fn abort_merge(repo_path: &str) -> Result<(), String> {
+    let repo = open(repo_path)?;
+    if repo.state() != git2::RepositoryState::Merge {
+        return Err("当前没有待中止的合并".into());
+    }
+    repo.cleanup_state().map_err(|e| e.to_string())?;
+    repo.reset(
+        repo.head()
+            .map_err(|e| e.to_string())?
+            .peel_to_commit()
+            .map_err(|e| e.to_string())?
+            .as_object(),
+        git2::ResetType::Hard,
+        None,
+    )
+    .map_err(|e| e.to_string())
+}
+
 fn push_ref(repo_path: &str, force: bool) -> Result<(), String> {
     let repo = open(repo_path)?;
     let head = repo.head().map_err(|e| e.to_string())?;
