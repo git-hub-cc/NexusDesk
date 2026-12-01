@@ -22,7 +22,7 @@ export const useShortcuts = (openSearch: () => void, openRecent: () => void) => 
 
       if (e.key === "Shift" && !e.repeat && !mod && !e.altKey) {
         const now = Date.now();
-        if (now - lastShiftPress.current < 150) {
+        if (now - lastShiftPress.current < 200) {
           e.preventDefault();
           openSearch();
           lastShiftPress.current = 0;
