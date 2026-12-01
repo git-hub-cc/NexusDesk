@@ -20,7 +20,7 @@ use std::{
     },
     time::Instant,
 };
-use tauri::State as TauriState;
+use tauri::{Emitter, State as TauriState};
 
 const MAX_REQUEST_BYTES: usize = 128 * 1024 * 1024;
 const MAX_CAPTURE_BYTES: usize = 16 * 1024 * 1024;
@@ -96,6 +96,9 @@ struct CaptureStore {
 
 #[derive(Clone)]
 struct ProxyRuntime {
+    app: tauri::AppHandle,
+    session_id: String,
+    submissions: Arc<Mutex<std::collections::HashSet<String>>>,
     upstream: Option<Url>,
     client: reqwest::Client,
     captures: Arc<CaptureStore>,
@@ -114,7 +117,7 @@ impl Drop for RunningProxy {
 
 #[derive(Default)]
 pub struct CodexProxyState {
-    proxies: tokio::sync::Mutex<HashMap<Option<Url>, RunningProxy>>,
+    proxies: tokio::sync::Mutex<HashMap<(Option<Url>, String), RunningProxy>>,
     captures: Arc<CaptureStore>,
 }
 
@@ -725,6 +728,27 @@ async fn forward_request(
             );
         }
     };
+    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) {
+        if let Some((key, message)) = user_submission(&value) {
+            let mut seen = runtime
+                .submissions
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if !seen.contains(&key)
+                && runtime
+                    .app
+                    .emit(
+                        "codex-user-submission",
+                        json!({
+                            "sessionId": runtime.session_id, "message": message
+                        }),
+                    )
+                    .is_ok()
+            {
+                seen.insert(key);
+            }
+        }
+    }
     let request_bytes = body.len() as u64;
     let (request_body, request_truncated) = captured_body(
         &body[..body.len().min(MAX_CAPTURE_BYTES)],
@@ -1047,14 +1071,69 @@ impl Drop for ResponseCapture {
     }
 }
 
+// 从结构化用户消息提取内容，使用历史前缀去重。
+fn user_submission(value: &serde_json::Value) -> Option<(String, String)> {
+    let input = value
+        .get("input")
+        .or_else(|| value.get("messages"))?
+        .as_array()?;
+    let index = input.iter().rposition(|item| item["role"] == "user")?;
+    // 标题生成也是 user 角色的请求，但不是用户提交的新消息。
+    let is_title_prompt = |text: &str| {
+        text.trim_start()
+            .starts_with("Generate a concise, single-line task title")
+            && text.contains("Do not answer the request.")
+    };
+    if value["instructions"].as_str().is_some_and(is_title_prompt)
+        || input.iter().enumerate().any(|(position, item)| {
+            if position != index && item["role"] != "developer" && item["role"] != "system" {
+                return false;
+            }
+            let content = &item["content"];
+            content.as_str().is_some_and(is_title_prompt)
+                || content.as_array().is_some_and(|parts| {
+                    parts
+                        .iter()
+                        .any(|part| part["text"].as_str().is_some_and(is_title_prompt))
+                })
+        })
+    {
+        return None;
+    }
+    let content = &input[index]["content"];
+    let message = if let Some(text) = content.as_str() {
+        text.to_owned()
+    } else {
+        content
+            .as_array()?
+            .iter()
+            .filter(|part| part["type"] == "input_text" || part["type"] == "text")
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let text = message.trim();
+    if text.is_empty()
+        || text.starts_with("<environment_context>")
+        || text.starts_with("# AGENTS.md instructions")
+    {
+        return None;
+    }
+    let prefix = serde_json::to_vec(&input[..=index]).ok()?;
+    Some((blake3::hash(&prefix).to_hex().to_string(), message))
+}
+
 #[tauri::command]
 pub async fn codex_proxy_start(
+    app: tauri::AppHandle,
+    session_id: Option<String>,
     state: TauriState<'_, CodexProxyState>,
 ) -> Result<CaptureRoute, String> {
     let (provider_id, upstream) = tauri::async_runtime::spawn_blocking(current_provider)
         .await
         .map_err(|error| error.to_string())??;
-    let proxy_base_url = ensure_proxy(&state, upstream).await?;
+    let proxy_base_url =
+        ensure_proxy(&state, upstream, app, session_id.unwrap_or_default()).await?;
     codex_diagnostics::event(
         "proxy.prepared",
         json!({ "providerId": provider_id, "proxyBaseUrl": proxy_base_url }),
@@ -1065,10 +1144,16 @@ pub async fn codex_proxy_start(
     })
 }
 
-async fn ensure_proxy(state: &CodexProxyState, upstream: Option<Url>) -> Result<String, String> {
+async fn ensure_proxy(
+    state: &CodexProxyState,
+    upstream: Option<Url>,
+    app: tauri::AppHandle,
+    session_id: String,
+) -> Result<String, String> {
+    let key = (upstream.clone(), session_id.clone());
     let mut proxies = state.proxies.lock().await;
     if let Some(running) = proxies
-        .get(&upstream)
+        .get(&key)
         .filter(|running| !running.task.is_finished())
     {
         return Ok(running.base_url.clone());
@@ -1080,6 +1165,9 @@ async fn ensure_proxy(state: &CodexProxyState, upstream: Option<Url>) -> Result<
     let address = listener.local_addr().map_err(|error| error.to_string())?;
     let proxy_base_url = format!("http://{address}");
     let runtime = ProxyRuntime {
+        app,
+        session_id,
+        submissions: Default::default(),
         upstream: upstream.clone(),
         client: reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -1096,7 +1184,7 @@ async fn ensure_proxy(state: &CodexProxyState, upstream: Option<Url>) -> Result<
         }
     });
     proxies.insert(
-        upstream,
+        key,
         RunningProxy {
             base_url: proxy_base_url.clone(),
             task,
@@ -1131,5 +1219,54 @@ fn capture_batch(store: &CaptureStore, cursor: Option<i64>) -> ProxyBatch {
     ProxyBatch {
         cursor: latest,
         requests,
+    }
+}
+
+#[cfg(test)]
+mod submission_tests {
+    use super::*;
+
+    #[test]
+    fn excludes_internal_title_requests_without_losing_user_text() {
+        let prompt = "Generate a concise, single-line task title of at most 36 characters and under five words where possible. Start with an imperative verb. Capitalize only the first word unless the user's language, proper nouns, acronyms, or code terms require otherwise. Preserve ticket references exactly. Write in the user's language. Do not use quotes, markdown, or trailing punctuation. Do not answer the request.\n\nUser prompt:\nwho are you";
+        let user = json!({"role":"user", "content":"who are you"});
+        assert_eq!(
+            user_submission(&json!({"input":[user.clone()]})).unwrap().1,
+            "who are you"
+        );
+        assert!(user_submission(&json!({"input":[{"role":"user", "content":prompt}]})).is_none());
+        assert!(user_submission(&json!({"input":[{"role":"user", "content":[{"type":"input_text", "text":prompt}]}]})).is_none());
+        assert!(user_submission(&json!({"instructions":prompt, "input":[user.clone()]})).is_none());
+        assert!(
+            user_submission(
+                &json!({"messages":[{"role":"system", "content":prompt}, user.clone()]})
+            )
+            .is_none()
+        );
+        let next = json!({"input":[{"role":"user", "content":prompt}, user]});
+        assert_eq!(user_submission(&next).unwrap().1, "who are you");
+        let ordinary = "Please explain this text:\nUser prompt:\nwho are you";
+        assert_eq!(
+            user_submission(&json!({"input":[{"role":"user", "content":ordinary}]}))
+                .unwrap()
+                .1,
+            ordinary
+        );
+    }
+
+    #[test]
+    fn captures_user_text_and_ignores_tool_retries() {
+        let first = json!({"input": [{"role":"user", "content":[{"type":"input_text", "text":"first\nsecond"}]}]});
+        let captured = user_submission(&first).unwrap();
+        assert_eq!(captured.1, "first\nsecond");
+        let retry = json!({"input": [first["input"][0].clone(), {"role":"assistant", "content":"working"}, {"type":"function_call_output", "output":"done"}]});
+        assert_eq!(user_submission(&retry), Some(captured.clone()));
+        let repeated = json!({"input": [first["input"][0].clone(), {"role":"assistant", "content":"done"}, first["input"][0].clone()]});
+        assert_ne!(user_submission(&repeated).unwrap().0, captured.0);
+        assert!(
+            user_submission(&json!({"input":[{"role":"developer","content":"instructions"}]}))
+                .is_none()
+        );
+        assert!(user_submission(&json!({"input":[{"role":"user","content":[{"type":"input_image","image_url":"image"}]}]})).is_none());
     }
 }

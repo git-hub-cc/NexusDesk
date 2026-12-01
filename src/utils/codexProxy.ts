@@ -7,13 +7,13 @@ type ProxyUpdate = Omit<ProxyRecord, "requestMessage"> & { requestMessage?: stri
 type ProxyBatch = { cursor: number; requests: ProxyUpdate[] };
 type CaptureRoute = { proxyBaseUrl: string; providerId: string };
 
-export async function prepareCodexLaunch(command: string) {
+export async function prepareCodexLaunch(command: string, sessionId?: string) {
   const launch = /^\s*(?:&\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;&|<>]+))(?=\s|$)/.exec(command);
   const executable = launch?.[1] ?? launch?.[2] ?? launch?.[3];
   if (!launch || !executable || !/(?:^|[\\/])codex(?:-[\w-]+-pc-windows-msvc)?(?:\.(?:exe|cmd|ps1))?$/i.test(executable) || !isTauri()) {
     return command;
   }
-  const { providerId, proxyBaseUrl } = await invoke<CaptureRoute>("codex_proxy_start");
+  const { providerId, proxyBaseUrl } = await invoke<CaptureRoute>("codex_proxy_start", { sessionId: sessionId ?? null });
   if (!/^[a-zA-Z0-9_-]+$/.test(providerId) || !/^http:\/\/127\.0\.0\.1:\d+$/.test(proxyBaseUrl)) {
     throw new Error("Codex 捕获代理配置无效");
   }

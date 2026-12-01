@@ -13,7 +13,7 @@ function setup(saved = '', beforeWrite = async () => {}, gitDir = 'repo/.git') {
   const compiled = ts.transpileModule(source.replace(/^import .*;$/m, '').replace(/export /g, ''), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   }).outputText;
-  const helpers = new Function('fsApi', 'gitApi', 'window', 'CustomEvent', compiled + '\nreturn {fillCodexCommitMessage, rememberCommitDraft, codexComposerInput, codexCommitMessagePath, captureCodexSubmission};')(
+  const helpers = new Function('fsApi', 'gitApi', 'window', 'CustomEvent', compiled + '\nreturn {fillCodexCommitMessage, rememberCommitDraft, codexCommitMessagePath};')(
     api, { directory: async () => gitDir }, { dispatchEvent() {} }, class { constructor(type, options) { Object.assign(this, options); } },
   );
   return { ...helpers, writes };
@@ -33,33 +33,6 @@ test('Codex fills an empty draft and appends to existing or edited descriptions'
   edited.rememberCommitDraft('repo', 'manual edit');
   await pending;
   assert.deepEqual(edited.writes, [['repo/.git/nexusdesk_commit_msg.txt', 'manual edit\nnew']]);
-});
-
-test('placeholder hints cannot enter drafts through capture or direct writes', async () => {
-  const state = setup('真实输入');
-  for (const text of ['Ask Codex to do anything', '  Ask Codex to do anything…  ']) {
-    assert.equal(state.codexComposerInput({ baseY: 0, cursorY: 0, getLine: row => row === 0 ? { isWrapped: false, translateToString: () => `› ${text}` } : undefined }), undefined);
-    await state.fillCodexCommitMessage('repo', text);
-  }
-  assert.deepEqual(state.writes, []);
-});
-
-test('submission freezes the project and content and rejects pending terminal output', () => {
-  const { captureCodexSubmission } = setup();
-  let text = '› 修复中文输入';
-  const buffer = { baseY: 0, cursorY: 0, getLine: row => row === 0 ? { isWrapped: false, translateToString: () => text } : undefined };
-  assert.equal(captureCodexSubmission(buffer, 'repo', false), undefined);
-  const submission = captureCodexSubmission(buffer, 'repo', true);
-  text = '› Ask Codex to do anything';
-  assert.deepEqual(submission, { root: 'repo', message: '修复中文输入' });
-  assert.equal(captureCodexSubmission(buffer, 'other-repo', true), undefined);
-});
-
-test('capture includes wrapped content after a cursor moved into the middle', () => {
-  const { codexComposerInput } = setup();
-  const lines = ['› 第一段', '中文粘贴内容', '最后一段'];
-  const buffer = { baseY: 0, cursorY: 1, getLine: row => row < lines.length ? { isWrapped: row > 0, translateToString: () => lines[row] } : undefined };
-  assert.equal(codexComposerInput(buffer), '第一段中文粘贴内容最后一段');
 });
 
 test('Codex stores drafts in the resolved git directory for linked worktrees', async () => {
@@ -91,10 +64,8 @@ test('serializes concurrent Codex drafts so an older write cannot erase a newer 
   ]);
 });
 
-test('reads wrapped Codex composer content without capturing shell input', () => {
-  const { codexComposerInput } = setup();
-  const buffer = lines => ({ baseY: 0, cursorY: lines.length - 1, getLine: row => lines[row] });
-  const line = (text, isWrapped = false) => ({ isWrapped, translateToString: () => text });
-  assert.equal(codexComposerInput(buffer([line('› 修复'), line('保存问题', true)])), '修复保存问题');
-  assert.equal(codexComposerInput(buffer([line('PS C:\\repo> npm run build')])), undefined);
+test('structured user text matching the old placeholder is preserved', async () => {
+  const state = setup();
+  await state.fillCodexCommitMessage('repo', 'Ask Codex to do anything');
+  assert.equal(state.writes[0][1], 'Ask Codex to do anything');
 });

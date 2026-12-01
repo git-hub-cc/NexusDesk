@@ -1,6 +1,7 @@
 import { samePath } from "@/utils/paths";
 // src/components/layout/TerminalSession.tsx
 import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { ILink } from "@xterm/xterm";
@@ -15,7 +16,7 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { resolveTerminalPath, terminalBufferFileLinks, terminalBufferUrlLinks } from "@/utils/terminalLinks";
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 import { matchTerminalHistory, terminalPromptInput } from "@/utils/terminalHistory";
-import { captureCodexSubmission, fillCodexCommitMessage } from "@/utils/codexCommitMessage";
+import { fillCodexCommitMessage } from "@/utils/codexCommitMessage";
 import { prepareCodexLaunch } from "@/utils/codexProxy";
 import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/utils/terminalDrop";
 
@@ -383,7 +384,6 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     let acknowledgingOutput = false;
     let acknowledgementScheduled = false;
     let writeQueue: Promise<void> = Promise.resolve();
-    let inputWriting = false;
     let pendingWrite = "";
     let writeScheduled = false;
     // 合并连续输出，减少 xterm 解析和布局次数。
@@ -399,11 +399,9 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         writeScheduled = false;
         const batch = pendingWrite;
         pendingWrite = "";
-          if (!disposed && !exited) {
-            inputWriting = true;
-            try { await terminalInvoke<void>("write_terminal", { id, data: batch }); }
-            finally { inputWriting = false; }
-          }
+        if (!disposed && !exited) {
+          await terminalInvoke<void>("write_terminal", { id, data: batch });
+        }
       }).catch(report);
     };
     let fontsReady = false;
@@ -553,6 +551,16 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       }
     };
 
+    const captureRoot = session.cwd ?? useWorkspaceStore.getState().rootPath;
+    const submissionListener = !remoteId && captureRoot && !isRemotePath(captureRoot)
+      ? listen<{ sessionId: string; message: string }>("codex-user-submission", event => {
+        if (event.payload.sessionId !== id) return;
+        void fillCodexCommitMessage(captureRoot, event.payload.message).then(() => {
+          if (!disposed) setCommitCaptureNotice('');
+        }).catch(error => {
+          if (!disposed) setCommitCaptureNotice(`无法写入 Codex 提交说明：${String(error)}`);
+        });
+      }) : Promise.resolve(() => {});
     const start = layoutReady.then(async () => {
       if (disposed) return;
       try {
@@ -561,7 +569,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         let command = /^\s*codex\s*$/i.test(session.command) ? 'codex --no-alt-screen' : session.command;
         if (!remoteId) {
           try {
-            command = await prepareCodexLaunch(command);
+            await submissionListener;
+            command = await prepareCodexLaunch(command, id);
           } catch (error) {
             report(`无法捕获当前 Codex 会话的请求：${String(error)}`);
           }
@@ -595,14 +604,6 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         return;
       }
       if (started && !exited) {
-        const captureSubmission = data === '\r' && !composing && !historySubmission
-          && /\bcodex\b/i.test(session.command) && !remoteId;
-        const root = captureSubmission ? useWorkspaceStore.getState().rootPath : null;
-        // 只保存发送 Enter 前的画面；提交后的输入框可能已变成占位提示。
-        const submission = captureSubmission && !isRemotePath(root)
-          ? captureCodexSubmission(terminal.buffer.active, root,
-            !pendingWrite && !writeScheduled && !inputWriting && parsedBatches === receivedBatches && deferredOutput.length === 0)
-          : undefined;
         if (data === '\r' && !historySubmission) {
           const command = readCommand();
           if (/^\s*(?:cls|clear)\s*$/i.test(command ?? '')) clearScrollbackAfterCommand.current = true;
@@ -616,17 +617,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         // Enter 也会提交历史条目和粘贴的命令，仅靠本地按键
         // 缓冲无法判断应用是否有命令需要执行。
         queueInput(data);
-        if (captureSubmission && root && !isRemotePath(root)) {
-          if (submission) {
-            setCommitCaptureNotice('');
-            void fillCodexCommitMessage(submission.root, submission.message).catch(error => {
-              console.error("Cannot fill commit message", error);
-              report(`无法写入 Codex 提交说明：${String(error)}`);
-            });
-          } else {
-            setCommitCaptureNotice('未能确认完整的 Codex 输入，已跳过自动填充提交说明。');
-          }
-        }
+
       }
     });
 
@@ -652,6 +643,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
 
     return () => {
       disposed = true;
+      void submissionListener.then(unlisten => unlisten());
       finishLayout?.();
       cancelAnimationFrame(layoutFrame);
       clearTimeout(historyClickTimer.current);

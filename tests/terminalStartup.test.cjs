@@ -50,6 +50,8 @@ test('terminal preserves early TUI probe replies and passes alternate-screen key
     writeln() {} hasSelection() { return false; }
   }
   const mocks = {
+    '@/utils/remote': { isRemotePath: () => false },
+    '@tauri-apps/api/event': { listen: async () => () => {} },
     '@/stores/terminalStore': { useTerminalStore: selector => selector({ historyTransparency: 0 }) },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: effect => effects.push(effect) },
     '@/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
