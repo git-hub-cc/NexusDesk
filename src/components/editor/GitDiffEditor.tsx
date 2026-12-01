@@ -79,7 +79,7 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
     <div className="git-diff-headings"><span>{labels?.[0] ?? (staged ? "HEAD · 提交前" : "暂存区 · 修改前")}</span><span>{labels?.[1] ?? (staged ? "暂存区 · 即将提交" : "工作区 · 修改后")}</span></div>
     {error ? <div role="alert" className="p-4 text-red-400">{error}</div> : loading ? <div role="status" className="p-4">正在加载差异…</div> : !rows.length ? <div className="p-4 text-sm text-gray-400">{binary ? "二进制文件已更改，无法显示文本对比。" : patch ? "文件属性已更改，无文本差异。" : "没有文本差异。"}</div> :
       <div className="git-diff-panes">
-        {(["left", "right"] as const).map(side => <div key={side} className="git-diff-side"><div ref={side === "left" ? left : right} className="git-diff-pane outline-none" tabIndex={0} aria-label={side === "left" ? "原始内容" : "更改后内容"} onScroll={e => {
+        {(["left", "right"] as const).map(side => <div key={side} className="git-diff-side"><div ref={side === "left" ? left : right} className="git-diff-pane outline-none" data-allow-text-selection tabIndex={0} aria-label={side === "left" ? "原始内容" : "更改后内容"} onScroll={e => {
           const top = e.currentTarget.scrollTop;
           setViewport(v => ({ ...v, top }));
           const other = side === "left" ? right.current : left.current;

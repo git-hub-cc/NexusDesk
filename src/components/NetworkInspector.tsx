@@ -264,6 +264,7 @@ function MessagePane({
       ) : (
         <div
           tabIndex={0}
+          data-allow-text-selection
           aria-label={`${label}${view === "read" ? "阅读" : view === "headers" ? "报文头" : "事件"}`}
           className="ide-content-surface flex-1 min-h-0 overflow-auto bg-ide-bg p-3 text-xs select-text"
         >
@@ -402,7 +403,7 @@ export function NetworkInspector({
         ))}
       </nav>
       {tab === "overview" ? (
-        <div className="flex-1 min-h-0 overflow-auto space-y-4 bg-ide-bg p-4 select-text rounded border border-ide-panel-border">
+        <div tabIndex={-1} data-allow-text-selection className="flex-1 min-h-0 overflow-auto space-y-4 bg-ide-bg p-4 select-text rounded border border-ide-panel-border">
           <Fields
             entries={[
               ["模型", request.json.model ?? response.response.model],

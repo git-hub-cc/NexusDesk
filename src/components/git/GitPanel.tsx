@@ -50,7 +50,7 @@ function RepositoryPanel({ root }: { root: string }) {
         changeMessage(message.trim() ? `${message.trimEnd()}\n\n${commitMessage}` : commitMessage);
     }
     function navigateMessageHistory(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-        if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.currentTarget.readOnly || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
         const input = event.currentTarget;
         if (input.selectionStart !== input.selectionEnd) return;
@@ -401,7 +401,7 @@ function RepositoryPanel({ root }: { root: string }) {
             <button title="刷新 Git 状态" aria-label="刷新 Git 状态" disabled={operationsPending} onClick={() => void run(refresh, false, "正在刷新 Git 状态")}><RefreshCw size={14} className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} /></button>
             {revision ? <span className="text-blue-400 truncate">历史快照 {revision.id.slice(0, 8)}</span> : <span className="text-gray-400">勾选暂存 · 点击文件查看差异</span>}
         </div>
-        {error && <p role="alert" className="text-red-400 px-2 whitespace-pre-wrap">{error}</p>}
+        {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="text-red-400 px-2 whitespace-pre-wrap select-text">{error}</p>}
         {notice && <p role="status" className="text-green-400 px-2">{notice}</p>}
         <div className="flex h-7 shrink-0 items-center overflow-hidden px-2 text-xs text-gray-400">
             {busy ? <OperationProgress label={`${operation}${stage === operation ? "" : ` · ${stage}`}`} className="min-w-0 !flex-nowrap whitespace-nowrap" elapsedLabel="已用时" />
@@ -448,7 +448,7 @@ function RepositoryPanel({ root }: { root: string }) {
             </div>
             {renderSeparator(0, "调整文件预览与提交说明宽度")}
             <div className="box-border min-w-[13rem] shrink-0 p-2 flex flex-col gap-2" style={{ width: `${messageWidth}%` }}>
-                <textarea ref={textareaRef} aria-label="提交说明" value={revision?.message ?? message} onChange={e => changeMessage(e.target.value)} onKeyDown={navigateMessageHistory} onPointerDown={() => setSpeechTarget({ kind: "git" })} onFocus={() => setSpeechTarget({ kind: "git" })} title="↑/↓ 切换历史提交说明（首行/末行）" disabled={busy || !!revision} placeholder={revision ? "历史预览中，返回本地后提交" : "提交说明…"} className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
+                <textarea ref={textareaRef} aria-label="提交说明" value={revision?.message ?? message} onChange={e => { if (!e.currentTarget.readOnly) changeMessage(e.target.value); }} onKeyDown={navigateMessageHistory} onPointerDown={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} onFocus={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} title="↑/↓ 切换历史提交说明（首行/末行）" readOnly={busy || !!revision} placeholder={revision ? "历史预览中，返回本地后提交" : "提交说明…"} className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
                 <div className="flex justify-start gap-2">
                     <button className="flex w-24 shrink-0 items-center justify-center gap-1 bg-ide-accent text-white py-1 enabled:hover:brightness-110 disabled:bg-gray-700 disabled:text-gray-400 disabled:opacity-100" disabled={operationsPending || !!revision || !message.trim() || !files.some(f => f.staged) || files.some(f => f.conflict)} onClick={() => void run(async () => {
                         // 保存编辑器内容后，仅重新暂存已勾选的文件。
@@ -469,7 +469,13 @@ function RepositoryPanel({ root }: { root: string }) {
                 <div className="min-h-0 flex-1 overflow-auto">
                 {!log.length && <p className="text-gray-400">暂无提交</p>}
                 {!!log.length && !filteredLog.length && <p role="status" className="text-gray-400">已加载的历史中没有匹配的提交</p>}
-                {filteredLog.map(c => <ContextMenu.Root key={c.id}><ContextMenu.Trigger asChild><button className={`block w-full text-left border-l pl-3 pb-3 relative hover:bg-ide-tree-hover ${revision?.id === c.id ? "border-blue-400 bg-ide-selection" : c.pushed ? "border-emerald-500" : "border-amber-500"}`} onClick={() => void selectRevision(c)} title={`${c.message}\n${c.pushed ? "已推送到远程" : "尚未推送到远程"}`} aria-pressed={revision?.id === c.id}>
+                {filteredLog.map(c => <ContextMenu.Root key={c.id}><ContextMenu.Trigger asChild><button data-allow-text-selection className={`block w-full text-left border-l pl-3 pb-3 relative select-text hover:bg-ide-tree-hover ${revision?.id === c.id ? "border-blue-400 bg-ide-selection" : c.pushed ? "border-emerald-500" : "border-amber-500"}`} onClick={event => {
+                    const selection = window.getSelection();
+                    if (event.detail !== 0 && selection && !selection.isCollapsed
+                        && ((selection.anchorNode && event.currentTarget.contains(selection.anchorNode))
+                            || (selection.focusNode && event.currentTarget.contains(selection.focusNode)))) return;
+                    void selectRevision(c);
+                }} title={`${c.message}\n${c.pushed ? "已推送到远程" : "尚未推送到远程"}`} aria-pressed={revision?.id === c.id}>
                     <span className={`absolute -left-1 ${c.pushed ? "text-emerald-400" : "text-amber-400"}`} aria-label={c.pushed ? "已推送" : "未推送"}>●</span>
                     <div className="git-commit-message" title={c.message}><code className={c.pushed ? "text-emerald-400" : "text-amber-400"}>{c.id.slice(0, 8)}</code> {c.message.split("\n")[0]} <span className="text-green-400">{c.refs.join(", ")}</span></div>
                     <div className="text-gray-400">{c.author} · {new Date(c.time * 1000).toLocaleString()}</div>

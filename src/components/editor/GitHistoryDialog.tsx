@@ -72,8 +72,8 @@ export function GitHistoryDialog({ path, onClose }: { path: string; onClose: () 
         <Dialog.Close aria-label="关闭">×</Dialog.Close>
       </div>
       <Dialog.Description id="git-history-description" className="px-3 py-2 text-xs text-gray-400">当前分支中影响所选路径的提交 · 选择提交和文件查看与父提交的差异 · F7 / Shift+F7 跳转差异</Dialog.Description>
-      {error && <p role="alert" className="p-3 text-red-400">{error}</p>}
-      {operationError && <p role="alert" className="p-3 text-red-400">{operationError}</p>}
+      {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="p-3 text-red-400 select-text">{error}</p>}
+      {operationError && <p role="alert" tabIndex={-1} data-allow-text-selection className="p-3 text-red-400 select-text">{operationError}</p>}
       <div className="flex min-h-0 flex-1">
         <div className="w-56 shrink-0 min-h-0 flex flex-col border-r border-ide-panel-border">
           <input aria-label="搜索提交" placeholder="搜索提交、作者或哈希…" value={query} onChange={e => setQuery(e.target.value)} className="m-2 min-w-0 p-2 bg-ide-bg border border-ide-panel-border text-xs focus:outline-none" />
@@ -90,11 +90,11 @@ export function GitHistoryDialog({ path, onClose }: { path: string; onClose: () 
         </div>
         <div className="flex flex-col flex-1 min-w-0">
           {entry && <>
-            <div className="p-3 text-xs border-b border-ide-panel-border max-h-32 overflow-auto whitespace-pre-wrap select-text">{entry.commit.message}<div className="mt-2 text-gray-400">{entry.commit.id}</div></div>
+            <div tabIndex={-1} data-allow-text-selection className="p-3 text-xs border-b border-ide-panel-border max-h-32 overflow-auto whitespace-pre-wrap select-text">{entry.commit.message}<div className="mt-2 text-gray-400">{entry.commit.id}</div></div>
             <div className="max-h-32 overflow-auto border-b border-ide-panel-border" aria-label="受影响文件">{entry.changes.map(change => <button key={change.path} aria-pressed={file === change.path} onClick={() => setFile(change.path)} className={`block w-full text-left px-3 py-1 text-xs ${file === change.path ? "bg-blue-500/20" : "hover:bg-white/5"}`}><span className="mr-3 text-gray-400">{change.status}</span>{change.path}</button>)}</div>
           </>}
           <div className="relative flex-1 min-h-0">
-            {diffError ? <p role="alert" className="p-3 text-red-400">{diffError}</p> : diffLoading ? <p role="status" className="p-3 text-xs">正在加载差异…</p> : file && entry ? <GitDiffEditor key={`${selected}:${file}`} patch={patch} title={file} staged={false} labels={[entry.commit.parents[0]?.slice(0, 8) ?? "空版本", selected.slice(0, 8)]} /> : <p className="p-4 text-xs text-gray-400">选择提交查看差异</p>}
+            {diffError ? <p role="alert" tabIndex={-1} data-allow-text-selection className="p-3 text-red-400 select-text">{diffError}</p> : diffLoading ? <p role="status" className="p-3 text-xs">正在加载差异…</p> : file && entry ? <GitDiffEditor key={`${selected}:${file}`} patch={patch} title={file} staged={false} labels={[entry.commit.parents[0]?.slice(0, 8) ?? "空版本", selected.slice(0, 8)]} /> : <p className="p-4 text-xs text-gray-400">选择提交查看差异</p>}
           </div>
         </div>
       </div>

@@ -107,7 +107,7 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
           EditorState.readOnly.of(index === 0), EditorView.editable.of(index === 1),
           EditorView.contentAttributes.of(index
             ? { "aria-label": "更改后内容（可编辑）" }
-            : { "aria-label": "原始内容（只读）", tabindex: "0" }),
+            : { "aria-label": "原始内容（只读）", tabindex: "0", "data-allow-text-selection": "true" }),
           highlights[index].of([]),
           EditorView.theme({ "&": { height: "100%", fontSize: "12px", backgroundColor: "var(--ide-bg)", color: "var(--ide-text)" },
             "&.cm-focused": { outline: "none" },

@@ -99,9 +99,9 @@ export function NetworkMessage({ message, label, formatJson = false }: { message
         <button type="button" onClick={() => setExpansion({ mode: "none", overrides: new Map() })} className="text-gray-400 hover:text-white">折叠全部</button>
       </>}
     </div>}
-    {json && view === "json" ? <div tabIndex={0} aria-label={`${label} JSON 格式化`} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-gray-200 select-text bg-ide-bg">
+    {json && view === "json" ? <div tabIndex={0} data-allow-text-selection aria-label={`${label} JSON 格式化`} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-gray-200 select-text bg-ide-bg">
       <pre className="whitespace-pre-wrap break-all">{json.headers}</pre>
       <JsonNode value={json.value} path="" depth={0} comma={false} expansion={expansion} toggle={toggle} />
-    </div> : <pre tabIndex={0} aria-label={label} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-gray-200 whitespace-pre-wrap break-all select-text bg-ide-bg">{message}</pre>}
+    </div> : <pre tabIndex={0} data-allow-text-selection aria-label={label} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-gray-200 whitespace-pre-wrap break-all select-text bg-ide-bg">{message}</pre>}
   </>;
 }
