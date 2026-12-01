@@ -24,6 +24,7 @@ import { useGraphData } from "@/hooks/useGraphData";
 import { readUI, writeUI, projectKey } from "@/utils/uiPersistence";
 import { getSpeechTarget, setSpeechTarget } from "@/utils/speechTarget";
 import { curlToHttp } from "@/utils/curlToHttp";
+import { markdownSourceLinks } from "./markdownSourceLinks";
 
 class SharedNodeCountWidget extends WidgetType {
   constructor(readonly count: number) { super(); }
@@ -353,6 +354,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
         languageCompartment.current.of([]),
         httpHighlightCompartment.current.of(isHttp ? httpHighlightPlugin : []),
         sharedNodeCounts,
+        markdownSourceLinks(() => navigationEnabledRef.current && /\.(md|markdown|mdown|mkd)$/i.test(tabRef.current?.path ?? ""), pane, setAssetError),
         linkTargetDecoration,
         wikiLinkCompletion(() => tabRef.current?.path),
         lineNumbers(),
