@@ -685,6 +685,11 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
   outline: 1px solid var(--ide-accent);
 }
 
+[data-link-directory].cm-link-directory-target {
+  background-color: rgba(53, 116, 240, 0.15);
+  outline: 1px dashed var(--ide-accent);
+}
+
 .ide-menu [data-link-file]:hover {
   background-color: rgba(53, 116, 240, 0.25);
 }

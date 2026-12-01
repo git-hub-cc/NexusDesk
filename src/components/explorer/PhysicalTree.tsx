@@ -32,6 +32,7 @@ import { FileIcon } from "./FileIcon";
 import { selectTreeNode, activateTreeFile } from "./treeInteraction";
 import { useTreeSpeedSearch } from "./useTreeSpeedSearch";
 import { useTreeOpenState } from "./useTreeOpenState";
+import { registerLinkDirectoryTarget } from "@/utils/linkDirectoryTarget";
 import { treeStatusFor, statusLabels } from "@/utils/fileTreeAppearance";
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 import { ANDROID_FILE_TYPE, downloadAndroidFiles, parseAndroidFiles, readAndroidClipboard, type AndroidFiles } from "@/utils/androidTransfer";
@@ -842,6 +843,10 @@ export const PhysicalTree: React.FC = React.memo(() => {
                                     tabIndex={-1}
                                     data-tree-path={node.data.id}
                                     data-link-file={node.isLeaf ? node.data.id : undefined}
+                                    data-link-directory={!node.isLeaf && !node.data.missing ? node.id : undefined}
+                                    ref={element => {
+                                        if (element && !node.isLeaf && !node.data.missing) registerLinkDirectoryTarget(element, () => node.open());
+                                    }}
                                     onKeyDown={openContextMenuFromKeyboard}
                                     onContextMenu={() => { if (!node.isSelected) node.select(); }}
                                     onClick={event => {

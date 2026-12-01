@@ -17,6 +17,7 @@ import { fsApi } from "@/utils/api";
 import { assetMarkdown } from "@/utils/assets";
 import { wikiLinkRange } from "./wikiLink";
 import { wikiLinkCompletion } from "./wikiLinkCompletion";
+import { createLinkDirectoryHover } from "@/utils/linkDirectoryTarget";
 import { expandSelection } from "./expandSelection";
 import { formatCode } from "./formatCode";
 import { useGraphData } from "@/hooks/useGraphData";
@@ -167,6 +168,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     const bounds = event.currentTarget.getBoundingClientRect();
     const wire = createLinkWire(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
     const pointerId = event.pointerId;
+    const directoryHover = createLinkDirectoryHover();
     let target: { view: EditorView; from: number; title: string; path: string } | null = null;
     let fileTarget: { path: string; title?: string } | null = null;
     let hoveredFile: HTMLElement | null = null;
@@ -191,6 +193,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
       wire.update(pointer.clientX, pointer.clientY);
       clearTarget();
       const element = document.elementFromPoint(pointer.clientX, pointer.clientY);
+      directoryHover.update(element, pointer.clientX, pointer.clientY);
       const file = element?.closest<HTMLElement>("[data-link-file]");
       if (file) {
         if (file !== hoveredFile) hoverFile(file);
@@ -214,6 +217,8 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
       }
     };
     const cleanup = () => {
+      directoryHover.clear();
+      unsubscribeProject();
       wire.remove();
       clearTarget();
       clearFile();
@@ -257,6 +262,9 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     };
     const escape = (key: KeyboardEvent) => { if (key.key === "Escape") { key.preventDefault(); cleanup(); } };
     cancelDrag.current = cleanup;
+    const unsubscribeProject = useWorkspaceStore.subscribe((state, previous) => {
+      if (state.rootPath !== previous.rootPath) cleanup();
+    });
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", cleanup);

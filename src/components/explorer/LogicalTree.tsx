@@ -7,6 +7,7 @@ import { FileIcon } from "./FileIcon";
 import { selectTreeNode, activateTreeFile } from "./treeInteraction";
 import { useTreeSpeedSearch } from "./useTreeSpeedSearch";
 import { useTreeOpenState } from "./useTreeOpenState";
+import { registerLinkDirectoryTarget } from "@/utils/linkDirectoryTarget";
 import * as ContextMenu from "@/utils/nativeMenu";
 import { useDeleteConfirmation } from "./useDeleteConfirmation";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
@@ -344,6 +345,10 @@ export const LogicalTree: React.FC = React.memo(() => {
                 onDoubleClick={event => activateTreeFile(event, node)}
                 draggable={!node.data.missing && !node.data.id.startsWith("logical_")}
                 data-link-file={node.isLeaf && !node.data.missing ? node.data.id : undefined}
+                data-link-directory={!node.isLeaf && !node.data.missing ? node.id : undefined}
+                ref={element => {
+                  if (element && !node.isLeaf && !node.data.missing) registerLinkDirectoryTarget(element, () => node.open());
+                }}
                 onDragStart={e => handleDragStart(e, node)} onDragOver={e => handleDragOver(e, node)} onDrop={e => handleDrop(e, node)}
                 onDragLeave={e => { if (e.currentTarget === e.target) setDragOverCategory(current => current === node.data.name ? null : current); }}
                 onDragEnd={() => { draggedLogicalRef.current = null; setDragOverCategory(null); }}
