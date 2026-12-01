@@ -32,7 +32,7 @@ const NewTabButtons = ({ pane }: EditorTabsProps) => {
     state.setFocusedPane(pane);
     const root = state.rootPath ?? "";
     if (kind === "mirror") {
-      state.openTab({ id: MIRROR_HOME, path: MIRROR_HOME, title: "安卓投屏", browser: { root, url: MIRROR_HOME } });
+      state.openTab({ id: MIRROR_HOME, path: MIRROR_HOME, title: "安卓连接", browser: { root, url: MIRROR_HOME } });
     } else if (kind === "music") {
       state.openTab({ id: "browser:music", path: "browser:music", title: "音乐", browser: { root, url: MUSIC_HOME } });
     } else if (kind === "chat") {
@@ -55,7 +55,7 @@ const NewTabButtons = ({ pane }: EditorTabsProps) => {
       <button type="button" aria-label="打开对话" title="对话" onClick={() => open("chat")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs text-gray-400 outline-none hover:bg-ide-tab-hover hover:text-white">
         <MessageCircle size={14} />
       </button>
-      <button type="button" aria-label="打开安卓投屏" title="安卓投屏" onClick={() => open("mirror")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs text-gray-400 outline-none hover:bg-ide-tab-hover hover:text-white">
+      <button type="button" aria-label="打开安卓连接" title="安卓连接" onClick={() => open("mirror")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs text-gray-400 outline-none hover:bg-ide-tab-hover hover:text-white">
         <Smartphone size={14} />
       </button>
     </div>
@@ -117,7 +117,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
           {!(tab.isTemporary ?? !!tab.reverseTree) && tab.isExternal && <ExternalLink size={12} aria-hidden="true" className="shrink-0 text-amber-400" />}
           {(tab.isTemporary ?? !!tab.reverseTree) && <Clock size={12} aria-label="临时视图" className="shrink-0 text-sky-400" />}
           {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-sky-400" /> : <Globe size={12} className="shrink-0 text-sky-400" />)}
-          <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓投屏" : tab.title}</span>
+          <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓连接" : tab.title}</span>
         </span>
         {tab.isPinned && <Pin size={12} className="shrink-0 text-gray-400 rotate-45" />}
         <SaveIndicator isDirty={!!tab.isDirty} error={tab.saveError} path={tab.path} />
@@ -343,7 +343,7 @@ export function EditorTabList({ pane }: EditorTabsProps) {
                         {!tab.isTemporary && tab.isExternal && <ExternalLink size={12} aria-label="不属于当前项目" className="shrink-0 text-amber-400" />}
                         {tab.isTemporary && <Clock size={12} aria-label="临时视图" className="shrink-0 text-sky-400" />}
                         {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-sky-400" /> : <Globe size={12} className="shrink-0 text-sky-400" />)}
-                        <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓投屏" : tab.title}</span>
+                        <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓连接" : tab.title}</span>
                       </span>
                       {tab.isPinned && <Pin size={12} className="shrink-0 text-gray-400 rotate-45 mr-1" />}
                       {tab.isDirty && <span className="w-2 h-2 rounded-full bg-blue-400 shrink-0" />}

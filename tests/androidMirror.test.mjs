@@ -642,7 +642,7 @@ test("mirror fullscreen covers the monitor and Escape restores the window withou
   let tree = h.render();
   assert.equal(tree.find(node => node.props["data-mirror-fullscreen"] === "true").props.className.includes("fixed"), true);
   assert.ok(tree.find(node => node.props["aria-label"] === "退出投屏全屏"));
-  assert.equal(tree.find(node => node.props["aria-label"] === "安卓投屏控制").props.style.display, "none");
+  assert.equal(tree.find(node => node.props["aria-label"] === "安卓连接控制").props.style.display, "none");
   tree.find(node => node.type === "canvas").props.onKeyDown({ key: "Escape", nativeEvent: {}, stopPropagation() {} });
   await tick();
   assert.equal(h.host.fullscreen, false);

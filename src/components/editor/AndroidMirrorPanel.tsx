@@ -847,7 +847,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       if (e.repeat) return;
       startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
     }}>
-    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-1" style={{ justifyContent: "flex-start", display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓投屏控制">
+    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-1" style={{ justifyContent: "flex-start", display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
       <Smartphone size={15} />
       <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded bg-ide-bg p-1 text-xs" value={serial} disabled={status !== "idle"} onChange={e => setSerial(e.target.value)}>
         <option value="">{refreshing ? "正在查找设备…" : scanned && !devices.length ? "未发现设备" : "选择设备"}</option>
