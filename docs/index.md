@@ -11,12 +11,12 @@ featuresDescription: 从项目文件到参考资料，从网页任务到语音�
 downloadTitle: 下一段心流，从这里开始。
 downloadDescription: 轻量版按需下载语音模型，内置模型版可直接离线识别，完整版包含更多功能依赖。
 highlights:
-  - label: 跨项目访问文件
-    text: 常用资料归类一次，多个项目随手打开
-  - label: 本地语音识别
-    text: 模型就绪后，可离线使用
-  - label: 网页任务协作
-    text: 用自然语言交给 Codex，在网页中查看结果
+  - label: 逻辑分区
+    text: 文件散落各处，资料归于一处。
+  - label: Codex 控制网页
+    text: 描述任务，让 Codex 导航、点击与输入。
+  - label: 图谱分区
+    text: 用思维导图梳理层级，让想法之间的关联清晰可见。
 ---
 
 ## 按需准备，从手头的工作开始。
