@@ -301,7 +301,6 @@ fn validate_label(owner: &str, label: &str) -> Result<(), String> {
 
 fn clear_browser_state(window: &tauri::Window, label: &str) {
     browser_window(window, |state| state.forget(label));
-    super::browser_network::forget(label);
     if let Ok(mut titles) = document_titles().lock() {
         titles.remove(label);
     }
@@ -502,7 +501,6 @@ pub async fn create_browser(
     label: String,
     url: String,
     suppress_initial_downloads: bool,
-    monitor_network: Option<bool>,
     automation: Option<bool>,
 ) -> Result<(), String> {
     let create_started = std::time::Instant::now();
@@ -706,9 +704,6 @@ pub async fn create_browser(
                 super::browser_downloads::observe(
                     &view, window.clone(), view.label().into(), suppress_initial_downloads,
                 )?;
-                if monitor_network.unwrap_or(false) {
-                    super::browser_network::start_capture(&view, window.clone())?;
-                }
                 if let Err(error) = install_browser_blackhole(&view) {
                     log::warn!(target: "browser", "optional resource filter failed: {error}");
                 }

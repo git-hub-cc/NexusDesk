@@ -12,7 +12,7 @@ const code = ts.transpileModule(source.slice(start, end) + '\nopenCodexWithBrows
 }).outputText;
 
 for (const configureFails of [false, true]) {
-  test(`Codex opens a separate monitored page; configuration failure=${configureFails}`, async () => {
+  test(`Codex opens a separate MCP page; configuration failure=${configureFails}`, async () => {
     const opened = [], launched = [], errors = [];
     const existing = { id: 'ordinary', browser: { url: 'https://example.com' } };
     let uuid = 0;
@@ -40,7 +40,8 @@ for (const configureFails of [false, true]) {
     assert.equal(existing.browser.monitorNetwork, undefined);
     if (!configureFails) {
       assert.equal(opened[0].options.pane, 'right');
-      assert.equal(opened[0].tab.browser.monitorNetwork, true);
+      assert.equal(opened[0].tab.browser.monitorNetwork, undefined);
+      assert.equal(opened[0].tab.browser.automation, true);
       assert.match(opened[0].tab.browser.url, /^about:blank#codex-/);
       assert.equal(launched[0].root, 'project');
       assert.equal(launched[0].profile.id, 'codex-browser');

@@ -205,8 +205,6 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   const [nativeHistory, setNativeHistory] = useState({ back: false, forward: false });
   const [refreshKey, setRefreshKey] = useState(0);
   const [homeAddress, setHomeAddress] = useState("");
-  const [networkSummary, setNetworkSummary] = useState({ count: 0, lastUrl: "" });
-  const [networkOpen, setNetworkOpen] = useState(false);
   const editingRef = useRef(false);
   const labelRef = useRef("");
   const syncLayout = useRef<() => void>(() => {});
@@ -251,7 +249,6 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     let unlistenFullscreen: (() => void) | undefined;
     let unlistenLoad: (() => void) | undefined;
     let unlistenFocus: (() => void) | undefined;
-    let unlistenNetwork: (() => void) | undefined;
     let fullscreen = false;
     const { label, warm, loaded } = pendingView.current ?? reserveBrowser(initialUrl);
     const setupStarted = performance.now();
@@ -315,17 +312,11 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         if (!disposed) setError(event.payload);
       });
       if (disposed) { unlistenLoad(); return; }
-      if (tab.browser!.monitorNetwork) {
-        unlistenNetwork = await getCurrentWindow().listen<{ count: number; lastUrl: string }>(`browser-network-${label}`, event => {
-          if (!disposed) setNetworkSummary(event.payload);
-        });
-      }
-      if (disposed) { unlistenNetwork?.(); return; }
       logStage("listeners-ready", listenersStarted);
       const nativeStarted = performance.now();
       if (warm && !loaded) {
         await invoke("browser_action", { label, action: "navigate", url: initialUrl });
-      } else if (!warm) await invoke("create_browser", { label, url: initialUrl, suppressInitialDownloads: !!tab.suppressInitialDownloads, monitorNetwork: !!tab.browser!.monitorNetwork, automation: !!tab.browser!.automation });
+      } else if (!warm) await invoke("create_browser", { label, url: initialUrl, suppressInitialDownloads: !!tab.suppressInitialDownloads, automation: !!tab.browser!.automation });
       logStage(warm ? (loaded ? "reuse-view" : "navigate-view") : "create-view", nativeStarted, `url=${browserDiagnosticUrl(tab.browser!.url)}`);
       if (disposed) {
         if (!retainedViews.current.includes(label)) await invoke("browser_action", { label, action: "close" });
@@ -442,7 +433,6 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       unlistenNewTab?.();
       unlistenFullscreen?.();
       unlistenLoad?.();
-      unlistenNetwork?.();
       unlistenFocus?.();
       // 启用预加载视图时，保留此前的原生历史记录。
       // 所有保留视图均由组件卸载清理逻辑销毁。
@@ -578,15 +568,6 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         onAddressFocus={() => { editingRef.current = true; }} onAddressBlur={() => { editingRef.current = false; }}
         canGoBack={ready && (nativeHistory.back || retainedIndex.current > 0)}
         canGoForward={ready && (!!tab.browser?.homeHistory || nativeHistory.forward || retainedIndex.current < retainedViews.current.length - 1)} />}
-    {!isHome && tab.browser!.monitorNetwork && <div className="flex items-center gap-2 border-b border-ide-panel-border px-3 py-1 text-[11px] text-gray-500">
-      <button type="button" className="shrink-0 whitespace-nowrap hover:text-white" aria-expanded={networkOpen} onClick={() => setNetworkOpen(value => !value)}>网络请求 · {networkSummary.count}</button>
-      {networkOpen && <><button type="button" className="shrink-0 whitespace-nowrap hover:text-white" onClick={() => void invoke("browser_network_clear", { label: labelRef.current }).then(() => setNetworkSummary({ count: 0, lastUrl: "" }))}>清空</button>
-        <button type="button" className="shrink-0 whitespace-nowrap hover:text-white" onClick={() => void invoke<string>("browser_network_export_har", { label: labelRef.current }).then(har => {
-          const url = URL.createObjectURL(new Blob([har], { type: "application/json" }));
-          const anchor = document.createElement("a"); anchor.href = url; anchor.download = `network-${new Date().toISOString().replace(/[:.]/g, "-")}.har`; anchor.click(); URL.revokeObjectURL(url);
-        }).catch(reason => setError(String(reason)))}>导出 HAR</button>
-        <span className="ml-auto min-w-0 truncate" title={networkSummary.lastUrl || "尚无请求"}>{networkSummary.lastUrl || "尚无请求"}</span></>}
-    </div>}
     {error && (isHome ? <div role="status" className="border-b border-ide-panel-border px-3 py-2 text-xs text-red-400">{error}</div>
       : <div data-browser-error role="status" className="px-3 py-2 text-xs text-red-400 border-b border-ide-panel-border">{error} <button type="button" className="ml-2 underline" onClick={() => void action("reload")}>重新加载</button> <button type="button" className="ml-2 underline" onClick={() => {
       try {

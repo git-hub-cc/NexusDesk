@@ -50,13 +50,6 @@
     "integration": "tests/browser_native.rs"
   },
   {
-    "source": "commands/browser_network.rs",
-    "scope": null,
-    "module": "tests",
-    "test": "tests/unit/commands/browser_network/tests.rs",
-    "windows": false
-  },
-  {
     "source": "commands/browser_passwords.rs",
     "scope": null,
     "module": "tests",
