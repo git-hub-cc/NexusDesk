@@ -864,7 +864,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       {connected && <div className="pointer-events-none absolute left-2 top-2 z-10 select-none rounded bg-black/60 px-2 py-1 font-mono text-xs tabular-nums text-white" title="每秒实际绘制的投屏帧数">
         {fps} FPS
       </div>}
-      <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制" title="方向键滑动，空格单击，连按两次双击（无需全屏）"
+      <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制" title="方向键滑动，空格单击，连按两次双击"
         className={`${dimensions.width ? "block" : "hidden"} shrink-0 touch-none bg-black outline-none focus-visible:outline-none`}
         // 将画布自身尺寸设为可用区域，使触摸坐标
         // 在旋转或面板调整尺寸后仍与图像使用相同边界。
