@@ -969,8 +969,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             return { ...tab, id: remap(tab.id), path,
               title: path !== tab.path && !tab.diff && !tab.revision ? pathName(path) : tab.title };
           };
-          const nextLeft = state.leftTabs.map(remapTab);
-          const nextRight = state.rightTabs.map(remapTab);
+          const dedupe = (tabs: Tab[]) => {
+            const result: Tab[] = [];
+            for (const tab of tabs.map(remapTab)) {
+              const duplicate = !tab.diff && !tab.revision && !tab.browser && !tab.reverseTree
+                ? result.find(existing => !existing.diff && !existing.revision && !existing.browser && !existing.reverseTree && samePath(existing.path, tab.path))
+                : undefined;
+              if (!duplicate) { result.push(tab); continue; }
+              const keep = tab.isDirty ? tab : duplicate;
+              const remove = keep === tab ? duplicate : tab;
+              Object.assign(duplicate, keep, { id: duplicate.id, path: tab.path, title: pathName(tab.path) });
+              if (remove.id === state.activeLeftTabId || remove.id === state.activeRightTabId) {
+                if (state.activeLeftTabId === remove.id) state.activeLeftTabId = duplicate.id;
+                if (state.activeRightTabId === remove.id) state.activeRightTabId = duplicate.id;
+              }
+            }
+            return result;
+          };
+          const nextLeft = dedupe(state.leftTabs);
+          const nextRight = dedupe(state.rightTabs);
           const resolved = resolveTabTitles(nextLeft, nextRight, state.rootPath);
           return {
             ...resolved,
