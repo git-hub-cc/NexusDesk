@@ -30,8 +30,9 @@ test("moving the mirror tab across panes preserves its React key and inactive ta
   assert.equal(panel(), undefined);
 });
 
-function harness({ delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false } = {}) {
+function harness({ audioStart = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false } = {}) {
   const states = [], refs = [], effects = [], calls = [], decoders = [];
+  const audioEvents = [];
   const timers = new Set();
   const listeners = new Map(), fullscreenCalls = [];
   const windowListeners = new Map(), timeouts = new Map();
@@ -70,7 +71,7 @@ function harness({ delayedStart = false, delayedStop = false, delayedAudioClose 
   const bindings = {
     ...metrics,
     React, TextEncoder, crypto, document, performance: { now: () => now }, getCurrentWindow: () => host,
-    MirrorAudio: class { async resume() {} play() {} close() { return audioClose; } },
+    MirrorAudio: class { async resume() {} reset() { audioEvents.push("reset"); } play() { audioEvents.push("play"); } close() { audioEvents.push("close"); return audioClose; } },
     setInterval: callback => { timers.add(callback); return callback; },
     clearInterval: callback => timers.delete(callback),
     window: {
@@ -87,7 +88,7 @@ function harness({ delayedStart = false, delayedStop = false, delayedAudioClose 
       const i = ei++, old = effects[i];
       if (!old || deps.some((d, j) => d !== old.deps[j])) effects[i] = { callback, deps, pending: true, cleanup: old?.cleanup };
     },
-    Channel: class { constructor() { currentChannel = this; } },
+    Channel: class {},
     VideoDecoder: class {
       state = "unconfigured"; decodeQueueSize = 0; chunks = [];
       constructor(options) { this.options = options; decoders.push(this); }
@@ -102,7 +103,8 @@ function harness({ delayedStart = false, delayedStop = false, delayedAudioClose 
       if (command === "mirror_devices") return discover();
       if (command === "mirror_keyboard_visible") return keyboardState.visible;
       if (command === "mirror_connect_wifi") return "192.168.1.20:5555";
-      if (command === "mirror_start") return start;
+      if (command === "mirror_start") { currentChannel = args.channel; return start; }
+      if (command === "mirror_audio_start") return audioStart(args);
       if (command === "mirror_stop") return stop;
       if (command === "mirror_control" && args.data[0] === 10 && args.data[1] === 0) return screenOff;
       if (command === "mirror_control" && args.data[0] === 0) return key;
@@ -114,7 +116,7 @@ function harness({ delayedStart = false, delayedStop = false, delayedAudioClose 
     bindings.clearTimeout = id => timeouts.delete(id);
   }
   bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
-  for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "AndroidFileManager"]) bindings[name] = name;
+  for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "Volume2", "VolumeX", "AndroidFileManager"]) bindings[name] = name;
   const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
   const render = (active = true) => {
     si = ri = ei = 0;
@@ -132,7 +134,7 @@ function harness({ delayedStart = false, delayedStop = false, delayedAudioClose 
     if (sentAtMs !== undefined) new DataView(buffer).setBigUint64(12 + bytes.length, BigInt(sentAtMs));
     currentChannel.onmessage(buffer);
   };
-  return { render, calls, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
+  return { render, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
     setKeyboardVisible: visible => { keyboardState.visible = visible; },
     blur: () => { document.focused = false; windowListeners.get("blur")?.forEach(callback => callback()); },
     runTimeouts: async ms => {
@@ -553,6 +555,79 @@ test("one screen power button alternates off and on, then resets after disconnec
   tree.find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
   assert.ok(h.render().find(node => node.props["aria-label"] === "关闭手机屏幕（投屏继续）"));
   h.unmount();
+});
+
+test("phone speaker restarts audio only and preserves video and screen state", async () => {
+  const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
+  try {
+    let tree = h.render();
+    const screenIndex = tree.findIndex(node => node.props["aria-label"] === "点亮手机屏幕");
+    const soundIndex = tree.findIndex(node => node.props["aria-label"] === "开启手机声音");
+    assert.ok(soundIndex > screenIndex);
+    const videoStarts = h.calls.filter(call => call.command === "mirror_start").length;
+    const screenCommands = h.calls.filter(call => call.command === "mirror_control").length;
+    assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.phoneAudio, false);
+    tree[soundIndex].props.onClick();
+    await tick(); await tick();
+    tree = h.render();
+    assert.equal(tree.find(node => node.props["aria-label"] === "关闭手机声音").props["aria-pressed"], true);
+    assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.phoneAudio, true);
+    tree.find(node => node.props["aria-label"] === "关闭手机声音").props.onClick();
+    await tick(); await tick();
+    tree = h.render();
+    assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.phoneAudio, false);
+    assert.equal(h.calls.filter(call => call.command === "mirror_start").length, videoStarts);
+    assert.equal(h.calls.filter(call => call.command === "mirror_stop").length, 0);
+    assert.equal(h.calls.filter(call => call.command === "mirror_control").length, screenCommands);
+    tree.find(node => node.props["aria-label"] === "开启手机声音").props.onClick();
+    await tick(); await tick();
+    h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+    await tick(); await tick();
+    connect(h.render()); await tick();
+    assert.equal(h.render().find(node => node.props["aria-label"] === "开启手机声音").props["aria-pressed"], false);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("late audio shutdown from the old session cannot close replacement playback", async () => {
+  const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
+  try {
+    const old = h.calls.find(call => call.command === "mirror_audio_start").args.channel;
+    h.render().find(node => node.props["aria-label"] === "开启手机声音").props.onClick();
+    await tick();
+    old.onmessage(new ArrayBuffer(0));
+    h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.channel.onmessage(new ArrayBuffer(16));
+    assert.equal(h.audioEvents.includes("close"), false);
+    assert.equal(h.audioEvents.at(-1), "play");
+  } finally { h.unmount(); await tick(); }
+});
+
+test("failed phone speaker switch restores audio without stopping video", async () => {
+  const h = harness({ audioStart: ({ phoneAudio }) => { if (phoneAudio) throw new Error("unsupported"); } });
+  h.render(); await tick(); connect(h.render()); await tick();
+  try {
+    h.render().find(node => node.props["aria-label"] === "开启手机声音").props.onClick();
+    await tick(); await tick();
+    assert.deepEqual(h.calls.filter(call => call.command === "mirror_audio_start").map(call => call.args.phoneAudio), [false, true, false]);
+    assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 1);
+    assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
+    assert.equal(h.render().find(node => node.props["aria-label"] === "开启手机声音").props.disabled, false);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("pending audio switch rejects duplicate clicks and cannot reconnect after disconnect", async () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const h = harness({ audioStart: ({ phoneAudio }) => phoneAudio ? pending : undefined });
+  h.render(); await tick(); connect(h.render()); await tick();
+  try {
+    const button = h.render().find(node => node.props["aria-label"] === "开启手机声音");
+    button.props.onClick(); button.props.onClick();
+    assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").length, 2);
+    h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+    release(); await tick(); await tick();
+    assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 1);
+    assert.equal(h.render().find(node => node.props["aria-label"] === "开启手机声音").props.disabled, true);
+  } finally { h.unmount(); await tick(); }
 });
 
 test("disconnect delegates screen restoration to backend stop", async () => {

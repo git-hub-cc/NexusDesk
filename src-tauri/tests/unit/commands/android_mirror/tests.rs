@@ -249,6 +249,49 @@ fn device_discovery_preserves_unavailable_devices_and_ignores_daemon_messages() 
     assert!(parse_devices("List of devices attached\n\n").is_empty());
 }
 
+fn audio_session(socket: TcpStream) -> AudioSession {
+    AudioSession {
+        serial: "test".into(),
+        port: None,
+        child: None,
+        socket: Some(socket),
+    }
+}
+
+#[test]
+fn replacing_audio_keeps_video_control_and_screen_state() {
+    let session = session("audio-switch");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    *session.video.lock().unwrap() = Some(socket.try_clone().unwrap());
+    *session.control.lock().unwrap() = Some(socket);
+    let audio_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let audio_socket = TcpStream::connect(audio_listener.local_addr().unwrap()).unwrap();
+    let (mut audio_peer, _) = audio_listener.accept().unwrap();
+    audio_peer
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    *session.audio_session.lock().unwrap() = Some(audio_session(audio_socket));
+    session.restore_screen.store(true, Ordering::Release);
+    session.audio_session.lock().unwrap().take();
+    assert_eq!(audio_peer.read(&mut [0]).unwrap(), 0);
+    session
+        .control
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .write_all(&[7])
+        .unwrap();
+    peer.read_exact(&mut [0]).unwrap();
+    assert!(session.video.lock().unwrap().is_some());
+    assert!(session.restore_screen.load(Ordering::Acquire));
+    assert!(!session.stopped.load(Ordering::Acquire));
+    session.restore_screen.store(false, Ordering::Release);
+    session.stop();
+}
+
 fn session(owner: &str) -> Arc<Session> {
     Arc::new(Session {
         id: owner.into(),
@@ -258,7 +301,7 @@ fn session(owner: &str) -> Arc<Session> {
         port: Mutex::new(None),
         child: Mutex::new(None),
         video: Mutex::new(None),
-        audio: Mutex::new(None),
+        audio_session: Mutex::new(None),
         control: Mutex::new(None),
         stopped: AtomicBool::new(false),
         restore_screen: AtomicBool::new(false),
@@ -316,8 +359,7 @@ fn failed_screen_refresh_retains_restoration_responsibility() {
 
 #[test]
 fn untouched_screen_does_not_trigger_restoration() {
-    session("untouched-screen")
-        .restore_screen_with(|| panic!("未由本会话熄屏时不应唤醒手机"));
+    session("untouched-screen").restore_screen_with(|| panic!("未由本会话熄屏时不应唤醒手机"));
 }
 
 #[test]
@@ -423,14 +465,11 @@ fn installed_scrcpy_streams_h264_and_pcm_and_releases_its_forward() {
         Ok(())
     });
     let clipboard_channel = Channel::<String>::new(|_| Ok(()));
-    let started = start(
-        &session,
-        720,
-        channel,
-        audio_channel,
-        clipboard_channel,
-        None,
-    );
+    let started = start(&session, 720, channel, clipboard_channel, None);
+    if started.is_ok() {
+        *session.audio_session.lock().unwrap() =
+            Some(start_audio(&session, false, audio_channel).unwrap());
+    }
     let frame = if started.is_ok() {
         receiver.recv_timeout(Duration::from_secs(10)).ok()
     } else {
@@ -453,7 +492,7 @@ fn installed_scrcpy_streams_h264_and_pcm_and_releases_its_forward() {
     assert!(audio.len() > 12, "Audio capture disabled by device");
     assert_eq!((audio.len() - 12) % 4, 0);
     assert!(session.child.lock().unwrap().is_none());
-    assert!(session.audio.lock().unwrap().is_none());
+    assert!(session.audio_session.lock().unwrap().is_none());
     if let Some(port) = port {
         let mut command = adb();
         command.args(["forward", "--list"]);
@@ -523,7 +562,7 @@ fn device_reservations_reject_active_sessions_and_serialize_reconnect_cleanup() 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut reader = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (_server, _) = listener.accept().unwrap();
-    *old.audio.lock().unwrap() = Some(reader.try_clone().unwrap());
+    *old.audio_session.lock().unwrap() = Some(audio_session(reader.try_clone().unwrap()));
     old.stopped.store(true, Ordering::Release);
     let (next, previous) = state.reserve("main", "next", "phone".into()).unwrap();
     assert!(Arc::ptr_eq(&old.lifecycle, &next.lifecycle));
@@ -594,7 +633,7 @@ fn stopping_a_session_unblocks_media_reads_and_is_idempotent() {
         .unwrap();
     let session = session("main");
     *session.video.lock().unwrap() = Some(reader.try_clone().unwrap());
-    *session.audio.lock().unwrap() = Some(reader.try_clone().unwrap());
+    *session.audio_session.lock().unwrap() = Some(audio_session(reader.try_clone().unwrap()));
     let worker = thread::spawn(move || reader.read_exact(&mut [0]));
     session.stop();
     session.stop();

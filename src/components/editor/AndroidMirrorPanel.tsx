@@ -2,7 +2,7 @@ import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Minimize, FolderOpen } from "lucide-react";
+import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Minimize, FolderOpen, Volume2, VolumeX } from "lucide-react";
 import { MirrorAudio } from "./mirrorAudio";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
 import { AndroidFileManager } from "./AndroidFileManager";
@@ -20,7 +20,7 @@ function clipboardTextStats(text: string) {
     tabs: text.split("\t").length - 1,
   };
 }
-type Connection = { id: string; serial: string; startup?: Promise<unknown>; decoder?: VideoDecoder; worker?: Worker; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0; lastFrameAt: number; lastKeepaliveAt: number };
+type Connection = { restartAudio?: (phoneAudio: boolean) => Promise<void>; audioPending?: boolean; audioGeneration: number; id: string; serial: string; startup?: Promise<unknown>; decoder?: VideoDecoder; worker?: Worker; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0; lastFrameAt: number; lastKeepaliveAt: number };
 
 function emptyReceiveStats() {
   return { packets: 0, bytes: 0, config: 0, key: 0, delta: 0, waitingDrop: 0, forwarded: 0, audioPackets: 0 };
@@ -98,6 +98,8 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [imeText, setImeText] = useState("");
   const [imePosition, setImePosition] = useState({ x: 50, y: 50 });
+  const [audioMuted, setAudioMuted] = useState(true);
+  const [audioSwitching, setAudioSwitching] = useState(false);
 
   const sendText = (text: string) => {
     if (!text) return;
@@ -436,6 +438,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       return;
     }
     setError(""); setStatus("connecting");
+    setAudioMuted(true); setAudioSwitching(false);
     const id = crypto.randomUUID();
     const fail = (reason: unknown) => {
       if (connection.current?.id !== id) return;
@@ -509,7 +512,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       setError(String(reason));
       return;
     }
-    const current: Connection = { id, serial, decoder, worker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, lastFrameAt: performance.now(), lastKeepaliveAt: 0 };
+    const current: Connection = { audioGeneration: 0, id, serial, decoder, worker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, lastFrameAt: performance.now(), lastKeepaliveAt: 0 };
     connection.current = current;
     worker?.postMessage({ type: "start", id, visible: visible.current });
     let statsStarted = performance.now();
@@ -546,21 +549,31 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       console.warn("[android-mirror] audio initialization failed", { id, serial, error: String(reason) });
       audioFailed("当前环境无法播放音频");
     }
-    const audioChannel = new Channel<ArrayBuffer>();
-    audioChannel.onmessage = buffer => {
-      if (current.ended || connection.current !== current) return;
-      if (!buffer.byteLength) {
-        audioFailed("音频不可用：需要 Android 11+；Android 11 请解锁手机后重新连接，部分应用不允许录音");
-        return;
+    current.restartAudio = async (phoneAudio: boolean) => {
+      const generation = ++current.audioGeneration;
+      if (!current.audio) {
+        current.audio = new MirrorAudio(id);
+        await current.audio.resume();
       }
-      if (!current.audio) return;
-      const started = performance.now();
-      receiveStats.audioPackets++;
-      try {
-        current.audio.play(buffer);
-        setAudioStatus("声音由电脑播放");
-      } catch (reason) { audioFailed(String(reason)); }
-      finally { audioHandlerMs.add(performance.now() - started); }
+      if (current.ended || connection.current !== current) return;
+      current.audio?.reset();
+      const audioChannel = new Channel<ArrayBuffer>();
+      audioChannel.onmessage = buffer => {
+        if (current.ended || connection.current !== current || generation !== current.audioGeneration) return;
+        if (!buffer.byteLength) {
+          audioFailed("音频不可用：需要 Android 11+；Android 11 请解锁手机后重新连接，部分应用不允许录音");
+          return;
+        }
+        if (!current.audio) return;
+        const started = performance.now();
+        receiveStats.audioPackets++;
+        try {
+          current.audio.play(buffer);
+          setAudioStatus("声音由电脑播放");
+        } catch (reason) { audioFailed(String(reason)); }
+        finally { audioHandlerMs.add(performance.now() - started); }
+      };
+      await invoke("mirror_audio_start", { id, phoneAudio, channel: audioChannel });
     };
     const clipboardChannel = new Channel<string>();
     clipboardChannel.onmessage = text => {
@@ -647,8 +660,12 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       await audioReady;
       if (current.ended || connection.current !== current) return;
       console.info("[android-mirror] invoking mirror_start", { id, serial, maxSize });
-      current.startup = invoke("mirror_start", { id, serial, maxSize, channel, audioChannel, clipboardChannel, videoEndpoint });
+      current.startup = invoke("mirror_start", { id, serial, maxSize, channel, clipboardChannel, videoEndpoint });
       await current.startup;
+      if (!current.ended && connection.current === current) {
+        try { await current.restartAudio(false); }
+        catch (reason) { audioFailed(String(reason)); }
+      }
       // adb 仍在启动时，标签页可能已关闭或断开连接。
       if (current.ended || connection.current !== current) return;
       await invoke("mirror_visible", { id, visible: visible.current });
@@ -849,10 +866,28 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       </button>
       {([["返回", ArrowLeft, () => key(4)], ["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
         <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
-      <button aria-label={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} title={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} disabled={!connected} onClick={() => {
+      <button aria-label={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} title={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} aria-pressed={connected && !screenOff} disabled={!connected} onClick={() => {
         void send(new Uint8Array([10, screenOff ? 2 : 0]));
         setScreenOff(!screenOff);
       }}><Power size={14} /></button>
+      <button aria-label={audioMuted ? "开启手机声音" : "关闭手机声音"} title={audioMuted ? "开启手机外放（Android 13+，电脑继续播放）" : "关闭手机外放（电脑继续播放）"} aria-pressed={!audioMuted} disabled={!connected || audioSwitching} onClick={() => {
+        const current = connection.current;
+        if (!current?.restartAudio || current.audioPending) return;
+        current.audioPending = true;
+        setAudioSwitching(true);
+        const phoneAudio = audioMuted;
+        void current.restartAudio(phoneAudio).then(() => {
+          if (connection.current === current) { setAudioMuted(!phoneAudio); setAudioStatus("等待手机音频"); }
+        }).catch(async reason => {
+          if (connection.current !== current) return;
+          setError(`切换手机外放失败：${String(reason)}`);
+          try { await current.restartAudio!(!phoneAudio); }
+          catch (fallback) { if (connection.current === current) setAudioStatus(`音频恢复失败：${String(fallback)}`); }
+        }).finally(() => {
+          current.audioPending = false;
+          if (mounted.current && connection.current === current) setAudioSwitching(false);
+        });
+      }}>{audioMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}</button>
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
       <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => setFilesOpen(!filesOpen)}><FolderOpen size={14} /><span>文件管理</span></button>
     </div>
@@ -1026,7 +1061,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     </div>
     <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-[11px] text-gray-500`} role="status">
       {connected ? `${serial} · ${dimensions.width} × ${dimensions.height} · 自适应` : status === "stopping" ? "正在断开连接" : status === "connecting" ? "正在启动 scrcpy" : "未连接"}
-      {audioStatus && ` · ${audioStatus}`}
+      {audioStatus && ` · ${audioStatus}${audioStatus === "声音由电脑播放" ? audioMuted ? "，手机外放已关闭" : "，手机外放已开启" : ""}`}
     </div>
   </div>;
   // 保持 canvas 节点稳定，避免全屏切换时替换已转移到 Worker 的 OffscreenCanvas。

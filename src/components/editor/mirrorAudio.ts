@@ -53,14 +53,19 @@ export class MirrorAudio {
     this.nextTime = start + buffer.duration;
   }
 
-  close() {
-    if (this.closed) return this.closed;
+  reset() {
     for (const source of this.sources) {
       try { source.stop(); }
       catch (reason) { console.warn("[android-mirror] audio source stop failed", { id: this.id, error: String(reason) }); }
       source.disconnect();
     }
     this.sources.clear();
+    this.nextTime = 0;
+  }
+
+  close() {
+    if (this.closed) return this.closed;
+    this.reset();
     console.info("[android-mirror] audio closing", { id: this.id, ...this.stats, state: this.context.state });
     this.closed = (this.context.state !== "closed" ? this.context.close() : Promise.resolve()).then(() => {
       this.context.onstatechange = null;

@@ -34,6 +34,198 @@ fn validate_version(version: &str) -> Result<(), String> {
 }
 type Sessions = Arc<Mutex<HashMap<String, Arc<Session>>>>;
 
+struct AudioSession {
+    serial: String,
+    port: Option<String>,
+    child: Option<Child>,
+    socket: Option<TcpStream>,
+}
+
+impl Drop for AudioSession {
+    fn drop(&mut self) {
+        if let Some(socket) = self.socket.take() {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(port) = self.port.take() {
+            let mut command = adb();
+            command.args([
+                "-s",
+                &self.serial,
+                "forward",
+                "--remove",
+                &format!("tcp:{port}"),
+            ]);
+            let _ = output(command);
+        }
+    }
+}
+
+fn start_audio(
+    session: &Session,
+    phone_audio: bool,
+    channel: Channel<Response>,
+) -> Result<AudioSession, String> {
+    if phone_audio {
+        let mut command = adb();
+        command.args([
+            "-s",
+            &session.serial,
+            "shell",
+            "getprop",
+            "ro.build.version.sdk",
+        ]);
+        if output(command)?.parse::<u32>().unwrap_or(0) < 33 {
+            return Err("手机和电脑同时播放声音需要 Android 13 或更高版本".into());
+        }
+    }
+    let (server, version) = server_tools()?;
+    let scid = std::process::id()
+        .wrapping_mul(65537)
+        .wrapping_add(NEXT_ID.fetch_add(1, Ordering::Relaxed))
+        & 0x7fffffff;
+    let remote = format!("/data/local/tmp/nexusdesk-audio-{scid:08x}.jar");
+    let mut push = adb();
+    push.args(["-s", &session.serial, "push"])
+        .arg(server)
+        .arg(&remote);
+    output(push)?;
+    let result = (|| {
+        let mut audio = AudioSession {
+            serial: session.serial.clone(),
+            port: None,
+            child: None,
+            socket: None,
+        };
+        let mut forward = adb();
+        forward.args([
+            "-s",
+            &session.serial,
+            "forward",
+            "tcp:0",
+            &format!("localabstract:scrcpy_{scid:08x}"),
+        ]);
+        let allocated = output(forward)?;
+        audio.port = Some(allocated.clone());
+        let port = allocated.parse::<u16>().map_err(|_| "ADB 返回了无效端口")?;
+        let mut command = adb();
+        command.args([
+            "-s",
+            &session.serial,
+            "shell",
+            &format!("CLASSPATH={remote}"),
+            "app_process",
+            "/",
+            "com.genymobile.scrcpy.Server",
+            &version,
+            &format!("scid={scid:08x}"),
+            "tunnel_forward=true",
+            "video=false",
+            "control=false",
+            "audio=true",
+            "audio_codec=raw",
+            if phone_audio {
+                "audio_source=playback"
+            } else {
+                "audio_source=output"
+            },
+            if phone_audio {
+                "audio_dup=true"
+            } else {
+                "audio_dup=false"
+            },
+            "cleanup=false",
+            "send_device_meta=false",
+        ]);
+        let mut child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        if let Some(stdout) = child.stdout.take() {
+            collect_server_logs(
+                stdout,
+                session.id.clone(),
+                session.serial.clone(),
+                "audio-stdout",
+            );
+        }
+        if let Some(stderr) = child.stderr.take() {
+            collect_server_logs(
+                stderr,
+                session.id.clone(),
+                session.serial.clone(),
+                "audio-stderr",
+            );
+        }
+        audio.child = Some(child);
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let mut socket = loop {
+            if session.stopped.load(Ordering::Acquire) {
+                return Err("连接已取消".into());
+            }
+            if let Ok(mut socket) = TcpStream::connect_timeout(
+                &([127, 0, 0, 1], port).into(),
+                Duration::from_millis(200),
+            ) {
+                let _ = socket.set_read_timeout(Some(Duration::from_millis(300)));
+                if socket.read_exact(&mut [0]).is_ok() {
+                    break socket;
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err("手机音频会话启动超时".into());
+            }
+            thread::sleep(Duration::from_millis(100));
+        };
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .map_err(|e| e.to_string())?;
+        read_audio_header(&mut socket)?;
+        socket.set_read_timeout(None).map_err(|e| e.to_string())?;
+        audio.socket = Some(socket.try_clone().map_err(|e| e.to_string())?);
+        thread::spawn(move || {
+            while let Ok(packet) = read_audio_packet(&mut socket) {
+                if channel.send(Response::new(packet)).is_err() {
+                    break;
+                }
+            }
+            let _ = channel.send(Response::new(Vec::<u8>::new()));
+        });
+        Ok(audio)
+    })();
+    let mut remove = adb();
+    remove.args(["-s", &session.serial, "shell", "rm", "-f", &remote]);
+    let _ = output(remove);
+    result
+}
+
+#[tauri::command]
+pub async fn mirror_audio_start(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+    phone_audio: bool,
+    channel: Channel<Response>,
+) -> Result<(), String> {
+    let session = state.session(window.label(), &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = session.lifecycle.lock().unwrap();
+        if session.stopped.load(Ordering::Acquire) {
+            return Err("投屏已断开".into());
+        }
+        let mut slot = session.audio_session.lock().unwrap();
+        slot.take();
+        *slot = Some(start_audio(&session, phone_audio, channel)?);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn remove_session(sessions: &Sessions, id: &str, session: &Arc<Session>) {
     let mut map = sessions.lock().unwrap();
     if map
@@ -54,7 +246,7 @@ struct Session {
     port: Mutex<Option<String>>,
     child: Mutex<Option<Child>>,
     video: Mutex<Option<TcpStream>>,
-    audio: Mutex<Option<TcpStream>>,
+    audio_session: Mutex<Option<AudioSession>>,
     control: Mutex<Option<TcpStream>>,
     stopped: AtomicBool,
     restore_screen: AtomicBool,
@@ -625,7 +817,8 @@ impl Session {
         let started = Instant::now();
         log::info!(target: "android_mirror", "stop begin id={} serial={} owner={} cleanup_forward={cleanup_forward}", self.id, self.serial, self.owner);
         self.restore_screen();
-        for socket in [&self.video, &self.audio, &self.control] {
+        self.audio_session.lock().unwrap().take();
+        for socket in [&self.video, &self.control] {
             if let Some(stream) = socket.lock().unwrap().take() {
                 let _ = stream.shutdown(Shutdown::Both);
             }
@@ -696,7 +889,7 @@ impl MirrorState {
             port: Mutex::new(None),
             child: Mutex::new(None),
             video: Mutex::new(None),
-            audio: Mutex::new(None),
+            audio_session: Mutex::new(None),
             control: Mutex::new(None),
             stopped: AtomicBool::new(false),
             restore_screen: AtomicBool::new(false),
@@ -1064,7 +1257,6 @@ fn start(
     session: &Arc<Session>,
     max_size: u32,
     channel: Channel<Response>,
-    audio_channel: Channel<Response>,
     clipboard_channel: Channel<String>,
     mut direct: Option<VideoSocket>,
 ) -> Result<(), String> {
@@ -1113,9 +1305,7 @@ fn start(
             &version,
             &format!("scid={scid:08x}"),
             "tunnel_forward=true",
-            "audio=true",
-            "audio_codec=raw",
-            "audio_source=output",
+            "audio=false",
             "video_codec=h264",
             "control=true",
             "cleanup=true",
@@ -1168,10 +1358,7 @@ fn start(
             }
             thread::sleep(Duration::from_millis(100));
         };
-        // scrcpy 按视频、音频、控制的顺序接受套接字连接。
-        let mut audio =
-            TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2))
-                .map_err(|e| e.to_string())?;
+        // 视频会话不启用音频，只接受视频和控制连接。
         let control =
             TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2))
                 .map_err(|e| e.to_string())?;
@@ -1187,13 +1374,6 @@ fn start(
                 return Err("连接已取消".into());
             }
             *slot = Some(video.try_clone().map_err(|e| e.to_string())?);
-        }
-        {
-            let mut slot = session.audio.lock().unwrap();
-            if session.stopped.load(Ordering::Acquire) {
-                return Err("连接已取消".into());
-            }
-            *slot = Some(audio.try_clone().map_err(|e| e.to_string())?);
         }
         let mut clipboard_reader = control.try_clone().map_err(|e| e.to_string())?;
         {
@@ -1218,40 +1398,6 @@ fn start(
         // 静态画面可能长时间不产生任何帧。
         log::info!(target: "android_mirror", "video metadata serial={} header_bytes={}", session.serial, metadata.len());
         video.set_read_timeout(None).map_err(|e| e.to_string())?;
-        let audio_session = session.clone();
-        thread::spawn(move || {
-            let result = (|| -> Result<(), String> {
-                audio
-                    .set_read_timeout(Some(Duration::from_secs(10)))
-                    .map_err(|e| e.to_string())?;
-                read_audio_header(&mut audio)?;
-                log::info!(target: "android_mirror", "audio ready id={} serial={} codec=raw sample_rate=48000 channels=2", audio_session.id, audio_session.serial);
-                audio.set_read_timeout(None).map_err(|e| e.to_string())?;
-                let mut stats_started = Instant::now();
-                let mut packets = 0u64;
-                let mut bytes = 0u64;
-                loop {
-                    let packet = read_audio_packet(&mut audio)?;
-                    packets += 1;
-                    bytes += packet.len() as u64;
-                    audio_channel
-                        .send(Response::new(packet))
-                        .map_err(|e| e.to_string())?;
-                    if stats_started.elapsed() >= Duration::from_secs(5) {
-                        log::info!(target: "android_mirror", "audio received id={} serial={} packets={packets} bytes={bytes} elapsed_ms={}", audio_session.id, audio_session.serial, stats_started.elapsed().as_millis());
-                        stats_started = Instant::now();
-                        packets = 0;
-                        bytes = 0;
-                    }
-                }
-            })();
-            log::info!(target: "android_mirror", "audio ended id={} serial={} stopped={} result={result:?}", audio_session.id, audio_session.serial, audio_session.stopped.load(Ordering::Acquire));
-            if let Some(stream) = audio_session.audio.lock().unwrap().take() {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-            // 音频捕获可能独立失败，例如 Android 版本低于 11。
-            let _ = audio_channel.send(Response::new(Vec::<u8>::new()));
-        });
         let session = session.clone();
         thread::spawn(move || {
             let mut config = Vec::new();
@@ -1463,7 +1609,6 @@ pub async fn mirror_start(
     serial: String,
     max_size: u32,
     channel: Channel<Response>,
-    audio_channel: Channel<Response>,
     clipboard_channel: Channel<String>,
     video_endpoint: Option<JavaScriptChannelId>,
 ) -> Result<(), String> {
@@ -1494,7 +1639,7 @@ pub async fn mirror_start(
     };
     tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
-        let result = session.initialize(&previous, || start(&session, max_size, channel, audio_channel, clipboard_channel, direct));
+        let result = session.initialize(&previous, || start(&session, max_size, channel, clipboard_channel, direct));
         match &result {
             Ok(()) => log::info!(target: "android_mirror", "connect worker initialized id={id} serial={} elapsed_ms={}", session.serial, started.elapsed().as_millis()),
             Err(error) => log::error!(target: "android_mirror", "connect worker failed id={id} serial={} error={error}", session.serial),
