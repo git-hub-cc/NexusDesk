@@ -4,10 +4,34 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
+test('Android alert counts wrapped terminal output as one line', async () => {
+  const { readAlertLine } = await import('../src/stores/androidAlertStore.ts');
+  const rows = ['Old output', 'Build ', 'done', 'PS>', ''];
+  const buffer = {
+    length: rows.length,
+    getLine: index => ({
+      isWrapped: index === 2,
+      translateToString: trim => trim ? rows[index].trimEnd() : rows[index],
+    }),
+  };
+  assert.deepEqual(readAlertLine(buffer, 1), { row: 3, text: 'PS>' });
+  assert.deepEqual(readAlertLine(buffer, 2), { row: 1, text: 'Build done' });
+  assert.equal(readAlertLine(buffer, 4), undefined);
+});
+
 test('terminal preserves startup and releases proxy when closed', async () => {
   const effects = [];
   const writes = [];
   const acknowledgements = [];
+  const androidAlerts = [];
+  let alertState = { rule: null, previewTarget: null, previewText: undefined };
+  let previewListener;
+  let sampleText = 'Build done';
+  const setAlertState = changes => {
+    const previous = alertState;
+    alertState = { ...alertState, ...changes };
+    previewListener?.(alertState, previous);
+  };
   const stops = [];
   const parsed = [];
   const output = [];
@@ -58,6 +82,15 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     '@/utils/remote': { isRemotePath: () => false },
     '@tauri-apps/api/event': { listen: async () => () => {} },
     '@/stores/terminalStore': { useTerminalStore: selector => selector({ historyTransparency: 0 }) },
+    '@/stores/androidAlertStore': {
+      useAndroidAlertStore: {
+        getState: () => alertState,
+        setState: setAlertState,
+        subscribe(listener) { previewListener = listener; return () => { previewListener = undefined; }; },
+      },
+      readAlertLine: (_, offset) => offset === 2 ? { row: 5, text: sampleText } : undefined,
+      playAndroidAlert: serial => androidAlerts.push(serial),
+    },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: effect => effects.push(effect) },
     '@/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
     '@/utils/speechTarget': { getSpeechTarget: () => null, setSpeechTarget() {} },
@@ -142,9 +175,17 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.equal(startSizes[0].workspaceRoot, '/work');
   assert.deepEqual(writes, [], 'probe reply waits until the backend registers its session');
   assert.deepEqual(acknowledgements, [], 'receipt alone does not release backend capacity');
+  setAlertState({ previewTarget: { sessionId: 'session', fromBottom: 2 } });
+  assert.equal(alertState.previewText, 'Build done', 'selecting a preview reads the existing buffer');
+  sampleText = 'Build done again';
+  terminal.parsed();
+  assert.equal(alertState.previewText, 'Build done again', 'new output refreshes the preview');
+  assert.deepEqual(androidAlerts, [], 'preview does not play an alert');
+  setAlertState({ rule: { sessionId: 'session', fromBottom: 2, pattern: /again$/, serial: 'phone' } });
   parsed.shift()();
   await Promise.resolve();
   assert.deepEqual(acknowledgements, [1], 'only parsed output releases backend capacity');
+  assert.deepEqual(androidAlerts, ['phone'], 'parsed output matching the selected line triggers a phone alert');
   const finishFirst = finishStart;
   const firstChannel = channel;
   const firstTerminal = terminal;

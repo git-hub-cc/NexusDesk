@@ -1,6 +1,6 @@
 import type { Tab } from "@/stores/workspaceStore";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Cloud, Globe, GitBranch, Mic, Package, Terminal, X } from "lucide-react";
+import { Cloud, Globe, GitBranch, Mic, Package, Smartphone, Terminal, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
@@ -18,6 +18,7 @@ import { RelationalView } from "@/components/relations/RelationalView";
 import { GitSettings } from "./GitSettings";
 import { SpeechRecognitionSettings } from "./SpeechRecognitionSettings";
 import { BrowserSettings } from "./BrowserSettings";
+import { AndroidConnectionSettings } from "./AndroidConnectionSettings";
 import { TerminalSettings } from "./TerminalSettings";
 import { SoftwareSettings } from "./SoftwareSettings";
 import { CodexSettings } from "./CodexSettings";
@@ -162,7 +163,7 @@ export const Workspace: React.FC = () => {
   const activeLeftTabId = useWorkspaceStore(state => state.activeLeftTabId);
   const activeRightTabId = useWorkspaceStore(state => state.activeRightTabId);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"git" | "speech" | "software" | "codex" | "navigation" | "terminal" | "browser">("git");
+  const [settingsSection, setSettingsSection] = useState<"git" | "speech" | "software" | "codex" | "navigation" | "terminal" | "browser" | "android">("git");
   useEffect(() => {
     if (activeLeftTabId || activeRightTabId) setSettingsOpen(false);
   }, [activeLeftTabId, activeRightTabId]);
@@ -331,8 +332,9 @@ export const Workspace: React.FC = () => {
             <button type="button" onClick={() => setSettingsSection("navigation")} className={`mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm ${settingsSection === "navigation" ? "bg-ide-selection text-ide-fg" : "text-gray-400 hover:bg-white/5 hover:text-ide-fg"}`} aria-current={settingsSection === "navigation" ? "page" : undefined}><Cloud size={16} />云同步</button>
             <button type="button" onClick={() => setSettingsSection("terminal")} className={`mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm ${settingsSection === "terminal" ? "bg-ide-selection text-ide-fg" : "text-gray-400 hover:bg-white/5 hover:text-ide-fg"}`} aria-current={settingsSection === "terminal" ? "page" : undefined}><Terminal size={16} />终端</button>
             <button type="button" onClick={() => setSettingsSection("browser")} className={`mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm ${settingsSection === "browser" ? "bg-ide-selection text-ide-fg" : "text-gray-400 hover:bg-white/5 hover:text-ide-fg"}`} aria-current={settingsSection === "browser" ? "page" : undefined}><Globe size={16} />浏览器</button>
+            <button type="button" onClick={() => setSettingsSection("android")} className={`mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm ${settingsSection === "android" ? "bg-ide-selection text-ide-fg" : "text-gray-400 hover:bg-white/5 hover:text-ide-fg"}`} aria-current={settingsSection === "android" ? "page" : undefined}><Smartphone size={16} />安卓连接</button>
           </nav>
-          <div className="min-h-0 min-w-0 flex-1 overflow-auto">{settingsSection === "git" ? <GitSettings /> : settingsSection === "speech" ? <SpeechRecognitionSettings /> : settingsSection === "software" ? <SoftwareSettings /> : settingsSection === "codex" ? <CodexSettings /> : settingsSection === "navigation" ? <NavigationSyncSettings /> : settingsSection === "browser" ? <BrowserSettings /> : <TerminalSettings />}</div>
+          <div className="min-h-0 min-w-0 flex-1 overflow-auto">{settingsSection === "git" ? <GitSettings /> : settingsSection === "speech" ? <SpeechRecognitionSettings /> : settingsSection === "software" ? <SoftwareSettings /> : settingsSection === "codex" ? <CodexSettings /> : settingsSection === "navigation" ? <NavigationSyncSettings /> : settingsSection === "browser" ? <BrowserSettings /> : settingsSection === "android" ? <AndroidConnectionSettings /> : <TerminalSettings />}</div>
         </div>
       </DialogShell>
       </Dialog.Root>

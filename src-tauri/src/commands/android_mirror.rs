@@ -1022,6 +1022,60 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
 }
 
 #[tauri::command]
+pub async fn android_play_alert(serial: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut device = adb();
+        device.args(["-s", &serial, "get-state"]);
+        if output(device)? != "device" {
+            return Err("手机未连接或尚未授权 ADB 调试。".into());
+        }
+
+        let mut sdk = adb();
+        sdk.args(["-s", &serial, "shell", "getprop", "ro.build.version.sdk"]);
+        if output(sdk)?.parse::<u32>().unwrap_or(0) < 24 {
+            return Err("手机外放提醒需要 Android 7.0 或更高版本。".into());
+        }
+
+        let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let local_player = directory.path().join("alert-sound.dex");
+        let local_sound = directory.path().join("call.mp3");
+        std::fs::write(&local_player, include_bytes!("../../android/alert-sound.dex"))
+            .map_err(|error| error.to_string())?;
+        std::fs::write(&local_sound, include_bytes!("../../../src/assets/music/call.mp3"))
+            .map_err(|error| error.to_string())?;
+        let remote = format!(
+            "/data/local/tmp/nexusdesk-alert-{}",
+            uuid::Uuid::new_v4()
+        );
+        let remote_player = format!("{remote}.dex");
+        let remote_sound = format!("{remote}.mp3");
+        let result = (|| {
+            for (local, remote) in [(&local_player, &remote_player), (&local_sound, &remote_sound)] {
+                let mut push = adb();
+                push.args(["-s", &serial, "push"]).arg(local).arg(remote);
+                output(push)?;
+            }
+            let mut play = adb();
+            play.args([
+                "-s",
+                &serial,
+                "shell",
+                &format!(
+                    "chmod 444 {remote_player} && CLASSPATH={remote_player} app_process / AlertSound {remote_sound}"
+                ),
+            ]);
+            output_with_timeout(play, Duration::from_secs(60))
+        })();
+        let mut cleanup = adb();
+        cleanup.args(["-s", &serial, "shell", "rm", "-f", &remote_player, &remote_sound]);
+        let _ = output(cleanup);
+        result.map(|_| ())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn mirror_connect_wifi(serial: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut devices = adb();

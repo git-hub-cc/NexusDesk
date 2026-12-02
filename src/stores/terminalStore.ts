@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { globalJsonStorage } from "@/utils/globalSettings";
 import { invoke } from "@tauri-apps/api/core";
 import { isRemotePath, remotePath } from "@/utils/remote";
+import { useAndroidAlertStore } from "./androidAlertStore";
 
 export const DEFAULT_HISTORY_TRANSPARENCY = 25;
 
@@ -78,6 +79,9 @@ export const useTerminalStore = create<TerminalState>()(persist(
       return true;
     },
     removeSession: (id) => {
+      if (useAndroidAlertStore.getState().rule?.sessionId === id) {
+        useAndroidAlertStore.setState({ rule: null });
+      }
       set(state => {
         const remaining = state.sessions.filter(s => s.id !== id);
         let nextActiveId = state.activeSessionId;

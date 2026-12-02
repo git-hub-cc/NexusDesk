@@ -11,6 +11,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import "@xterm/xterm/css/xterm.css";
 import { useTerminalStore, type SessionInfo } from "@/stores/terminalStore";
+import { playAndroidAlert, readAlertLine, useAndroidAlertStore } from "@/stores/androidAlertStore";
 import { fsApi } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { resolveTerminalPath, terminalBufferFileLinks, terminalBufferUrlLinks } from "@/utils/terminalLinks";
@@ -145,7 +146,18 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     };
     host.current.addEventListener("compositionstart", compositionStart, true);
     host.current.addEventListener("compositionend", compositionEnd, true);
+    const updateAlertPreview = () => {
+      const { previewTarget, previewText } = useAndroidAlertStore.getState();
+      if (previewTarget?.sessionId !== session.id) return;
+      const text = readAlertLine(terminal.buffer.active, previewTarget.fromBottom)?.text;
+      if (text !== previewText) useAndroidAlertStore.setState({ previewText: text });
+    };
+    const unsubscribeAlertPreview = useAndroidAlertStore.subscribe((state, previous) => {
+      if (state.previewTarget !== previous.previewTarget) updateAlertPreview();
+    });
+    updateAlertPreview();
     const parsedOutput = terminal.onWriteParsed(() => {
+      updateAlertPreview();
       if (disposed || exited) return;
       // cls/clear 会清屏，但 shell 不会替 xterm 清理其滚动缓冲。
       // 等清屏序列解析完成后再清除，避免把命令本身或清屏前的内容保留下来。
@@ -426,6 +438,21 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         acknowledgingOutput = false;
       }
     };
+    let lastAlert: { rule: NonNullable<ReturnType<typeof useAndroidAlertStore.getState>["rule"]>; row: number; text: string; bufferType: string } | undefined;
+    const checkAndroidAlert = () => {
+      const { rule } = useAndroidAlertStore.getState();
+      if (disposed || rule?.sessionId !== session.id) return;
+      const buffer = terminal.buffer.active;
+      const line = readAlertLine(buffer, rule.fromBottom);
+      if (!line) {
+        lastAlert = undefined;
+        return;
+      }
+      if (lastAlert?.rule === rule && lastAlert.bufferType === buffer.type &&
+          lastAlert.row === line.row && lastAlert.text === line.text) return;
+      lastAlert = { rule, ...line, bufferType: buffer.type };
+      if (rule.pattern.test(line.text)) void playAndroidAlert(rule.serial);
+    };
     const writeOutput = (data: Uint8Array) => {
       const receivedAt = performance.now();
       terminal.write(data, () => {
@@ -442,6 +469,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
           return acknowledgeOutput();
         });
       }
+      checkAndroidAlert();
       });
     };
     const flushOutputQueue = () => {
@@ -457,6 +485,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
           acknowledgementScheduled = true;
           void Promise.resolve().then(() => { acknowledgementScheduled = false; return acknowledgeOutput(); });
         }
+        checkAndroidAlert();
       });
       if (outputQueue.length && !outputFlushScheduled) { outputFlushScheduled = true; setTimeout(flushOutputQueue, 0); }
     };
@@ -494,6 +523,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
           else terminal.scrollToLine(viewportY);
         };
         fit.fit();
+        updateAlertPreview();
         restoreViewport();
         const size = dimensions();
         const key = sizeKey(size);
@@ -536,6 +566,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       previousLayout = layout;
       if (stableFrames >= 2) {
         fit.fit();
+        updateAlertPreview();
         void resizeQueue.then(() => finishLayout?.());
       }
       else layoutFrame = requestAnimationFrame(confirmLayout);
@@ -653,6 +684,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       outputQueue = [];
       fillHistory.current = () => {};
       parsedOutput.dispose();
+      unsubscribeAlertPreview();
       element.removeEventListener('wheel', wheel, true);
       element.removeEventListener('contextmenu', contextMenu, true);
       dropElement.removeEventListener('dragover', dragOver, true);
