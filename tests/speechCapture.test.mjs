@@ -25,8 +25,16 @@ async function setup({ inputDeviceId = "" } = {}) {
   const calls = [];
   const inserted = [];
   const saved = [];
-  const track = { readyState: "live", muted: false, stop() { this.readyState = "ended"; } };
-  const stream = { active: true, getTracks: () => [track], getAudioTracks: () => [track] };
+  let track;
+  let context;
+  const mediaDevices = new EventTarget();
+  mediaDevices.enumerateDevices = async () => [];
+  mediaDevices.getUserMedia = async constraints => {
+    calls.push({ command: "getUserMedia", args: constraints });
+    const currentTrack = { readyState: "live", muted: false, stop() { this.readyState = "ended"; } };
+    track = currentTrack;
+    return { get active() { return currentTrack.readyState === "live"; }, getTracks: () => [currentTrack], getAudioTracks: () => [currentTrack] };
+  };
   const node = () => ({ connect() {}, disconnect() {} });
   const env = {
     React, console: { info() {}, warn() {}, error() {} },
@@ -44,8 +52,9 @@ async function setup({ inputDeviceId = "" } = {}) {
     readSpeechPreferences: () => ({ inputDeviceId, model: "sensevoice-small", minVolume: 0.018, minDurationSeconds: 0.5, minTextLength: 2 }),
     speechPreferencesKey: "speech-preferences",
     settingsStorage: { setItem: (key, value) => saved.push({ key, value: JSON.parse(value) }) },
-    navigator: { mediaDevices: { getUserMedia: async constraints => { calls.push({ command: "getUserMedia", args: constraints }); return stream; } } },
+    navigator: { mediaDevices },
     AudioContext: class {
+      constructor() { context = this; }
       state = "suspended";
       sampleRate = 48000;
       async resume() { this.state = "running"; }
@@ -65,7 +74,8 @@ async function setup({ inputDeviceId = "" } = {}) {
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
   return {
-    states, calls, inserted, track, settle, tree, saved,
+    states, calls, inserted, get track() { return track; }, get context() { return context; }, settle, tree, saved,
+    deviceChange: () => mediaDevices.dispatchEvent(new Event("devicechange")),
     togglePause: () => env.window.dispatchEvent(new Event("nexusdesk-speech-pause-toggle")),
     frame: volume => processor.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(volume) } }),
     tick: elapsed => { now += elapsed; tick?.(); },
@@ -107,13 +117,58 @@ test("saved microphone is used for capture and changing it persists and restarts
   } finally { env.cleanup(); }
 });
 
-test("missing capture callbacks fail with retry instead of claiming to listen", async () => {
+test("missing callbacks rebuild capture twice, then allow remote retry", async () => {
   const env = await setup();
   try {
+    const oldTrack = env.track;
+    env.tick(6000);
+    await env.settle();
+    assert.equal(oldTrack.readyState, "ended");
+    assert.equal(env.track.readyState, "live");
+    env.tick(6000);
+    await env.settle();
     env.tick(6000);
     assert.match(env.states[2], /音频采集已中断/);
     assert.equal(env.states[6], true);
     assert.equal(env.track.readyState, "ended");
+    env.togglePause();
+    env.togglePause();
+    await env.settle();
+    assert.equal(env.states[6], false);
+    assert.equal(env.states[9], false);
+    assert.equal(env.track.readyState, "live");
+    assert.equal(env.calls.filter(call => call.command === "getUserMedia").length, 4);
+  } finally { env.cleanup(); }
+});
+
+test("resume rebuilds an ended microphone and preserves buffered speech", async () => {
+  const env = await setup();
+  try {
+    for (let i = 0; i < 10; i++) env.frame(0.1);
+    env.track.stop();
+    env.togglePause();
+    await env.settle();
+    assert.equal(env.track.readyState, "live");
+    for (let i = 0; i < 17; i++) env.frame(0);
+    await env.settle();
+    assert.equal(env.inserted.length, 1);
+  } finally { env.cleanup(); }
+});
+
+test("suspended context resumes and device changes preserve user pause", async () => {
+  const env = await setup();
+  try {
+    env.context.state = "suspended";
+    env.tick(1000);
+    await env.settle();
+    assert.equal(env.context.state, "running");
+    assert.equal(env.calls.filter(call => call.command === "getUserMedia").length, 1);
+    env.togglePause();
+    env.deviceChange();
+    await env.settle();
+    assert.equal(env.track.readyState, "live");
+    assert.equal(env.states[9], true);
+    assert.equal(env.states[2], "已暂停");
   } finally { env.cleanup(); }
 });
 

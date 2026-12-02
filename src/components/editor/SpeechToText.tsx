@@ -66,6 +66,9 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
   const flushRequested = useRef(false);
   const nextFlushId = useRef(1);
   const config = useRef(initialPreferences);
+  const captureFailedRef = useRef(false);
+  const recoveringRef = useRef(false);
+  const recoverCaptureRef = useRef<(reason: string, resume?: boolean) => Promise<void>>(async () => {});
   const insertRef = useRef(onInsert);
   insertRef.current = onInsert;
 
@@ -133,7 +136,7 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
             lastInsertedAt.current = 0;
           }
           failedRef.current = false;
-          setStatus(pausedRef.current ? "已暂停" : "正在监听，请继续说话");
+          if (!captureFailedRef.current && !recoveringRef.current) setStatus(pausedRef.current ? "已暂停" : "正在等待麦克风音频…");
           if (pausedRef.current || buffer.current.length >= SpeechBuffer.segmentLength) {
             flushRequested.current = true;
           }
@@ -192,6 +195,9 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
     setPreparing(true);
     setPaused(false);
     setStartupFailed(false);
+    captureFailedRef.current = false;
+    let recoveryAttempts = 0;
+    let engineReady = false;
     hasSpeech.current = false;
     silence.current = 0;
     setStatus("正在准备识别引擎…");
@@ -202,15 +208,18 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
         contextRef.current = context;
         await resumeSpeechAudio(context);
         if (!alive) return;
-        const ready = await invoke<{ ready: boolean }>("stt_model_status", { model: config.current.model });
-        if (!alive) return;
-        if (!ready.ready) {
-          setStatus("正在准备 SenseVoice 模型和词表…");
-          await invoke("stt_download_model", { model: config.current.model });
+        if (!engineReady) {
+          const ready = await invoke<{ ready: boolean }>("stt_model_status", { model: config.current.model });
+          if (!alive) return;
+          if (!ready.ready) {
+            setStatus("正在准备 SenseVoice 模型和词表…");
+            await invoke("stt_download_model", { model: config.current.model });
+          }
+          if (!alive) return;
+          setStatus("正在初始化识别引擎…");
+          await invoke<Runtime>("stt_prepare", config.current);
+          engineReady = true;
         }
-        if (!alive) return;
-        setStatus("正在初始化识别引擎…");
-        await invoke<Runtime>("stt_prepare", config.current);
         if (!alive) return;
         setStatus("正在启动麦克风…");
         const stream = await openSpeechMicrophone(config.current.inputDeviceId);
@@ -229,6 +238,13 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
         let receivedAudio = false;
         const captureFailed = (message: string) => {
           if (!alive || stoppingRef.current) return;
+          console.warn("[speech] capture-interrupted", { sessionId, message, audioState: context.state, trackState: stream.getAudioTracks()[0]?.readyState, lastFrameAge: Date.now() - lastFrameAt, recoveryAttempts });
+          if (recoveryAttempts < 2 && !recoveringRef.current) {
+            recoveryAttempts++;
+            void recoverCaptureRef.current(message);
+            return;
+          }
+          captureFailedRef.current = true;
           releaseMicrophone();
           pausedRef.current = true;
           setPaused(true);
@@ -262,6 +278,7 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
           setLevel(Math.min(1, rms * 8));
           peak = Math.max(peak, rms);
           const voiced = rms >= config.current.minVolume;
+          if (voiced) recoveryAttempts = 0;
           if (!receivedAudio || voiced) {
             receivedAudio = true;
             if (!task.current.isRunning) setStatus(voiced ? "检测到语音，停顿后开始识别" : "正在监听，请开始说话");
@@ -285,11 +302,18 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
           }
         };
         captureTimerRef.current = setInterval(() => {
-          if (!alive || pausedRef.current || stoppingRef.current) return;
+          if (!alive || pausedRef.current || stoppingRef.current || recoveringRef.current) return;
           const track = stream.getAudioTracks()[0];
           if (!track || track.readyState === "ended") {
             captureFailed("麦克风已断开，请检查 Windows 输入设备后重试。");
-          } else if (context.state !== "running" || Date.now() - lastFrameAt > 5000) {
+          } else if (context.state !== "running") {
+            recoveringRef.current = true;
+            setStatus("正在恢复麦克风音频…");
+            void resumeSpeechAudio(context).then(() => { lastFrameAt = Date.now(); }).catch(() => {
+              recoveringRef.current = false;
+              captureFailed("音频引擎恢复失败，请重试。");
+            }).finally(() => { recoveringRef.current = false; });
+          } else if (Date.now() - lastFrameAt > 5000) {
             captureFailed("未收到麦克风音频，音频采集已中断，请检查输入设备后重试。");
           } else if (!hasSpeech.current && !task.current.isRunning && Date.now() - lastVoiceAt > 5000) {
             setStatus(track.muted || peak < 0.00001
@@ -299,8 +323,11 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
           }
         }, 1000);
         setStatus("正在等待麦克风音频…");
+        captureFailedRef.current = false;
+        setStartupFailed(false);
       } catch (error) {
         if (alive) {
+          captureFailedRef.current = true;
           releaseMicrophone();
           pausedRef.current = true;
           setPaused(true);
@@ -312,10 +339,39 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
         if (alive) { preparingRef.current = false; setPreparing(false); }
       }
     };
+    const recoverCapture = async (reason: string, resume = false) => {
+      if (!alive || recoveringRef.current || preparingRef.current || stoppingRef.current || stopped.current) return;
+      const wasPaused = pausedRef.current && !captureFailedRef.current && !resume;
+      recoveringRef.current = true;
+      preparingRef.current = true;
+      pausedRef.current = true;
+      setPreparing(true);
+      setStatus("正在重新连接麦克风…");
+      console.info("[speech] capture-recover", { sessionId, reason, wasPaused });
+      releaseMicrophone();
+      try {
+        await start();
+        if (alive && !captureFailedRef.current) {
+          pausedRef.current = wasPaused;
+          setPaused(wasPaused);
+          setStatus(wasPaused ? "已暂停" : "正在等待麦克风音频…");
+        }
+      } finally {
+        recoveringRef.current = false;
+      }
+    };
+    recoverCaptureRef.current = recoverCapture;
     void start();
-    const refreshDevices = () => {
+    const refreshDevices = (event?: Event) => {
       void listSpeechMicrophones().then(devices => {
-        if (alive) setMicrophones(devices);
+        if (alive) {
+          setMicrophones(devices);
+          if (event && !preparingRef.current && (!config.current.inputDeviceId
+            || captureFailedRef.current || !streamRef.current?.active
+            || !devices.some(device => device.deviceId === config.current.inputDeviceId))) {
+            void recoverCapture("devicechange");
+          }
+        }
       }).catch(error => console.warn("Cannot list microphones:", error));
     };
     refreshDevices();
@@ -363,9 +419,19 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
   };
 
   const togglePause = () => {
+    if (preparingRef.current || recoveringRef.current || stoppingRef.current || finishingRef.current || stopped.current) return;
+    const track = streamRef.current?.getAudioTracks()[0];
+    if (captureFailedRef.current || !track || track.readyState === "ended" || contextRef.current?.state === "closed") {
+      void recoverCaptureRef.current("manual-retry", true);
+      return;
+    }
+    if (pausedRef.current && contextRef.current?.state !== "running") {
+      void recoverCaptureRef.current("resume-audio", true);
+      return;
+    }
     pausedRef.current = !pausedRef.current;
     setPaused(pausedRef.current);
-    setStatus(pausedRef.current ? "已暂停" : "正在监听，请开始说话");
+    setStatus(pausedRef.current ? "已暂停" : "正在等待麦克风音频…");
     if (pausedRef.current || retrySamples.current) void flush(pausedRef.current ? "manual-pause" : "retry");
   };
   const remoteActions = useRef({ stop, togglePause });
@@ -398,7 +464,7 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
 
   return createPortal(<div className="stt-floating" role="region" aria-label="语音转文字">
     <div className="stt-top">
-      <div className="stt-indicator" style={{ boxShadow: `0 0 ${8 + level * 24}px rgba(47,101,202,${.2 + level * .65})` }}><Activity size={16} /></div>
+      <div className="stt-indicator"><Activity size={16} /></div>
       <div className="stt-status"><strong>{finishing ? "正在完成" : busy ? "正在处理" : paused ? "已暂停" : "语音转文字"}</strong><span title={status} role="status">{status}</span></div>
       <button title="关闭" aria-label="关闭" disabled={isStopping} onClick={() => void stop()}><X size={17} /></button>
     </div>
@@ -419,11 +485,11 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
         {inputDeviceId && !microphones.some(device => device.deviceId === inputDeviceId) && <option value={inputDeviceId} disabled>已保存的麦克风（不可用）</option>}
         {microphones.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `麦克风 ${index + 1}`}</option>)}
       </select>
-      <span className="shrink-0" aria-hidden="true">{Math.round(level * 100)}%</span>
+      <span className="w-10 shrink-0 text-right tabular-nums" aria-hidden="true">{Math.round(level * 100)}%</span>
     </label>
     <div className="stt-actions">
       {startupFailed
-        ? <button disabled={isStopping} title="重试启动麦克风" aria-label="重试启动麦克风" onClick={() => { setStartupFailed(false); setPreparing(true); setStartAttempt(attempt => attempt + 1); }}><Play size={16} />重试</button>
+        ? <button disabled={isStopping || preparing} title="重试启动麦克风" aria-label="重试启动麦克风" onClick={togglePause}><Play size={16} />重试</button>
         : <button disabled={preparing || finishing || !streamRef.current?.active} title={paused ? "继续录音" : "暂停录音"} aria-label={paused ? "继续录音" : "暂停录音"} onClick={togglePause}>{paused ? <Play size={16} /> : <Pause size={16} />}{paused ? "继续" : "暂停"}</button>}
     </div>
   </div>, document.body);
