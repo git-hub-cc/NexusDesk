@@ -99,8 +99,10 @@ async function boot() {
         await flushSettingsAutosaves();
         snapshotUI();
         await flushGlobalSettings();
-        stoppingMirror = true;
-        await invoke("mirror_close_window");
+        if (!new URLSearchParams(window.location.search).has("snapshot")) {
+          stoppingMirror = true;
+          await invoke("mirror_close_window");
+        }
         closeReady = true;
         await getCurrentWindow().close();
       }
