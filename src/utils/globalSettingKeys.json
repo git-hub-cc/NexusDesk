@@ -25,6 +25,7 @@
     "nexusdesk.music.playbackMode",
     "nexusdesk.music.volume",
     "nexusdesk.image.tool",
+    "nexusdesk.image.markShape",
     "nexusdesk.image.color",
     "nexusdesk.image.width",
     "nexusdesk.search.options",

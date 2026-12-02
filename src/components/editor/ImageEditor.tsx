@@ -6,9 +6,23 @@ import { fsApi } from "@/utils/api";
 import { imageUrl } from "@/utils/assets";
 import { imagePreviewScale } from "@/utils/imagePreview";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowUpRight, Circle, CircleDot, Minus, Pencil, RectangleHorizontal, Spline, Square, ZoomIn, ZoomOut } from "lucide-react";
 
 type Tool = "move" | "mark" | "mosaic" | "crop";
+type MarkShape = "brush" | "line" | "curve" | "rectangle" | "ellipse" | "circle" | "arrow" | "rounded-rectangle";
+type Point = { x: number; y: number };
+type CurveDraft = { before: ImageData; start: Point; end: Point; color: string; width: number };
+
+const markShapes: { id: MarkShape; label: string; icon: typeof Pencil }[] = [
+  { id: "brush", label: "画笔", icon: Pencil },
+  { id: "line", label: "直线", icon: Minus },
+  { id: "curve", label: "曲线", icon: Spline },
+  { id: "rectangle", label: "矩形", icon: Square },
+  { id: "ellipse", label: "椭圆形", icon: Circle },
+  { id: "circle", label: "圆形", icon: CircleDot },
+  { id: "arrow", label: "箭头", icon: ArrowUpRight },
+  { id: "rounded-rectangle", label: "圆角矩形", icon: RectangleHorizontal }
+];
 
 const zoomScale = (scale: number, direction: number) =>
   Math.max(0.000001, Math.min(1000, scale * Math.pow(1.2, direction)));
@@ -17,10 +31,12 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [tool, setTool] = useGlobalPreference<Tool>("nexusdesk.image.tool", value => value === "mark" || value === "mosaic" || value === "crop" ? value : "move");
+  const [markShape, setMarkShape] = useGlobalPreference<MarkShape>("nexusdesk.image.markShape", value => markShapes.some(shape => shape.id === value) ? value as MarkShape : "brush");
   const [color, setColor] = useGlobalPreference("nexusdesk.image.color", value => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : "#ff3434");
   const [width, setWidth] = useGlobalPreference("nexusdesk.image.width", value => Math.round(storedNumber(value, 6, 1, 40)));
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
+  const [curveDraftActive, setCurveDraftActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [size, setSize] = useState("");
@@ -70,10 +86,17 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
   const future = useRef<ImageData[]>([]);
   const [historySize, setHistorySize] = useState({ undo: 0, redo: 0 });
   const updateHistorySize = () => setHistorySize({ undo: history.current.length, redo: future.current.length });
+  const curveDraft = useRef<CurveDraft | null>(null);
   const drag = useRef<{
     x: number; y: number;
     lastX: number; lastY: number;
     before?: ImageData;
+    curvePhase?: "line" | "bend";
+    curveStart?: Point;
+    curveEnd?: Point;
+    curveT?: number;
+    curveColor?: string;
+    curveWidth?: number;
     startX?: number; startY?: number;
     startScrollX?: number; startScrollY?: number;
   } | null>(null);
@@ -90,6 +113,8 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
     future.current = [];
     updateHistorySize();
     drag.current = null;
+    curveDraft.current = null;
+    setCurveDraftActive(false);
     let cancelled = false;
     let objectUrl: string | undefined;
       void (async () => {
@@ -144,8 +169,25 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
     c.getContext("2d")!.putImageData(data, 0, 0); updateSize();
   };
 
+  const drawCurve = (ctx: CanvasRenderingContext2D, start: Point, end: Point, control?: Point, strokeColor = color, strokeWidth = width) => {
+    ctx.strokeStyle = strokeColor; ctx.lineWidth = strokeWidth; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(start.x, start.y);
+    if (control) ctx.quadraticCurveTo(control.x, control.y, end.x, end.y);
+    else ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+  };
+
+  const clearCurveDraft = () => {
+    const draft = curveDraft.current;
+    if (!draft) return;
+    restore(draft.before);
+    curveDraft.current = null;
+    setCurveDraftActive(false);
+  };
+
   const changeHistory = (redo: boolean) => {
     if (!ready || busy || drag.current) return;
+    if (curveDraft.current) { clearCurveDraft(); return; }
     const source = redo ? future.current : history.current;
     const destination = redo ? history.current : future.current;
     if (!source.length) return;
@@ -161,6 +203,39 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
     return { x: Math.max(0, Math.min(c.width, (event.clientX - rect.left) * c.width / rect.width)), y: Math.max(0, Math.min(c.height, (event.clientY - rect.top) * c.height / rect.height)) };
   };
 
+  const drawMarkShape = (ctx: CanvasRenderingContext2D, shape: MarkShape, start: Point, end: Point) => {
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const dx = end.x - start.x, dy = end.y - start.y;
+    if (shape === "line") {
+      ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+    } else if (shape === "arrow") {
+      const angle = Math.atan2(dy, dx), headLength = Math.max(12, width * 3);
+      ctx.beginPath(); ctx.moveTo(start.x, start.y); ctx.lineTo(end.x, end.y);
+      ctx.lineTo(end.x - headLength * Math.cos(angle - Math.PI / 6), end.y - headLength * Math.sin(angle - Math.PI / 6));
+      ctx.moveTo(end.x, end.y);
+      ctx.lineTo(end.x - headLength * Math.cos(angle + Math.PI / 6), end.y - headLength * Math.sin(angle + Math.PI / 6));
+      ctx.stroke();
+    } else if (shape === "circle") {
+      const diameter = Math.max(Math.abs(dx), Math.abs(dy));
+      const endX = start.x + Math.sign(dx || 1) * diameter, endY = start.y + Math.sign(dy || 1) * diameter;
+      const left = Math.min(start.x, endX), top = Math.min(start.y, endY);
+      ctx.beginPath(); ctx.ellipse(left + diameter / 2, top + diameter / 2, diameter / 2, diameter / 2, 0, 0, Math.PI * 2); ctx.stroke();
+    } else if (shape === "ellipse") {
+      ctx.beginPath(); ctx.ellipse(start.x + dx / 2, start.y + dy / 2, Math.abs(dx) / 2, Math.abs(dy) / 2, 0, 0, Math.PI * 2); ctx.stroke();
+    } else if (shape === "rectangle") {
+      ctx.strokeRect(start.x, start.y, dx, dy);
+    } else if (shape === "rounded-rectangle") {
+      const left = Math.min(start.x, end.x), top = Math.min(start.y, end.y);
+      const right = Math.max(start.x, end.x), bottom = Math.max(start.y, end.y);
+      const radius = Math.min(14, (right - left) / 4, (bottom - top) / 4);
+      ctx.beginPath(); ctx.moveTo(left + radius, top); ctx.lineTo(right - radius, top);
+      ctx.quadraticCurveTo(right, top, right, top + radius); ctx.lineTo(right, bottom - radius);
+      ctx.quadraticCurveTo(right, bottom, right - radius, bottom); ctx.lineTo(left + radius, bottom);
+      ctx.quadraticCurveTo(left, bottom, left, bottom - radius); ctx.lineTo(left, top + radius);
+      ctx.quadraticCurveTo(left, top, left + radius, top); ctx.closePath(); ctx.stroke();
+    }
+  };
+
   const move = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current; if (!d) return;
     if (tool === "move") {
@@ -173,8 +248,26 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
     }
     const c = canvasRef.current!, ctx = c.getContext("2d")!, p = point(event);
     if (tool === "mark") {
-      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.lineJoin = "round";
-      ctx.beginPath(); ctx.moveTo(d.lastX, d.lastY); ctx.lineTo(p.x, p.y); ctx.stroke();
+      if (markShape === "curve") {
+        if (!d.before) return;
+        ctx.putImageData(d.before, 0, 0);
+        if (d.curvePhase === "bend" && d.curveStart && d.curveEnd && d.curveT !== undefined) {
+          const factor = 2 * d.curveT * (1 - d.curveT);
+          const offsetX = p.x - d.x, offsetY = p.y - d.y;
+          const control = {
+            x: (d.curveStart.x + d.curveEnd.x) / 2 + offsetX / factor,
+            y: (d.curveStart.y + d.curveEnd.y) / 2 + offsetY / factor
+          };
+          drawCurve(ctx, d.curveStart, d.curveEnd, control, d.curveColor, d.curveWidth);
+        } else drawCurve(ctx, d, p);
+      } else if (markShape === "brush") {
+        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.lineJoin = "round";
+        ctx.beginPath(); ctx.moveTo(d.lastX, d.lastY); ctx.lineTo(p.x, p.y); ctx.stroke();
+      } else {
+        if (!d.before) return;
+        ctx.putImageData(d.before, 0, 0);
+        drawMarkShape(ctx, markShape, d, p);
+      }
     } else if (d.before) {
       ctx.putImageData(d.before, 0, 0);
       const x = Math.floor(Math.min(d.x, p.x)), y = Math.floor(Math.min(d.y, p.y));
@@ -198,6 +291,25 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
     }
     move(event); drag.current = null;
     const p = point(event), c = canvasRef.current!, ctx = c.getContext("2d")!;
+    if (tool === "mark" && markShape === "curve" && d.before) {
+      if (d.curvePhase === "line") {
+        if (Math.hypot(p.x - d.x, p.y - d.y) < 2) { restore(d.before); return; }
+        curveDraft.current = { before: d.before, start: { x: d.x, y: d.y }, end: p, color, width };
+        setCurveDraftActive(true);
+        return;
+      }
+      if (d.curvePhase === "bend") {
+        if (Math.hypot(p.x - d.x, p.y - d.y) < 1) {
+          setCurveDraftActive(true);
+          return;
+        }
+        curveDraft.current = null;
+        setCurveDraftActive(false);
+        remember(d.before);
+        publishDraft();
+        return;
+      }
+    }
     if (tool === "crop" && d.before) {
       ctx.putImageData(d.before, 0, 0);
       const w = Math.floor(Math.abs(p.x - d.x)), h = Math.floor(Math.abs(p.y - d.y));
@@ -216,6 +328,7 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
   };
 
   const persist = async (asCopy: boolean) => {
+    clearCurveDraft();
     setBusy(true); setError("");
     try {
       const supported = /\.(png|jpe?g|webp)$/i.test(path);
@@ -246,11 +359,11 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); if (ready && !busy) void persist(false); }
   }} tabIndex={0}>
     {/* 强制工具栏靠左对齐，避免宽度变化导致按钮跳动 */}
-    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-2" style={{ justifyContent: 'flex-start' }}>
-      {([ ["move", "移动"], ["mark", "标记"], ["mosaic", "马赛克"], ["crop", "裁剪"] ] as const).map(([id, label]) => <button key={id} disabled={!ready || busy} aria-pressed={tool === id} onClick={() => setTool(id)}>{label}</button>)}
+    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-2" style={{ justifyContent: 'flex-start' }} role="toolbar" aria-label="图片编辑工具">
+      {([ ["move", "移动"], ["mark", "标记"], ["mosaic", "马赛克"], ["crop", "裁剪"] ] as const).map(([id, label]) => <button key={id} disabled={!ready || busy} aria-pressed={tool === id} onClick={() => { if (id !== "mark") clearCurveDraft(); setTool(id); }}>{label}</button>)}
       <input aria-label="标记颜色" type="color" value={color} onChange={e => setColor(e.target.value)} />
       <input aria-label="画笔宽度" type="range" min="1" max="40" value={width} onChange={e => setWidth(Number(e.target.value))} className="w-20" />
-      <button disabled={!ready || busy} onClick={rotate}>旋转 90°</button>
+      <button disabled={!ready || busy} onClick={() => { clearCurveDraft(); rotate(); }}>旋转 90°</button>
       <button disabled={!ready || !historySize.undo || busy} title="撤销 (Ctrl+Z)" onClick={() => changeHistory(false)}>撤销</button>
       <button disabled={!ready || !historySize.redo || busy} title="恢复 (Ctrl+Shift+Z)" onClick={() => changeHistory(true)}>恢复</button>
       <button disabled={!ready || busy || !dirty} onClick={() => void persist(false)}>保存{dirty ? " *" : ""}</button>
@@ -262,8 +375,11 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
         <button disabled={!ready || busy} onClick={() => setScale(s => zoomScale(s, 1))} title="放大"><ZoomIn size={14} /></button>
       </div>
 
-      <span className="text-xs text-gray-400 ml-auto">{size} · {tool === "move" ? "拖动以平移图片" : tool === "mark" ? "拖动绘制标记" : "拖动选择区域"}</span>
+      <span className="text-xs text-gray-400 ml-auto">{size} · {tool === "move" ? "拖动以平移图片" : tool === "mark" && markShape === "curve" ? curveDraftActive ? "再按住直线拖动弯曲，松开完成" : "先拖动画出直线，再拖动直线调整弯曲" : tool === "mark" ? `拖动绘制${markShapes.find(shape => shape.id === markShape)?.label ?? "标记"}` : "拖动选择区域"}</span>
     </div>
+    {tool === "mark" && <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-1 image-mark-toolbar" role="toolbar" aria-label="标记方式">
+      {markShapes.map(({ id, label, icon: Icon }) => <button key={id} type="button" disabled={!ready || busy} aria-pressed={markShape === id} title={label} onClick={() => { if (id !== markShape) clearCurveDraft(); setMarkShape(id); }}><Icon size={14} />{label}</button>)}
+    </div>}
     {error && <div role="alert" className="p-2 text-red-400 text-xs">{error}</div>}
 
     {/* 使用深色背景，并利用 flex 完美居中 Canvas */}
@@ -302,14 +418,36 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
               }
 
               const p = point(event), c = event.currentTarget;
-              drag.current = { ...p, lastX: p.x, lastY: p.y, before: c.getContext("2d")!.getImageData(0, 0, c.width, c.height) };
-              if (tool === "mark") { const ctx = c.getContext("2d")!; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p.x, p.y, width / 2, 0, Math.PI * 2); ctx.fill(); }
+              const draft = tool === "mark" && markShape === "curve" ? curveDraft.current : null;
+              if (draft) {
+                const dx = draft.end.x - draft.start.x, dy = draft.end.y - draft.start.y;
+                const lengthSquared = dx * dx + dy * dy;
+                const projected = ((p.x - draft.start.x) * dx + (p.y - draft.start.y) * dy) / lengthSquared;
+                drag.current = {
+                  ...p, lastX: p.x, lastY: p.y, before: draft.before, curvePhase: "bend",
+                  curveStart: draft.start, curveEnd: draft.end,
+                  curveT: Math.max(0.15, Math.min(0.85, projected)),
+                  curveColor: draft.color, curveWidth: draft.width
+                };
+                return;
+              }
+              drag.current = {
+                ...p, lastX: p.x, lastY: p.y,
+                before: c.getContext("2d")!.getImageData(0, 0, c.width, c.height),
+                curvePhase: tool === "mark" && markShape === "curve" ? "line" : undefined
+              };
+              if (tool === "mark" && markShape === "brush") { const ctx = c.getContext("2d")!; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p.x, p.y, width / 2, 0, Math.PI * 2); ctx.fill(); }
             }}
             onPointerMove={move}
             onPointerUp={finish}
             onPointerCancel={() => {
               if (drag.current) {
-                if (tool !== "move" && drag.current.before) restore(drag.current.before);
+                const currentDrag = drag.current;
+                if (tool !== "move" && currentDrag.before) restore(currentDrag.before);
+                if (tool === "mark" && markShape === "curve" && currentDrag.curvePhase === "bend" && curveDraft.current) {
+                  const draft = curveDraft.current;
+                  drawCurve(canvasRef.current!.getContext("2d")!, draft.start, draft.end, undefined, draft.color, draft.width);
+                }
                 drag.current = null;
               }
             }}
