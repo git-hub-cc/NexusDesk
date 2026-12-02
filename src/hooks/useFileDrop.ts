@@ -7,6 +7,7 @@ import { openProject } from "@/utils/openProject";
 import { fsApi } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { terminalDropEvent, type TerminalDropDetail } from "@/utils/terminalDrop";
+import { isSnapshot } from "@/utils/snapshot";
 
 export function useFileDrop() {
   const [isDragging, setIsDragging] = useState(false);
@@ -14,7 +15,7 @@ export function useFileDrop() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || isSnapshot) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let unlistenNative: (() => void) | undefined;

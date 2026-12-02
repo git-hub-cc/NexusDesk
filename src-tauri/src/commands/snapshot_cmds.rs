@@ -20,6 +20,7 @@ pub fn allowed_command(command: &str) -> bool {
     matches!(
         command,
         "read_file"
+            | "read_file_snapshot"
             | "database_open"
             | "database_tables"
             | "database_page"
