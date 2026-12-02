@@ -20,6 +20,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
 
   useEffect(() => {
     const toggle = () => {
+      if (isSnapshot) return;
       if (speechOpenRef.current) {
         window.dispatchEvent(new CustomEvent("nexusdesk-speech-close"));
         return;
@@ -41,6 +42,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
       setSpeechTarget(null);
     };
     const handleShortcut = (event: MouseEvent) => {
+      if (isSnapshot) return;
       if (event.altKey && event.button === 0) {
         if ((event.target as HTMLElement | null)?.closest?.('[aria-label="语音转文字"]')) return;
         event.preventDefault();
