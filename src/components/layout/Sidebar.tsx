@@ -87,7 +87,8 @@ export const Sidebar: React.FC = () => {
                 </button>
                 <button
                     title="逻辑" aria-label="逻辑"
-                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-50 ${sidebarMode === "logical" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
+                    disabled={isSnapshot}
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "logical" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("logical")}
                     onDragEnter={handleDragEnterLogical}
                     onDragOver={(e) => e.preventDefault()}
@@ -97,8 +98,8 @@ export const Sidebar: React.FC = () => {
                 </button>
                 <button
                     title="图谱" aria-label="图谱"
-                    disabled={remote}
-                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-50 ${sidebarMode === "graph" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
+                    disabled={remote || isSnapshot}
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "graph" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("graph")}
                     onDragEnter={event => {
                         if (remote) return;

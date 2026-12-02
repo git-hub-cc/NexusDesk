@@ -161,12 +161,12 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content align="start" sideOffset={8} collisionPadding={8} className="ide-menu w-72 text-sm no-drag-region z-50">
-                <DropdownMenu.Item className="ide-menu-item" onSelect={() => setNewProjectOpen(true)}>新建项目...</DropdownMenu.Item>
-                <DropdownMenu.Item className="ide-menu-item" onSelect={() => void handleOpenFolder()}>打开项目...</DropdownMenu.Item>
-                <DropdownMenu.Item className="ide-menu-item" onSelect={() => setSftpOpen(true)}>打开 SFTP...</DropdownMenu.Item>
-                {remoteLabel && <DropdownMenu.Item className="ide-menu-item" onSelect={() => void disconnectRemote().catch(error => showError(String(error)))}>断开 SFTP 连接</DropdownMenu.Item>}
-                <DropdownMenu.Item className="ide-menu-item" onSelect={() => setCloneProjectOpen(true)}>克隆 Git 项目...</DropdownMenu.Item>
-                <DropdownMenu.Item className="ide-menu-item" disabled={!rootPath} onSelect={() => void closeProject().catch(error => showError(String(error)))}>关闭项目</DropdownMenu.Item>
+                <DropdownMenu.Item className="ide-menu-item" disabled={!!snapshotCommit} onSelect={() => setNewProjectOpen(true)}>新建项目...</DropdownMenu.Item>
+                <DropdownMenu.Item className="ide-menu-item" disabled={!!snapshotCommit} onSelect={() => void handleOpenFolder()}>打开项目...</DropdownMenu.Item>
+                <DropdownMenu.Item className="ide-menu-item" disabled={!!snapshotCommit} onSelect={() => setSftpOpen(true)}>打开 SFTP...</DropdownMenu.Item>
+                {remoteLabel && <DropdownMenu.Item className="ide-menu-item" disabled={!!snapshotCommit} onSelect={() => void disconnectRemote().catch(error => showError(String(error)))}>断开 SFTP 连接</DropdownMenu.Item>}
+                <DropdownMenu.Item className="ide-menu-item" disabled={!!snapshotCommit} onSelect={() => setCloneProjectOpen(true)}>克隆 Git 项目...</DropdownMenu.Item>
+                <DropdownMenu.Item className="ide-menu-item" disabled={!!snapshotCommit || !rootPath} onSelect={() => void closeProject().catch(error => showError(String(error)))}>关闭项目</DropdownMenu.Item>
                 <DropdownMenu.Separator className="h-px my-1 bg-ide-panel-border" />
                 <div className="px-2 py-1 text-xs text-gray-500">最近打开的项目</div>
                 <section className="native-menu-scroll" aria-label="最近打开的项目">
@@ -177,6 +177,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
                     <div key={path} className="recent-project-row group flex min-w-0 items-stretch">
                       <DropdownMenu.Item
                         key={path}
+                        disabled={!!snapshotCommit}
                         onSelect={() => void handleRecentSelect(path)}
                         className={`ide-menu-item flex min-w-0 flex-1 flex-col items-start rounded-sm ${isCurrent ? 'bg-ide-selection/30' : ''} ${missingProjects[path] ? 'recent-project-missing' : ''}`}
                         title={missingProjects[path] ? `目录不存在：${path}` : path}
@@ -193,6 +194,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
                         aria-label={`删除最近项目记录：${path}`}
                         title="从最近项目中移除"
                         className="recent-project-remove no-drag-region"
+                        disabled={!!snapshotCommit}
                         onPointerDown={event => event.stopPropagation()}
                         onClick={event => { event.stopPropagation(); void removeRecentProject(path); }}
                       >

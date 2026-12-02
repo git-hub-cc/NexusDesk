@@ -73,6 +73,8 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .activity-bar { display: flex; flex: 0 0 44px; flex-direction: column; gap: 8px; align-items: center; padding: 6px 0; border-right: 1px solid var(--ide-panel-border); background: var(--ide-panel-bg); user-select: none; }
 .activity-bar-button { position: relative; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 6px; color: #9298a4; transition: color .15s, background-color .15s; }
 .activity-bar-button:hover { color: var(--ide-fg); background: var(--ide-tab-hover); }
+.activity-bar-button:disabled, .activity-bar-button.snapshot-disabled { opacity: .4; cursor: not-allowed; }
+.activity-bar-button:disabled:hover, .activity-bar-button.snapshot-disabled:hover { color: #9298a4; background: transparent; }
 .activity-bar-button[aria-pressed="true"], .activity-bar-button[aria-expanded="true"] { color: var(--ide-fg); background: var(--ide-selection); }
 .activity-bar-button[aria-pressed="true"]::before { content: ""; position: absolute; left: -5px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--ide-accent); }
 .activity-bar-button:focus-visible { outline: 2px solid var(--ide-accent); outline-offset: 1px; }

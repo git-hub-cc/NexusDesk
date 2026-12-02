@@ -7,6 +7,7 @@ import { SpeechToText } from "@/components/editor/SpeechToText";
 import { setSpeechTarget } from "@/utils/speechTarget";
 import { useLayoutStore } from "@/stores/layoutStore";
 import * as Dialog from "@radix-ui/react-dialog";
+import { isSnapshot } from "@/utils/snapshot";
 
 export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: boolean; onLeaveSettings: () => void }) {
   const [speechOpen, setSpeechOpen] = useState(false);
@@ -112,9 +113,10 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
           <button
             key={label}
             type="button"
-            className="activity-bar-button no-drag-region"
             aria-label={label}
             aria-pressed={visible}
+            disabled={isSnapshot && label !== "左侧面板"}
+            className={`activity-bar-button no-drag-region ${isSnapshot && label !== "左侧面板" ? "snapshot-disabled" : ""}`}
             title={`${visible ? "隐藏" : "显示"}${label}`}
             onClick={() => { toggle(); onLeaveSettings(); }}
           >
@@ -125,7 +127,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
 
       <div className="mt-auto flex flex-col gap-1">
         {bottomPanelModes.map(({ mode, label, icon: Icon }) => (
-          <button key={mode} type="button" className="activity-bar-button no-drag-region"
+          <button key={mode} type="button" disabled={isSnapshot} className={`activity-bar-button no-drag-region ${isSnapshot ? "snapshot-disabled" : ""}`}
             aria-label={label} title={label} aria-pressed={bottomPanelVisible && bottomPanelWidth === mode}
             onClick={() => {
               const layout = useLayoutStore.getState();
@@ -144,8 +146,9 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
         ))}
         <button
           type="button"
-          className="activity-bar-button no-drag-region"
+          className={`activity-bar-button no-drag-region ${isSnapshot ? "snapshot-disabled" : ""}`}
           aria-label="截图"
+          disabled={isSnapshot}
           title="截图（Alt+A）"
           onClick={() => void invoke("capture_start").catch(error => console.error("无法启动截图:", error))}
         >
@@ -153,8 +156,9 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
         </button>
         <button
           type="button"
-          className="activity-bar-button no-drag-region"
+          className={`activity-bar-button no-drag-region ${isSnapshot ? "snapshot-disabled" : ""}`}
           aria-label="语音转文字"
+          disabled={isSnapshot}
           aria-pressed={speechOpen}
           title="语音转文字 (Alt+鼠标左键)"
           onClick={() => window.dispatchEvent(new CustomEvent("nexusdesk-speech-toggle"))}
@@ -162,7 +166,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
           <Mic size={20} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <Dialog.Trigger asChild>
-          <button type="button" className="activity-bar-button no-drag-region" aria-label="设置" title="设置" aria-pressed={settingsOpen}>
+          <button type="button" disabled={isSnapshot} className={`activity-bar-button no-drag-region ${isSnapshot ? "snapshot-disabled" : ""}`} aria-label="设置" title="设置" aria-pressed={settingsOpen}>
             <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </Dialog.Trigger>
