@@ -5,6 +5,8 @@ pub mod core;
 mod logging;
 mod memory_diagnostics;
 mod profiles;
+#[cfg(windows)]
+mod project_file_message;
 mod speech_input;
 pub mod state;
 
@@ -96,8 +98,15 @@ pub fn run() {
             .as_ref()
             .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
     });
-    if profiles::activate_existing_project(project.as_deref()) {
-        return;
+    match profiles::activate_existing_project(project.as_deref(), startup_file.as_deref()) {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(error) => {
+            log::warn!("Cannot open file in existing project: {error}");
+            #[cfg(windows)]
+            project_file_message::show_delivery_error();
+            return;
+        }
     }
     let window_project = project.clone();
     let profile_root = dirs::home_dir()
@@ -113,7 +122,12 @@ pub fn run() {
     tauri::Builder::default()
         .manage(commands::project_cmds::StartupProject(project))
         .manage(commands::project_cmds::StartupUrl(startup_url))
-        .manage(commands::project_cmds::StartupFile(startup_file))
+        .manage(commands::project_cmds::OpenFiles(Mutex::new(
+            startup_file
+                .into_iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+        )))
         .manage(project_handoff)
         .manage(profile)
         // 让 WebView2 管理 TSF 焦点和输入法组字；激活时解除宿主的
@@ -144,6 +158,10 @@ pub fn run() {
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("window-frame")
             .on_window_ready(move |window| {
                 if window.label() == "main" {
+                    #[cfg(windows)]
+                    if let Err(error) = project_file_message::install(&window) {
+                        log::warn!("Cannot receive project file requests: {error}");
+                    }
                     profiles::mark_project_window(&window, window_project.as_deref());
                 }
                 #[cfg(windows)]
@@ -247,7 +265,7 @@ pub fn run() {
             commands::snapshot_cmds::open_git_snapshot,
             commands::project_cmds::startup_project,
             commands::project_cmds::startup_url,
-            commands::project_cmds::startup_file,
+            commands::project_cmds::take_open_files,
             commands::project_cmds::startup_project_handoff,
             commands::project_cmds::open_project_instance,
             commands::project_cmds::switch_project_instance,

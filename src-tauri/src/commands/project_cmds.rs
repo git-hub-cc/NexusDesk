@@ -2,11 +2,12 @@ use std::{
     ffi::OsString,
     path::PathBuf,
     process::{Command, Stdio},
+    sync::Mutex,
 };
 
 pub struct StartupProject(pub Option<PathBuf>);
 pub struct StartupUrl(pub Option<String>);
-pub struct StartupFile(pub Option<PathBuf>);
+pub struct OpenFiles(pub Mutex<Vec<String>>);
 
 #[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,7 +83,7 @@ pub fn startup_file_argument(args: impl IntoIterator<Item = OsString>) -> Option
         }
         let path = PathBuf::from(arg);
         if path.is_file() {
-            return Some(path);
+            return std::path::absolute(path).ok();
         }
     }
     None
@@ -102,11 +103,11 @@ pub fn startup_url(state: tauri::State<'_, StartupUrl>) -> Option<String> {
 }
 
 #[tauri::command]
-pub fn startup_file(state: tauri::State<'_, StartupFile>) -> Option<String> {
-    state
-        .0
-        .as_ref()
-        .map(|path| path.to_string_lossy().into_owned())
+pub fn take_open_files(window: tauri::Window, state: tauri::State<'_, OpenFiles>) -> Vec<String> {
+    if window.label() != "main" {
+        return Vec::new();
+    }
+    std::mem::take(&mut *state.0.lock().unwrap())
 }
 
 fn project_command(executable: PathBuf, project: PathBuf) -> Command {

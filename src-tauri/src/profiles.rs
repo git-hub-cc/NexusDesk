@@ -13,18 +13,18 @@ fn project_instance_mutex() -> &'static std::sync::Mutex<Option<(String, isize)>
 }
 
 #[cfg(windows)]
-pub fn activate_existing_project(project: Option<&Path>) -> bool {
+pub fn activate_existing_project(
+    project: Option<&Path>,
+    file: Option<&Path>,
+) -> Result<bool, String> {
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt};
     use windows_sys::Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM},
+        Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
         System::Threading::CreateMutexW,
-        UI::WindowsAndMessaging::{
-            EnumWindows, GetPropW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
-        },
     };
 
     let Ok(key) = profile_key(project) else {
-        return false;
+        return Ok(false);
     };
     let mutex_name: Vec<u16> = OsStr::new(&format!("Local\\NexusDeskProject-{key}"))
         .encode_wide()
@@ -32,59 +32,20 @@ pub fn activate_existing_project(project: Option<&Path>) -> bool {
         .collect();
     let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, mutex_name.as_ptr()) };
     if mutex.is_null() {
-        return false;
+        return Ok(false);
     }
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(mutex);
         }
-        let property_name: Vec<u16> = OsStr::new(&format!("NexusDeskProject-{key}"))
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        struct Search {
-            property: Vec<u16>,
-            found: HWND,
-        }
-        unsafe extern "system" fn find_window(hwnd: HWND, data: LPARAM) -> i32 {
-            unsafe {
-                let search = &mut *(data as *mut Search);
-                if !GetPropW(hwnd, search.property.as_ptr()).is_null() {
-                    search.found = hwnd;
-                    return 0;
-                }
-            }
-            1
-        }
-        let mut search = Search {
-            property: property_name,
-            found: std::ptr::null_mut(),
-        };
-        for _ in 0..40 {
-            search.found = std::ptr::null_mut();
-            unsafe {
-                EnumWindows(Some(find_window), &mut search as *mut Search as LPARAM);
-            }
-            if !search.found.is_null() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        if !search.found.is_null() {
-            unsafe {
-                if IsIconic(search.found) != 0 {
-                    ShowWindow(search.found, SW_RESTORE);
-                }
-                SetForegroundWindow(search.found);
-            }
-        }
-        return true;
+        activate_project_window(&key, file)?;
+        return Ok(true);
     }
     if project.is_none() {
         let _ = LAUNCHER_INSTANCE_MUTEX.set(mutex as isize);
     }
     *project_instance_mutex().lock().unwrap() = Some((key, mutex as isize));
-    false
+    Ok(false)
 }
 
 #[cfg(windows)]
@@ -118,7 +79,7 @@ fn claim_project_window(window: &tauri::Window, project: &Path) -> Result<bool, 
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(mutex);
         }
-        activate_project_window(&key);
+        activate_project_window(&key, None)?;
         return Ok(false);
     }
 
@@ -201,7 +162,7 @@ fn project_property_name(key: &str) -> Vec<u16> {
 }
 
 #[cfg(windows)]
-fn activate_project_window(key: &str) {
+fn activate_project_window(key: &str, file: Option<&Path>) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetPropW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
@@ -224,7 +185,8 @@ fn activate_project_window(key: &str) {
         property: project_property_name(key),
         found: std::ptr::null_mut(),
     };
-    for _ in 0..40 {
+    let attempts = if file.is_some() { 100 } else { 40 };
+    for _ in 0..attempts {
         search.found = std::ptr::null_mut();
         unsafe {
             EnumWindows(Some(find_window), &mut search as *mut Search as LPARAM);
@@ -234,19 +196,28 @@ fn activate_project_window(key: &str) {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    if !search.found.is_null() {
-        unsafe {
-            if IsIconic(search.found) != 0 {
-                ShowWindow(search.found, SW_RESTORE);
-            }
-            SetForegroundWindow(search.found);
-        }
+    if search.found.is_null() {
+        return if file.is_some() {
+            Err("Existing project window did not become ready".into())
+        } else {
+            Ok(())
+        };
     }
+    if let Some(file) = file {
+        crate::project_file_message::send(search.found, file)?;
+    }
+    unsafe {
+        if IsIconic(search.found) != 0 {
+            ShowWindow(search.found, SW_RESTORE);
+        }
+        SetForegroundWindow(search.found);
+    }
+    Ok(())
 }
 
 #[cfg(not(windows))]
-pub fn activate_existing_project(_: Option<&Path>) -> bool {
-    false
+pub fn activate_existing_project(_: Option<&Path>, _: Option<&Path>) -> Result<bool, String> {
+    Ok(false)
 }
 
 #[cfg(windows)]

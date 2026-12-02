@@ -12,7 +12,7 @@ import { SearchEverywhere } from "@/components/search/SearchEverywhere";
 import { flushEditorContent, useWorkspaceStore } from "@/stores/workspaceStore";
 import { isSnapshot } from "@/utils/snapshot";
 import { isImage, isTextFile, isVideo, isPreviewDocument } from "@/utils/assets";
-import { openWorkspaceFile } from "@/utils/workspaceFile";
+import { findWorkspaceFile, openWorkspaceFile } from "@/utils/workspaceFile";
 import { showError } from "@/utils/dialogs";
 
 function App() {
@@ -29,7 +29,6 @@ function App() {
   const tabsRestored = useWorkspaceStore(state => state.pinnedTabsRestored);
   const startup = useRef<Promise<unknown> | null>(null);
   const startupUrlOpened = useRef(false);
-  const startupFileOpened = useRef(false);
   const [startupReady, setStartupReady] = useState(false);
 
   useEffect(() => {
@@ -99,13 +98,48 @@ function App() {
   }, [rootPath, startupReady]);
 
   useEffect(() => {
-    if (!startupReady || !isTauri() || startupFileOpened.current) return;
-    startupFileOpened.current = true;
-    void invoke<string | null>("startup_file").then(async path => {
-      const media = !!path && ((isImage(path) && !/\.svg$/i.test(path)) || isVideo(path));
-      if (!path || (!media && !isTextFile(path) && !isPreviewDocument(path))) return;
-      await openWorkspaceFile(path);
-    }).catch(console.error);
+    if (!startupReady || !isTauri() || isSnapshot) return;
+    const currentWindow = getCurrentWindow();
+    if (currentWindow.label !== "main") return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    let pending = Promise.resolve();
+    const openFiles = () => {
+      pending = pending.then(async () => {
+        if (disposed) return;
+        const paths = await invoke<string[]>("take_open_files");
+        for (const path of paths) {
+          const media = (isImage(path) && !/\.svg$/i.test(path)) || isVideo(path);
+          if (!media && !isTextFile(path) && !isPreviewDocument(path)) continue;
+          const state = useWorkspaceStore.getState();
+          const pane = state.focusedPane;
+          const otherPane = pane === "left" ? "right" : "left";
+          const currentTabs = pane === "left" ? state.leftTabs : state.rightTabs;
+          const otherTabs = pane === "left" ? state.rightTabs : state.leftTabs;
+          const existing = findWorkspaceFile(otherTabs, path);
+          if (existing && !findWorkspaceFile(currentTabs, path)) {
+            flushEditorContent();
+            state.setActiveTab(existing.id, otherPane);
+            continue;
+          }
+          try { await openWorkspaceFile(path); }
+          catch (error) { showError(`打开文件失败：${path}：${String(error)}`); }
+        }
+      }).catch(error => showError(String(error)));
+    };
+    void currentWindow.listen("project-open-files", openFiles).then(stop => {
+      if (disposed) { stop(); return; }
+      unlisten = stop;
+      openFiles();
+    }).catch(error => {
+      if (disposed) return;
+      showError(String(error));
+      openFiles();
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, [startupReady]);
 
   return (
