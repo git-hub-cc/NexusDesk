@@ -29,6 +29,7 @@ import { useElementSize } from "@/hooks/useElementSize";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
 
 import { FileIcon } from "./FileIcon";
+import { setFileTreeDragImage } from "./FileTreeDragImage";
 import { selectTreeNode, activateTreeFile } from "./treeInteraction";
 import { useTreeSpeedSearch } from "./useTreeSpeedSearch";
 import { useTreeOpenState } from "./useTreeOpenState";
@@ -507,6 +508,8 @@ export const PhysicalTree: React.FC = React.memo(() => {
         e.dataTransfer.setData("application/x-nexusdesk-files", JSON.stringify(paths));
         e.dataTransfer.effectAllowed = "all";
         draggedPhysicalRef.current = node.data.id;
+
+        if (paths.length > 1) setFileTreeDragImage(e.dataTransfer, selection, node.data.id);
     };
 
     const handleDragOver = (e: React.DragEvent, node?: NodeApi<FileTreeEntry>) => {
