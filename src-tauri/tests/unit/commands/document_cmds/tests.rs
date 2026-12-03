@@ -1,43 +1,6 @@
 use super::*;
 
 #[test]
-fn scoop_installations_resolve_real_executables() {
-    // 覆盖用户、全局和自定义根目录，不改变进程环境。
-    let directory = ConversionDirectory::create().unwrap();
-    for root in ["Users/test/scoop", "ProgramData/scoop", "custom scoop"] {
-        let root = directory.0.join(root);
-        let paths = scoop_libreoffice_paths(&root);
-        assert_eq!(
-            paths[0],
-            root.join("apps/libreoffice/current/LibreOffice/program/soffice.com")
-        );
-        assert_eq!(
-            paths[1],
-            root.join("apps/libreoffice/current/LibreOffice/program/soffice.exe")
-        );
-        assert_eq!(
-            paths[2],
-            root.join("apps/libreoffice/current/program/soffice.com")
-        );
-        assert_eq!(
-            paths[3],
-            root.join("apps/libreoffice/current/program/soffice.exe")
-        );
-        std::fs::create_dir_all(paths[2].parent().unwrap()).unwrap();
-        std::fs::write(&paths[3], b"test").unwrap();
-        assert_eq!(paths.iter().find(|path| path.is_file()), Some(&paths[3]));
-        std::fs::write(&paths[2], b"test").unwrap();
-        assert_eq!(paths.iter().find(|path| path.is_file()), Some(&paths[2]));
-        std::fs::create_dir_all(paths[0].parent().unwrap()).unwrap();
-        // 仅安装 EXE 时也应可用；两者都存在时优先使用 COM。
-        std::fs::write(&paths[1], b"test").unwrap();
-        assert_eq!(paths.iter().find(|path| path.is_file()), Some(&paths[1]));
-        std::fs::write(&paths[0], b"test").unwrap();
-        assert_eq!(paths.iter().find(|path| path.is_file()), Some(&paths[0]));
-    }
-}
-
-#[test]
 fn legacy_formats_use_matching_ooxml_filters() {
     assert_eq!(
         target_format("doc").unwrap(),

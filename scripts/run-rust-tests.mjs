@@ -92,13 +92,6 @@ for (const entry of mappings) {
   }
 }
 
-// 此函数在生产环境只用于 Windows，测试宿主还需在其他平台验证路径推导。
-const document = path.join(host, 'src/commands/document_cmds.rs');
-write(document, fs.readFileSync(document, 'utf8').replace(
-  /#\[cfg\(windows\)\]\r?\nfn scoop_libreoffice_paths/,
-  '#[cfg(any(windows, test))]\nfn scoop_libreoffice_paths',
-));
-
 const args = process.argv.slice(2);
 if (!args.includes('--generate-only')) {
   const result = spawnSync('cargo', [

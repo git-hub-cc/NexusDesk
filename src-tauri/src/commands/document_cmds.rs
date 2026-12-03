@@ -21,33 +21,6 @@ fn find_libreoffice() -> Result<PathBuf, String> {
             } {
                 paths.push(directory.join(name));
             }
-            // Scoop 在 PATH 中提供的是垫片程序，而非实际程序目录。
-            #[cfg(windows)]
-            if directory
-                .file_name()
-                .is_some_and(|name| name.eq_ignore_ascii_case("shims"))
-                && let Some(root) = directory.parent()
-            {
-                paths.extend(scoop_libreoffice_paths(root));
-            }
-        }
-    }
-    #[cfg(windows)]
-    {
-        let mut roots: Vec<PathBuf> = ["SCOOP", "SCOOP_GLOBAL"]
-            .into_iter()
-            .filter_map(std::env::var_os)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .collect();
-        if let Some(home) = std::env::var_os("USERPROFILE") {
-            roots.push(PathBuf::from(home).join("scoop"));
-        }
-        if let Some(data) = std::env::var_os("ProgramData") {
-            roots.push(PathBuf::from(data).join("scoop"));
-        }
-        for root in roots {
-            paths.extend(scoop_libreoffice_paths(&root));
         }
     }
     #[cfg(windows)]
@@ -67,18 +40,7 @@ fn find_libreoffice() -> Result<PathBuf, String> {
         "/Applications/LibreOffice.app/Contents/MacOS/soffice",
     ));
     paths.into_iter().find(|path| path.is_file())
-        .ok_or_else(|| "未找到 LibreOffice。请在软件管理中安装；支持普通安装和 Scoop 安装。如使用自定义 Scoop 目录，请设置 SCOOP / SCOOP_GLOBAL 环境变量，或将 LibreOffice 的 program 目录加入 PATH 后重启应用，再重试转换。".into())
-}
-
-#[cfg(windows)]
-fn scoop_libreoffice_paths(root: &std::path::Path) -> [PathBuf; 4] {
-    let current = root.join("apps/libreoffice/current");
-    [
-        current.join("LibreOffice/program/soffice.com"),
-        current.join("LibreOffice/program/soffice.exe"),
-        current.join("program/soffice.com"),
-        current.join("program/soffice.exe"),
-    ]
+        .ok_or_else(|| "未找到 LibreOffice。请在软件管理中安装。如已安装到自定义目录，请将 LibreOffice 的 program 目录加入 PATH，重启应用后再试。".into())
 }
 
 struct ConversionDirectory(PathBuf);

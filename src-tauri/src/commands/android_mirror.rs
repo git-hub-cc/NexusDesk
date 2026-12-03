@@ -1179,15 +1179,6 @@ fn tool_directories() -> Vec<PathBuf> {
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
     let mut directories = Vec::new();
     for path in paths {
-        // Scoop 仅将启动器放入 PATH；服务端位于实际可执行文件旁。
-        if let Ok(shim) = std::fs::read_to_string(path.join("scrcpy.shim"))
-            && let Some(executable) = shim
-                .lines()
-                .find_map(|line| line.trim().strip_prefix("path = "))
-            && let Some(parent) = PathBuf::from(executable.trim_matches('"')).parent()
-        {
-            directories.push(parent.to_owned());
-        }
         if let Ok(executable) = std::fs::canonicalize(path.join(if cfg!(windows) {
             "scrcpy.exe"
         } else {
@@ -1197,18 +1188,6 @@ fn tool_directories() -> Vec<PathBuf> {
             directories.push(directory.to_owned());
         }
         directories.push(path);
-    }
-    let scoop = std::env::var_os("SCOOP")
-        .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|home| home.join("scoop")));
-    if let Some(root) = scoop {
-        directories.push(root.join("apps/scrcpy/current"));
-    }
-    let global = std::env::var_os("SCOOP_GLOBAL")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("ProgramData").map(|root| PathBuf::from(root).join("scoop")));
-    if let Some(root) = global {
-        directories.push(root.join("apps/scrcpy/current"));
     }
     directories
 }

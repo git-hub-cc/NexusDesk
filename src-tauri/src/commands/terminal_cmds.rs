@@ -388,7 +388,7 @@ fn save_history(conn: &mut rusqlite::Connection, command: &str) -> Result<Vec<St
 #[cfg(windows)]
 fn canonicalize_launcher(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
     // 遍历每个重解析点前先解析它；直接打开整个路径
-    // 可能因 Scoop 的 current 目录联接而报 ERROR_UNTRUSTED_MOUNT_POINT。
+    // 可能因目录联接而报 ERROR_UNTRUSTED_MOUNT_POINT。
     let mut path = std::path::absolute(path)?;
     for _ in 0..64 {
         let mut prefix = std::path::PathBuf::new();

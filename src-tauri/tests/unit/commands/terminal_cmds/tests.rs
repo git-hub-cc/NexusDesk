@@ -153,7 +153,7 @@ fn launcher_resolves_directory_junction_before_traversing() {
 
 #[cfg(windows)]
 #[test]
-fn scoop_shim_resolves_target_and_preserves_arguments() {
+fn launcher_shim_resolves_target_and_preserves_arguments() {
     let root = std::env::temp_dir().join(format!("nexusdesk-shim-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let shim = root.join("tool.exe");

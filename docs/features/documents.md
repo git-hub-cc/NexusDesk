@@ -21,7 +21,7 @@ icon: document
 
 ## Office 转换
 
-可通过应用的软件管理安装 LibreOffice，也支持系统安装和 Scoop 安装。自定义安装目录需将 `program` 目录加入 PATH，再重新启动应用。
+可通过应用的软件管理安装 LibreOffice。自行安装到自定义目录时，请将 LibreOffice 的 `program` 目录加入 PATH，再重新启动应用。
 
 转换在本机执行，不修改原文件。转换任务串行执行，每次最多 120 秒，结果缓存于应用缓存目录的 `office-preview` 中。
 

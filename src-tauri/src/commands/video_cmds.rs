@@ -323,7 +323,6 @@ fn candidates() -> Vec<PathBuf> {
         }));
         #[cfg(windows)]
         {
-            paths.push(home.join("scoop/shims/yt-dlp.exe"));
             paths.push(home.join("AppData/Local/Microsoft/WinGet/Links/yt-dlp.exe"));
             paths.push(home.join("pipx/venvs/yt-dlp/Scripts/yt-dlp.exe"));
             paths.push(home.join(".local/pipx/venvs/yt-dlp/Scripts/yt-dlp.exe"));
@@ -394,13 +393,7 @@ async fn find_ffmpeg(ytdlp: Option<&Path>) -> Option<PathBuf> {
     if let Some(home) = dirs::home_dir() {
         paths.push(home.join(".local/bin").join(name));
         #[cfg(windows)]
-        for dir in [
-            "scoop/shims",
-            "scoop/apps/ffmpeg/current/bin",
-            "AppData/Local/Microsoft/WinGet/Links",
-        ] {
-            paths.push(home.join(dir).join(name));
-        }
+        paths.push(home.join("AppData/Local/Microsoft/WinGet/Links").join(name));
     }
     find_working_tool(paths, "-version").await
 }

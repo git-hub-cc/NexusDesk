@@ -363,7 +363,7 @@ fn untouched_screen_does_not_trigger_restoration() {
 }
 
 #[test]
-fn versions_require_scrcpy_5_or_newer_and_scoop_server_discovery_honors_overrides() {
+fn versions_require_scrcpy_5_or_newer_and_server_discovery_honors_overrides() {
     assert_eq!(
         parse_version("scrcpy 5.0.0 <https://github.com/Genymobile/scrcpy>\nDependencies:")
             .unwrap(),
@@ -378,12 +378,12 @@ fn versions_require_scrcpy_5_or_newer_and_scoop_server_discovery_honors_override
         std::process::id(),
         NEXT_ID.fetch_add(1, Ordering::Relaxed)
     ));
-    let install = root.join("apps/scrcpy/current");
+    let install = root.join("scrcpy");
     std::fs::create_dir_all(&install).unwrap();
     let server = install.join("scrcpy-server");
     std::fs::write(&server, []).unwrap();
     assert_eq!(
-        find_server(None, &[root.join("shims"), install.clone()]).unwrap(),
+        find_server(None, &[root.join("bin"), install.clone()]).unwrap(),
         server
     );
     assert!(find_server(Some(root.join("missing-server")), &[install]).is_err());
