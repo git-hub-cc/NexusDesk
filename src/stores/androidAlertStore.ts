@@ -42,7 +42,6 @@ export async function playAndroidAlert(serial: string, previewVolume?: number) {
     const storedVolume = settingsStorage.getItem(androidAlertVolumeKey);
     const volumePercent = normalizeAndroidAlertVolume(previewVolume ?? Number(storedVolume || NaN));
     await invoke("android_play_alert", { serial, volumePercent });
-    useAndroidAlertStore.setState({ message: "手机内置扬声器已播放提醒音。" });
   } catch (error) {
     useAndroidAlertStore.setState({ failed: true, message: `播放失败：${String(error)}` });
   } finally {

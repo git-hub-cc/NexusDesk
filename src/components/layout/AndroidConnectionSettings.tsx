@@ -2,14 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { androidAlertVolumeKey, normalizeAndroidAlertVolume, playAndroidAlert, useAndroidAlertStore } from "@/stores/androidAlertStore";
 import { useTerminalStore } from "@/stores/terminalStore";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
+import { startAndroidTabAudio, stopAndroidTabAudio, supportsTabAudio, tabAudioAvailable, useAndroidTabAudioStore, type AndroidDevice } from "@/stores/androidTabAudioStore";
 import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { SettingsPage } from "./SettingsPage";
-
-interface AndroidDevice {
-  serial: string;
-  model: string;
-  status: string;
-}
 
 const inputClass = "block w-full rounded border border-ide-panel-border bg-ide-bg px-2 py-1.5 outline-none focus:border-ide-accent";
 const buttonClass = "rounded border border-ide-panel-border px-3 py-1.5 hover:bg-white/10 disabled:opacity-50";
@@ -19,7 +15,16 @@ export function AndroidConnectionSettings() {
   const { rule, playing, message, failed, previewTarget, previewText } = useAndroidAlertStore();
   const [alertVolume, setAlertVolume] = useGlobalPreference(androidAlertVolumeKey, normalizeAndroidAlertVolume);
   const [volumeInput, setVolumeInput] = useState<string | null>(null);
-  const [serial, setSerial] = useState(rule?.serial ?? "");
+  const deviceSerial = useAndroidTabAudioStore(state => state.deviceSerial);
+  const [serial, setSerial] = useState(deviceSerial || rule?.serial || "");
+  const playback = useAndroidTabAudioStore(state => state.playback);
+  const labels = useAndroidTabAudioStore(state => state.labels);
+  const leftTabs = useWorkspaceStore(state => state.leftTabs);
+  const rightTabs = useWorkspaceStore(state => state.rightTabs);
+  const [tabId, setTabId] = useState("");
+  const audioTabs = [...new Map([...leftTabs, ...rightTabs].filter(supportsTabAudio).map(tab => [tab.id, tab])).values()];
+  const selectedTab = audioTabs.find(tab => tab.id === tabId);
+  const playingTab = audioTabs.find(tab => tab.id === playback?.tabId);
   const [sessionId, setSessionId] = useState(rule?.sessionId ?? "");
   const [fromBottom, setFromBottom] = useState(String(rule?.fromBottom ?? 7));
   const [pattern, setPattern] = useState(
@@ -75,21 +80,50 @@ export function AndroidConnectionSettings() {
     ? previewText
     : undefined;
 
-  return <SettingsPage title="安卓连接" description="监听底部面板的终端输出，匹配时通过安卓手机的内置扬声器播放提醒音。">
+  return <SettingsPage title="安卓连接" description="使用安卓设备播放终端提醒和编辑区标签页的声音。">
     <div className="space-y-5 text-sm">
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-device">安卓设备</label>
         <div className="flex gap-2">
-          <select data-allow-native-focus id="android-alert-device" className={inputClass} value={connected ? serial : ""} onChange={event => setSerial(event.target.value)}>
+          <select data-allow-native-focus id="android-alert-device" className={inputClass} value={connected ? serial : ""} onChange={event => {
+            setSerial(event.target.value);
+            useAndroidTabAudioStore.setState({ deviceSerial: event.target.value });
+          }}>
             <option value="">{loading ? "正在查找设备…" : "请选择已连接并授权的手机"}</option>
             {devices.map(device => <option key={device.serial} value={device.serial}>{device.model} · {device.serial}</option>)}
           </select>
           <button type="button" className={`${buttonClass} shrink-0`} disabled={loading} onClick={() => void refreshDevices(true)}>刷新设备</button>
         </div>
         {deviceError && <p role="alert" className="text-red-400">{deviceError}</p>}
-        <p className="text-xs text-gray-400">通过 ADB 连接 Android 7.0 或更高版本的手机，提醒音使用手机的闹钟音量。</p>
+        <p className="text-xs text-gray-400">通过 ADB 连接 Android 7.0 或更高版本的手机。</p>
         <p className="text-xs text-gray-400">可在工作台的「安卓连接」页面选中通过 USB 连接的手机，点击「切换到 Wi-Fi」。切换后，回到这里刷新设备。</p>
       </div>
+      {tabAudioAvailable && <section className="space-y-3 border-t border-ide-panel-border pt-4" aria-labelledby="android-tab-audio-heading">
+        <h3 id="android-tab-audio-heading" className="font-semibold">标签页声音</h3>
+        <label className="block font-medium" htmlFor="android-audio-tab">编辑区标签页</label>
+        <div className="flex flex-wrap items-center gap-2">
+          <select data-allow-native-focus id="android-audio-tab" className={`${inputClass} min-w-0 flex-1`}
+            value={selectedTab?.id ?? ""} onChange={event => setTabId(event.target.value)}>
+            <option value="">{audioTabs.length ? "请选择标签页" : "请先打开音乐或网页标签页"}</option>
+            {audioTabs.map(tab => <option key={tab.id} value={tab.id}>{tab.title}</option>)}
+          </select>
+          <button type="button" className={buttonClass}
+            disabled={!connected || !selectedTab || !labels[selectedTab.id] || playback?.tabId === selectedTab.id || playback?.status === "connecting" || playback?.status === "stopping"}
+            onClick={() => { if (selectedTab) void startAndroidTabAudio(selectedTab, devices.find(device => device.serial === serial)); }}>在手机上播放</button>
+          {playback && <button type="button" className={buttonClass} disabled={playback.status === "stopping"}
+            onClick={() => void stopAndroidTabAudio()}>停止</button>}
+        </div>
+        <p className="text-xs text-gray-400">使用手机的媒体音量。切换到其他编辑区标签页时，声音继续播放。</p>
+        {selectedTab && !labels[selectedTab.id] && <p className="text-xs text-gray-400">请先打开该标签页并等待加载完成。</p>}
+        {playback && <p role="status" className="text-xs text-gray-400">
+          {playingTab?.title ?? "标签页"} · {playback.device.model || playback.device.serial} · {{
+            connecting: "正在连接", waiting: "等待标签页播放", playing: "正在播放",
+            unsupported: "当前媒体无法转发", stopping: "正在停止",
+          }[playback.status]}
+        </p>}
+      </section>}
+      <section className="space-y-5 border-t border-ide-panel-border pt-4" aria-labelledby="android-alert-heading">
+      <h3 id="android-alert-heading" className="font-semibold">终端提醒</h3>
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-volume">提醒音量</label>
         <div className="flex items-center gap-2">
@@ -140,6 +174,7 @@ export function AndroidConnectionSettings() {
         {rule && <span role="status" className="text-gray-400">正在监听 {sessions.find(session => session.id === rule.sessionId)?.name}</span>}
       </div>
       <p role="status" className={failed ? "text-red-400" : "text-gray-400"}>{playing ? "正在播放提醒音…" : message}</p>
+      </section>
     </div>
   </SettingsPage>;
 }

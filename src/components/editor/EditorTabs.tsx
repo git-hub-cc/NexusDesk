@@ -17,6 +17,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useDroppable } from "@dnd-kit/core";
 import { useWindowDrag } from "@/utils/useWindowDrag";
 import { isSnapshot } from "@/utils/snapshot";
+import { startAndroidTabAudio, stopAndroidTabAudio, supportsTabAudio, useAndroidTabAudioStore } from "@/stores/androidTabAudioStore";
 
 interface EditorTabsProps {
   pane: "left" | "right";
@@ -96,6 +97,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
   onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   style?: React.CSSProperties;
 } & React.HTMLAttributes<HTMLDivElement>>(({ tab, pane: _pane, isActive, isOverlay, isDraggingPlaceholder, onClose, onClick, onKeyDown, style, ...props }, ref) => {
+  const audioDevice = useAndroidTabAudioStore(state => state.playback?.tabId === tab.id ? state.playback.device.model : undefined);
   return (
       <div
           ref={ref}
@@ -120,6 +122,9 @@ export const TabUI = forwardRef<HTMLDivElement, {
           {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-sky-400" /> : <Globe size={12} className="shrink-0 text-sky-400" />)}
           <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓连接" : tab.title}</span>
         </span>
+        {audioDevice !== undefined && <span className="shrink-0 text-sky-400" title={`声音输出到 ${audioDevice || "安卓设备"}`}>
+          <Smartphone size={12} role="img" aria-label={`声音输出到 ${audioDevice || "安卓设备"}`} />
+        </span>}
         {tab.isPinned && <Pin size={12} className="shrink-0 text-gray-400 rotate-45" />}
         <SaveIndicator isDirty={!!tab.isDirty} error={tab.saveError} path={tab.path} />
         <button
@@ -136,6 +141,7 @@ TabUI.displayName = "TabUI";
 
 const SortableTab = ({ tab, pane, isActive, closeImages, tabs }: { tab: Tab, pane: "left" | "right", isActive: boolean, closeImages: (ids: string[], action: () => void) => Promise<void>, tabs: Tab[] }) => {
   const windowDrag = useWindowDrag(true);
+  const audioSelected = useAndroidTabAudioStore(state => state.playback?.tabId === tab.id);
   const { setActiveTab, closeTab, closeOtherTabs, closeLeftTabs, closeRightTabs, splitRight, closeSplit, toggleTabPin } = useWorkspaceStore(useShallow(state => ({ setActiveTab: state.setActiveTab, closeTab: state.closeTab, closeOtherTabs: state.closeOtherTabs, closeLeftTabs: state.closeLeftTabs, closeRightTabs: state.closeRightTabs, splitRight: state.splitRight, closeSplit: state.closeSplit, toggleTabPin: state.toggleTabPin })));
   const sortableId = `${pane}-${tab.id}`;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -182,6 +188,10 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs }: { tab: Tab, pan
         <ContextMenu.Portal>
           <ContextMenu.Content aria-label="标签页操作" collisionPadding={8} className="ide-menu w-48 text-sm" onClick={event => event.stopPropagation()}>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => toggleTabPin(tab.id, pane)}>{tab.isPinned ? "取消固定" : "固定"}</ContextMenu.Item>
+            {!isSnapshot && (audioSelected || supportsTabAudio(tab)) &&
+              <ContextMenu.Item className="ide-menu-item" onSelect={() => void (audioSelected ? stopAndroidTabAudio() : startAndroidTabAudio(tab))}>
+                {audioSelected ? "停止在手机上播放" : "在手机上播放声音"}
+              </ContextMenu.Item>}
             <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.filter(t => t.id !== tab.id && !t.isPinned).map(t => t.id), () => closeOtherTabs(tab.id, pane))}>关闭其他</ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.slice(0, tabs.indexOf(tab)).filter(t => !t.isPinned).map(t => t.id), () => closeLeftTabs(tab.id, pane))}>关闭左侧</ContextMenu.Item>

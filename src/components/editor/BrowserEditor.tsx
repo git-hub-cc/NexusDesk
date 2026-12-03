@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
+import { registerTabAudioSource } from "@/stores/androidTabAudioStore";
 import { MUSIC_HOME, VIDEO_HOME, CHAT_HOME } from "@/stores/workspaceStore";
 import { MusicEditor } from "@/components/music/MusicEditor";
 import { VideoEditor } from "@/components/video/VideoEditor";
@@ -85,7 +86,7 @@ export function BrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | 
   const [visited, setVisited] = useState(active);
   useEffect(() => { if (active) setVisited(true); }, [active]);
   if (!visited && !active) return null;
-  if (tab.browser?.url === MUSIC_HOME) return <MusicEditor active={active} />;
+  if (tab.browser?.url === MUSIC_HOME) return <MusicEditor active={active} tabId={tab.id} />;
   if (tab.browser?.url === VIDEO_HOME) return <VideoEditor active={active} />;
   if (tab.browser?.url === CHAT_HOME) return <ChatEditor active={active} />;
   return tab.browser?.url === BROWSER_HOME && !tab.browser.homeHistory
@@ -215,6 +216,10 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   const retainedIndex = useRef(-1);
   const switching = useRef(false);
   const homeTransitioning = useRef(false);
+
+  useEffect(() => {
+    if (ready && !isHome) return registerTabAudioSource(tab.id, labelRef.current);
+  }, [ready, tab.id, isHome, viewGeneration]);
 
   useEffect(() => {
     if (!ready || (active && !isHome)) return;

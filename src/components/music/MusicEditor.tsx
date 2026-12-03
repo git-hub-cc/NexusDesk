@@ -37,7 +37,8 @@ function MusicSearchButton({ term, kind, onSearch, className = "" }: {
     onKeyDown={event => { event.stopPropagation(); }}>{term}</button>;
 }
 
-export function MusicEditor({ active }: { active: boolean }) {
+export function MusicEditor({ active, tabId }: { active: boolean; tabId: string }) {
+  useEffect(() => registerTabAudioSource(tabId, "music"), [tabId]);
   const audio = useRef<HTMLAudioElement>(null);
   const playbackRequest = useRef(0);
   const pendingChorusStart = useRef<MusicChorus | null>(null);
@@ -219,13 +220,14 @@ export function MusicEditor({ active }: { active: boolean }) {
   const trackListRef = useRef<HTMLDivElement>(null);
 
   const playTrack = async (track: MusicTrack, queue: MusicTrack[], source: LibraryTab = tab) => {
-    if (!audio.current) return;
+    const player = audio.current;
+    if (!player) return;
     const request = ++playbackRequest.current;
     pendingChorusStart.current = null;
     setChorus(null);
-    audio.current.pause();
-    audio.current.removeAttribute("src");
-    audio.current.load();
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
     setQueueTracks(queue);
     setQueueSource(source);
     if (queue !== queueTracks) queueSearchTerm.current = searchTerm;
@@ -244,8 +246,18 @@ export function MusicEditor({ active }: { active: boolean }) {
       setChorus(nextChorus);
       // 等实际时长加载后再定位，避免试听音源的时长小于副歌起点。
       pendingChorusStart.current = source === "online" ? nextChorus : null;
-      audio.current.src = playUrl;
-      await audio.current.play();
+      player.crossOrigin = tabAudioAvailable ? "anonymous" : null;
+      player.src = playUrl;
+      try {
+        await player.play();
+      } catch (reason) {
+        if (request !== playbackRequest.current || !tabAudioAvailable || saved?.path ||
+            player.error?.code !== MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) throw reason;
+        // 在线音源未开放跨域读取时，仍允许在电脑上直接播放。
+        player.crossOrigin = null;
+        player.src = playUrl;
+        await player.play();
+      }
       if (request === playbackRequest.current) { setPlaying(true); setError(""); }
     } catch (reason) {
       if (request === playbackRequest.current) { setPlaying(false); setError(reason instanceof Error ? reason.message : "播放失败，请检查网络或尝试其他歌曲"); }
@@ -435,7 +447,7 @@ export function MusicEditor({ active }: { active: boolean }) {
   });
 
   return <div className={`music-page absolute inset-0 flex flex-col bg-ide-bg text-gray-200 ${active ? "" : "hidden"}`}>
-    <audio ref={audio} loop={playbackMode.id === "single"} onLoadedMetadata={handleLoadedMetadata} onTimeUpdate={event => setPosition(event.currentTarget.currentTime)} onDurationChange={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => playNext(1)} onError={() => { if (current && audio.current?.src) { setPlaying(false); setError(`歌曲“${current.title}”加载失败，播放地址可能已失效或当前浏览器无法访问该音源`); } }} />
+    <audio ref={audio} data-android-tab-audio="" loop={playbackMode.id === "single"} onLoadedMetadata={handleLoadedMetadata} onTimeUpdate={event => setPosition(event.currentTarget.currentTime)} onDurationChange={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => playNext(1)} onError={() => { if (current && audio.current?.src) { setPlaying(false); setError(`歌曲“${current.title}”加载失败，播放地址可能已失效或当前浏览器无法访问该音源`); } }} />
     <div className="music-search-row flex shrink-0 items-center gap-3 px-5 py-4">
       <form onSubmit={search} className="music-search-form ide-control-shell min-w-0 flex-1">
         <Search size={16} className="shrink-0 text-gray-500" />
@@ -534,3 +546,4 @@ export function MusicEditor({ active }: { active: boolean }) {
     </footer>
   </div>;
 }
+import { registerTabAudioSource, tabAudioAvailable } from "@/stores/androidTabAudioStore";

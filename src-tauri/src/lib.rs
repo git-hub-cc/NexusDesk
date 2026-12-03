@@ -190,6 +190,7 @@ pub fn run() {
                 | tauri_plugin_window_state::StateFlags::MAXIMIZED)
             .build())
         .manage(commands::android_mirror::MirrorState::default())
+        .manage(commands::android_tab_audio::TabAudioState::default())
         .manage(commands::capture_cmds::CaptureState::default())
         .manage(commands::codex_proxy::CodexProxyState::default())
         .manage(commands::chat::ChatRequests::default())
@@ -200,6 +201,7 @@ pub fn run() {
                 }
                 commands::browser_cmds::close_window_popups(window);
                 let app = window.app_handle();
+                app.state::<commands::android_tab_audio::TabAudioState>().close_window(window.label());
                 app.state::<commands::android_mirror::MirrorState>().close_window(window.label());
                 app.state::<commands::terminal_output::TerminalOutputState>().close_window(window.label());
                 app.state::<commands::terminal_cmds::TerminalState>().close_window(window.label());
@@ -243,6 +245,8 @@ pub fn run() {
             commands::terminal_drop::enable_terminal_file_drop,
             commands::android_mirror::mirror_devices,
             commands::android_mirror::android_play_alert,
+            commands::android_tab_audio::android_tab_audio_start,
+            commands::android_tab_audio::android_tab_audio_stop,
             commands::android_mirror::mirror_connect_wifi,
             commands::android_mirror::mirror_list_files,
             commands::android_mirror::mirror_push_file,

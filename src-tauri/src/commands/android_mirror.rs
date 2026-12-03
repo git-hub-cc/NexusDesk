@@ -259,7 +259,7 @@ fn adb() -> Command {
     hidden_command(executable)
 }
 
-fn resolve_adb() -> PathBuf {
+pub(super) fn resolve_adb() -> PathBuf {
     let executable_name = if cfg!(windows) { "adb.exe" } else { "adb" };
     if let Some(explicit) = std::env::var_os("NEXUSDESK_ADB").map(PathBuf::from) {
         return std::fs::canonicalize(&explicit).unwrap_or(explicit);

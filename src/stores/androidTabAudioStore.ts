@@ -1,0 +1,104 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { create } from "zustand";
+import { useAndroidAlertStore } from "./androidAlertStore";
+import { MUSIC_HOME, type Tab } from "./workspaceStore";
+import { showError } from "@/utils/dialogs";
+
+export interface AndroidDevice {
+  serial: string;
+  model: string;
+  status: string;
+}
+
+type PlaybackStatus = "connecting" | "waiting" | "playing" | "unsupported" | "stopping";
+
+interface Playback {
+  id: string;
+  tabId: string;
+  device: AndroidDevice;
+  status: PlaybackStatus;
+}
+
+export const useAndroidTabAudioStore = create<{
+  deviceSerial: string;
+  labels: Record<string, string>;
+  playback: Playback | null;
+}>(() => ({ deviceSerial: "", labels: {}, playback: null }));
+
+const store = useAndroidTabAudioStore;
+export const tabAudioAvailable = /^Win/.test(navigator.platform);
+
+export function supportsTabAudio(tab: Tab) {
+  const url = tab.browser?.url ?? "";
+  return tabAudioAvailable && (url === MUSIC_HOME || /^https?:\/\//i.test(url));
+}
+
+export async function stopAndroidTabAudio() {
+  const playback = store.getState().playback;
+  if (!playback) return;
+  store.setState({ playback: { ...playback, status: "stopping" } });
+  try {
+    await invoke("android_tab_audio_stop", { id: playback.id });
+    if (store.getState().playback?.id === playback.id) store.setState({ playback: null });
+  } catch (error) {
+    if (store.getState().playback?.id === playback.id) store.setState({ playback });
+    void showError(String(error));
+  }
+}
+
+export function registerTabAudioSource(tabId: string, label: string) {
+  store.setState(state => ({ labels: { ...state.labels, [tabId]: label } }));
+  return () => {
+    const state = store.getState();
+    if (state.labels[tabId] !== label) return;
+    const labels = { ...state.labels };
+    delete labels[tabId];
+    store.setState({ labels });
+    if (state.playback?.tabId === tabId) void stopAndroidTabAudio();
+  };
+}
+
+export async function startAndroidTabAudio(tab: Tab, selectedDevice?: AndroidDevice) {
+  const current = store.getState().playback;
+  if (!supportsTabAudio(tab) || current?.tabId === tab.id ||
+      current?.status === "connecting" || current?.status === "stopping") return;
+  try {
+    const music = tab.browser?.url === MUSIC_HOME;
+    const source = store.getState().labels[tab.id];
+    if (!source) throw new Error("请先打开该标签页并等待加载完成。");
+    const label = music ? null : source;
+    let device = selectedDevice;
+    if (!device) {
+      const devices = (await invoke<AndroidDevice[]>("mirror_devices", { recover: false }))
+        .filter(entry => entry.status === "device");
+      const preferred = store.getState().deviceSerial || useAndroidAlertStore.getState().rule?.serial;
+      device = devices.find(entry => entry.serial === preferred)
+        ?? (!preferred && devices.length === 1 ? devices[0] : undefined);
+      if (!device) throw new Error("请在「设置 → 安卓连接」选择已连接的安卓设备。");
+    }
+    if (store.getState().playback !== current) return;
+    if (current) await stopAndroidTabAudio();
+    if (store.getState().playback || store.getState().labels[tab.id] !== source) return;
+    const id = crypto.randomUUID();
+    const events = new Channel<string>();
+    events.onmessage = event => {
+      const playback = store.getState().playback;
+      if (playback?.id !== id) return;
+      if (event === "ended" || event.startsWith("error:")) {
+        store.setState({ playback: null });
+        if (event.startsWith("error:") && playback.status !== "stopping") void showError(event.slice(6));
+      } else if (playback.status !== "stopping" && (event === "waiting" || event === "playing" || event === "unsupported")) {
+        store.setState({ playback: { ...playback, status: event } });
+      }
+    };
+    store.setState({ deviceSerial: device.serial, playback: { id, tabId: tab.id, device, status: "connecting" } });
+    try {
+      await invoke("android_tab_audio_start", { id, label, serial: device.serial, events });
+    } catch (error) {
+      if (store.getState().playback?.id === id) store.setState({ playback: null });
+      throw error;
+    }
+  } catch (error) {
+    void showError(error instanceof Error ? error.message : String(error));
+  }
+}

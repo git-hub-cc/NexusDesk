@@ -292,7 +292,7 @@ fn child(window: &tauri::Window, label: &str) -> Result<tauri::Webview, String> 
         .ok_or_else(|| "网页标签已关闭".into())
 }
 
-fn validate_label(owner: &str, label: &str) -> Result<(), String> {
+pub(super) fn validate_label(owner: &str, label: &str) -> Result<(), String> {
     if !label.starts_with(&format!("{owner}-browser-")) {
         return Err("无效的网页标签".into());
     }
@@ -903,7 +903,9 @@ pub async fn browser_action(
             #[cfg(windows)]
             if let Some(view) = window.get_webview(&label) {
                 if action == "suspend" {
-                    super::browser_native::try_suspend(&view)?;
+                    if !window.state::<super::android_tab_audio::TabAudioState>().is_source(&label) {
+                        super::browser_native::try_suspend(&view)?;
+                    }
                 } else {
                     super::browser_native::resume(&view)?;
                 }
