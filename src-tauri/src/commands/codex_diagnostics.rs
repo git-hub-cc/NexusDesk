@@ -7,15 +7,26 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc, OnceLock,
-        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
         mpsc::{self, SyncSender},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-static JOURNAL: OnceLock<Result<Journal, String>> = OnceLock::new();
+static JOURNAL: OnceLock<Journal> = OnceLock::new();
+static JOURNAL_FAILURE: Mutex<Option<(Instant, String)>> = Mutex::new(None);
 static LOST_RECORDS: AtomicU64 = AtomicU64::new(0);
+static QUEUED_CAPTURE_BYTES: AtomicUsize = AtomicUsize::new(0);
+const MAX_QUEUED_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
+
+struct CaptureReservation(usize);
+
+impl Drop for CaptureReservation {
+    fn drop(&mut self) {
+        QUEUED_CAPTURE_BYTES.fetch_sub(self.0, Ordering::Relaxed);
+    }
+}
 
 struct Journal {
     directory: PathBuf,
@@ -25,61 +36,94 @@ struct Journal {
 
 enum Job {
     Event(Value),
-    Capture(CodexProxyRequest, Arc<String>, &'static str),
+    Capture(
+        CodexProxyRequest,
+        Arc<String>,
+        &'static str,
+        Option<Box<dyn FnOnce(bool) + Send>>,
+        CaptureReservation,
+    ),
     Flush(mpsc::Sender<()>),
 }
 
 fn journal() -> Result<&'static Journal, String> {
-    JOURNAL
-        .get_or_init(|| {
-            let started_at = chrono::Utc::now().timestamp_millis();
-            let directory = dirs::home_dir()
-                .ok_or("找不到用户目录")?
-                .join(".nexus/logs/codex")
-                .join(format!("{started_at}-{}", uuid::Uuid::new_v4()));
-            fs::create_dir_all(directory.join("requests")).map_err(|e| e.to_string())?;
-            let mut events = OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(directory.join("events.jsonl"))
-                .map_err(|e| e.to_string())?;
-            let (sender, receiver) = mpsc::sync_channel(64);
-            let root = directory.clone();
-            std::thread::Builder::new()
-                .name("codex-diagnostics".into())
-                .spawn(move || {
-                    for job in receiver {
-                        let result = match job {
-                            Job::Event(value) => append_json(&mut events, &value),
-                            Job::Capture(record, request_message, kind) => {
-                                write_capture(&root, &mut events, record, &request_message, kind)
-                            }
-                            Job::Flush(reply) => {
-                                let result = events.flush();
-                                let _ = reply.send(());
-                                result
-                            }
-                        };
-                        if let Err(error) = result {
-                            LOST_RECORDS.fetch_add(1, Ordering::Relaxed);
-                            log::error!(target: "codex", "diagnostic write failed: {error}");
-                        }
-                    }
-                })
-                .map_err(|e| e.to_string())?;
-            Ok(Journal {
-                directory,
-                started_at,
-                sender,
-            })
-        })
+    if let Some(journal) = JOURNAL.get() {
+        return Ok(journal);
+    }
+    let mut failure = JOURNAL_FAILURE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, error)) = failure
         .as_ref()
-        .map_err(Clone::clone)
+        .filter(|(at, _)| at.elapsed() < Duration::from_secs(5))
+    {
+        return Err(error.clone());
+    }
+    if JOURNAL.get().is_none() {
+        match open_journal() {
+            Ok(journal) => {
+                JOURNAL.get_or_init(|| journal);
+            }
+            Err(error) => {
+                *failure = Some((Instant::now(), error.clone()));
+                return Err(error);
+            }
+        }
+    }
+    *failure = None;
+    Ok(JOURNAL.get().unwrap())
 }
 
-fn enqueue(job: Job) {
+fn open_journal() -> Result<Journal, String> {
+    let started_at = chrono::Utc::now().timestamp_millis();
+    let directory = dirs::home_dir()
+        .ok_or("找不到用户目录")?
+        .join(".nexus/logs/codex")
+        .join(format!("{started_at}-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(directory.join("requests")).map_err(|e| e.to_string())?;
+    let mut events = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(directory.join("events.jsonl"))
+        .map_err(|e| e.to_string())?;
+    let (sender, receiver) = mpsc::sync_channel(64);
+    let root = directory.clone();
+    std::thread::Builder::new()
+        .name("codex-diagnostics".into())
+        .spawn(move || {
+            for job in receiver {
+                let result = match job {
+                    Job::Event(value) => append_json(&mut events, &value),
+                    Job::Capture(record, request_message, kind, saved, reservation) => {
+                        let result =
+                            write_capture(&root, &mut events, record, &request_message, kind);
+                        drop(reservation);
+                        if let Some(saved) = saved {
+                            saved(result.is_ok());
+                        }
+                        result
+                    }
+                    Job::Flush(reply) => {
+                        let result = events.flush();
+                        let _ = reply.send(());
+                        result
+                    }
+                };
+                if let Err(error) = result {
+                    LOST_RECORDS.fetch_add(1, Ordering::Relaxed);
+                    log::error!(target: "codex", "diagnostic write failed: {error}");
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(Journal {
+        directory,
+        started_at,
+        sender,
+    })
+}
+
+fn enqueue(job: Job) -> bool {
     if cfg!(test) {
-        return;
+        return false;
     }
     // 诊断写盘不阻塞代理转发；队列满或写入失败时在导出清单中明确记录。
     let result =
@@ -89,7 +133,9 @@ fn enqueue(job: Job) {
         if lost == 1 || lost.is_multiple_of(100) {
             log::error!(target: "codex", "diagnostic enqueue failed lost_records={lost}: {error}");
         }
+        return false;
     }
+    true
 }
 
 pub(super) fn event(kind: &str, details: Value) {
@@ -105,8 +151,27 @@ pub(super) fn capture(
     record: &CodexProxyRequest,
     request_message: Arc<String>,
     kind: &'static str,
-) {
-    enqueue(Job::Capture(record.clone(), request_message, kind));
+    saved: Option<Box<dyn FnOnce(bool) + Send>>,
+) -> bool {
+    let bytes = record.body_bytes();
+    if QUEUED_CAPTURE_BYTES
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            current
+                .checked_add(bytes)
+                .filter(|total| *total <= MAX_QUEUED_CAPTURE_BYTES)
+        })
+        .is_err()
+    {
+        LOST_RECORDS.fetch_add(1, Ordering::Relaxed);
+        return false;
+    }
+    enqueue(Job::Capture(
+        record.clone(),
+        request_message,
+        kind,
+        saved,
+        CaptureReservation(bytes),
+    ))
 }
 
 fn append_json(writer: &mut impl Write, value: &Value) -> std::io::Result<()> {
@@ -264,6 +329,7 @@ fn write_capture(
     let target = root.join("requests").join(format!("{id}.json"));
     let mut temporary = tempfile::NamedTempFile::new_in(root.join("requests"))?;
     serde_json::to_writer(temporary.as_file_mut(), &snapshot)?;
+    temporary.as_file().sync_all()?;
     temporary.persist(target).map_err(|e| e.error)?;
     Ok(())
 }
@@ -275,6 +341,8 @@ pub struct ExportContext {
     pub session_ids: Vec<String>,
     pub call_ids: Vec<String>,
     pub request_report: String,
+    #[serde(default)]
+    pub request_report_warnings: Vec<String>,
     pub correlations: Value,
 }
 
@@ -482,7 +550,7 @@ fn write_bundle(
     let mut bundle = Bundle {
         zip: zip::ZipWriter::new(temporary.reopen().map_err(|e| e.to_string())?),
         entries: Vec::new(),
-        warnings: Vec::new(),
+        warnings: context.request_report_warnings.clone(),
     };
     let mut session_ids: HashSet<String> = context
         .session_ids
@@ -665,4 +733,37 @@ pub fn codex_diagnostic_event(kind: String, details: Value) -> Result<(), String
     }
     event(&kind, details);
     Ok(())
+}
+
+pub(super) fn read_request_detail(request_id: i64) -> Result<Value, String> {
+    if request_id <= 0 {
+        return Err("无效的请求 ID".into());
+    }
+    let journal = journal()?;
+    let path = journal
+        .directory
+        .join("requests")
+        .join(format!("{request_id}.json"));
+    let file = File::open(path).map_err(|error| error.to_string())?;
+    let snapshot: Value = serde_json::from_reader(file).map_err(|error| error.to_string())?;
+    if snapshot["id"].as_i64() != Some(request_id)
+        || !snapshot["requestMessage"].is_string()
+        || !snapshot["responseMessage"].is_string()
+    {
+        return Err("请求归档内容无效".into());
+    }
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub async fn codex_request_detail(request_id: i64) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut snapshot = read_request_detail(request_id)?;
+        Ok(json!({
+            "requestMessage": snapshot["requestMessage"].take(),
+            "responseMessage": snapshot["responseMessage"].take(),
+        }))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }

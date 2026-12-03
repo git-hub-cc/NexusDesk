@@ -7,7 +7,7 @@ export const asRecord = (value: unknown): InspectionRecord =>
 export type OperationDetails = {
   timeMs: number | null;
   calls: { id: string; name: string; command: string }[];
-  state?: "waiting" | "unmatched" | "unavailable" | "confirmed";
+  state?: "waiting" | "unmatched" | "unavailable" | "confirmed" | "excluded";
   reason?: string;
   continuationRequestId?: number;
   matchedCallIds?: string[];
@@ -17,6 +17,8 @@ export type OperationDetails = {
 };
 
 type NetworkRequest = import("./networkMonitor").NetworkRequest;
+type MessageInspector = typeof inspectMessage;
+type InspectedMessage = ReturnType<MessageInspector>;
 export type CaptureState = {
   items: NetworkRequest[];
   operations: Record<number, OperationDetails>;
@@ -25,64 +27,7 @@ export type CaptureState = {
 export function updateCapture(state: CaptureState, item: NetworkRequest): CaptureState {
   const candidates = [item, ...state.items.filter(existing => existing.id !== item.id)]
     .sort((a, b) => b.startedAt - a.startedAt || a.id - b.id);
-  const operations = { ...state.operations };
-  for (const request of candidates) {
-    const calls = responseCalls(request);
-    if (calls.length) {
-      operations[request.id] = { ...operations[request.id], timeMs: operations[request.id]?.timeMs ?? null, calls };
-    }
-  }
-  // 续接记录可能先于前序响应的最终更新到达，更新任意一端时均重新关联。
-  for (const request of [...candidates].reverse()) {
-    const details = findOperationDetails(request, candidates);
-    if (!details) continue;
-    const previous = operations[details.sourceRequestId];
-    operations[details.sourceRequestId] = {
-      ...(previous?.timeMs !== null && previous?.timeMs !== undefined ? previous : details),
-      timeMs: previous?.timeMs ?? details.timeMs,
-      calls: previous?.calls ?? details.calls,
-    };
-  }
-  for (const request of candidates) {
-    const operation = operations[request.id];
-    if (!operation) continue;
-    if (operation.timeMs !== null) {
-      operations[request.id] = { ...operation, state: "confirmed", reason: undefined };
-      continue;
-    }
-    let state: OperationDetails["state"] = "waiting";
-    let reason = "尚未捕获匹配的工具结果；网络响应完成不表示工具执行完成。";
-    if (request.truncated || request.metricsUnavailable) {
-      state = "unavailable";
-      reason = request.truncated ? "捕获报文已截断，无法可靠关联续接。" : "未记录时间指标，无法计算间隔。";
-    } else if (request.inFlight) {
-      reason = "本行响应仍在接收，等待响应结束和工具结果。";
-    } else {
-      for (const next of [...candidates].reverse()) {
-        if (next.id === request.id || next.startedAt < request.startedAt) continue;
-        const body = inspectMessage(next.requestMessage).json;
-        const responseId = inspectMessage(request.responseMessage).response.id;
-        const related = (typeof responseId === "string" && body.previous_response_id === responseId) ||
-          (Array.isArray(body.input) && body.input.some(value => {
-            const result = asRecord(value);
-            return (result.type === "function_call_output" || result.type === "custom_tool_call_output") &&
-              operation.calls.some(call => call.id === result.call_id);
-          }));
-        if (!related) {
-          const session = asRecord(inspectMessage(request.requestMessage).json.client_metadata).session_id;
-          if (typeof session === "string" && session === asRecord(body.client_metadata).session_id && next.url === request.url) {
-            state = "unmatched";
-            reason = "已捕获同会话的后续请求，但未发现匹配的工具结果。";
-          }
-          continue;
-        }
-        state = next.truncated || next.metricsUnavailable ? "unavailable" : "unmatched";
-        reason = continuationFailure(next, request) ?? "未匹配到可靠的续接记录。";
-        break;
-      }
-    }
-    operations[request.id] = { ...operation, state, reason };
-  }
+  const operations = correlateCaptures(candidates, state.operations);
   const items = candidates.slice(0, 12);
   const retained = new Set(items.map(request => request.id));
   for (const id of Object.keys(operations)) {
@@ -91,14 +36,152 @@ export function updateCapture(state: CaptureState, item: NetworkRequest): Captur
   return { items, operations };
 }
 
+export function correlateCaptures(
+  candidates: NetworkRequest[],
+  previousOperations: CaptureState["operations"],
+  inspect: MessageInspector = inspectMessage,
+) {
+  const operations = { ...previousOperations };
+  const sources = new Map<string, NetworkRequest[]>();
+  const continuations = new Map<string, NetworkRequest[]>();
+  const sessions = new Map<string, NetworkRequest>();
+  const related = new Map<number, { sourceKeys: string[]; continuationKeys: string[]; sessionKey?: string }>();
+  const index = (rows: Map<string, NetworkRequest[]>, keys: string[], request: NetworkRequest) => {
+    for (const key of keys) {
+      const matches = rows.get(key);
+      if (matches) matches.push(request);
+      else rows.set(key, [request]);
+    }
+  };
+  for (const request of candidates) {
+    const calls = responseCalls(request, inspect);
+    if (calls.length) {
+      operations[request.id] = { ...operations[request.id], timeMs: operations[request.id]?.timeMs ?? null, calls };
+    }
+    const body = inspect(request.requestMessage).json;
+    const responseId = inspect(request.responseMessage).response.id;
+    const sourceKeys = calls.map(call => `call:${call.id}`);
+    if (typeof responseId === "string") sourceKeys.push(`response:${responseId}`);
+    const continuationKeys = resultCallIds(body.input).map(id => `call:${id}`);
+    if (typeof body.previous_response_id === "string") continuationKeys.push(`response:${body.previous_response_id}`);
+    const session = asRecord(body.client_metadata).session_id;
+    const sessionKey = typeof session === "string" ? JSON.stringify([request.url, session]) : undefined;
+    if (sessionKey && !sessions.has(sessionKey)) sessions.set(sessionKey, request);
+    related.set(request.id, { sourceKeys, continuationKeys, sessionKey });
+    index(sources, sourceKeys, request);
+    index(continuations, continuationKeys, request);
+  }
+  // 续接记录可能先于前序响应的最终更新到达，更新任意一端时均重新关联。
+  for (const request of [...candidates].reverse()) {
+    const keys = related.get(request.id)!.continuationKeys;
+    const earlier = new Set(keys.flatMap(key => sources.get(key) ?? []));
+    const details = findOperationDetails(request, [...earlier], inspect);
+    if (!details) continue;
+    const previous = operations[details.sourceRequestId];
+    if (previous?.continuationStartedAt !== undefined &&
+        previous.continuationStartedAt <= request.startedAt) continue;
+    operations[details.sourceRequestId] = { ...details, calls: previous?.calls ?? details.calls };
+  }
+  for (const request of candidates) {
+    const operation = operations[request.id];
+    if (!operation) continue;
+    if (operation.state === "confirmed" || operation.state === "excluded") continue;
+    let state: OperationDetails["state"] = "waiting";
+    let reason = "尚未捕获匹配的工具结果；网络响应完成不表示工具执行完成。";
+    if (request.truncated || request.metricsUnavailable) {
+      state = "unavailable";
+      reason = request.truncated ? "捕获报文已截断，无法可靠关联续接。" : "未记录时间指标，无法计算间隔。";
+    } else if (request.inFlight) {
+      reason = "本行响应仍在接收，等待响应结束和工具结果。";
+    } else {
+      const { sourceKeys, sessionKey } = related.get(request.id)!;
+      const matches = new Set(sourceKeys.flatMap(key => continuations.get(key) ?? []));
+      const next = [...matches].filter(item => item.id !== request.id && item.startedAt >= request.startedAt)
+        .sort((a, b) => a.startedAt - b.startedAt || b.id - a.id)[0];
+      if (next) {
+        state = next.truncated || next.metricsUnavailable ? "unavailable" : "unmatched";
+        const match = matchContinuation(next, request, inspect);
+        reason = typeof match === "string" ? match : "未匹配到可靠的续接记录。";
+      } else if (sessionKey) {
+        const later = sessions.get(sessionKey);
+        if (later && later.id !== request.id && later.startedAt >= request.startedAt) {
+          state = "unmatched";
+          reason = "已捕获同会话的后续请求，但未发现匹配的工具结果。";
+        }
+      }
+    }
+    operations[request.id] = { ...operation, state, reason };
+  }
+  return operations;
+}
+
+function resultCallIds(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  return [...new Set(input.flatMap(value => {
+    const item = asRecord(value);
+    return (item.type === "function_call_output" || item.type === "custom_tool_call_output") &&
+      typeof item.call_id === "string" ? [item.call_id] : [];
+  }))];
+}
+
+export async function prepareOperationCapture(item: NetworkRequest) {
+  const body = inspectMessage(item.requestMessage, false).json;
+  const parsed = inspectMessage(item.responseMessage, false);
+  const input = Array.isArray(body.input) ? [] as InspectionRecord[] : undefined;
+  if (input) {
+    const encoder = new TextEncoder();
+    for (const value of body.input as unknown[]) {
+      const entry = asRecord(value);
+      const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(value)));
+      input.push({
+        role: entry.role, type: entry.type, call_id: entry.call_id,
+        fingerprint: String.fromCharCode(...new Uint8Array(digest)),
+      });
+    }
+  }
+  const output = responseItems(parsed).flatMap(({ value }) => {
+    const call = asRecord(value);
+    return call.type === "function_call" || call.type === "custom_tool_call"
+      ? [{ type: call.type, call_id: call.call_id, name: call.name, arguments: call.arguments, input: call.input }]
+      : [];
+  });
+  const empty = inspectMessage("", false);
+  return {
+    request: { ...empty, json: {
+      input, previous_response_id: body.previous_response_id,
+      client_metadata: { session_id: asRecord(body.client_metadata).session_id },
+    } },
+    response: { ...empty, response: { id: parsed.response.id, output } },
+  };
+}
+
+export function correlatePreparedCaptures(
+  captures: { item: NetworkRequest; detail: { request: InspectedMessage; response: InspectedMessage } | null }[],
+  operations: CaptureState["operations"],
+) {
+  const messages = new Map<string, InspectedMessage>();
+  const empty = inspectMessage("", false);
+  const candidates = captures.map(({ item, detail }) => {
+    const requestMessage = `request:${item.id}`;
+    const responseMessage = `response:${item.id}`;
+    if (detail) {
+      messages.set(requestMessage, detail.request);
+      messages.set(responseMessage, detail.response);
+    }
+    return { ...item, requestMessage, responseMessage, metricsUnavailable: item.metricsUnavailable || (!detail && !item.inFlight) };
+  });
+  return correlateCaptures(candidates, operations, message => messages.get(message) ?? empty);
+}
+
 export function findOperationDetails(
   current: import("./networkMonitor").NetworkRequest,
   candidates: import("./networkMonitor").NetworkRequest[],
+  inspect: MessageInspector = inspectMessage,
 ): (OperationDetails & { sourceRequestId: number }) | null {
   const earlier = candidates.filter(item => item.id !== current.id && item.startedAt <= current.startedAt)
     .sort((a, b) => b.startedAt - a.startedAt || b.id - a.id);
   for (const previous of earlier) {
-    const details = operationDetails(current, previous);
+    const details = operationDetails(current, previous, inspect);
     if (details) return { ...details, sourceRequestId: previous.id };
   }
   return null;
@@ -107,43 +190,30 @@ export function findOperationDetails(
 export function operationDetails(
   current: import("./networkMonitor").NetworkRequest,
   previous?: import("./networkMonitor").NetworkRequest,
+  inspect: MessageInspector = inspectMessage,
 ): OperationDetails | null {
-  if (!previous || continuationFailure(current, previous)) return null;
-  const calls = responseCalls(previous);
-  const body = inspectMessage(current.requestMessage).json;
-  const before = inspectMessage(previous.requestMessage).json;
-  const input = (body.input as unknown[]).slice(typeof body.previous_response_id === "string" ? 0 : (before.input as unknown[]).length);
-  const results = new Set(input.flatMap(item => {
-    const record = asRecord(item);
-    return (record.type === "function_call_output" || record.type === "custom_tool_call_output") ? [record.call_id] : [];
-  }));
-  return {
-    timeMs: Math.max(0, current.startedAt - previous.startedAt - previous.timeMs),
-    calls: calls.filter(call => results.has(call.id)),
-    continuationRequestId: current.id,
-    matchedCallIds: calls.filter(call => results.has(call.id)).map(call => call.id),
-    responseEndedAt: previous.startedAt + previous.timeMs,
-    continuationStartedAt: current.startedAt,
-    matchBasis: typeof body.previous_response_id === "string" ? "response_id" : "input_prefix",
-  };
+  if (!previous) return null;
+  const match = matchContinuation(current, previous, inspect);
+  return typeof match === "string" ? null : match;
 }
 
-function continuationFailure(current: NetworkRequest, previous: NetworkRequest): string | null {
+function matchContinuation(current: NetworkRequest, previous: NetworkRequest, inspect: MessageInspector): OperationDetails | string {
   if (previous.inFlight) return "前序响应仍在接收。";
   if (previous.metricsUnavailable || current.metricsUnavailable) return "未记录时间指标，无法计算间隔。";
   if (previous.truncated || current.truncated) return "捕获报文已截断，无法可靠关联续接。";
-  const before = inspectMessage(previous.requestMessage).json;
-  const after = inspectMessage(current.requestMessage).json;
-  const response = inspectMessage(previous.responseMessage);
+  const before = inspect(previous.requestMessage).json;
+  const after = inspect(current.requestMessage).json;
+  const response = inspect(previous.responseMessage);
   const sessionBefore = asRecord(before.client_metadata).session_id;
   const sessionAfter = asRecord(after.client_metadata).session_id;
   if (typeof sessionBefore === "string" && typeof sessionAfter === "string" && sessionBefore !== sessionAfter) return "会话标识不同。";
   if (!Array.isArray(after.input)) return "续接请求缺少输入列表。";
   const input = after.input;
   let added: unknown[];
-  if (typeof after.previous_response_id === "string" && after.previous_response_id !== response.response.id) return "前序响应 ID 不匹配。";
-  if (typeof after.previous_response_id === "string" && after.previous_response_id === response.response.id) {
-    added = after.input;
+  const hasResponseId = typeof after.previous_response_id === "string";
+  if (hasResponseId) {
+    if (after.previous_response_id !== response.response.id) return "前序响应 ID 不匹配。";
+    added = input;
   } else {
     if (previous.url !== current.url) return "端点不同，且缺少明确的响应 ID 关联。";
     if (sessionBefore !== sessionAfter) return "会话信息不完整，且缺少明确的响应 ID 关联。";
@@ -151,27 +221,35 @@ function continuationFailure(current: NetworkRequest, previous: NetworkRequest):
         !sameInputPrefix(before.input, input)) return "输入历史前缀发生变化，无法确认续接。";
     added = after.input.slice(before.input.length);
   }
-  // 仅统计工具调用的续接请求，避免把用户输入间隔或无法确认的请求计为操作耗时。
-  if (added.some(item => asRecord(item).role === "user")) return "包含新的用户输入，不计入工具续接间隔。";
-  const calls = responseCalls(previous);
-  const results = new Set(added.flatMap(item => {
-    const record = asRecord(item);
-    return (record.type === "function_call_output" || record.type === "custom_tool_call_output") && typeof record.call_id === "string" ? [record.call_id] : [];
-  }));
-  const matched = calls.filter(call => results.has(call.id));
-  return matched.length ? null : "未发现匹配的工具调用 ID。";
+  const resultIds = new Set(resultCallIds(added));
+  const calls = responseCalls(previous, inspect).filter(call => resultIds.has(call.id));
+  if (!calls.length) return "未发现匹配的工具调用 ID。";
+  const hasNewUserInput = added.some(item => asRecord(item).role === "user");
+  const responseEndedAt = previous.startedAt + previous.timeMs;
+  return {
+    state: hasNewUserInput ? "excluded" : "confirmed",
+    reason: hasNewUserInput ? "已收到工具结果。续接请求包含新的用户输入，本次不计时。" : undefined,
+    timeMs: hasNewUserInput ? null : Math.max(0, current.startedAt - responseEndedAt),
+    calls,
+    continuationRequestId: current.id,
+    matchedCallIds: calls.map(call => call.id),
+    responseEndedAt,
+    continuationStartedAt: current.startedAt,
+    matchBasis: hasResponseId ? "response_id" : "input_prefix",
+  };
 }
 
 export function operationLabel(details: OperationDetails): string {
   if (details.timeMs !== null) return `${details.timeMs}ms`;
+  if (details.state === "excluded") return "已匹配未计时";
   if (details.state === "unavailable") return "无法计算";
   if (details.state === "unmatched") return "续接未匹配";
   return "等待工具结果";
 }
 
-function responseCalls(request: NetworkRequest): OperationDetails["calls"] {
+function responseCalls(request: NetworkRequest, inspect: MessageInspector): OperationDetails["calls"] {
   const seen = new Set<string>();
-  return responseItems(inspectMessage(request.responseMessage))
+  return responseItems(inspect(request.responseMessage))
     .map(item => asRecord(item.value))
     .filter(item => item.type === "function_call" || item.type === "custom_tool_call")
     .filter(item => {
@@ -228,7 +306,8 @@ function sameInputPrefix(before: unknown[], after: unknown[]) {
   return equal;
 }
 
-export function inspectMessage(message: string) {
+export function inspectMessage(message: string, cache = true) {
+  if (!cache) return parseMessage(message);
   const cached = inspectionCache.get(message);
   if (cached) {
     inspectionCache.delete(message);

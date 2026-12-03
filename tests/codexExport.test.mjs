@@ -20,9 +20,9 @@ test("Markdown export awaits Rust and forwards the retained snapshot and correla
     assert.equal(command, "codex_export_markdown");
     assert.equal(args.items, items);
     assert.equal(args.operations, operations);
-    return "# Codex 请求记录\n";
+    return { content: "# Codex 请求记录\n", warnings: [] };
   });
-  assert.equal(await exportMarkdown(items, operations), "# Codex 请求记录\n");
+  assert.deepEqual(await exportMarkdown(items, operations), { content: "# Codex 请求记录\n", warnings: [] });
 });
 
 test("Rust export errors propagate to the export UI", async () => {

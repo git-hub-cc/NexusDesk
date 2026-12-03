@@ -77,12 +77,14 @@ fn bundle_includes_evicted_requests_full_matching_sessions_and_application_logs(
     let target = fixture_file(root.path(), "logs.zip", "previous export");
     let result = write_bundle(&target, ExportContext {
         started_at: None, session_ids: vec![], call_ids: vec![],
-        request_report: "# 请求摘要".into(), correlations: json!([{"requestId":1,"continuationRequestId":2}]),
+        request_report: "# 请求摘要".into(),
+        request_report_warnings: vec!["请求 2 正文不可用".into()],
+        correlations: json!([{"requestId":1,"continuationRequestId":2}]),
     }, ExportSources {
         directory: journal, started_at: 0, app_logs: vec![app], homes: vec![home], lost_records: 0,
     }).unwrap();
     assert_eq!(result.session_count, 1);
-    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    assert_eq!(result.warnings, ["请求 2 正文不可用"]);
     let mut zip = zip::ZipArchive::new(File::open(target).unwrap()).unwrap();
     assert_eq!(zip.len(), result.file_count);
     assert!(zip.by_name("proxy/requests/0.json").is_ok());
@@ -94,7 +96,7 @@ fn bundle_includes_evicted_requests_full_matching_sessions_and_application_logs(
     assert!(zip_text(&mut zip, "application/rust-current.log").contains("stalled"));
     let manifest: Value = serde_json::from_str(&zip_text(&mut zip, "manifest.json")).unwrap();
     assert_eq!(manifest["lostRecords"], 0);
-    assert!(manifest["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(manifest["warnings"], json!(["请求 2 正文不可用"]));
 }
 
 #[test]
@@ -105,7 +107,7 @@ fn missing_sources_and_dropped_diagnostics_are_explicit_in_the_manifest() {
     let target = root.path().join("logs.zip");
     let result = write_bundle(&target, ExportContext {
         started_at: None, session_ids: vec![], call_ids: vec![],
-        request_report: String::new(), correlations: json!([]),
+        request_report: String::new(), request_report_warnings: Vec::new(), correlations: json!([]),
     }, ExportSources {
         directory: journal, started_at: 0, app_logs: vec![root.path().join("missing.log")],
         homes: vec![root.path().join("missing-home")], lost_records: 3,

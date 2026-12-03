@@ -339,6 +339,7 @@ pub fn run() {
             commands::codex_export::codex_export_markdown,
             commands::codex_diagnostics::codex_export_logs,
             commands::codex_diagnostics::codex_diagnostic_event,
+            commands::codex_diagnostics::codex_request_detail,
             commands::codex_settings::codex_settings_read,
             commands::codex_settings::codex_settings_save,
             commands::codex_settings::codex_browser_mcp_enable,

@@ -63,3 +63,18 @@ test('browser preview does not subscribe', () => {
   monitor.watchCodexProxy(() => assert.fail())();
   assert.equal(monitor.calls.length, 0);
 });
+
+test('archived updates release cached bodies while keeping the same panel entry', async () => {
+  const monitor = setup({
+    cursor: 1, requests: [{ id: 7, requestMessage: 'request', responseMessage: 'response' }],
+  });
+  const items = [];
+  const stop = monitor.watchCodexProxy(item => items.push(item));
+  await tick();
+  monitor.emit({ cursor: 2, requests: [{ id: 7, archived: true, responseBytes: 8 }] });
+  assert.equal(items[1].id, items[0].id);
+  assert.equal(items[1].requestMessage, '');
+  assert.equal(items[1].responseMessage, '');
+  assert.equal(items[1].responseBytes, 8);
+  stop();
+});

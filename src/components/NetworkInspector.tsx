@@ -155,7 +155,7 @@ function MessagePane({
   request?: boolean;
   copy: (label: string, text: string) => void;
 }) {
-  const parsed = useMemo(() => inspectMessage(message), [message]);
+  const parsed = useMemo(() => inspectMessage(message, false), [message]);
   const items = useMemo(
     () =>
       request
@@ -365,11 +365,11 @@ export function NetworkInspector({
 }) {
   const [tab, setTab] = useState("overview");
   const request = useMemo(
-    () => inspectMessage(item.requestMessage),
+    () => inspectMessage(item.requestMessage, false),
     [item.requestMessage],
   );
   const response = useMemo(
-    () => inspectMessage(item.responseMessage),
+    () => inspectMessage(item.responseMessage, false),
     [item.responseMessage],
   );
   const input = useMemo(

@@ -5,6 +5,6 @@ import type { OperationDetails } from "./networkInspection";
 export function exportCodexMarkdown(
   items: NetworkRequest[],
   operations: Record<number, OperationDetails> = {},
-): Promise<string> {
-  return invoke<string>("codex_export_markdown", { items, operations });
+): Promise<{ content: string; warnings: string[] }> {
+  return invoke("codex_export_markdown", { items, operations });
 }

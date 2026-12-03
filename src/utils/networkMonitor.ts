@@ -4,4 +4,6 @@ export type NetworkRequest = {
   id: number; url: string; method: string; status: number | null; timeMs: number;
   requestBytes: number; responseBytes: number; startedAt: number; failed?: boolean;
   requestMessage: string; responseMessage: string;
+  archived?: boolean;
+  archiveError?: string;
 };

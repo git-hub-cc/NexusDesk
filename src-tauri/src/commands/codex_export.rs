@@ -281,22 +281,22 @@ struct Request {
     input: Vec<Value>,
     output: Vec<Value>,
 }
-fn export(items: Vec<Value>, operations: Value) -> String {
-    let mut requests: Vec<_> = items
-        .into_iter()
-        .map(|raw| {
-            let (body, _) = message(text(&raw["requestMessage"]));
-            let (response, output) = message(text(&raw["responseMessage"]));
-            let input = input(&body);
-            Request {
-                raw,
-                body,
-                response,
-                input,
-                output,
-            }
-        })
-        .collect();
+impl Request {
+    fn parse(mut raw: Value) -> Self {
+        let (body, _) = message(text(&raw["requestMessage"].take()));
+        let (response, output) = message(text(&raw["responseMessage"].take()));
+        let input = input(&body);
+        Self {
+            raw,
+            body,
+            response,
+            input,
+            output,
+        }
+    }
+}
+
+fn render_export(mut requests: Vec<Request>, operations: Value) -> String {
     requests.sort_by(|a, b| {
         a.raw["startedAt"]
             .as_f64()
@@ -429,6 +429,7 @@ fn export(items: Vec<Value>, operations: Value) -> String {
                 format!("{}ms", op["timeMs"])
             } else {
                 match text(&op["state"]) {
+                    "excluded" => "已收到工具结果，本次不计时".into(),
                     "unavailable" => "无法计算".into(),
                     "unmatched" => "续接未匹配".into(),
                     _ => "等待工具结果".into(),
@@ -469,6 +470,13 @@ fn export(items: Vec<Value>, operations: Value) -> String {
                 }
             }
             let mut notices = Vec::new();
+            if let Some(error) = r.raw["archiveError"].as_str() {
+                notices.push(format!(
+                    "请求 {} 正文不可用：{}",
+                    r.raw["id"],
+                    error.replace(['\r', '\n'], " ")
+                ));
+            }
             if r.raw["inFlight"] == true {
                 notices.push("响应接收中，内容尚未完整".into());
             }
@@ -498,16 +506,103 @@ fn export(items: Vec<Value>, operations: Value) -> String {
     format!("{}\n", lines.join("\n").trim_end())
 }
 
+#[derive(serde::Serialize)]
+pub struct MarkdownReport {
+    content: String,
+    warnings: Vec<String>,
+}
+
+fn prepare_report(
+    items: Vec<Value>,
+    operations: Value,
+    read_detail: impl Fn(i64) -> Result<Value, String>,
+) -> MarkdownReport {
+    let mut warnings = Vec::new();
+    let requests = items
+        .into_iter()
+        .map(|mut item| {
+            if item["archived"] == true {
+                let detail = item["id"]
+                    .as_i64()
+                    .and_then(|id| (-1_000_000_000_000_i64).checked_sub(id))
+                    .ok_or_else(|| "无效的请求 ID".to_string())
+                    .and_then(&read_detail);
+                match detail {
+                    Ok(mut detail)
+                        if detail["requestMessage"].is_string()
+                            && detail["responseMessage"].is_string() =>
+                    {
+                        item["requestMessage"] = detail["requestMessage"].take();
+                        item["responseMessage"] = detail["responseMessage"].take();
+                    }
+                    Ok(_) => item["archiveError"] = json!("归档缺少请求或响应正文"),
+                    Err(error) => item["archiveError"] = error.into(),
+                }
+            }
+            if let Some(error) = item["archiveError"].as_str() {
+                warnings.push(format!("请求 {} 正文不可用：{error}", item["id"]));
+            }
+            Request::parse(item)
+        })
+        .collect();
+    MarkdownReport {
+        content: render_export(requests, operations),
+        warnings,
+    }
+}
+
 #[tauri::command]
-pub async fn codex_export_markdown(items: Vec<Value>, operations: Value) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || export(items, operations))
-        .await
-        .map_err(|e| e.to_string())
+pub async fn codex_export_markdown(
+    items: Vec<Value>,
+    operations: Value,
+) -> Result<MarkdownReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        prepare_report(
+            items,
+            operations,
+            super::codex_diagnostics::read_request_detail,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_keeps_other_requests_when_archives_are_missing_or_corrupt() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("2.json"), "{").unwrap();
+        let report = prepare_report(
+            vec![
+                json!({"id":-1000000000001_i64,"archived":true}),
+                json!({"id":-1000000000002_i64,"archived":true}),
+                request(
+                    3,
+                    json!({"input":[{"role":"user","content":"可用请求"}]}),
+                    json!([]),
+                ),
+            ],
+            json!({}),
+            |id| {
+                let file = std::fs::File::open(directory.path().join(format!("{id}.json")))
+                    .map_err(|error| error.to_string())?;
+                serde_json::from_reader(file).map_err(|error| error.to_string())
+            },
+        );
+        assert_eq!(report.warnings.len(), 2);
+        assert!(report.warnings[0].contains("-1000000000001"));
+        assert!(report.warnings[1].contains("-1000000000002"));
+        assert!(report.content.contains("导出 3 条捕获请求"));
+        assert!(report.content.contains("可用请求"));
+        assert_eq!(report.content.matches("正文不可用").count(), 2);
+    }
+
+    fn export(items: Vec<Value>, operations: Value) -> String {
+        render_export(items.into_iter().map(Request::parse).collect(), operations)
+    }
     fn request(id: i64, body: Value, output: Value) -> Value {
         json!({"id":id,"url":"https://secret@example.com/responses?token=secret","startedAt":id*1000,"timeMs":200,"status":200,"requestMessage":body.to_string(),"responseMessage":json!({"id":format!("r{id}"),"output":output}).to_string()})
     }

@@ -12,7 +12,7 @@ use reqwest::Url;
 use serde::Serialize;
 use serde_json::json;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, HashMap},
     pin::Pin,
     sync::{
         Arc, Mutex,
@@ -24,7 +24,7 @@ use tauri::{Emitter, State as TauriState};
 
 const MAX_REQUEST_BYTES: usize = 128 * 1024 * 1024;
 const MAX_CAPTURE_BYTES: usize = 16 * 1024 * 1024;
-const MAX_RECORDS: usize = 12;
+const MAX_RETAINED_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
 static NEXT_REQUEST_ID: AtomicI64 = AtomicI64::new(1);
 static NEXT_REVISION: AtomicI64 = AtomicI64::new(1);
 
@@ -50,6 +50,17 @@ pub struct CodexProxyRequest {
     response_message: String,
     truncated: bool,
     in_flight: bool,
+    archived: bool,
+    #[serde(skip)]
+    archive_pending: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archive_error: Option<&'static str>,
+}
+
+impl CodexProxyRequest {
+    pub(super) fn body_bytes(&self) -> usize {
+        self.request_message.capacity() + self.response_message.capacity()
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -84,9 +95,65 @@ fn serialize_request<S: serde::Serializer>(
 #[derive(Default)]
 struct CaptureStore {
     next_id: AtomicI64,
-    requests: Mutex<VecDeque<CodexProxyRequest>>,
+    requests: Mutex<HashMap<i64, CodexProxyRequest>>,
+    retained_archives: Mutex<RetainedArchives>,
     changed: tokio::sync::Notify,
     publisher: Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+#[derive(Default)]
+struct RetainedArchives {
+    by_revision: BTreeMap<i64, (i64, usize)>,
+    bytes: usize,
+}
+
+impl RetainedArchives {
+    fn remove(&mut self, revision: i64) {
+        if let Some((_, bytes)) = self.by_revision.remove(&revision) {
+            self.bytes -= bytes;
+        }
+    }
+
+    fn retain(
+        &mut self,
+        request: &mut CodexProxyRequest,
+        items: &mut HashMap<i64, CodexProxyRequest>,
+        cursor: &AtomicI64,
+        limit: usize,
+    ) {
+        let bytes = request.body_bytes();
+        while self.bytes + bytes > limit {
+            let Some((&revision, &(id, _))) = self
+                .by_revision
+                .iter()
+                .find(|(_, (id, _))| !items[id].archive_pending)
+            else {
+                request.discard_archive_body();
+                return;
+            };
+            self.remove(revision);
+            let removed = items.get_mut(&id).unwrap();
+            removed.discard_archive_body();
+            removed.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
+            cursor.store(removed.revision, Ordering::Relaxed);
+        }
+        self.bytes += bytes;
+        self.by_revision
+            .insert(request.revision, (request.id, bytes));
+    }
+}
+
+impl CodexProxyRequest {
+    fn discard_archive_body(&mut self) {
+        self.archive_error = Some("归档失败，正文不可用（待归档正文超过内存上限）。");
+        self.release_body();
+        codex_diagnostics::event("capture.body_discarded", json!({ "requestId": self.id }));
+    }
+
+    fn release_body(&mut self) {
+        self.request_message = Arc::default();
+        self.response_message = String::new();
+    }
 }
 
 #[derive(Clone)]
@@ -309,55 +376,114 @@ fn captured_body(bytes: &[u8], total_bytes: u64, encoding: Option<&str>) -> (Str
     body_text(bytes, total_bytes)
 }
 
-fn push_capture(store: &CaptureStore, mut request: CodexProxyRequest) -> i64 {
-    let archive_kind = if request.id == 0 {
-        Some("request.started")
-    } else if !request.in_flight {
-        Some("request.finished")
-    } else {
-        None
-    };
-    if request.id == 0 {
-        request.id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
-    }
-    let id = request.id;
+fn push_capture(store: &Arc<CaptureStore>, mut request: CodexProxyRequest) -> i64 {
     let mut items = store
         .requests
         .lock()
         .unwrap_or_else(|error| error.into_inner());
+    if request.id == 0 {
+        request.id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
+    }
+    let id = request.id;
     request.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
     request.request_revision = items
-        .iter()
-        .find(|item| item.id == id)
+        .get(&id)
         .filter(|item| Arc::ptr_eq(&item.request_message, &request.request_message))
         .map_or(request.revision, |item| item.request_revision);
     store.next_id.store(request.revision, Ordering::Relaxed);
-    if let Some(kind) = archive_kind {
-        codex_diagnostics::capture(&request, request.request_message.clone(), kind);
+    let mut retained = store
+        .retained_archives
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(previous) = items.get(&id) {
+        retained.remove(previous.revision);
     }
-    items.retain(|item| item.id != id);
-    items.push_back(request);
-    while items.len() > MAX_RECORDS {
-        if let Some(removed) = items.pop_front() {
-            codex_diagnostics::event(
-                "capture.evicted",
-                json!({ "requestId": removed.id, "inFlight": removed.in_flight }),
-            );
+    if !request.in_flight {
+        retained.retain(
+            &mut request,
+            &mut items,
+            &store.next_id,
+            MAX_RETAINED_ARCHIVE_BYTES,
+        );
+        if request.archive_error.is_none() {
+            archive_capture(store, &mut request, "request.finished");
         }
     }
+    items.insert(id, request);
     drop(items);
     store.changed.notify_one();
     id
 }
 
+fn archive_capture(store: &Arc<CaptureStore>, request: &mut CodexProxyRequest, kind: &'static str) {
+    let saved = if request.in_flight {
+        None
+    } else {
+        let store = Arc::downgrade(store);
+        let (id, revision) = (request.id, request.revision);
+        Some(Box::new(move |saved| {
+            if let Some(store) = store.upgrade() {
+                store.finish_archive(id, revision, saved);
+            }
+        }) as Box<dyn FnOnce(bool) + Send>)
+    };
+    let queued = codex_diagnostics::capture(request, request.request_message.clone(), kind, saved);
+    request.archive_pending = queued && !request.in_flight;
+}
+
+impl CaptureStore {
+    fn finish_archive(&self, id: i64, revision: i64, saved: bool) {
+        let mut items = self
+            .requests
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let Some(item) = items
+            .get_mut(&id)
+            .filter(|item| item.revision == revision && !item.in_flight)
+        else {
+            return;
+        };
+        item.archive_pending = false;
+        if !saved {
+            return;
+        }
+        self.retained_archives
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(revision);
+        item.archived = true;
+        item.release_body();
+        item.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
+        self.next_id.store(item.revision, Ordering::Relaxed);
+        drop(items);
+        self.changed.notify_one();
+    }
+}
+
 pub(super) fn archive_current(state: &CodexProxyState) {
-    let items = state
-        .captures
+    archive_unsaved(&state.captures, true);
+}
+
+fn archive_unsaved(store: &Arc<CaptureStore>, include_active: bool) {
+    let mut items = store
         .requests
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    for item in items.iter() {
-        codex_diagnostics::capture(item, item.request_message.clone(), "request.snapshot");
+    for item in items.values_mut().filter(|item| {
+        !item.archived
+            && item.archive_error.is_none()
+            && !item.archive_pending
+            && (include_active || !item.in_flight)
+    }) {
+        let kind = if item.in_flight {
+            "request.snapshot"
+        } else {
+            "request.finished"
+        };
+        archive_capture(store, item, kind);
+        if !item.in_flight && !item.archive_pending {
+            break;
+        }
     }
 }
 
@@ -847,6 +973,9 @@ async fn forward_request(
             response_message: "[正在等待上游响应]".into(),
             truncated: request_truncated,
             in_flight: true,
+            archived: false,
+            archive_pending: false,
+            archive_error: None,
         },
     );
     codex_diagnostics::event(
@@ -882,6 +1011,9 @@ async fn forward_request(
                         response_message,
                         truncated: request_truncated,
                         in_flight: false,
+                        archived: false,
+                        archive_pending: false,
+                        archive_error: None,
                     },
                 );
                 return response_error(StatusCode::BAD_GATEWAY, &error.to_string());
@@ -1125,6 +1257,9 @@ impl ResponseCapture {
                 response_message,
                 truncated: self.truncated || body_truncated,
                 in_flight: !self.finished,
+                archived: false,
+                archive_pending: false,
+                archive_error: None,
             },
         );
     }
@@ -1246,12 +1381,21 @@ fn start_publisher(store: &Arc<CaptureStore>, app: tauri::AppHandle) {
     let weak = Arc::downgrade(store);
     *publisher = Some(tokio::spawn(async move {
         let mut cursor = None;
+        let mut retry = tokio::time::interval(std::time::Duration::from_secs(5));
+        retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             let Some(store) = weak.upgrade() else {
                 break;
             };
-            store.changed.notified().await;
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            tokio::select! {
+                _ = retry.tick() => {
+                    archive_unsaved(&store, false);
+                    continue;
+                }
+                _ = store.changed.notified() => {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                }
+            }
             let batch = capture_batch(&store, cursor);
             if !batch.requests.is_empty() && app.emit("codex-proxy-requests", &batch).is_ok() {
                 cursor = Some(batch.cursor);
@@ -1348,14 +1492,18 @@ fn capture_batch(store: &CaptureStore, cursor: Option<i64>) -> ProxyBatch {
         .unwrap_or_else(|error| error.into_inner());
     let latest = store.next_id.load(Ordering::Relaxed);
     let start = cursor.filter(|value| *value <= latest).unwrap_or(0);
-    let requests = items
-        .iter()
+    let mut requests = items
+        .values()
         .filter(|item| item.revision > start)
         .map(|item| ProxyUpdate {
             record: item.clone(),
-            request_message: (item.request_revision > start).then(|| item.request_message.clone()),
+            request_message: (!item.archived
+                && item.archive_error.is_none()
+                && item.request_revision > start)
+                .then(|| item.request_message.clone()),
         })
         .collect::<Vec<_>>();
+    requests.sort_unstable_by_key(|update| update.record.revision);
     ProxyBatch {
         cursor: latest,
         requests,
@@ -1365,6 +1513,107 @@ fn capture_batch(store: &CaptureStore, cursor: Option<i64>) -> ProxyBatch {
 #[cfg(test)]
 mod submission_tests {
     use super::*;
+
+    #[test]
+    fn retained_archive_budget_discards_oldest_failed_body_and_preserves_pending_write() {
+        let store = Arc::new(CaptureStore::default());
+        let ids = (0..3)
+            .map(|_| {
+                push_capture(
+                    &store,
+                    CodexProxyRequest {
+                        id: 0,
+                        revision: 0,
+                        request_revision: 0,
+                        url: "/responses".into(),
+                        method: "POST".into(),
+                        status: Some(200),
+                        started_at: 1,
+                        time_ms: 2,
+                        failed: false,
+                        stream_state: "completed".into(),
+                        request_bytes: 1,
+                        response_bytes: 0,
+                        request_message: Arc::new("x".into()),
+                        response_message: String::new(),
+                        truncated: false,
+                        in_flight: false,
+                        archived: false,
+                        archive_pending: false,
+                        archive_error: None,
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut items = store.requests.lock().unwrap();
+        let mut latest = items.remove(&ids[2]).unwrap();
+        let mut retained = store.retained_archives.lock().unwrap();
+        retained.remove(latest.revision);
+        items.get_mut(&ids[0]).unwrap().archive_pending = true;
+        retained.retain(&mut latest, &mut items, &store.next_id, 2);
+        assert_eq!(retained.bytes, 2);
+        assert_eq!(items[&ids[0]].request_message.as_str(), "x");
+        assert!(items[&ids[1]].archive_error.is_some());
+        assert!(items[&ids[1]].request_message.is_empty());
+        assert!(latest.archive_error.is_none());
+    }
+
+    #[test]
+    fn archive_acknowledgement_releases_bodies_without_removing_rows() {
+        let store = Arc::new(CaptureStore::default());
+        let mut ids = Vec::new();
+        for _ in 0..13 {
+            ids.push(push_capture(
+                &store,
+                CodexProxyRequest {
+                    id: 0,
+                    revision: 0,
+                    request_revision: 0,
+                    url: "https://example.test/responses".into(),
+                    method: "POST".into(),
+                    status: Some(200),
+                    started_at: 1,
+                    time_ms: 2,
+                    failed: false,
+                    stream_state: "completed".into(),
+                    request_bytes: 7,
+                    response_bytes: 8,
+                    request_message: Arc::new("request".into()),
+                    response_message: "response".into(),
+                    truncated: false,
+                    in_flight: false,
+                    archived: false,
+                    archive_pending: false,
+                    archive_error: None,
+                },
+            ));
+        }
+        let before = capture_batch(&store, None);
+        for update in &before.requests {
+            let item = &update.record;
+            store.finish_archive(item.id, item.revision, false);
+        }
+        for update in &capture_batch(&store, None).requests {
+            assert_eq!(update.record.response_message, "response");
+            assert_eq!(update.request_message.as_deref().unwrap(), "request");
+        }
+        for update in &before.requests {
+            let item = &update.record;
+            store.finish_archive(item.id, item.revision, true);
+        }
+        let archived = capture_batch(&store, Some(before.cursor));
+        assert_eq!(archived.requests.len(), ids.len());
+        for (update, id) in archived.requests.iter().zip(ids) {
+            assert_eq!(update.record.id, id);
+            assert_eq!(update.record.status, Some(200));
+            assert_eq!(update.record.response_bytes, 8);
+            assert!(update.record.archived);
+            assert!(update.record.request_message.is_empty());
+            assert!(update.record.response_message.is_empty());
+            assert!(update.request_message.is_none());
+        }
+        assert_eq!(capture_batch(&store, None).requests.len(), 13);
+    }
 
     #[test]
     fn browser_rules_preserve_user_input_and_survive_new_conversations() {

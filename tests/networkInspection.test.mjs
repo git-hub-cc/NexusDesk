@@ -3,12 +3,13 @@ import vm from "node:vm";
 import ts from "typescript";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
 
 const source = fs.readFileSync(
   new URL("../src/utils/networkInspection.ts", import.meta.url),
   "utf8",
 );
-const context = vm.createContext({ exports: {} });
+const context = vm.createContext({ exports: {}, crypto: webcrypto, TextEncoder });
 vm.runInContext(
   ts.transpileModule(source, {
     compilerOptions: {
@@ -22,6 +23,8 @@ const { inspectMessage, readableItems, responseItems } = context.exports;
 const { operationDetails } = context.exports;
 const { findOperationDetails } = context.exports;
 const { updateCapture } = context.exports;
+const { operationLabel } = context.exports;
+const { prepareOperationCapture, correlatePreparedCaptures } = context.exports;
 
 const captureRequest = (id, session = "a") => ({
   id, url: "/responses", startedAt: id * 1000, timeMs: 200,
@@ -65,6 +68,34 @@ test("capture backfills when the source response finishes after the continuation
   assert.equal(state.operations[2].timeMs, null);
 });
 
+test("prepared captures associate an older response with a continuation beyond 12 rows", async () => {
+  const user = { role: "user", content: "执行" };
+  const source = { ...captureRequest(1), requestMessage: JSON.stringify({
+    client_metadata: { session_id: "a" }, input: [user],
+  }) };
+  const next = { ...continuation(13, 1), requestMessage: JSON.stringify({
+    client_metadata: { session_id: "a" }, input: [
+      user, { type: "function_call_output", call_id: "call-1", output: "ok" },
+    ],
+  }) };
+  const prepare = async item => ({
+    item: { ...item, archived: !item.inFlight, requestMessage: "", responseMessage: "" },
+    detail: await prepareOperationCapture(item),
+  });
+  const captures = await Promise.all([
+    next, ...Array.from({ length: 11 }, (_, index) => captureRequest(12 - index, "b")),
+    { ...source, inFlight: true },
+  ].map(prepare));
+  const waiting = correlatePreparedCaptures(captures, {});
+  assert.equal(waiting[1].state, "waiting");
+  captures[12] = await prepare(source);
+  const confirmed = correlatePreparedCaptures(captures, waiting);
+  assert.equal(confirmed[1].state, "confirmed");
+  assert.equal(confirmed[1].timeMs, 11800);
+  assert.equal(confirmed[1].continuationRequestId, 13);
+  assert.match(confirmed[1].matchBasis, /input_prefix/);
+});
+
 test("capture preserves confirmed time after continuation eviction and prunes removed source summaries", () => {
   // 同一批记录的到达顺序可能与开始时间不同。
   const source = { ...captureRequest(1), startedAt: 1000, timeMs: 0 };
@@ -84,15 +115,31 @@ test("capture preserves confirmed time after continuation eviction and prunes re
   assert.equal(Object.keys(state.operations).length, 12);
 });
 
-test("capture keeps time unconfirmed for a new user turn or unmatched tool output", () => {
-  const pending = updateCapture({ items: [], operations: {} }, captureRequest(1));
-  const wrongSession = updateCapture(pending, continuation(2, 1, "b"));
-  assert.equal(wrongSession.operations[1].timeMs, null);
+test("capture matches tool output bundled with a new user turn without timing it", async () => {
+  const source = captureRequest(1);
   const next = continuation(2, 1);
   const body = JSON.parse(next.requestMessage);
-  body.input.push({ role: "user", content: "下一轮" });
-  const newTurn = updateCapture(pending, { ...next, requestMessage: JSON.stringify(body) });
-  assert.equal(newTurn.operations[1].timeMs, null);
+  const newUser = { role: "user", content: "下一轮" };
+  const mixed = { ...next, requestMessage: JSON.stringify({ ...body, input: [...body.input, newUser] }) };
+  const later = continuation(3, 1);
+  const captures = await Promise.all([later, mixed, source].map(async item => ({
+    item, detail: await prepareOperationCapture(item),
+  })));
+  const operations = correlatePreparedCaptures(captures, {});
+  const matched = operations[1];
+  assert.equal(matched.state, "excluded");
+  assert.equal(matched.timeMs, null);
+  assert.equal(matched.continuationRequestId, 2);
+  assert.equal(matched.matchedCallIds.join(","), "call-1");
+  assert.equal(operationLabel(matched), "已匹配未计时");
+  assert.match(matched.reason, /包含新的用户输入/);
+  assert.equal(correlatePreparedCaptures([captures[0], captures[2]], operations)[1].timeMs, null);
+
+  const pending = updateCapture({ items: [], operations: {} }, source);
+  const unrelated = { ...next, requestMessage: JSON.stringify({ ...body, input: [newUser] }) };
+  const unmatched = updateCapture(pending, unrelated).operations[1];
+  assert.equal(unmatched.state, "unmatched");
+  assert.match(unmatched.reason, /未发现匹配的工具调用 ID/);
 });
 test("image input parsing and prefix comparison are reused across stream updates", () => {
   const image = { role: "user", content: [{ type: "input_image", image_url: 'A'.repeat(1024 * 1024) }] };

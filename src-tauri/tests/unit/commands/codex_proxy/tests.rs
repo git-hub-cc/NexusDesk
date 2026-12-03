@@ -356,7 +356,8 @@ fn dropping_capture_preserves_completion_and_reports_unconfirmed_close() {
         };
         drop(capture);
         let records = store.requests.lock().unwrap();
-        let record = records.front().unwrap();
+        assert_eq!(records.len(), 1);
+        let record = records.values().next().unwrap();
         assert_eq!(record.status, Some(200));
         assert_eq!(record.stream_state, expected);
         assert_eq!(record.failed, expected == "error");
@@ -488,7 +489,7 @@ async fn forwards_exact_request_and_streams_before_completion() {
     let id = {
         let records = state.captures.requests.lock().unwrap();
         assert_eq!(records.len(), 1);
-        let record = records.front().unwrap();
+        let record = records.values().next().unwrap();
         assert!(record.in_flight);
         assert!(record.request_message.ends_with(original));
         assert!(!record.request_message.contains("hidden-request-token"));
@@ -506,7 +507,7 @@ async fn forwards_exact_request_and_streams_before_completion() {
     assert_eq!(result, b"data: first\n\ndata: last\n\n");
     let records = state.captures.requests.lock().unwrap();
     assert_eq!(records.len(), 1, "stream snapshots update the same record");
-    let record = records.front().unwrap();
+    let record = records.get(&id).unwrap();
     assert_eq!(record.id, id);
     assert!(!record.in_flight);
     assert!(!record.failed);
@@ -523,7 +524,7 @@ async fn forwards_exact_request_and_streams_before_completion() {
 
 #[test]
 fn image_request_is_shared_and_only_sent_when_changed_or_cursor_resets() {
-    let store = CaptureStore::default();
+    let store = Arc::new(CaptureStore::default());
     let message = Arc::new("A".repeat(1024 * 1024));
     let record = CodexProxyRequest {
         id: 0,
@@ -542,6 +543,9 @@ fn image_request_is_shared_and_only_sent_when_changed_or_cursor_resets() {
         response_message: String::new(),
         truncated: false,
         in_flight: true,
+        archived: false,
+        archive_pending: false,
+        archive_error: None,
     };
     let id = push_capture(&store, record);
     let first = capture_batch(&store, None);

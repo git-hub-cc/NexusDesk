@@ -3,10 +3,24 @@ import { listen } from "@tauri-apps/api/event";
 import type { NetworkRequest } from "./networkMonitor";
 
 type ProxyRecord = Pick<NetworkRequest,
-  "id" | "url" | "method" | "status" | "startedAt" | "timeMs" | "failed" | "requestMessage" | "responseMessage" | "requestBytes" | "responseBytes" | "truncated" | "inFlight" | "streamState">;
+  "id" | "url" | "method" | "status" | "startedAt" | "timeMs" | "failed" | "requestMessage" | "responseMessage" | "requestBytes" | "responseBytes" | "truncated" | "inFlight" | "streamState" | "archived" | "archiveError">;
 type ProxyUpdate = Omit<ProxyRecord, "requestMessage"> & { requestMessage?: string };
 type ProxyBatch = { cursor: number; requests: ProxyUpdate[] };
-export function watchCodexProxy(onRequest: (request: NetworkRequest) => void) {
+const PROXY_ID_OFFSET = 1_000_000_000_000;
+
+type RequestBody = Pick<NetworkRequest, "requestMessage" | "responseMessage">;
+
+export async function readArchivedRequest(item: NetworkRequest): Promise<NetworkRequest> {
+  const { requestMessage, responseMessage } = await invoke<RequestBody>("codex_request_detail", {
+    requestId: -item.id - PROXY_ID_OFFSET,
+  });
+  return { ...item, requestMessage, responseMessage };
+}
+
+export function watchCodexProxy(
+  onRequest?: (request: NetworkRequest) => void,
+  onBatch?: (requests: NetworkRequest[]) => void,
+) {
   if (!isTauri()) return () => {};
   let stopped = false;
   let cursor = -1;
@@ -16,13 +30,20 @@ export function watchCodexProxy(onRequest: (request: NetworkRequest) => void) {
   const accept = (batch: ProxyBatch) => {
     if (stopped || batch.cursor <= cursor) return;
     cursor = batch.cursor;
+    const updates: NetworkRequest[] = [];
     for (const request of batch.requests) {
-      const requestMessage = request.requestMessage ?? requests.get(request.id) ?? "";
-      requests.delete(request.id);
-      requests.set(request.id, requestMessage);
-      onRequest({ ...request, requestMessage, id: -(1_000_000_000_000 + request.id), source: "codex", captureMode: "proxy" });
+      const bodyUnavailable = request.archived || request.archiveError;
+      const requestMessage = bodyUnavailable ? "" : request.requestMessage ?? requests.get(request.id) ?? "";
+      if (bodyUnavailable) requests.delete(request.id);
+      else requests.set(request.id, requestMessage);
+      const update: NetworkRequest = {
+        ...request, requestMessage, id: -(PROXY_ID_OFFSET + request.id), source: "codex", captureMode: "proxy",
+      };
+      updates.push(update);
+      if (bodyUnavailable) update.responseMessage = "";
+      onRequest?.(update);
     }
-    while (requests.size > 12) requests.delete(requests.keys().next().value!);
+    onBatch?.(updates);
   };
   const listener = listen<ProxyBatch>("codex-proxy-requests", event => {
     if (initializing) pending.push(event.payload);

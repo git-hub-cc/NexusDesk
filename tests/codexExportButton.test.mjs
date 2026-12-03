@@ -11,7 +11,7 @@ const js = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
 } }).outputText;
 
-function monitor({ empty = false, path = "C:\\export.md", error = false } = {}) {
+function monitor({ empty = false, path = "C:\\export.md", error = false, reportError = false } = {}) {
   const state = [];
   let cursor = 0;
   const writes = [];
@@ -41,7 +41,10 @@ function monitor({ empty = false, path = "C:\\export.md", error = false } = {}) 
     "./OperationTime": { OperationTime: "span" },
     "@/utils/codexProxy": {},
     "@/utils/logging": { flushConsoleLogs: async () => {} },
-    "@/utils/codexExport": { exportCodexMarkdown: records => `# Codex 请求记录\n\n${records.length} 条请求\n` },
+    "@/utils/codexExport": { exportCodexMarkdown: async records => {
+      if (reportError) throw new Error("报告无法生成");
+      return { content: `# Codex 请求记录\n\n${records.length} 条请求\n`, warnings: [] };
+    } },
   };
   const context = { exports: {}, require: name => name in dependencies ? dependencies[name] : require(name) };
   vm.runInNewContext(js, context);
@@ -102,6 +105,15 @@ test("log export cancellation and failure leave the button available", async () 
   await failed.exportLogs();
   assert.match(failed.status(), /日志导出失败.*磁盘写入失败/);
   assert.equal(failed.logButton().props.disabled, false);
+});
+
+test("ZIP export continues when the Markdown report fails", async () => {
+  const view = monitor({ reportError: true });
+  await view.exportLogs();
+  assert.equal(view.writes[0].command, "codex_export_logs");
+  const { requestReport, requestReportWarnings } = view.writes[0].args.context;
+  assert.match(requestReport, /报告生成失败/);
+  assert.match(requestReportWarnings[0], /请求 ID 1.*报告无法生成/);
 });
 
 test("canceling export does not write and a write failure is visible and retryable", async () => {

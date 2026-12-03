@@ -6,9 +6,9 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { type NetworkRequest } from "@/utils/networkMonitor";
 import { NetworkInspector } from "./NetworkInspector";
-import { asRecord, inspectMessage, responseItems, type CaptureState, updateCapture } from "@/utils/networkInspection";
+import { asRecord, correlatePreparedCaptures, inspectMessage, prepareOperationCapture, responseItems, type CaptureState } from "@/utils/networkInspection";
 import { OperationTime } from "./OperationTime";
-import { recordCodexDiagnostic, watchCodexProxy } from "@/utils/codexProxy";
+import { readArchivedRequest, recordCodexDiagnostic, watchCodexProxy } from "@/utils/codexProxy";
 import { exportCodexMarkdown } from "@/utils/codexExport";
 import { flushConsoleLogs } from "@/utils/logging";
 
@@ -30,12 +30,17 @@ const streamColor = (item: NetworkRequest) => item.streamState === "closed" || i
 
 export const NetworkMonitor: React.FC = () => {
   const [{ items, operations }, setCapture] = useState<CaptureState>({ items: [], operations: {} });
-  const [selected, setSelected] = useState<NetworkRequest | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [detail, setDetail] = useState<{ id: number; item?: NetworkRequest; error?: string } | null>(null);
+  const selected = items.find(item => item.id === selectedId);
+  const selectedDetail = detail?.id === selectedId ? detail : null;
+  const clearedThrough = useRef(0);
   const [copyStatus, setCopyStatus] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState("");
   const [exportingLogs, setExportingLogs] = useState(false);
   const loggedOperations = useRef(new Map<number, string>());
+  const preparedCaptures = useRef(new WeakMap<NetworkRequest, Promise<Awaited<ReturnType<typeof prepareOperationCapture>> | null>>());
   const exportLogs = async () => {
     setExportingLogs(true);
     setExportStatus("");
@@ -50,20 +55,26 @@ export const NetworkMonitor: React.FC = () => {
       const sessionIds = new Set<string>();
       const callIds = new Set<string>();
       for (const item of items) {
-        const body = inspectMessage(item.requestMessage).json;
+        if (item.archived) continue;
+        const body = inspectMessage(item.requestMessage, false).json;
         const sessionId = asRecord(body.client_metadata).session_id;
         if (typeof sessionId === "string") sessionIds.add(sessionId);
-        for (const value of [...(Array.isArray(body.input) ? body.input : []), ...responseItems(inspectMessage(item.responseMessage)).map(output => output.value)]) {
+        for (const value of [...(Array.isArray(body.input) ? body.input : []), ...responseItems(inspectMessage(item.responseMessage, false)).map(output => output.value)]) {
           const id = asRecord(value).call_id;
           if (typeof id === "string") callIds.add(id);
         }
       }
+      const report = await exportCodexMarkdown(items, operations).catch(error => ({
+        content: "# Codex 请求记录\n\n请求报告生成失败，请查看 manifest.json。\n",
+        warnings: [`请求报告生成失败（请求 ID ${items.map(item => item.id).join(", ")}）：${String(error)}`],
+      }));
       const result = await invoke<{ fileCount: number; sessionCount: number; warnings: string[] }>("codex_export_logs", {
         path,
         context: {
-          startedAt: items.length ? Math.min(...items.map(item => item.startedAt)) : null,
+          startedAt: items.at(-1)?.startedAt ?? null,
           sessionIds: [...sessionIds], callIds: [...callIds],
-          requestReport: await exportCodexMarkdown(items, operations),
+          requestReport: report.content,
+          requestReportWarnings: report.warnings,
           correlations: operationSummaries(items, operations),
         },
       });
@@ -76,21 +87,25 @@ export const NetworkMonitor: React.FC = () => {
     setExporting(true);
     setExportStatus("");
     try {
-      const content = await exportCodexMarkdown(items, operations);
       const filename = `codex-requests-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
+      let warningCount: number;
       if (isTauri()) {
         const path = await save({ title: "导出 Codex 请求", defaultPath: filename, filters: [{ name: "Markdown", extensions: ["md"] }] });
         if (!path) return;
+        const { content, warnings } = await exportCodexMarkdown(items, operations);
         await invoke("write_file", { path, content });
+        warningCount = warnings.length;
       } else {
+        const { content, warnings } = await exportCodexMarkdown(items, operations);
         const url = URL.createObjectURL(new Blob([content], { type: "text/markdown;charset=utf-8" }));
         const anchor = document.createElement("a");
         anchor.href = url;
         anchor.download = filename;
         anchor.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        warningCount = warnings.length;
       }
-      setExportStatus(`已导出 ${items.length} 条请求`);
+      setExportStatus(`已导出 ${items.length} 条请求${warningCount ? `，其中 ${warningCount} 条正文不可用` : ""}`);
     } catch (error) {
       setExportStatus(`导出失败：${String(error)}`);
     } finally { setExporting(false); }
@@ -99,10 +114,61 @@ export const NetworkMonitor: React.FC = () => {
     try { await navigator.clipboard.writeText(message); setCopyStatus(`${label}已复制`); }
     catch { setCopyStatus("复制失败，请选中报文手动复制"); }
   };
-  useEffect(() => watchCodexProxy(item => {
-    setCapture(current => updateCapture(current, item));
-    setSelected(current => current?.id === item.id ? item : current);
+  useEffect(() => watchCodexProxy(undefined, batch => {
+    const updates = batch.filter(item => item.id < clearedThrough.current);
+    if (!updates.length) return;
+    setCapture(current => {
+      const rows = new Map(current.items.map(item => [item.id, item]));
+      for (const item of updates) rows.set(item.id, item);
+      const items = Array.from(rows.values()).sort((a, b) => b.startedAt - a.startedAt || a.id - b.id);
+      return { ...current, items };
+    });
   }), []);
+  useEffect(() => {
+    if (!selected?.archived) return;
+    let cancelled = false;
+    void readArchivedRequest(selected).then(item => {
+      if (!cancelled) setDetail({ id: selected.id, item });
+    }).catch(error => {
+      if (!cancelled) setDetail({ id: selected.id, error: `读取请求详情失败：${String(error)}` });
+    });
+    return () => { cancelled = true; };
+  }, [selected]);
+  useEffect(() => {
+    if (!items.length) return;
+    let cancelled = false;
+    void (async () => {
+      const candidates: Parameters<typeof correlatePreparedCaptures>[0] = [];
+      for (const item of [...items].reverse()) {
+        if (cancelled) return;
+        let prepared = preparedCaptures.current.get(item);
+        if (prepared === undefined) {
+          prepared = (async () => {
+            if (item.archiveError) return null;
+            return prepareOperationCapture(item.archived ? await readArchivedRequest(item) : item);
+          })().catch(() => null);
+          preparedCaptures.current.set(item, prepared);
+        }
+        candidates.push({ item, detail: await prepared });
+      }
+      if (cancelled) return;
+      candidates.reverse();
+      setCapture(current => {
+        if (current.items !== items) return current;
+        const operations = correlatePreparedCaptures(candidates, current.operations);
+        return { ...current, operations };
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [items]);
+  const clearRequests = () => {
+    recordCodexDiagnostic("capture.cleared", { requestIds: items.map(item => item.id) });
+    for (const item of items) clearedThrough.current = Math.min(clearedThrough.current, item.id);
+    setCapture({ items: [], operations: {} });
+    setSelectedId(null);
+    setDetail(null);
+    setExportStatus("");
+  };
   useEffect(() => {
     for (const summary of operationSummaries(items, operations)) {
       const serialized = JSON.stringify(summary);
@@ -121,14 +187,14 @@ export const NetworkMonitor: React.FC = () => {
       请求记录 <span className="text-gray-500 font-normal">({items.length})</span>
       <button type="button" title="导出当前记录为 Markdown，按用户请求整理并去除重复历史" aria-label="导出请求" disabled={!items.length || exporting || exportingLogs} onClick={() => void exportRequests()} className="ml-auto flex items-center gap-1 p-1 text-gray-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exporting ? "导出中…" : "导出请求"}</span></button>
       <button type="button" title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP" aria-label="导出日志" disabled={!isTauri() || exporting || exportingLogs} onClick={() => void exportLogs()} className="flex items-center gap-1 p-1 text-gray-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exportingLogs ? "汇总中…" : "导出日志"}</span></button>
-      <button type="button" title="清空面板记录，保留已落盘的诊断日志" onClick={() => { recordCodexDiagnostic("capture.cleared", { requestIds: items.map(item => item.id) }); setCapture({ items: [], operations: {} }); setSelected(null); setExportStatus(""); }} className="p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
+      <button type="button" title="清空面板记录，保留已落盘的诊断日志" onClick={clearRequests} className="p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
     </div>
     {exportStatus && <div role="status" className="px-2 py-1 text-xs text-gray-400 break-all">{exportStatus}</div>}
     <div className="flex-1 min-h-0 overflow-auto text-[11px]">
       <div className="grid min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>网络耗时</span><span title="本行响应结束至工具结果续接请求开始的间隔，包含执行、调度和等待；新用户输入不计入">工具续接间隔</span><span>请求</span><span>响应</span></div>
       {items.map((item) => {
         const operation = operations[item.id] ?? null;
-        return <button type="button" key={item.id} onClick={() => { setSelected(item); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selected?.id === item.id ? "bg-ide-selection" : ""}`}>
+        return <button type="button" key={item.id} onClick={() => { setSelectedId(item.id); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selectedId === item.id ? "bg-ide-selection" : ""}`}>
         <span className="text-blue-300">{item.method}</span><span className="truncate text-gray-300" title={item.url}>{item.url}</span><span className={statusColor(item)}>{item.status ?? (item.inFlight ? "…" : "ERR")}</span><span className={streamColor(item)}>{streamLabel(item)}</span><span className="text-gray-400">{item.metricsUnavailable ? "--" : `${item.timeMs}ms`}</span><OperationTime details={operation} /><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.requestBytes)}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.responseBytes)}</span>
       </button>;
       })}
@@ -137,7 +203,7 @@ export const NetworkMonitor: React.FC = () => {
         <p>在本机 Codex 终端发送消息，请求和响应会自动显示在这里。</p>
       </div>}
     </div>
-    <Dialog.Root open={selected !== null} onOpenChange={open => { if (!open) setSelected(null); }}>
+    <Dialog.Root open={selectedId !== null} onOpenChange={open => { if (!open) { setSelectedId(null); setDetail(null); } }}>
       <DialogShell purpose="detail" className="network-detail-dialog gap-3 p-4" aria-describedby="network-detail-description">
         <div className="flex items-center justify-between gap-2 shrink-0">
           <Dialog.Title className="text-sm font-semibold">请求详情</Dialog.Title>
@@ -149,7 +215,10 @@ export const NetworkMonitor: React.FC = () => {
           {selected?.truncated && <span className="block text-amber-400">正文超过 16 MiB，面板显示已截断；转发内容不受影响。</span>}
           {selected?.inFlight && <span className="block text-ide-accent">正在接收响应，报文持续更新…</span>}
         </Dialog.Description>
-        {selected && <NetworkInspector key={selected.id} item={selected} copy={(label, text) => void copyMessage(label, text)} />}
+        {selected?.archived && !selectedDetail && <div className="text-xs text-gray-400">正在从磁盘读取详情…</div>}
+        {selectedDetail?.error && <div role="status" className="text-xs text-gray-400">{selectedDetail.error}</div>}
+        {selected?.archiveError && <div role="status" className="text-xs text-gray-400">{selected.archiveError}</div>}
+        {selected && !selected.archiveError && (!selected.archived || selectedDetail?.item) && <NetworkInspector key={selected.id} item={selectedDetail?.item ?? selected} copy={(label, text) => void copyMessage(label, text)} />}
         <div role="status" className="text-xs text-gray-400 shrink-0 min-h-4">{copyStatus}</div>
       </DialogShell>
     </Dialog.Root>
