@@ -20,6 +20,8 @@ import { matchTerminalHistory, terminalPromptInput } from "@/utils/terminalHisto
 import { receiveCommitDraft } from "@/utils/codexCommitMessage";
 import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/utils/terminalDrop";
 
+const RESIZE_REDRAW_GRACE_MS = 150;
+
 export function TerminalSession({ session, active, autoResize, resizeRequest, onExit }: {
   session: SessionInfo;
   active: boolean;
@@ -438,7 +440,10 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         acknowledgingOutput = false;
       }
     };
-    let lastAlert: { rule: NonNullable<ReturnType<typeof useAndroidAlertStore.getState>["rule"]>; row: number; text: string; bufferType: string } | undefined;
+    type AlertMatch = { rule: NonNullable<ReturnType<typeof useAndroidAlertStore.getState>["rule"]>; row: number; text: string; bufferType: string };
+    let lastAlert: AlertMatch | undefined;
+    let resizeAlert: AlertMatch | undefined;
+    let resizeAlertUntil = 0;
     const checkAndroidAlert = () => {
       const { rule } = useAndroidAlertStore.getState();
       if (disposed || rule?.sessionId !== session.id) return;
@@ -450,8 +455,14 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       }
       if (lastAlert?.rule === rule && lastAlert.bufferType === buffer.type &&
           lastAlert.row === line.row && lastAlert.text === line.text) return;
+      if (!rule.pattern.test(line.text)) {
+        lastAlert = undefined;
+        return;
+      }
       lastAlert = { rule, ...line, bufferType: buffer.type };
-      if (rule.pattern.test(line.text)) void playAndroidAlert(rule.serial);
+      if (performance.now() < resizeAlertUntil && resizeAlert?.rule === rule &&
+          resizeAlert.bufferType === buffer.type && resizeAlert.text === line.text) return;
+      void playAndroidAlert(rule.serial);
     };
     const writeOutput = (data: Uint8Array) => {
       const receivedAt = performance.now();
@@ -528,6 +539,13 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         const size = dimensions();
         const key = sizeKey(size);
         if (!started || key === lastSize) return;
+        // 重排可能移动已提醒的行，PTY 也可能在调整完成后分批重绘同一段内容。
+        resizeAlert = lastAlert ?? (performance.now() < resizeAlertUntil ? resizeAlert : undefined);
+        resizeAlertUntil = Infinity;
+        if (lastAlert?.bufferType === terminal.buffer.active.type) {
+          const line = readAlertLine(terminal.buffer.active, lastAlert.rule.fromBottom);
+          if (line?.text === lastAlert.text) lastAlert.row = line.row;
+        }
         if (clearCodexScreen) {
           while (outputQueue.length) flushOutputQueue();
           terminal.write("\x1b[2J\x1b[3J");
@@ -538,6 +556,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
           await terminalInvoke("resize_terminal", size);
           lastSize = key;
         } finally {
+          resizeAlertUntil = performance.now() + RESIZE_REDRAW_GRACE_MS;
           flushDeferredOutput();
           restoreViewport();
           requestAnimationFrame(restoreViewport);

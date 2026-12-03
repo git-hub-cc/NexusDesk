@@ -27,6 +27,8 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   let alertState = { rule: null, previewTarget: null, previewText: undefined };
   let previewListener;
   let sampleText = 'Build done';
+  let sampleRow = 5;
+  let now = 0;
   const setAlertState = changes => {
     const previous = alertState;
     alertState = { ...alertState, ...changes };
@@ -88,7 +90,8 @@ test('terminal preserves startup and releases proxy when closed', async () => {
         setState: setAlertState,
         subscribe(listener) { previewListener = listener; return () => { previewListener = undefined; }; },
       },
-      readAlertLine: (_, offset) => offset === 2 ? { row: 5, text: sampleText } : undefined,
+      readAlertLine: (_, offset) => offset === 2 && sampleText !== undefined
+        ? { row: sampleRow, text: sampleText } : undefined,
       playAndroidAlert: serial => androidAlerts.push(serial),
     },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: effect => effects.push(effect) },
@@ -127,7 +130,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     '@xterm/addon-unicode11': { Unicode11Addon: class {} },
   };
   const context = {
-    performance: require('node:perf_hooks').performance,
+    performance: { now: () => now },
     navigator: { userAgent: 'Windows' },
     exports: {}, require: name => mocks[name] ?? {},
     crypto: { randomUUID: () => `test-${++generatedId}` },
@@ -291,6 +294,22 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(acknowledgements.length, beforeAck + 1, 'multiple parse callbacks share one cumulative acknowledgement');
   assert.equal(acknowledgements.at(-1), 3, 'the cumulative acknowledgement counts every parsed packet');
+
+  const parseAlertOutput = async (text, row) => {
+    sampleText = text;
+    sampleRow = row;
+    firstChannel.onmessage(Uint8Array.of(65).buffer);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    parsed.shift()();
+    terminal.parsed();
+  };
+  await parseAlertOutput(undefined, 5);
+  await parseAlertOutput('Build done again', 9);
+  assert.deepEqual(androidAlerts, ['phone'], 'a resize redraw can move the same match after an empty frame without replaying the alert');
+  assert.equal(alertState.previewText, 'Build done again');
+  now += 200;
+  await parseAlertOutput('Build done again', 10);
+  assert.deepEqual(androidAlerts, ['phone', 'phone'], 'a later identical line still triggers a new alert');
 
   const beforeWrites = writes.length;
   terminal.data('a');
