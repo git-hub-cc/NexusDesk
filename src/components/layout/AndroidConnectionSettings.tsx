@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
-import { playAndroidAlert, useAndroidAlertStore } from "@/stores/androidAlertStore";
+import { androidAlertVolumeKey, normalizeAndroidAlertVolume, playAndroidAlert, useAndroidAlertStore } from "@/stores/androidAlertStore";
 import { useTerminalStore } from "@/stores/terminalStore";
+import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { SettingsPage } from "./SettingsPage";
 
 interface AndroidDevice {
@@ -16,6 +17,8 @@ const buttonClass = "rounded border border-ide-panel-border px-3 py-1.5 hover:bg
 export function AndroidConnectionSettings() {
   const sessions = useTerminalStore(state => state.sessions);
   const { rule, playing, message, failed, previewTarget, previewText } = useAndroidAlertStore();
+  const [alertVolume, setAlertVolume] = useGlobalPreference(androidAlertVolumeKey, normalizeAndroidAlertVolume);
+  const [volumeInput, setVolumeInput] = useState<string | null>(null);
   const [serial, setSerial] = useState(rule?.serial ?? "");
   const [sessionId, setSessionId] = useState(rule?.sessionId ?? "");
   const [fromBottom, setFromBottom] = useState(String(rule?.fromBottom ?? 7));
@@ -25,6 +28,13 @@ export function AndroidConnectionSettings() {
   const [devices, setDevices] = useState<AndroidDevice[]>([]);
   const [loading, setLoading] = useState(false);
   const [deviceError, setDeviceError] = useState("");
+
+  function commitVolume() {
+    const volume = volumeInput?.trim() ? normalizeAndroidAlertVolume(Number(volumeInput)) : alertVolume;
+    setAlertVolume(volume);
+    setVolumeInput(null);
+    return volume;
+  }
 
   async function refreshDevices(recover = false) {
     setLoading(true);
@@ -77,8 +87,24 @@ export function AndroidConnectionSettings() {
           <button type="button" className={`${buttonClass} shrink-0`} disabled={loading} onClick={() => void refreshDevices(true)}>刷新设备</button>
         </div>
         {deviceError && <p role="alert" className="text-red-400">{deviceError}</p>}
-        <button type="button" className={buttonClass} disabled={!connected || playing} onClick={() => void playAndroidAlert(serial)}>测试外放</button>
         <p className="text-xs text-gray-400">通过 ADB 连接 Android 7.0 或更高版本的手机，提醒音使用手机的闹钟音量。</p>
+      </div>
+      <div className="space-y-2">
+        <label className="block font-medium" htmlFor="android-alert-volume">提醒音量</label>
+        <div className="flex items-center gap-2">
+          <input data-allow-native-focus id="android-alert-volume" className={`${inputClass} max-w-28`} type="number" min={1} max={100} step={0.1}
+            value={volumeInput ?? alertVolume} aria-describedby="android-alert-volume-help"
+            onChange={event => {
+              setVolumeInput(event.currentTarget.value);
+              const volume = event.currentTarget.valueAsNumber;
+              if (volume >= 1 && volume <= 100) setAlertVolume(volume);
+            }}
+            onBlur={() => { if (volumeInput !== null) commitVolume(); }}
+            onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+          <span aria-hidden="true">%</span>
+          <button type="button" className={buttonClass} disabled={!connected || playing} onClick={() => void playAndroidAlert(serial, commitVolume())}>测试外放</button>
+        </div>
+        <p id="android-alert-volume-help" className="text-xs text-gray-400">可设为 1% 到 100%，调整后自动保存。实际响度也受手机闹钟音量影响。</p>
       </div>
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-session">底部面板标签页</label>

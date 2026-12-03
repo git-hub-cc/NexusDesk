@@ -4,8 +4,32 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-test('Android alert counts wrapped terminal output as one line', async () => {
-  const { readAlertLine } = await import('../src/stores/androidAlertStore.ts');
+test('Android alert uses saved volume and counts wrapped terminal output as one line', async () => {
+  let storedVolume = null;
+  const calls = [];
+  const modules = {
+    '@tauri-apps/api/core': { invoke: async (command, args) => calls.push([command, args.serial, args.volumePercent]) },
+    '@/utils/globalSettings': { settingsStorage: { getItem: () => storedVolume } },
+    zustand: { create: initialize => {
+      let state = initialize();
+      return { getState: () => state, setState: changes => { state = { ...state, ...changes }; } };
+    } },
+  };
+  const context = { exports: {}, require: name => modules[name] };
+  const source = fs.readFileSync(`${__dirname}/../src/stores/androidAlertStore.ts`, 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
+  } }).outputText, context);
+  const { playAndroidAlert, readAlertLine } = context.exports;
+  await playAndroidAlert('phone');
+  storedVolume = '0.3';
+  await playAndroidAlert('phone');
+  await playAndroidAlert('phone', 10);
+  await playAndroidAlert('phone', 30);
+  storedVolume = '75.5';
+  await playAndroidAlert('phone');
+  assert.deepEqual(calls.map(call => call[2]), [1, 1, 10, 30, 75.5]);
+  assert.ok(calls.every(([command, serial]) => command === 'android_play_alert' && serial === 'phone'));
   const rows = ['Old output', 'Build ', 'done', 'PS>', ''];
   const buffer = {
     length: rows.length,
@@ -14,8 +38,8 @@ test('Android alert counts wrapped terminal output as one line', async () => {
       translateToString: trim => trim ? rows[index].trimEnd() : rows[index],
     }),
   };
-  assert.deepEqual(readAlertLine(buffer, 1), { row: 3, text: 'PS>' });
-  assert.deepEqual(readAlertLine(buffer, 2), { row: 1, text: 'Build done' });
+  assert.deepEqual({ ...readAlertLine(buffer, 1) }, { row: 3, text: 'PS>' });
+  assert.deepEqual({ ...readAlertLine(buffer, 2) }, { row: 1, text: 'Build done' });
   assert.equal(readAlertLine(buffer, 4), undefined);
 });
 

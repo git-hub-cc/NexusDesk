@@ -36,7 +36,11 @@ public final class AlertSound {
 
   public static void main(String[] args) {
     try {
-      play(decode(args[0]));
+      float volumePercent = args.length > 1 ? Float.parseFloat(args[1]) : 1;
+      if (!(volumePercent >= 1 && volumePercent <= 100)) {
+        throw new IllegalArgumentException("Alert volume must be between 1 and 100 percent");
+      }
+      play(decode(args[0]), volumePercent / 100);
       System.exit(0);
     } catch (Exception error) {
       System.err.println(error);
@@ -95,7 +99,7 @@ public final class AlertSound {
     }
   }
 
-  private static void play(Clip clip) throws Exception {
+  private static void play(Clip clip, float gain) throws Exception {
     Looper.prepareMainLooper();
     Class<?> activityThread = Class.forName("android.app.ActivityThread");
     Constructor<?> constructor = activityThread.getDeclaredConstructor();
@@ -155,7 +159,9 @@ public final class AlertSound {
       if (routed == null || routed.getId() != speaker.getId()) {
         throw new IllegalStateException("Playback was not routed to the built-in speaker");
       }
-      track.setVolume(0.05f);
+      if (track.setVolume(gain) != AudioTrack.SUCCESS) {
+        throw new IllegalStateException("Could not set alert volume");
+      }
       int frameCount = clip.pcm.length / (clip.channels * 2);
       long deadline = SystemClock.elapsedRealtime() + frameCount * 1000L / clip.sampleRate + 2000;
       while (track.getPlaybackHeadPosition() < frameCount) {

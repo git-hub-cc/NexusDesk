@@ -29,7 +29,8 @@
     "nexusdesk.image.color",
     "nexusdesk.image.width",
     "nexusdesk.search.options",
-    "nexusdesk.android.maxSize"
+    "nexusdesk.android.maxSize",
+    "nexusdesk.android.alertVolume"
   ],
   "prefixes": [
     "nexusdesk.cloudSync.baseline:",

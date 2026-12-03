@@ -1,6 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import type { IBuffer } from "@xterm/xterm";
+import { settingsStorage } from "@/utils/globalSettings";
+
+export const androidAlertVolumeKey = "nexusdesk.android.alertVolume";
+
+export function normalizeAndroidAlertVolume(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  return Math.round(Math.min(100, Math.max(1, value)) * 10) / 10;
+}
 
 interface AlertRule {
   sessionId: string;
@@ -27,11 +35,13 @@ export const useAndroidAlertStore = create<AndroidAlertState>(() => ({
   failed: false,
 }));
 
-export async function playAndroidAlert(serial: string) {
+export async function playAndroidAlert(serial: string, previewVolume?: number) {
   if (useAndroidAlertStore.getState().playing) return;
   useAndroidAlertStore.setState({ playing: true, message: "", failed: false });
   try {
-    await invoke("android_play_alert", { serial });
+    const storedVolume = settingsStorage.getItem(androidAlertVolumeKey);
+    const volumePercent = normalizeAndroidAlertVolume(previewVolume ?? Number(storedVolume || NaN));
+    await invoke("android_play_alert", { serial, volumePercent });
     useAndroidAlertStore.setState({ message: "手机内置扬声器已播放提醒音。" });
   } catch (error) {
     useAndroidAlertStore.setState({ failed: true, message: `播放失败：${String(error)}` });

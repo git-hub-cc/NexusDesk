@@ -1022,7 +1022,11 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
 }
 
 #[tauri::command]
-pub async fn android_play_alert(serial: String) -> Result<(), String> {
+pub async fn android_play_alert(serial: String, volume_percent: Option<f64>) -> Result<(), String> {
+    let volume_percent = volume_percent.unwrap_or(1.0);
+    if !(1.0..=100.0).contains(&volume_percent) {
+        return Err("提醒音量必须在 1% 到 100% 之间。".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let mut device = adb();
         device.args(["-s", &serial, "get-state"]);
@@ -1061,7 +1065,7 @@ pub async fn android_play_alert(serial: String) -> Result<(), String> {
                 &serial,
                 "shell",
                 &format!(
-                    "chmod 444 {remote_player} && CLASSPATH={remote_player} app_process / AlertSound {remote_sound}"
+                    "chmod 444 {remote_player} && CLASSPATH={remote_player} app_process / AlertSound {remote_sound} {volume_percent}"
                 ),
             ]);
             output_with_timeout(play, Duration::from_secs(60))
