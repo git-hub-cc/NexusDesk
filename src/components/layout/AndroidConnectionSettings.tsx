@@ -2,8 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { androidAlertVolumeKey, normalizeAndroidAlertVolume, playAndroidAlert, useAndroidAlertStore } from "@/stores/androidAlertStore";
 import { useTerminalStore } from "@/stores/terminalStore";
-import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { startAndroidTabAudio, stopAndroidTabAudio, supportsTabAudio, tabAudioAvailable, useAndroidTabAudioStore, type AndroidDevice } from "@/stores/androidTabAudioStore";
+import { useAndroidTabAudioStore, type AndroidDevice } from "@/stores/androidTabAudioStore";
 import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { SettingsPage } from "./SettingsPage";
 
@@ -17,14 +16,6 @@ export function AndroidConnectionSettings() {
   const [volumeInput, setVolumeInput] = useState<string | null>(null);
   const deviceSerial = useAndroidTabAudioStore(state => state.deviceSerial);
   const [serial, setSerial] = useState(deviceSerial || rule?.serial || "");
-  const playback = useAndroidTabAudioStore(state => state.playback);
-  const labels = useAndroidTabAudioStore(state => state.labels);
-  const leftTabs = useWorkspaceStore(state => state.leftTabs);
-  const rightTabs = useWorkspaceStore(state => state.rightTabs);
-  const [tabId, setTabId] = useState("");
-  const audioTabs = [...new Map([...leftTabs, ...rightTabs].filter(supportsTabAudio).map(tab => [tab.id, tab])).values()];
-  const selectedTab = audioTabs.find(tab => tab.id === tabId);
-  const playingTab = audioTabs.find(tab => tab.id === playback?.tabId);
   const [sessionId, setSessionId] = useState(rule?.sessionId ?? "");
   const [fromBottom, setFromBottom] = useState(String(rule?.fromBottom ?? 7));
   const [pattern, setPattern] = useState(
@@ -80,7 +71,7 @@ export function AndroidConnectionSettings() {
     ? previewText
     : undefined;
 
-  return <SettingsPage title="安卓连接" description="使用安卓设备播放终端提醒和编辑区标签页的声音。">
+  return <SettingsPage title="安卓连接" description="选择安卓设备并配置终端提醒。">
     <div className="space-y-5 text-sm">
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-device">安卓设备</label>
@@ -98,30 +89,6 @@ export function AndroidConnectionSettings() {
         <p className="text-xs text-gray-400">通过 ADB 连接 Android 7.0 或更高版本的手机。</p>
         <p className="text-xs text-gray-400">可在工作台的「安卓连接」页面选中通过 USB 连接的手机，点击「切换到 Wi-Fi」。切换后，回到这里刷新设备。</p>
       </div>
-      {tabAudioAvailable && <section className="space-y-3 border-t border-ide-panel-border pt-4" aria-labelledby="android-tab-audio-heading">
-        <h3 id="android-tab-audio-heading" className="font-semibold">标签页声音</h3>
-        <label className="block font-medium" htmlFor="android-audio-tab">编辑区标签页</label>
-        <div className="flex flex-wrap items-center gap-2">
-          <select data-allow-native-focus id="android-audio-tab" className={`${inputClass} min-w-0 flex-1`}
-            value={selectedTab?.id ?? ""} onChange={event => setTabId(event.target.value)}>
-            <option value="">{audioTabs.length ? "请选择标签页" : "请先打开音乐、视频或网页标签页"}</option>
-            {audioTabs.map(tab => <option key={tab.id} value={tab.id}>{tab.title}</option>)}
-          </select>
-          <button type="button" className={buttonClass}
-            disabled={!connected || !selectedTab || !labels[selectedTab.id] || playback?.tabId === selectedTab.id || playback?.status === "connecting" || playback?.status === "stopping"}
-            onClick={() => { if (selectedTab) void startAndroidTabAudio(selectedTab, devices.find(device => device.serial === serial)); }}>在手机上播放</button>
-          {playback && <button type="button" className={buttonClass} disabled={playback.status === "stopping"}
-            onClick={() => void stopAndroidTabAudio()}>停止</button>}
-        </div>
-        <p className="text-xs text-gray-400">使用手机的媒体音量。标签页继续播放时，声音仍会输出到手机。</p>
-        {selectedTab && !labels[selectedTab.id] && <p className="text-xs text-gray-400">请先打开该标签页并等待加载完成。</p>}
-        {playback && <p role="status" className="text-xs text-gray-400">
-          {playingTab?.title ?? "标签页"} · {playback.device.model || playback.device.serial} · {{
-            connecting: "正在连接", waiting: "等待标签页播放", playing: "正在播放",
-            unsupported: "当前媒体无法转发", stopping: "正在停止",
-          }[playback.status]}
-        </p>}
-      </section>}
       <section className="space-y-5 border-t border-ide-panel-border pt-4" aria-labelledby="android-alert-heading">
       <h3 id="android-alert-heading" className="font-semibold">终端提醒</h3>
       <div className="space-y-2">

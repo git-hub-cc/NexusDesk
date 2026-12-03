@@ -63,7 +63,7 @@ export function registerTabAudioSource(tabId: string, label: string) {
   };
 }
 
-export async function startAndroidTabAudio(tab: Tab, selectedDevice?: AndroidDevice) {
+export async function startAndroidTabAudio(tab: Tab) {
   const current = store.getState().playback;
   if (!supportsTabAudio(tab) || current?.tabId === tab.id ||
       current?.status === "connecting" || current?.status === "stopping") return;
@@ -73,14 +73,11 @@ export async function startAndroidTabAudio(tab: Tab, selectedDevice?: AndroidDev
     if (!source) throw new Error("请先打开该标签页并等待加载完成。");
     const label = local ? null : source;
     const localSource = local ? source : null;
-    let device = selectedDevice;
-    if (!device) {
-      const devices = await listConnectedAndroidDevices();
-      const preferred = store.getState().deviceSerial || useAndroidAlertStore.getState().rule?.serial;
-      device = devices.find(entry => entry.serial === preferred)
-        ?? (!preferred && devices.length === 1 ? devices[0] : undefined);
-      if (!device) throw new Error("请在「设置 → 安卓连接」选择已连接的安卓设备。");
-    }
+    const devices = await listConnectedAndroidDevices();
+    const preferred = store.getState().deviceSerial || useAndroidAlertStore.getState().rule?.serial;
+    const device = devices.find(entry => entry.serial === preferred)
+      ?? (!preferred && devices.length === 1 ? devices[0] : undefined);
+    if (!device) throw new Error("请在「设置 → 安卓连接」选择已连接的安卓设备。");
     if (store.getState().playback !== current) return;
     if (current) await stopAndroidTabAudio();
     if (store.getState().playback || store.getState().labels[tab.id] !== source) return;
