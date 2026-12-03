@@ -139,9 +139,10 @@ export const TabUI = forwardRef<HTMLDivElement, {
 });
 TabUI.displayName = "TabUI";
 
-const SortableTab = ({ tab, pane, isActive, closeImages, tabs }: { tab: Tab, pane: "left" | "right", isActive: boolean, closeImages: (ids: string[], action: () => void) => Promise<void>, tabs: Tab[] }) => {
+const SortableTab = ({ tab, pane, isActive, closeImages, tabs, phoneConnected }: { tab: Tab, pane: "left" | "right", isActive: boolean, closeImages: (ids: string[], action: () => void) => Promise<void>, tabs: Tab[], phoneConnected: boolean }) => {
   const windowDrag = useWindowDrag(true);
   const audioSelected = useAndroidTabAudioStore(state => state.playback?.tabId === tab.id);
+  const supportsAudio = !isSnapshot && supportsTabAudio(tab);
   const { setActiveTab, closeTab, closeOtherTabs, closeLeftTabs, closeRightTabs, splitRight, closeSplit, toggleTabPin } = useWorkspaceStore(useShallow(state => ({ setActiveTab: state.setActiveTab, closeTab: state.closeTab, closeOtherTabs: state.closeOtherTabs, closeLeftTabs: state.closeLeftTabs, closeRightTabs: state.closeRightTabs, splitRight: state.splitRight, closeSplit: state.closeSplit, toggleTabPin: state.toggleTabPin })));
   const sortableId = `${pane}-${tab.id}`;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -188,8 +189,9 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs }: { tab: Tab, pan
         <ContextMenu.Portal>
           <ContextMenu.Content aria-label="标签页操作" collisionPadding={8} className="ide-menu w-48 text-sm" onClick={event => event.stopPropagation()}>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => toggleTabPin(tab.id, pane)}>{tab.isPinned ? "取消固定" : "固定"}</ContextMenu.Item>
-            {!isSnapshot && (audioSelected || supportsTabAudio(tab)) &&
+            {supportsAudio && phoneConnected &&
               <ContextMenu.Item className="ide-menu-item" onSelect={() => void (audioSelected ? stopAndroidTabAudio() : startAndroidTabAudio(tab))}>
+                <Smartphone size={14} aria-hidden="true" />
                 {audioSelected ? "停止在手机上播放" : "在手机上播放声音"}
               </ContextMenu.Item>}
             <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
@@ -233,7 +235,7 @@ function useTabMetadata(pane: EditorTabsProps["pane"]) {
   return useWorkspaceStore(useShallow(selectTabs));
 }
 
-export const EditorTabs: React.FC<EditorTabsProps> = ({ pane }) => {
+export const EditorTabs: React.FC<EditorTabsProps & { phoneConnected: boolean }> = ({ pane, phoneConnected }) => {
   const tabs = useTabMetadata(pane);
   const sortingStrategy = React.useMemo(() => getEditorTabSortingStrategy(pane), [pane]);
   const activeTabId = useWorkspaceStore(state => pane === "left" ? state.activeLeftTabId : state.activeRightTabId);
@@ -302,7 +304,7 @@ export const EditorTabs: React.FC<EditorTabsProps> = ({ pane }) => {
           >
             <SortableContext items={tabs.map(t => `${pane}-${t.id}`)} strategy={sortingStrategy}>
               {tabs.map((tab) => (
-                  <SortableTab key={tab.id} tab={tab} pane={pane} isActive={tab.id === activeTabId} closeImages={closeImages} tabs={tabs} />
+                  <SortableTab key={tab.id} tab={tab} pane={pane} isActive={tab.id === activeTabId} closeImages={closeImages} tabs={tabs} phoneConnected={phoneConnected} />
               ))}
             </SortableContext>
           </div>

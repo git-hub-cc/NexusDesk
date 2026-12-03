@@ -56,15 +56,16 @@ pub fn android_tab_audio_start(
     id: String,
     serial: String,
     label: Option<String>,
+    local_source: Option<String>,
     events: Channel<String>,
 ) -> Result<(), String> {
     #[cfg(not(windows))]
     {
-        let _ = (window, id, serial, label, events);
+        let _ = (window, id, serial, label, local_source, events);
         Err("标签页声音目前支持 Windows。".into())
     }
     #[cfg(windows)]
-    windows_audio::start(window, id, serial, label, events)
+    windows_audio::start(window, id, serial, label, local_source, events)
 }
 
 #[cfg(windows)]
@@ -92,14 +93,17 @@ mod windows_audio {
         id: String,
         serial: String,
         label: Option<String>,
+        local_source: Option<String>,
         events: Channel<String>,
     ) -> Result<(), String> {
         let key = format!("nexusTabAudio_{}", uuid::Uuid::new_v4().simple());
-        let music = label.is_none();
-        let label = label.unwrap_or_else(|| window.label().to_owned());
-        if !music {
+        let (label, local_source) = if let Some(label) = label {
             super::super::browser_cmds::validate_label(window.label(), &label)?;
-        }
+            (label, None)
+        } else {
+            let source = local_source.ok_or("缺少标签页音频源。")?;
+            (window.label().to_owned(), Some(source))
+        };
         let (stop, cancelled) = oneshot::channel();
         let (done, finished) = tokio::sync::watch::channel(false);
         let state = window.state::<TabAudioState>();
@@ -119,7 +123,7 @@ mod windows_audio {
             let result = run(
                 window.clone(),
                 &label,
-                music,
+                local_source,
                 serial,
                 key,
                 &events,
@@ -187,7 +191,7 @@ mod windows_audio {
     async fn run(
         window: Window,
         label: &str,
-        music: bool,
+        local_source: Option<String>,
         serial: String,
         key: String,
         events: &Channel<String>,
@@ -202,7 +206,9 @@ mod windows_audio {
             },
         };
         let result = match opened {
-            Ok(Some(child)) => stream(window, label, music, key, events, cancelled, child).await,
+            Ok(Some(child)) => {
+                stream(window, label, local_source, key, events, cancelled, child).await
+            }
             Ok(None) => Ok(()),
             Err(reason) => Err(reason),
         };
@@ -217,7 +223,7 @@ mod windows_audio {
     async fn stream(
         window: Window,
         label: &str,
-        music: bool,
+        local_source: Option<String>,
         key: String,
         events: &Channel<String>,
         mut cancelled: oneshot::Receiver<()>,
@@ -227,8 +233,15 @@ mod windows_audio {
         let mut stdin = player.stdin.take().ok_or("无法写入安卓播放器。")?;
         let (packets, mut audio) = mpsc::channel(4);
         let (ended, mut navigation) = mpsc::channel(1);
-        let registration =
-            attach(&view, key.clone(), music, packets, ended, events.clone()).await?;
+        let registration = attach(
+            &view,
+            key.clone(),
+            local_source,
+            packets,
+            ended,
+            events.clone(),
+        )
+        .await?;
         let result = loop {
             tokio::select! {
                 _ = &mut cancelled => break Ok(()),
@@ -329,7 +342,7 @@ mod windows_audio {
     async fn attach(
         view: &Webview,
         key: String,
-        music: bool,
+        local_source: Option<String>,
         packets: mpsc::Sender<Vec<u8>>,
         ended: mpsc::Sender<()>,
         events: Channel<String>,
@@ -349,7 +362,7 @@ mod windows_audio {
                     navigation: 0,
                     was_muted: None,
                 };
-                if !music {
+                if local_source.is_none() {
                     let audio = core.cast::<ICoreWebView2_8>()?;
                     let mut muted = Default::default();
                     audio.IsMuted(&mut muted)?;
@@ -427,7 +440,7 @@ mod windows_audio {
                         &core,
                         "Runtime.evaluate",
                         serde_json::json!({
-                            "expression": format!("({script})({key:?}, {music})"),
+                            "expression": format!("({script})({key:?}, {})", serde_json::json!(local_source)),
                             "userGesture": true,
                         }),
                     )

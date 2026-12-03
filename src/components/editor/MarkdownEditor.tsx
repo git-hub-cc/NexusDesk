@@ -60,7 +60,7 @@ const videoProgress = new Map<string, number>();
     }} title="双击编辑图片" />;
 } */
 
-export function AssetVideo({ source, note, alt, poster, fit = false, active = true, playRequest = 0 }: { source: string; note: string; alt?: string; poster?: string; fit?: boolean; active?: boolean; playRequest?: number }) {
+export function AssetVideo({ source, note, alt, poster, fit = false, active = true, playRequest = 0, tabAudioSource }: { source: string; note: string; alt?: string; poster?: string; fit?: boolean; active?: boolean; playRequest?: number; tabAudioSource?: string }) {
   const playerHostRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -81,6 +81,10 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
     // Plyr 销毁时会用克隆节点替换媒体；将媒体放在此宿主内部，
     // 确保每次副作用初始化（包括 StrictMode）都能获取有效节点。
     const video = document.createElement("video");
+    if (tabAudioSource) {
+      video.dataset.androidTabAudio = tabAudioSource;
+      video.crossOrigin = "anonymous";
+    }
     video.preload = "auto";
     video.playsInline = true;
     if (poster) video.poster = poster;
@@ -156,7 +160,7 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
       player.destroy();
       host.replaceChildren();
     };
-  }, [asset.url, poster]);
+  }, [asset.url, poster, tabAudioSource]);
 
   useEffect(() => {
     if (!playRequest || !activeRef.current) return;

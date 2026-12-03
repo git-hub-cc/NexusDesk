@@ -903,7 +903,10 @@ pub async fn browser_action(
             #[cfg(windows)]
             if let Some(view) = window.get_webview(&label) {
                 if action == "suspend" {
-                    if !window.state::<super::android_tab_audio::TabAudioState>().is_source(&label) {
+                    if !window
+                        .state::<super::android_tab_audio::TabAudioState>()
+                        .is_source(&label)
+                    {
                         super::browser_native::try_suspend(&view)?;
                     }
                 } else {

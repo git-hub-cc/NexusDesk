@@ -104,7 +104,7 @@ export function AndroidConnectionSettings() {
         <div className="flex flex-wrap items-center gap-2">
           <select data-allow-native-focus id="android-audio-tab" className={`${inputClass} min-w-0 flex-1`}
             value={selectedTab?.id ?? ""} onChange={event => setTabId(event.target.value)}>
-            <option value="">{audioTabs.length ? "请选择标签页" : "请先打开音乐或网页标签页"}</option>
+            <option value="">{audioTabs.length ? "请选择标签页" : "请先打开音乐、视频或网页标签页"}</option>
             {audioTabs.map(tab => <option key={tab.id} value={tab.id}>{tab.title}</option>)}
           </select>
           <button type="button" className={buttonClass}
@@ -113,7 +113,7 @@ export function AndroidConnectionSettings() {
           {playback && <button type="button" className={buttonClass} disabled={playback.status === "stopping"}
             onClick={() => void stopAndroidTabAudio()}>停止</button>}
         </div>
-        <p className="text-xs text-gray-400">使用手机的媒体音量。切换到其他编辑区标签页时，声音继续播放。</p>
+        <p className="text-xs text-gray-400">使用手机的媒体音量。标签页继续播放时，声音仍会输出到手机。</p>
         {selectedTab && !labels[selectedTab.id] && <p className="text-xs text-gray-400">请先打开该标签页并等待加载完成。</p>}
         {playback && <p role="status" className="text-xs text-gray-400">
           {playingTab?.title ?? "标签页"} · {playback.device.model || playback.device.serial} · {{

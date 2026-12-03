@@ -562,7 +562,7 @@ test("phone speaker restarts audio only and preserves video and screen state", a
   try {
     let tree = h.render();
     const screenIndex = tree.findIndex(node => node.props["aria-label"] === "点亮手机屏幕");
-    const soundIndex = tree.findIndex(node => node.props["aria-label"] === "开启手机声音");
+    const soundIndex = tree.findIndex(node => node.props["aria-label"] === "手机外放");
     assert.ok(soundIndex > screenIndex);
     const videoStarts = h.calls.filter(call => call.command === "mirror_start").length;
     const screenCommands = h.calls.filter(call => call.command === "mirror_control").length;
@@ -570,21 +570,21 @@ test("phone speaker restarts audio only and preserves video and screen state", a
     tree[soundIndex].props.onClick();
     await tick(); await tick();
     tree = h.render();
-    assert.equal(tree.find(node => node.props["aria-label"] === "关闭手机声音").props["aria-pressed"], true);
+    assert.equal(tree.find(node => node.props["aria-label"] === "手机外放").props["aria-pressed"], true);
     assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.phoneAudio, true);
-    tree.find(node => node.props["aria-label"] === "关闭手机声音").props.onClick();
+    tree.find(node => node.props["aria-label"] === "手机外放").props.onClick();
     await tick(); await tick();
     tree = h.render();
     assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.phoneAudio, false);
     assert.equal(h.calls.filter(call => call.command === "mirror_start").length, videoStarts);
     assert.equal(h.calls.filter(call => call.command === "mirror_stop").length, 0);
     assert.equal(h.calls.filter(call => call.command === "mirror_control").length, screenCommands);
-    tree.find(node => node.props["aria-label"] === "开启手机声音").props.onClick();
+    tree.find(node => node.props["aria-label"] === "手机外放").props.onClick();
     await tick(); await tick();
     h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
     await tick(); await tick();
     connect(h.render()); await tick();
-    assert.equal(h.render().find(node => node.props["aria-label"] === "开启手机声音").props["aria-pressed"], false);
+    assert.equal(h.render().find(node => node.props["aria-label"] === "手机外放").props["aria-pressed"], false);
   } finally { h.unmount(); await tick(); }
 });
 
@@ -592,7 +592,7 @@ test("late audio shutdown from the old session cannot close replacement playback
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
   try {
     const old = h.calls.find(call => call.command === "mirror_audio_start").args.channel;
-    h.render().find(node => node.props["aria-label"] === "开启手机声音").props.onClick();
+    h.render().find(node => node.props["aria-label"] === "手机外放").props.onClick();
     await tick();
     old.onmessage(new ArrayBuffer(0));
     h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.channel.onmessage(new ArrayBuffer(16));
@@ -605,12 +605,12 @@ test("failed phone speaker switch restores audio without stopping video", async 
   const h = harness({ audioStart: ({ phoneAudio }) => { if (phoneAudio) throw new Error("unsupported"); } });
   h.render(); await tick(); connect(h.render()); await tick();
   try {
-    h.render().find(node => node.props["aria-label"] === "开启手机声音").props.onClick();
+    h.render().find(node => node.props["aria-label"] === "手机外放").props.onClick();
     await tick(); await tick();
     assert.deepEqual(h.calls.filter(call => call.command === "mirror_audio_start").map(call => call.args.phoneAudio), [false, true, false]);
     assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 1);
     assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
-    assert.equal(h.render().find(node => node.props["aria-label"] === "开启手机声音").props.disabled, false);
+    assert.equal(h.render().find(node => node.props["aria-label"] === "手机外放").props.disabled, false);
   } finally { h.unmount(); await tick(); }
 });
 
@@ -620,13 +620,13 @@ test("pending audio switch rejects duplicate clicks and cannot reconnect after d
   const h = harness({ audioStart: ({ phoneAudio }) => phoneAudio ? pending : undefined });
   h.render(); await tick(); connect(h.render()); await tick();
   try {
-    const button = h.render().find(node => node.props["aria-label"] === "开启手机声音");
+    const button = h.render().find(node => node.props["aria-label"] === "手机外放");
     button.props.onClick(); button.props.onClick();
     assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").length, 2);
     h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
     release(); await tick(); await tick();
     assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 1);
-    assert.equal(h.render().find(node => node.props["aria-label"] === "开启手机声音").props.disabled, true);
+    assert.equal(h.render().find(node => node.props["aria-label"] === "手机外放").props.disabled, true);
   } finally { h.unmount(); await tick(); }
 });
 

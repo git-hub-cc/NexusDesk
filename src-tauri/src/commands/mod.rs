@@ -12,8 +12,8 @@ pub mod terminal_cmds;
 pub mod terminal_drop;
 pub mod terminal_output;
 
-pub mod browser_cmds;
 pub mod android_tab_audio;
+pub mod browser_cmds;
 pub mod browser_downloads;
 pub mod browser_extensions;
 mod browser_layout_state;

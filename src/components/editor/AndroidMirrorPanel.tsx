@@ -870,7 +870,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
         void send(new Uint8Array([10, screenOff ? 2 : 0]));
         setScreenOff(!screenOff);
       }}><Power size={14} /></button>
-      <button aria-label={audioMuted ? "开启手机声音" : "关闭手机声音"} title={audioMuted ? "开启手机外放（Android 13+，电脑继续播放）" : "关闭手机外放（电脑继续播放）"} aria-pressed={!audioMuted} disabled={!connected || audioSwitching} onClick={() => {
+      <button type="button" aria-label="手机外放" title="切换手机外放（Android 13+，电脑继续播放）" aria-pressed={!audioMuted} disabled={!connected || audioSwitching} onClick={() => {
         const current = connection.current;
         if (!current?.restartAudio || current.audioPending) return;
         current.audioPending = true;
@@ -887,7 +887,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
           current.audioPending = false;
           if (mounted.current && connection.current === current) setAudioSwitching(false);
         });
-      }}>{audioMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}</button>
+      }}>{audioMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}<span>手机外放</span></button>
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
       <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => setFilesOpen(!filesOpen)}><FolderOpen size={14} /><span>文件管理</span></button>
     </div>

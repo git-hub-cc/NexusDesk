@@ -1,10 +1,12 @@
-(key, music) => {
+(key, localSource) => {
   const context = new AudioContext({ sampleRate: 48000 });
   const processor = context.createScriptProcessor(4096, 2, 2);
+  const selector = localSource === null
+    ? "audio, video"
+    : `[data-android-tab-audio="${CSS.escape(localSource)}"]`;
   const sources = new Map();
   let playing = false;
   let unavailable = false;
-  let lastAudio = 0;
   // DevTools 绑定独立于 Tauri IPC，并且只接受一个字符串参数。
   const publish = window[key];
   const send = (kind, pcm = "") => publish(JSON.stringify({ kind, pcm }));
@@ -19,10 +21,10 @@
   function scan() {
     const elements = new Set();
     function collect(doc) {
-      for (const element of doc.querySelectorAll(music ? "audio[data-android-tab-audio]" : "audio, video")) {
+      for (const element of doc.querySelectorAll(selector)) {
         if (!element.paused && !element.ended && element.readyState >= 2) elements.add(element);
       }
-      if (!music) {
+      if (localSource === null) {
         for (const frame of doc.querySelectorAll("iframe")) {
           if (frame.contentDocument) collect(frame.contentDocument);
         }
@@ -72,7 +74,7 @@
       playing = true;
       send("playing");
     }
-    if (music) {
+    if (localSource !== null) {
       for (const [element, source] of sources) {
         if (source.mutedByApp) continue;
         source.mutedByApp = true;

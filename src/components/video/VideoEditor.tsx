@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { homeDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -10,6 +10,7 @@ import { importMedia, importSummary } from "@/utils/mediaImport";
 import { videoApi, type LocalVideo, type VideoToolStatus } from "@/utils/api";
 import { AssetVideo } from "@/components/editor/MarkdownEditor";
 import { useVirtualList } from "@/hooks/useVirtualList";
+import { registerTabAudioSource, tabAudioAvailable } from "@/stores/androidTabAudioStore";
 
 const size = (value: number) => value > 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(1)} GB` : `${(value / 1024 ** 2).toFixed(0)} MB`;
 type DownloadProgress = {
@@ -36,7 +37,11 @@ function VideoCover({ path }: { path: string | null }) {
     : <Video size={17} />}</span>;
 }
 
-export function VideoEditor({ active }: { active: boolean }) {
+export function VideoEditor({ active, tabId }: { active: boolean; tabId: string }) {
+  const audioSource = useId();
+  useEffect(() => {
+    if (tabAudioAvailable) return registerTabAudioSource(tabId, audioSource);
+  }, [tabId, audioSource]);
   const [videos, setVideos] = useState<LocalVideo[]>([]);
   const [current, setCurrent] = useState<LocalVideo | null>(null);
   const [confirmVideo, setConfirmVideo] = useState<LocalVideo | null>(null);
@@ -253,7 +258,7 @@ export function VideoEditor({ active }: { active: boolean }) {
         <button type="button" className="video-expand-button" aria-label={expanded ? "收起播放器" : "扩展播放器"} aria-pressed={expanded} title={expanded ? "收起播放器（Esc）" : "扩展播放器"} disabled={!current} onClick={() => setExpanded(value => !value)}>
           {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
         </button>
-        {current && <AssetVideo source={current.path} note={current.path} alt={current.name} poster={current.coverPath ? convertFileSrc(current.coverPath) : undefined} fit active={active} playRequest={playRequest} />}
+        {current && <AssetVideo source={current.path} note={current.path} alt={current.name} poster={current.coverPath ? convertFileSrc(current.coverPath) : undefined} fit active={active} playRequest={playRequest} tabAudioSource={tabAudioAvailable ? audioSource : undefined} />}
       </section>
     </div>
     <Dialog.Root open={!!confirmVideo} onOpenChange={open => { if (!open) setConfirmVideo(null); }}>

@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { useAndroidAlertStore } from "./androidAlertStore";
-import { MUSIC_HOME, type Tab } from "./workspaceStore";
+import { MUSIC_HOME, VIDEO_HOME, type Tab } from "./workspaceStore";
 import { showError } from "@/utils/dialogs";
 
 export interface AndroidDevice {
@@ -30,7 +30,12 @@ export const tabAudioAvailable = /^Win/.test(navigator.platform);
 
 export function supportsTabAudio(tab: Tab) {
   const url = tab.browser?.url ?? "";
-  return tabAudioAvailable && (url === MUSIC_HOME || /^https?:\/\//i.test(url));
+  return tabAudioAvailable && (url === MUSIC_HOME || url === VIDEO_HOME || /^https?:\/\//i.test(url));
+}
+
+export async function listConnectedAndroidDevices() {
+  const devices = await invoke<AndroidDevice[]>("mirror_devices", { recover: false });
+  return devices.filter(device => device.status === "device");
 }
 
 export async function stopAndroidTabAudio() {
@@ -63,14 +68,14 @@ export async function startAndroidTabAudio(tab: Tab, selectedDevice?: AndroidDev
   if (!supportsTabAudio(tab) || current?.tabId === tab.id ||
       current?.status === "connecting" || current?.status === "stopping") return;
   try {
-    const music = tab.browser?.url === MUSIC_HOME;
+    const local = tab.browser?.url === MUSIC_HOME || tab.browser?.url === VIDEO_HOME;
     const source = store.getState().labels[tab.id];
     if (!source) throw new Error("请先打开该标签页并等待加载完成。");
-    const label = music ? null : source;
+    const label = local ? null : source;
+    const localSource = local ? source : null;
     let device = selectedDevice;
     if (!device) {
-      const devices = (await invoke<AndroidDevice[]>("mirror_devices", { recover: false }))
-        .filter(entry => entry.status === "device");
+      const devices = await listConnectedAndroidDevices();
       const preferred = store.getState().deviceSerial || useAndroidAlertStore.getState().rule?.serial;
       device = devices.find(entry => entry.serial === preferred)
         ?? (!preferred && devices.length === 1 ? devices[0] : undefined);
@@ -93,7 +98,7 @@ export async function startAndroidTabAudio(tab: Tab, selectedDevice?: AndroidDev
     };
     store.setState({ deviceSerial: device.serial, playback: { id, tabId: tab.id, device, status: "connecting" } });
     try {
-      await invoke("android_tab_audio_start", { id, label, serial: device.serial, events });
+      await invoke("android_tab_audio_start", { id, label, localSource, serial: device.serial, events });
     } catch (error) {
       if (store.getState().playback?.id === id) store.setState({ playback: null });
       throw error;
