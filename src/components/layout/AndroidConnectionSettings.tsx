@@ -88,6 +88,7 @@ export function AndroidConnectionSettings() {
         </div>
         {deviceError && <p role="alert" className="text-red-400">{deviceError}</p>}
         <p className="text-xs text-gray-400">通过 ADB 连接 Android 7.0 或更高版本的手机，提醒音使用手机的闹钟音量。</p>
+        <p className="text-xs text-gray-400">可在工作台的「安卓连接」页面选中通过 USB 连接的手机，点击「切换到 Wi-Fi」。切换后，回到这里刷新设备。</p>
       </div>
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-volume">提醒音量</label>
