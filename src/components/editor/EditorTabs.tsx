@@ -142,7 +142,7 @@ TabUI.displayName = "TabUI";
 const SortableTab = ({ tab, pane, isActive, closeImages, tabs, phoneConnected }: { tab: Tab, pane: "left" | "right", isActive: boolean, closeImages: (ids: string[], action: () => void) => Promise<void>, tabs: Tab[], phoneConnected: boolean }) => {
   const windowDrag = useWindowDrag(true);
   const audioSelected = useAndroidTabAudioStore(state => state.playback?.tabId === tab.id);
-  const mirrorAudio = useAndroidTabAudioStore(state => state.mirrorAudio);
+  const mirrorAudio = useAndroidTabAudioStore(state => state.mirrorAudioByPane[pane]);
   const isMirror = tab.browser?.url === MIRROR_HOME;
   const phoneAudioSelected = isMirror ? mirrorAudio?.enabled : audioSelected;
   const supportsAudio = !isSnapshot && supportsTabAudio(tab);

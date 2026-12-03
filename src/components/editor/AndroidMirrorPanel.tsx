@@ -49,7 +49,7 @@ function codecFromConfig(data: Uint8Array): string | undefined {
   }
 }
 
-export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boolean; onFullscreenChange?: (fullscreen: boolean) => void }) {
+export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { active: boolean; pane: "left" | "right"; onFullscreenChange?: (fullscreen: boolean) => void }) {
   const [devices, setDevices] = useState<Device[]>([]);
   const [serial, setSerial] = useState("");
   const [maxSize, setMaxSize] = useGlobalPreference<number>("nexusdesk.android.maxSize", value => value === 720 || value === 1440 ? value : 1080);
@@ -125,13 +125,17 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
         });
       },
     };
-    useAndroidTabAudioStore.setState({ mirrorAudio });
+    useAndroidTabAudioStore.setState(state => ({
+      mirrorAudioByPane: { ...state.mirrorAudioByPane, [pane]: mirrorAudio },
+    }));
     return () => {
-      if (useAndroidTabAudioStore.getState().mirrorAudio === mirrorAudio) {
-        useAndroidTabAudioStore.setState({ mirrorAudio: null });
+      if (useAndroidTabAudioStore.getState().mirrorAudioByPane[pane] === mirrorAudio) {
+        useAndroidTabAudioStore.setState(state => ({
+          mirrorAudioByPane: { ...state.mirrorAudioByPane, [pane]: null },
+        }));
       }
     };
-  }, [status, audioMuted, audioSwitching]);
+  }, [status, audioMuted, audioSwitching, pane]);
 
   const sendText = (text: string) => {
     if (!text) return;
@@ -795,10 +799,10 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
       : [
         ...Array.from({ length: 11 }, (_, index) => ({
           x: horizontal ? startX + (endX - startX) * index / 10 : width * 0.5,
-          y: horizontal ? height * 0.6 : startY + (endY - startY) * index / 10,
+          y: horizontal ? height * 0.5 : startY + (endY - startY) * index / 10,
           action: index === 0 ? 0 : 2, delay: index === 10 ? 0 : 25,
         })),
-        { x: horizontal ? endX : width * 0.5, y: horizontal ? height * 0.6 : endY, action: 1, delay: 0 },
+        { x: horizontal ? endX : width * 0.5, y: horizontal ? height * 0.5 : endY, action: 1, delay: 0 },
       ];
     const current: Gesture = { connection: session, width, height, x: steps[0].x, y: steps[0].y, pressed: false, pendingTaps: action === "tap" ? 0 : undefined };
     gesture.current = current;

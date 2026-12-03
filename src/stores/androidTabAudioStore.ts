@@ -19,12 +19,23 @@ interface Playback {
   status: PlaybackStatus;
 }
 
+export interface MirrorAudioControl {
+  enabled: boolean;
+  busy: boolean;
+  toggle: () => void;
+}
+
 export const useAndroidTabAudioStore = create<{
   deviceSerial: string;
   labels: Record<string, string>;
   playback: Playback | null;
-  mirrorAudio: { enabled: boolean; busy: boolean; toggle: () => void } | null;
-}>(() => ({ deviceSerial: "", labels: {}, playback: null, mirrorAudio: null }));
+  mirrorAudioByPane: Record<"left" | "right", MirrorAudioControl | null>;
+}>(() => ({
+  deviceSerial: "",
+  labels: {},
+  playback: null,
+  mirrorAudioByPane: { left: null, right: null },
+}));
 
 const store = useAndroidTabAudioStore;
 export const tabAudioAvailable = /^Win/.test(navigator.platform);

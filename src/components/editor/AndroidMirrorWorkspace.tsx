@@ -31,7 +31,7 @@ function MirrorPosition({ pane, active }: { pane: "left" | "right"; active: bool
   // 全屏层级设在外层，避免内部投屏被底部面板的层叠上下文遮挡。
   return <div ref={element} className={`fixed ${fullscreen && active ? "z-[10000]" : ""} ${active ? "" : "hidden"}`} aria-hidden={!active} inert={!active}
     onPointerDown={() => useWorkspaceStore.getState().setFocusedPane(pane)}>
-    <AndroidMirrorPanel active={active} onFullscreenChange={setFullscreen} />
+    <AndroidMirrorPanel active={active} pane={pane} onFullscreenChange={setFullscreen} />
   </div>;
 }
 

@@ -68,9 +68,9 @@ function harness({ audioStart = () => {}, delayedStart = false, delayedStop = fa
   const audioClose = delayedAudioClose ? new Promise(resolve => { releaseAudioClose = resolve; }) : Promise.resolve();
   const screenOff = delayedScreenOff ? new Promise(resolve => { releaseScreenOff = resolve; }) : Promise.resolve();
   const key = delayedKey ? new Promise(resolve => { releaseKey = resolve; }) : Promise.resolve();
-  const audioState = { mirrorAudio: null };
+  const audioState = { mirrorAudioByPane: { left: null, right: null } };
   const bindings = {
-    useAndroidTabAudioStore: { getState: () => audioState, setState: patch => Object.assign(audioState, patch) },
+    useAndroidTabAudioStore: { getState: () => audioState, setState: patch => Object.assign(audioState, typeof patch === "function" ? patch(audioState) : patch) },
     ...metrics,
     React, TextEncoder, crypto, document, performance: { now: () => now }, getCurrentWindow: () => host,
     MirrorAudio: class { async resume() {} reset() { audioEvents.push("reset"); } play() { audioEvents.push("play"); } close() { audioEvents.push("close"); return audioClose; } },
@@ -120,9 +120,9 @@ function harness({ audioStart = () => {}, delayedStart = false, delayedStop = fa
   bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
   for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "Volume2", "VolumeX", "AndroidFileManager"]) bindings[name] = name;
   const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
-  const render = (active = true) => {
+  const render = (active = true, pane = "left") => {
     si = ri = ei = 0;
-    const tree = Component({ active });
+    const tree = Component({ active, pane });
     tree.props.ref.current = panel;
     flatten(tree).find(node => node.type === "canvas").props.ref.current = canvas;
     for (const effect of effects) if (effect.pending) { effect.cleanup?.(); effect.pending = false; effect.cleanup = effect.callback(); }
@@ -567,24 +567,24 @@ test("phone speaker restarts audio only and preserves video and screen state", a
     const videoStarts = h.calls.filter(call => call.command === "mirror_start").length;
     const screenCommands = h.calls.filter(call => call.command === "mirror_control").length;
     assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.phoneAudio, false);
-    h.audioState.mirrorAudio.toggle();
+    h.audioState.mirrorAudioByPane.left.toggle();
     await tick(); await tick();
     tree = h.render();
-    assert.equal((h.render(), h.audioState.mirrorAudio).enabled, true);
+    assert.equal((h.render(), h.audioState.mirrorAudioByPane.left).enabled, true);
     assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.phoneAudio, true);
-    h.audioState.mirrorAudio.toggle();
+    h.audioState.mirrorAudioByPane.left.toggle();
     await tick(); await tick();
     tree = h.render();
     assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.phoneAudio, false);
     assert.equal(h.calls.filter(call => call.command === "mirror_start").length, videoStarts);
     assert.equal(h.calls.filter(call => call.command === "mirror_stop").length, 0);
     assert.equal(h.calls.filter(call => call.command === "mirror_control").length, screenCommands);
-    h.audioState.mirrorAudio.toggle();
+    h.audioState.mirrorAudioByPane.left.toggle();
     await tick(); await tick();
     h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
     await tick(); await tick();
     connect(h.render()); await tick();
-    assert.equal((h.render(), h.audioState.mirrorAudio).enabled, false);
+    assert.equal((h.render(), h.audioState.mirrorAudioByPane.left).enabled, false);
   } finally { h.unmount(); await tick(); }
 });
 
@@ -592,7 +592,7 @@ test("late audio shutdown from the old session cannot close replacement playback
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
   try {
     const old = h.calls.find(call => call.command === "mirror_audio_start").args.channel;
-    h.audioState.mirrorAudio.toggle();
+    h.audioState.mirrorAudioByPane.left.toggle();
     await tick();
     old.onmessage(new ArrayBuffer(0));
     h.calls.filter(call => call.command === "mirror_audio_start").at(-1).args.channel.onmessage(new ArrayBuffer(16));
@@ -605,12 +605,12 @@ test("failed phone speaker switch restores audio without stopping video", async 
   const h = harness({ audioStart: ({ phoneAudio }) => { if (phoneAudio) throw new Error("unsupported"); } });
   h.render(); await tick(); connect(h.render()); await tick();
   try {
-    h.audioState.mirrorAudio.toggle();
+    h.audioState.mirrorAudioByPane.left.toggle();
     await tick(); await tick();
     assert.deepEqual(h.calls.filter(call => call.command === "mirror_audio_start").map(call => call.args.phoneAudio), [false, true, false]);
     assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 1);
     assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
-    assert.equal((h.render(), h.audioState.mirrorAudio).busy, false);
+    assert.equal((h.render(), h.audioState.mirrorAudioByPane.left).busy, false);
   } finally { h.unmount(); await tick(); }
 });
 
@@ -621,13 +621,13 @@ test("pending audio switch rejects duplicate clicks and cannot reconnect after d
   h.render(); await tick(); connect(h.render()); await tick();
   try {
     h.render();
-    const button = h.audioState.mirrorAudio;
+    const button = h.audioState.mirrorAudioByPane.left;
     button.toggle(); button.toggle();
     assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").length, 2);
     h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
     release(); await tick(); await tick();
     assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 1);
-    assert.equal((h.render(), h.audioState.mirrorAudio).busy, true);
+    assert.equal((h.render(), h.audioState.mirrorAudioByPane.left).busy, true);
   } finally { h.unmount(); await tick(); }
 });
 
@@ -904,9 +904,9 @@ test("the worker reports packet delay and time from an overload reset to the fir
   const messages = [];
   const decoders = [];
   let now = 0, report;
-  const audioState = { mirrorAudio: null };
+  const audioState = { mirrorAudioByPane: { left: null, right: null } };
   const bindings = {
-    useAndroidTabAudioStore: { getState: () => audioState, setState: patch => Object.assign(audioState, patch) },
+    useAndroidTabAudioStore: { getState: () => audioState, setState: patch => Object.assign(audioState, typeof patch === "function" ? patch(audioState) : patch) },
     ...metrics,
     self: { postMessage: message => messages.push(message) },
     WebSocket: class {
