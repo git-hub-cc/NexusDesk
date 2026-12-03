@@ -73,6 +73,56 @@ fn webview2_creation_failure_rolls_back_and_hidden_view_releases_its_area() {
         assert_released();
         assert_eq!(hit(2, 32), parent);
         assert_eq!(hit(128, 300), parent);
+
+        let verify_muted = |expected: bool| {
+            with_controller(&view, move |controller, _| {
+                let check = || unsafe {
+                    let audio = controller.CoreWebView2()?.cast::<ICoreWebView2_8>()?;
+                    let mut muted = Default::default();
+                    audio.IsMuted(&mut muted)?;
+                    assert_eq!(muted.as_bool(), expected);
+                    Ok::<(), windows::core::Error>(())
+                };
+                check().map_err(|error| error.to_string())
+            })
+            .unwrap();
+        };
+        verify_muted(false);
+        set_home_audio_hidden(&view, true).unwrap();
+        set_home_audio_hidden(&view, true).unwrap();
+        verify_muted(true);
+        set_home_audio_hidden(&view, false).unwrap();
+        verify_muted(false);
+
+        set_home_audio_hidden(&view, true).unwrap();
+        with_controller(&view, |controller, _| {
+            let update = || unsafe {
+                let audio = controller.CoreWebView2()?.cast::<ICoreWebView2_8>()?;
+                set_audio_muted("working", &audio, false)
+            };
+            update().map_err(|error| error.to_string())
+        })
+        .unwrap();
+        verify_muted(true);
+
+        let page_bounds = || tauri::Rect {
+            position: tauri::PhysicalPosition::new(16, 16).into(),
+            size: tauri::PhysicalSize::new(256, 192).into(),
+        };
+        show_with_audio_restore(&view, page_bounds(), 1., false, || {
+            Err("测试注入的音频恢复错误".into())
+        })
+        .unwrap();
+        assert_eq!(hit(128, 80), hwnd);
+        verify_muted(true);
+
+        show_with_audio_restore(&view, page_bounds(), 1., false, || {
+            set_home_audio_hidden(&view, false)
+        })
+        .unwrap();
+        assert_eq!(hit(128, 80), hwnd);
+        verify_muted(false);
+
         view.close().unwrap();
         assert_eq!(child_containers(parent), baseline);
         app.exit(0);

@@ -1,9 +1,12 @@
 use super::browser_layout_state::{BrowserPane, BrowserWindow, LayoutChange};
+use std::collections::HashSet;
+use std::time::Duration;
 use tauri::{Emitter, Manager};
 
 thread_local! {
     static BROWSER_WINDOWS: std::cell::RefCell<std::collections::HashMap<String, BrowserWindow>> =
         std::cell::RefCell::default();
+    static CLOSING_BROWSERS: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::default();
 }
 
 fn browser_window<T>(window: &tauri::Window, apply: impl FnOnce(&mut BrowserWindow) -> T) -> T {
@@ -202,16 +205,6 @@ fn browser_directory(
     Ok(directory)
 }
 
-pub(super) fn open_extension_page(
-    window: &tauri::Window,
-    parent: &str,
-    url: &str,
-) -> Result<(), String> {
-    window
-        .emit_to(window.label(), &format!("browser-new-tab-{parent}"), url)
-        .map_err(|e| e.to_string())
-}
-
 fn close_browser_children(window: &tauri::Window, parent_label: &str) {
     let prefix = format!("{parent_label}-popup-");
     for (label, popup) in window.app_handle().webview_windows() {
@@ -307,7 +300,8 @@ fn clear_browser_state(window: &tauri::Window, label: &str) {
     if let Ok(mut results) = load_results().lock() {
         results.remove(label);
     }
-    close_browser_children(window, label);
+    #[cfg(windows)]
+    super::browser_native::forget_home_audio(label);
 }
 
 // WebView2 会报告 DOM 全屏，但将宿主全屏交由应用处理。
@@ -699,6 +693,7 @@ pub async fn create_browser(
         let setup = (|| {
             #[cfg(windows)]
             {
+                trace_browser_result(view.label(), "initial-hide", super::browser_native::hide(&view))?;
                 observe_browser_fullscreen(&view, window.clone())?;
                 observe_browser_navigation(&view, window.clone())?;
                 super::browser_downloads::observe(
@@ -713,8 +708,7 @@ pub async fn create_browser(
             Ok::<_, String>(())
         })();
         if let Err(error) = setup {
-            let _ = trace_browser_result(view.label(), "close-after-setup-failure", view.close());
-            clear_browser_state(&window, &create_label);
+            let _ = close_browser(&window, &create_label);
             return Err(error);
         }
         log::info!(target: "browser", "label={} child-created elapsed_ms={} visible=false", view.label(), create_started.elapsed().as_millis());
@@ -814,6 +808,60 @@ fn hide_browser(window: &tauri::Window, view: &tauri::Webview) -> Result<(), Str
     }
 }
 
+fn try_close_browser(window: &tauri::Window, label: &str) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let result = if let Some(view) = window.get_webview(label) {
+        let _ = hide_browser(window, &view);
+        trace_browser_result(label, "close", view.close())
+    } else {
+        Ok(())
+    };
+    close_browser_children(window, label);
+    let still_registered = window.get_webview(label).is_some();
+    log::info!(target: "memory", "label={label} close-completed success={} elapsed_ms={} still_registered={still_registered}", result.is_ok(), started.elapsed().as_millis());
+    if still_registered {
+        return result.and(Err("浏览器视图尚未注销".into()));
+    }
+    clear_browser_state(window, label);
+    CLOSING_BROWSERS.with_borrow_mut(|pending| pending.remove(label));
+    Ok(())
+}
+
+fn close_browser(window: &tauri::Window, label: &str) -> Result<(), String> {
+    if !CLOSING_BROWSERS.with_borrow_mut(|pending| pending.insert(label.to_owned())) {
+        return Ok(());
+    }
+    log::info!(target: "memory", "label={label} close-request");
+    let result = try_close_browser(window, label);
+    if result.is_err() {
+        let window = window.clone();
+        let label = label.to_owned();
+        tauri::async_runtime::spawn(async move {
+            let mut delay = Duration::from_secs(1);
+            loop {
+                tokio::time::sleep(delay).await;
+                let retry_label = label.clone();
+                match on_window_thread(window.clone(), move |window| {
+                    Ok(try_close_browser(&window, &retry_label))
+                })
+                .await
+                {
+                    Ok(Ok(())) => break,
+                    Ok(Err(error)) => {
+                        log::warn!(target: "memory", "label={label} close-retry failed: {error}");
+                    }
+                    Err(error) => {
+                        log::debug!(target: "memory", "label={label} close-retry dispatch failed: {error}");
+                        break;
+                    }
+                }
+                delay = (delay * 2).min(Duration::from_secs(30));
+            }
+        });
+    }
+    result
+}
+
 #[tauri::command]
 #[expect(
     clippy::too_many_arguments,
@@ -835,6 +883,9 @@ pub async fn browser_layout(
 ) -> Result<(), String> {
     validate_label(window.label(), &label)?;
     on_window_thread(window, move |window| {
+        if CLOSING_BROWSERS.with_borrow(|pending| pending.contains(&label)) {
+            return Ok(());
+        }
         let Some(view) = window.get_webview(&label) else {
             return Ok(());
         };
@@ -849,11 +900,14 @@ pub async fn browser_layout(
             && let Some(old) = window.get_webview(&previous)
             && let Err(error) = hide_browser(&window, &old) {
                 // 原生隐藏失败时销毁旧视图，避免它继续截获鼠标。
-                trace_browser_result(&previous, "close-after-hide-failure", old.close())?;
-                clear_browser_state(&window, &previous);
+                close_browser(&window, &previous)?;
                 log::warn!(target: "browser", "label={previous} closed after failed hide: {error}");
             }
         log::debug!(target: "browser", "label={label} layout revision={revision} x={x} y={y} width={width} height={height} visible={visible} reason={} document-hidden={document_hidden:?}", reason.as_deref().unwrap_or("unspecified"));
+        #[cfg(windows)]
+        if !visible && reason.as_deref() == Some("navigation-home") {
+            trace_browser_result(&label, "mute-on-home", super::browser_native::set_home_audio_hidden(&view, true))?;
+        }
         if visible {
             let bounds = tauri::Rect {
                 position: tauri::LogicalPosition::new(x, y).into(),
@@ -871,7 +925,10 @@ pub async fn browser_layout(
                     bounds
                 };
                 let scale = window.scale_factor().map_err(|error| error.to_string())?;
-                trace_browser_result(&label, "show", super::browser_native::show(&view, bounds, scale, fullscreen))
+                trace_browser_result(&label, "show", super::browser_native::show_with_audio_restore(
+                    &view, bounds, scale, fullscreen,
+                    || super::browser_native::set_home_audio_hidden(&view, false),
+                ))
             })();
             #[cfg(not(windows))]
             let result = trace_browser_result(&label, "set-bounds", view.set_bounds(bounds))
@@ -881,8 +938,7 @@ pub async fn browser_layout(
             }
             result
         } else if let Err(error) = hide_browser(&window, &view) {
-            trace_browser_result(&label, "close-after-hide-failure", view.close())?;
-            clear_browser_state(&window, &label);
+            close_browser(&window, &label)?;
             Err(error)
         } else {
             Ok(())
@@ -918,20 +974,7 @@ pub async fn browser_action(
         .await;
     }
     if action == "close" {
-        log::info!(target: "memory", "label={label} close-request");
-        return on_window_thread(window, move |window| {
-            let started = std::time::Instant::now();
-            let result = if let Some(view) = window.get_webview(&label) {
-                let _ = hide_browser(&window, &view);
-                trace_browser_result(&label, "close", view.close())
-            } else {
-                Ok(())
-            };
-            clear_browser_state(&window, &label);
-            log::info!(target: "memory", "label={label} close-completed success={} elapsed_ms={} still_registered={}", result.is_ok(), started.elapsed().as_millis(), window.get_webview(&label).is_some());
-            result
-        })
-        .await;
+        return on_window_thread(window, move |window| close_browser(&window, &label)).await;
     }
     log::info!(target: "browser", "label={label} action={action} url={}", url.as_deref().and_then(|value| tauri::Url::parse(value).ok()).map(|url| diagnostic_url(&url)).unwrap_or_default());
     let view = trace_browser_result(&label, "action-lookup", child(&window, &label))?;

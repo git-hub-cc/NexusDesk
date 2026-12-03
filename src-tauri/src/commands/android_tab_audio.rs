@@ -119,6 +119,7 @@ pub fn android_tab_audio_start(
 #[cfg(windows)]
 mod windows_audio {
     use super::*;
+    use crate::commands::browser_native;
     use std::{path::PathBuf, process::Stdio, time::Duration};
     use tauri::Webview;
     use tokio::{
@@ -484,9 +485,10 @@ mod windows_audio {
             let Some(registration) = self.registration.take() else {
                 return;
             };
+            let label = self.view.label().to_owned();
             let _ = self.view.with_webview(move |platform| unsafe {
                 if let Ok(core) = platform.controller().CoreWebView2() {
-                    registration.detach(&core, &key);
+                    registration.detach(&core, &key, &label);
                 }
             });
         }
@@ -499,7 +501,7 @@ mod windows_audio {
     }
 
     impl Registration {
-        fn detach(&self, core: &ICoreWebView2, key: &str) {
+        fn detach(&self, core: &ICoreWebView2, key: &str, label: &str) {
             unsafe {
                 if let Ok(receiver) = core.GetDevToolsProtocolEventReceiver(PCWSTR(
                     wide("Runtime.bindingCalled").as_ptr(),
@@ -510,7 +512,7 @@ mod windows_audio {
                 if let Some(muted) = self.was_muted
                     && let Ok(audio) = core.cast::<ICoreWebView2_8>()
                 {
-                    let _ = audio.SetIsMuted(muted);
+                    let _ = browser_native::set_audio_muted(label, &audio, muted);
                 }
                 let script = wide(&format!("window.{key}_stop?.(); delete window.{key};"));
                 let _ = core.ExecuteScript(PCWSTR(script.as_ptr()), None);
@@ -563,6 +565,7 @@ mod windows_audio {
     ) -> Result<AttachedView, String> {
         let (send, receive) = oneshot::channel();
         let attached_view = view.clone();
+        let label = view.label().to_owned();
         view.with_webview(move |platform| unsafe {
             let result = (|| {
                 let controller = platform.controller();
@@ -579,12 +582,11 @@ mod windows_audio {
                 };
                 if local_source.is_none() {
                     let audio = core.cast::<ICoreWebView2_8>()?;
-                    let mut muted = Default::default();
-                    audio.IsMuted(&mut muted)?;
-                    registration.was_muted = Some(muted.as_bool());
+                    registration.was_muted = Some(browser_native::audio_muted(&label, &audio)?);
                 }
                 let original_mute = registration.was_muted;
                 let event_key = key.clone();
+                let event_label = label.clone();
                 let receiver = core.GetDevToolsProtocolEventReceiver(PCWSTR(
                     wide("Runtime.bindingCalled").as_ptr(),
                 ))?;
@@ -625,8 +627,10 @@ mod windows_audio {
                                 }
                                 "playing" | "waiting" | "unsupported" => {
                                     if let Some(muted) = original_mute {
-                                        core.cast::<ICoreWebView2_8>()?
-                                            .SetIsMuted(muted || message.kind == "playing")?;
+                                        let audio = core.cast::<ICoreWebView2_8>()?;
+                                        browser_native::set_audio_muted(
+                                            &event_label, &audio, muted || message.kind == "playing",
+                                        )?;
                                     }
                                     let _ = events.send(message.kind);
                                 }
@@ -663,7 +667,7 @@ mod windows_audio {
                 match result {
                     Ok(()) => Ok(AttachedView { view: attached_view, key, registration: Some(registration) }),
                     Err(error) => {
-                        registration.detach(&core, &key);
+                        registration.detach(&core, &key, &label);
                         Err(error)
                     }
                 }

@@ -1,4 +1,7 @@
-use std::collections::HashSet;
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+};
 use tauri::{Webview, Window};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_3, ICoreWebView2_8, ICoreWebView2Controller,
@@ -15,6 +18,62 @@ use windows_sys::Win32::{
 
 const PARKED_X: i32 = -32;
 const PARKED_Y: i32 = -32;
+
+thread_local! {
+    static HOME_AUDIO: RefCell<HashMap<String, bool>> = RefCell::default();
+}
+
+pub(super) fn forget_home_audio(label: &str) {
+    HOME_AUDIO.with_borrow_mut(|states| states.remove(label));
+}
+
+pub(super) fn audio_muted(label: &str, audio: &ICoreWebView2_8) -> windows::core::Result<bool> {
+    if let Some(muted) = HOME_AUDIO.with_borrow(|states| states.get(label).copied()) {
+        return Ok(muted);
+    }
+    let mut muted = Default::default();
+    unsafe { audio.IsMuted(&mut muted)? };
+    Ok(muted.as_bool())
+}
+
+pub(super) fn set_audio_muted(
+    label: &str,
+    audio: &ICoreWebView2_8,
+    muted: bool,
+) -> windows::core::Result<()> {
+    let on_home = HOME_AUDIO.with_borrow_mut(|states| {
+        if let Some(previous) = states.get_mut(label) {
+            *previous = muted;
+            true
+        } else {
+            false
+        }
+    });
+    unsafe { audio.SetIsMuted(on_home || muted) }
+}
+
+pub(super) fn set_home_audio_hidden(view: &Webview, hidden: bool) -> Result<(), String> {
+    let label = view.label().to_owned();
+    if HOME_AUDIO.with_borrow(|states| states.contains_key(&label)) == hidden {
+        return Ok(());
+    }
+    with_controller(view, move |controller, _| {
+        let update = || unsafe {
+            let audio = controller.CoreWebView2()?.cast::<ICoreWebView2_8>()?;
+            if hidden {
+                let muted = audio_muted(&label, &audio)?;
+                audio.SetIsMuted(true)?;
+                HOME_AUDIO.with_borrow_mut(|states| states.insert(label, muted));
+            } else if let Some(muted) = HOME_AUDIO.with_borrow(|states| states.get(&label).copied())
+            {
+                audio.SetIsMuted(muted)?;
+                forget_home_audio(&label);
+            }
+            Ok::<(), windows::core::Error>(())
+        };
+        update().map_err(|error| error.to_string())
+    })
+}
 
 fn child_containers(parent: HWND) -> HashSet<HWND> {
     let mut result = HashSet::new();
@@ -48,13 +107,7 @@ pub(super) fn add_child(
         tauri::PhysicalSize::new(1, 1),
     );
     match result {
-        Ok(view) => {
-            if let Err(error) = hide(&view) {
-                let _ = view.close();
-                return Err(error);
-            }
-            Ok(view)
-        }
+        Ok(view) => Ok(view),
         Err(error) => {
             // 调用方串行创建子视图。只清理本次失败时新增的直接子容器。
             for &hwnd in child_containers(parent).difference(&before) {
@@ -176,12 +229,21 @@ pub(super) fn try_suspend(view: &Webview) -> Result<(), String> {
     })
 }
 
-pub(super) fn show(
+pub(super) fn show_with_audio_restore(
     view: &Webview,
     bounds: tauri::Rect,
     scale: f64,
     fullscreen: bool,
+    restore_audio: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
+    show(view, bounds, scale, fullscreen)?;
+    if let Err(error) = restore_audio() {
+        log::warn!(target: "browser", "label={} restore-audio failed: {error}", view.label());
+    }
+    Ok(())
+}
+
+fn show(view: &Webview, bounds: tauri::Rect, scale: f64, fullscreen: bool) -> Result<(), String> {
     let position = bounds.position.to_physical::<i32>(scale);
     let size = bounds.size.to_physical::<i32>(scale);
     with_controller(view, move |controller, hwnd| unsafe {

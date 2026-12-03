@@ -609,8 +609,8 @@ pub async fn browser_open_extension_page(
     label: String,
     id: String,
     page: String,
-) -> Result<(), String> {
-    let extension = browser_list_extensions(window.clone(), label.clone())
+) -> Result<String, String> {
+    let extension = browser_list_extensions(window, label)
         .await?
         .into_iter()
         .find(|item| item.id == id)
@@ -618,13 +618,12 @@ pub async fn browser_open_extension_page(
     if !extension.enabled {
         return Err("请先启用此扩展".into());
     }
-    let url = match page.as_str() {
+    match page.as_str() {
         "options" => extension.options_url,
         "popup" => extension.popup_url,
         _ => return Err("无效的扩展页面类型".into()),
     }
-    .ok_or("此扩展未提供该页面")?;
-    super::browser_cmds::open_extension_page(&window, &label, &url)
+    .ok_or_else(|| "此扩展未提供该页面".into())
 }
 
 #[tauri::command]

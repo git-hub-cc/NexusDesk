@@ -24,7 +24,7 @@ function harness() {
   let timerId = 0;
   const context = {
     disposed: false, fullscreen: false, label: 'browser-test', pane: 'left',
-    layoutRevision: 0, homeTransitioning: { current: false },
+    layoutRevision: 0, homeTransitioning: { current: false }, isHomeRef: { current: false },
     host: { current: { getBoundingClientRect() { reads++; return rect; } } },
     activeRef: { current: true }, syncLayout: {},
     document: { hidden: false, querySelectorAll: () => [] },
@@ -78,6 +78,26 @@ test('a hidden HTML document still shows an active native browser without animat
   assert.equal(h.calls[0].visible, true);
   assert.equal(h.calls[0].reason, 'visible');
   assert.equal(h.calls[0].documentHidden, true);
+  await h.complete();
+});
+
+test('home transition and navigation page layouts keep native audio hidden until the page returns', async () => {
+  const h = harness();
+  h.context.homeTransitioning.current = true;
+  h.schedule(); h.frame();
+  assert.equal(h.calls.at(-1).visible, false);
+  assert.equal(h.calls.at(-1).reason, 'navigation-home');
+  await h.complete();
+
+  h.context.homeTransitioning.current = false;
+  h.context.isHomeRef.current = true;
+  h.resize(0); h.schedule(); h.frame();
+  assert.equal(h.calls.at(-1).reason, 'navigation-home');
+  await h.complete();
+
+  h.context.isHomeRef.current = false;
+  h.resize(800); h.schedule(); h.frame();
+  assert.equal(h.calls.at(-1).visible, true);
   await h.complete();
 });
 

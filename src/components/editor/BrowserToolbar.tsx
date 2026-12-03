@@ -10,7 +10,7 @@ interface BrowserToolbarProps {
   pageTitle?: string;
   ready: boolean;
   extensionsReady?: boolean;
-  onRequestExtensions?: () => void;
+  onExtensionsOpenChange?: (opened: boolean) => void;
   getLabel: () => string;
   onAddressChange: (value: string) => void;
   onNavigate: (value: string) => void;
@@ -19,7 +19,7 @@ interface BrowserToolbarProps {
   onReload: () => void;
   onHome: () => void;
   onAutofill: () => Promise<void>;
-  onOpenStore: (url: string) => Promise<void>;
+  onOpenExtensionUrl: (url: string, newTab?: boolean) => Promise<void>;
   onExtensionInstalled: () => Promise<void>;
   onAddressFocus?: () => void;
   onAddressBlur?: () => void;
@@ -28,9 +28,9 @@ interface BrowserToolbarProps {
 }
 
 export function BrowserToolbar({
-  address, currentUrl, pageTitle = "", ready, extensionsReady = ready, onRequestExtensions, getLabel,
+  address, currentUrl, pageTitle = "", ready, extensionsReady = ready, onExtensionsOpenChange, getLabel,
   onAddressChange, onNavigate, onBack, onForward, onReload, onHome,
-  onAutofill, onOpenStore, onExtensionInstalled, onAddressFocus,
+  onAutofill, onOpenExtensionUrl, onExtensionInstalled, onAddressFocus,
   onAddressBlur, canGoBack = ready, canGoForward = ready,
 }: BrowserToolbarProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -47,8 +47,8 @@ export function BrowserToolbar({
     input.current?.blur();
   }}>
     <BrowserPasswords onImported={onAutofill} />
-    <BrowserExtensions disabled={!extensionsReady && !onRequestExtensions} ready={extensionsReady} onRequest={onRequestExtensions} getLabel={getLabel}
-      onOpenStore={onOpenStore} onInstalled={onExtensionInstalled} />
+    <BrowserExtensions disabled={!extensionsReady && !onExtensionsOpenChange} ready={extensionsReady} onOpenChange={onExtensionsOpenChange} getLabel={getLabel}
+      onOpenUrl={onOpenExtensionUrl} onInstalled={onExtensionInstalled} />
     {/^https?:\/\//i.test(currentUrl) && <BrowserBookmarks currentUrl={currentUrl} pageTitle={pageTitle} />}
     {currentUrl && <button type="button" title="导航页" aria-label="导航页" disabled={!ready} onClick={onHome}
       className="rounded p-1.5 hover:bg-white/10 hover:text-white disabled:opacity-40">

@@ -11,6 +11,61 @@ const compiled = ts.transpileModule(`(() => {${source.slice(start, end)}})()`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
+test('retrying a failed view closes it before scheduling its replacement', async () => {
+  const start = source.indexOf('  const action = async');
+  const end = source.indexOf('  const openNavigationUrl', start);
+  const code = ts.transpileModule(`${source.slice(start, end)} action("reload");`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const retainedViews = { current: ['older', 'failed'] };
+  const retainedIndex = { current: 1 };
+  const calls = [];
+  await vm.runInNewContext(code, {
+    ready: false, error: 'load failure', switching: { current: false },
+    labelRef: { current: 'failed' }, retainedViews, retainedIndex,
+    setError: () => {},
+    invoke: (command, { label, action }) => {
+      calls.push([command, label, action]);
+      return Promise.resolve();
+    },
+    setViewGeneration: () => calls.push(['replace']),
+  });
+  assert.deepEqual(calls, [['browser_action', 'failed', 'close'], ['replace']]);
+  assert.deepEqual(retainedViews.current, ['older']);
+  assert.equal(retainedIndex.current, 0);
+});
+
+test('closing extension management during creation releases the late view', async () => {
+  const normalized = source.replace(/\r\n/g, '\n');
+  const start = normalized.indexOf('  useEffect(() => {\n    setExtensionsReady(false);');
+  const end = normalized.indexOf('  }, [pane, browserRoot, extensionsRequested]);', start);
+  const code = ts.transpileModule(normalized.slice(start, end) + '  }, []);', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const calls = [], readiness = [];
+  let cleanup, finish;
+  const creation = new Promise(resolve => { finish = resolve; });
+  vm.runInNewContext(code, {
+    extensionsRequested: true, navigator: { userAgent: 'Windows' },
+    extensionLabel: { current: '' },
+    reserveBrowser: () => ({ label: 'extensions-view' }),
+    setExtensionsReady: ready => readiness.push(ready),
+    useEffect: effect => { cleanup = effect(); },
+    invoke: (command, { label, action }) => {
+      calls.push([command, label, action]);
+      return command === 'create_browser' ? creation : Promise.resolve();
+    },
+  });
+  cleanup();
+  finish();
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, [
+    ['create_browser', 'extensions-view', undefined],
+    ['browser_action', 'extensions-view', 'close'],
+  ]);
+  assert.deepEqual(readiness, [false]);
+});
+
 test('only ready background pages schedule suspension and switching cancels the timer', () => {
   const normalized = source.replace(/\r\n/g, '\n');
   const timerStart = normalized.indexOf('  useEffect(() => {\n    if (!ready');

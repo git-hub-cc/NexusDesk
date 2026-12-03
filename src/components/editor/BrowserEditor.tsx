@@ -108,21 +108,9 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
     if (!navigator.userAgent.includes("Windows")) return;
     let isDisposed = false;
     let created = false;
-    let unlisten: (() => void) | undefined;
     const label = reserveBrowser("about:blank").label;
     extensionLabel.current = label;
     void (async () => {
-      unlisten = await getCurrentWindow().listen<string>(`browser-new-tab-${label}`, event => {
-        try {
-          const url = new URL(event.payload);
-          if (!["http:", "https:", "chrome-extension:"].includes(url.protocol)) return;
-          const state = useWorkspaceStore.getState();
-          state.setFocusedPane(pane);
-          const id = `browser:${crypto.randomUUID()}`;
-          state.openTab({ id, path: id, title: url.hostname, browser: { root: browserRoot, url: url.href } });
-        } catch { /* 忽略无效的扩展页面。 */ }
-      });
-      if (isDisposed) { unlisten(); return; }
       await invoke("create_browser", { label, url: "about:blank", suppressInitialDownloads: true });
       created = true;
       if (isDisposed) await invoke("browser_action", { label, action: "close" });
@@ -136,7 +124,6 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
     });
     return () => {
       isDisposed = true;
-      unlisten?.();
       if (created) void invoke("browser_action", { label, action: "close" }).catch(() => {});
       extensionLabel.current = "";
     };
@@ -144,12 +131,14 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
 
   useEffect(() => {
     if (!extensionsReady) return;
+    const label = extensionLabel.current;
+    if (!label) return;
     if (active) {
-      void invoke("browser_action", { label: extensionLabel.current, action: "resume" }).catch(() => {});
+      void invoke("browser_action", { label, action: "resume" }).catch(() => {});
       return;
     }
     const timer = window.setTimeout(() => {
-      void invoke("browser_action", { label: extensionLabel.current, action: "suspend" }).catch(() => {});
+      void invoke("browser_action", { label, action: "suspend" }).catch(() => {});
     }, 45_000);
     return () => window.clearTimeout(timer);
   }, [active, extensionsReady]);
@@ -180,11 +169,11 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
     } catch (reason) { setError(reason instanceof Error ? reason.message : "请输入有效的网址"); }
   };
   return <div className={`absolute inset-0 flex flex-col bg-ide-bg ${active ? "" : "hidden"}`}>
-    <BrowserToolbar address={address} currentUrl="" ready extensionsReady={extensionsReady} onRequestExtensions={() => setExtensionsRequested(true)} getLabel={() => extensionLabel.current}
+    <BrowserToolbar address={address} currentUrl="" ready extensionsReady={extensionsReady} onExtensionsOpenChange={setExtensionsRequested} getLabel={() => extensionLabel.current}
       onAddressChange={setAddress} onNavigate={navigateAddress} onBack={() => {}} onForward={() => {}}
       onReload={() => setRefreshKey(value => value + 1)} onHome={() => { setAddress(""); setError(""); setRefreshKey(value => value + 1); }}
       onAutofill={async () => { if (extensionLabel.current) await invoke("browser_action", { label: extensionLabel.current, action: "autofill" }); }}
-      onOpenStore={async url => { openUrl(url); }}
+      onOpenExtensionUrl={async (url, newTab) => { openUrl(url, newTab); }}
       onExtensionInstalled={async () => { if (extensionLabel.current) await invoke("browser_action", { label: extensionLabel.current, action: "reload" }); }}
       canGoBack={false} canGoForward={false} />
     {error && <div role="status" className="border-b border-ide-panel-border px-3 py-2 text-xs text-red-400">{error}</div>}
@@ -200,6 +189,8 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   const currentUrl = useRef(initialUrl);
   const activeRef = useRef(active);
   activeRef.current = active && !isHome;
+  const isHomeRef = useRef(isHome);
+  isHomeRef.current = isHome;
   const [address, setAddress] = useState(initialUrl === "about:blank" ? "" : initialUrl);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -353,8 +344,10 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         const rect = host.current?.getBoundingClientRect();
         if (!rect) return;
         // 原生视图位于 HTML 上方，应用菜单或对话框打开时需隐藏它们。
-        const active = activeRef.current && !homeTransitioning.current;
-        const { visible, reason, documentHidden } = browserVisibility(active, rect.width, rect.height);
+        const onHome = isHomeRef.current || homeTransitioning.current;
+        const active = activeRef.current && !onHome;
+        const { visible, reason: visibilityReason, documentHidden } = browserVisibility(active, rect.width, rect.height);
+        const reason = onHome ? "navigation-home" : visibilityReason;
         const { x, y, width, height } = rect;
         if (x === previousX && y === previousY && width === previousWidth
           && height === previousHeight && visible === previousVisible && reason === previousReason) return;
@@ -483,6 +476,17 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       if (name === "reload" && !ready && error) {
         setError("");
         switching.current = true;
+        const oldLabel = labelRef.current;
+        const oldIndex = retainedViews.current.indexOf(oldLabel);
+        if (oldIndex !== -1) {
+          retainedViews.current.splice(oldIndex, 1);
+          retainedIndex.current = oldIndex - 1;
+        }
+        if (oldLabel) {
+          void invoke("browser_action", { label: oldLabel, action: "close" }).catch(reason => {
+            console.warn("[memory] browser-close-failed", { label: oldLabel, reason: String(reason) });
+          });
+        }
         setViewGeneration(value => value + 1);
         return;
       }
@@ -563,13 +567,16 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     {isHome ? <BrowserToolbar address={homeAddress} currentUrl="" ready extensionsReady={ready} getLabel={() => labelRef.current}
       onAddressChange={setHomeAddress} onNavigate={navigateFromHome} onBack={returnToPage} onForward={() => {}}
       onReload={() => setRefreshKey(value => value + 1)} onHome={() => { setHomeAddress(""); setError(""); setRefreshKey(value => value + 1); }}
-      onAutofill={async () => { await action("autofill"); }} onOpenStore={async url => { openNavigationUrl(url); }}
+      onAutofill={async () => { await action("autofill"); }} onOpenExtensionUrl={async (url, newTab) => { openNavigationUrl(url, newTab); }}
       onExtensionInstalled={async () => { await action("reload"); }} canGoBack={ready} canGoForward={false} />
       : <BrowserToolbar address={address} currentUrl={currentUrl.current} pageTitle={tab.title} ready getLabel={() => labelRef.current}
         onAddressChange={setAddress} onNavigate={navigate} onBack={() => void action("back")} onForward={() => void action("forward")}
         onReload={() => void action("reload")} onHome={() => { void showHome(); }}
         onAutofill={async () => { await action("autofill"); }}
-        onOpenStore={async url => { await action("navigate", url); }} onExtensionInstalled={async () => { await action("reload"); }}
+        onOpenExtensionUrl={async (url, newTab) => {
+          if (newTab) openNavigationUrl(url, true);
+          else await action("navigate", url);
+        }} onExtensionInstalled={async () => { await action("reload"); }}
         onAddressFocus={() => { editingRef.current = true; }} onAddressBlur={() => { editingRef.current = false; }}
         canGoBack={ready && (nativeHistory.back || retainedIndex.current > 0)}
         canGoForward={ready && (!!tab.browser?.homeHistory || nativeHistory.forward || retainedIndex.current < retainedViews.current.length - 1)} />}
