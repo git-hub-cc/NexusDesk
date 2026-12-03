@@ -506,6 +506,8 @@ fn configure_bundled_software() {
             "ffmpeg/bin",
             "yt-dlp",
             "git/cmd",
+            "codex/bin",
+            "codex",
             "libreoffice/program",
         ]
         .into_iter()

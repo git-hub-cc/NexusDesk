@@ -16,7 +16,7 @@ icon: arrow
 | --- | --- | --- | --- | --- | --- |
 | 轻量版 | `-no-stt.exe` | 首次使用时下载 | 已包含 | 按需安装 | 希望按需配置 |
 | 内置模型版 | `-stt.exe` | 已包含 | 已包含 | 按需安装 | 希望直接使用本地语音识别 |
-| 完整版 | `-full.exe` | 已包含 | 已包含 | 包含 ADB、scrcpy、FFmpeg、yt-dlp、Git、LibreOffice | 希望集中准备相关依赖 |
+| 完整版 | `-full.exe` | 已包含 | 已包含 | 包含 ADB、scrcpy、FFmpeg、yt-dlp、Git、LibreOffice、Codex CLI | 希望集中准备相关依赖 |
 
 以上为项目打包支持的类型，不代表每个 Release 均包含全部类型。
 

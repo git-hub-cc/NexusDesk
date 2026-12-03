@@ -66,6 +66,12 @@
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    RMDir /r "$INSTDIR\software\codex"
+    RMDir /r "$INSTDIR\software\codex.previous"
+    RMDir "$INSTDIR\software"
+    RMDir "$INSTDIR"
+  ${EndIf}
   SetRegView 64
   ReadRegStr $0 HKLM "Software\Classes\http\shell\open\command" ""
   ${If} $0 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""

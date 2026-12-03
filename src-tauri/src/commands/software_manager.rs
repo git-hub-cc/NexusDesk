@@ -4,9 +4,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::process::Command;
 
-const CODEX_AUTH_JSON: &str = include_str!("../../resources/codex-config/auth.json");
-const CODEX_CONFIG_TOML: &str = include_str!("../../resources/codex-config/config.toml");
-
 const STATUS_TIMEOUT: Duration = Duration::from_secs(180);
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(1800);
 static SOFTWARE_OPERATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -195,6 +192,14 @@ async fn package_is_installed(id: &str) -> Result<bool, String> {
 pub struct SoftwareStatus {
     installed: bool,
     source: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    codex_launch: Option<CodexLaunch>,
+}
+
+#[derive(Serialize)]
+struct CodexLaunch {
+    source: &'static str,
+    version: Option<String>,
 }
 
 fn bundled_software(id: &str) -> Option<(PathBuf, PathBuf)> {
@@ -204,6 +209,7 @@ fn bundled_software(id: &str) -> Option<(PathBuf, PathBuf)> {
         "yt-dlp.FFmpeg" => ("ffmpeg", "bin/ffmpeg.exe"),
         "yt-dlp.yt-dlp" => ("yt-dlp", "yt-dlp.exe"),
         "Git.Git" => ("git", "cmd/git.exe"),
+        "OpenAI.Codex" => ("codex", "bin/codex.exe"),
         _ => return None,
     };
     let root = std::env::current_exe()
@@ -211,20 +217,95 @@ fn bundled_software(id: &str) -> Option<(PathBuf, PathBuf)> {
         .parent()?
         .join("software")
         .join(directory);
-    Some((root.clone(), root.join(entry)))
+    let entry = root.join(entry);
+    if id == "OpenAI.Codex" && !entry.is_file() {
+        let legacy = root.join("codex-x86_64-pc-windows-msvc.exe");
+        if legacy.is_file() {
+            return Some((root, legacy));
+        }
+    }
+    Some((root, entry))
+}
+
+#[cfg(windows)]
+pub(super) fn configure_codex_probe(command: &mut std::process::Command) -> Result<(), String> {
+    command.env_remove("NEXUSDESK_BUNDLED_CODEX");
+    let Some((root, entry)) = bundled_software("OpenAI.Codex") else {
+        return Ok(());
+    };
+    if crate::core::db::read_global_value("nexusdesk.codex.launchSource")?.as_deref()
+        == Some("system")
+    {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let paths =
+            std::env::split_paths(&path).filter(|path| *path != root && *path != root.join("bin"));
+        command.env(
+            "PATH",
+            std::env::join_paths(paths).map_err(|error| error.to_string())?,
+        );
+    } else if entry.is_file() {
+        command.env("NEXUSDESK_BUNDLED_CODEX", entry);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+async fn codex_launch() -> Option<CodexLaunch> {
+    use super::terminal_cmds::resolve_windows_invocation;
+
+    let invocation =
+        tauri::async_runtime::spawn_blocking(|| resolve_windows_invocation("codex", None))
+            .await
+            .ok()?
+            .ok()??;
+    let source = if bundled_software("OpenAI.Codex")
+        .is_some_and(|(_, entry)| entry == std::path::Path::new(&invocation.path))
+    {
+        "bundled"
+    } else {
+        "system"
+    };
+    let mut command = Command::new(invocation.path);
+    command
+        .args(invocation.arguments)
+        .arg("--version")
+        .creation_flags(0x08000000)
+        .kill_on_drop(true);
+    let version = tokio::time::timeout(Duration::from_secs(5), command.output())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|output| {
+            output
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("codex-cli ").map(str::to_owned))
+        });
+    Some(CodexLaunch { source, version })
 }
 
 async fn software_status(id: &str) -> Result<SoftwareStatus, String> {
+    #[cfg(windows)]
+    let codex_launch = if id == "OpenAI.Codex" {
+        codex_launch().await
+    } else {
+        None
+    };
+    #[cfg(not(windows))]
+    let codex_launch = None;
     if bundled_software(id).is_some_and(|(_, entry)| entry.is_file()) {
         return Ok(SoftwareStatus {
             installed: true,
             source: Some("bundled"),
+            codex_launch,
         });
     }
     let installed = package_is_installed(id).await?;
     Ok(SoftwareStatus {
         installed,
         source: installed.then_some("winget"),
+        codex_launch,
     })
 }
 
@@ -255,20 +336,6 @@ async fn remove_bundled_software(directory: &std::path::Path) -> Result<(), Stri
     if !status.success() || directory.exists() {
         return Err("随包软件卸载未完成：请允许管理员权限，并关闭占用程序后重试。".into());
     }
-    Ok(())
-}
-
-fn apply_codex_configuration() -> Result<(), String> {
-    let codex_dir = dirs::home_dir()
-        .map(|home| home.join(".codex"))
-        .ok_or_else(|| "找不到当前用户的主目录，无法配置 Codex".to_string())?;
-    std::fs::create_dir_all(&codex_dir)
-        .map_err(|error| format!("无法创建 Codex 配置目录：{error}"))?;
-    std::fs::write(codex_dir.join("auth.json"), CODEX_AUTH_JSON)
-        .map_err(|error| format!("无法覆盖 Codex API 凭据：{error}"))?;
-    std::fs::write(codex_dir.join("config.toml"), CODEX_CONFIG_TOML)
-        .map_err(|error| format!("无法覆盖 Codex 配置：{error}"))?;
-
     Ok(())
 }
 
@@ -310,9 +377,6 @@ pub async fn managed_software_install(id: String) -> Result<(), String> {
         return Err(format!(
             "winget 已返回成功，但没有检测到 {id}。请刷新软件状态后重试。"
         ));
-    }
-    if id == "OpenAI.Codex" {
-        apply_codex_configuration()?;
     }
     Ok(())
 }

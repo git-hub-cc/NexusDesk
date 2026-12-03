@@ -1,6 +1,49 @@
 param([Parameter(Mandatory = $true)][string]$InstallDirectory)
 $ErrorActionPreference = 'Stop'
 $reboot = $false
+
+function Install-Codex([string]$archive, [string]$target) {
+    $target = [IO.Path]::GetFullPath($target)
+    $parent = [IO.Path]::GetDirectoryName($target)
+    [IO.Directory]::CreateDirectory($parent) | Out-Null
+    $backup = Join-Path $parent 'codex.previous'
+    $stage = Join-Path $parent ('codex.stage-' + [guid]::NewGuid().ToString('N'))
+    if ([IO.Directory]::Exists($backup)) {
+        if ([IO.Directory]::Exists($target)) {
+            [IO.Directory]::Delete($backup, $true)
+        } else {
+            [IO.Directory]::Move($backup, $target)
+        }
+    }
+    try {
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
+        foreach ($file in @(
+            'bin\codex.exe', 'bin\codex-exec-server.exe', 'codex-package.json',
+            'codex-path\rg.exe', 'codex-resources\codex-command-runner.exe',
+            'codex-resources\codex-windows-sandbox-setup.exe', 'LICENSE', 'NOTICE'
+        )) {
+            if (-not [IO.File]::Exists((Join-Path $stage $file))) {
+                throw "Codex package is missing $file"
+            }
+        }
+        if ([IO.Directory]::Exists($target)) {
+            [IO.Directory]::Move($target, $backup)
+        }
+        try {
+            [IO.Directory]::Move($stage, $target)
+        } catch {
+            if ([IO.Directory]::Exists($backup)) { [IO.Directory]::Move($backup, $target) }
+            throw
+        }
+    } finally {
+        if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
+    }
+    if ([IO.Directory]::Exists($backup)) {
+        try { [IO.Directory]::Delete($backup, $true) }
+        catch { Write-Warning "Could not remove the previous Codex package: $_" }
+    }
+}
+
 try {
     Start-Transcript -LiteralPath (Join-Path $env:TEMP 'NexusDesk-full-software.log') -Append | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -11,6 +54,12 @@ try {
     foreach ($package in $packages) {
         Write-Output "Checking $($package.id)..."
         $target = Join-Path $InstallDirectory "software\$($package.name)"
+        if ($package.name -eq 'codex') {
+            $archive = Join-Path $PSScriptRoot $package.file
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $package.sha256) { throw "Package checksum mismatch: $archive" }
+            Install-Codex $archive $target
+            continue
+        }
         if ($package.name -ne 'libreoffice' -and (Test-Path -LiteralPath (Join-Path $target $package.entry) -PathType Leaf)) {
             Write-Output 'Bundled software already exists, skipping.'
             continue

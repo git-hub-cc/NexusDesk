@@ -437,6 +437,9 @@ fn resolve_terminal_command(command: &str, cwd: Option<&str>) -> Result<String, 
             $name = $first.GetCommandName()
             if (-not $name) { [Console]::Error.Write('无法检测动态命令，请使用明确的工具名称或路径'); exit 2 }
             $resolved = Get-Command -Name $name -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($name -eq 'codex' -and $env:NEXUSDESK_BUNDLED_CODEX) {
+                $resolved = Get-Item -LiteralPath $env:NEXUSDESK_BUNDLED_CODEX
+            }
             if (-not $resolved -and $name -eq 'codex') {
                 $resolved = Get-Command -Name 'codex-*-pc-windows-msvc.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             }
@@ -462,6 +465,9 @@ fn resolve_terminal_command(command: &str, cwd: Option<&str>) -> Result<String, 
             }
         "#]);
         probe.env("NEXUSDESK_STARTUP_COMMAND", command);
+        if is_codex_command(command) {
+            super::software_manager::configure_codex_probe(&mut probe)?;
+        }
         configure_windows_utf8_command(&mut probe);
         probe
     };
@@ -597,11 +603,17 @@ fn enforce_utf8_console() {
 // 在进程外解析字面形式的原生命令调用，避免在将控制权
 // 交给 TUI 前让 shell 在 PTY 中渲染；复杂 shell 表达式保留原有语义。
 #[cfg(windows)]
-fn direct_terminal_command(
+#[derive(serde::Deserialize)]
+pub(super) struct WindowsInvocation {
+    pub path: String,
+    pub arguments: Vec<String>,
+}
+
+#[cfg(windows)]
+pub(super) fn resolve_windows_invocation(
     command: &str,
     cwd: Option<&str>,
-    overrides: &[String],
-) -> Result<Option<CommandBuilder>, String> {
+) -> Result<Option<WindowsInvocation>, String> {
     use std::os::windows::process::CommandExt;
     if command.trim().is_empty() {
         return Ok(None);
@@ -626,13 +638,17 @@ fn direct_terminal_command(
             elseif ($element -is [Management.Automation.Language.CommandParameterAst] -and $null -eq $element.Argument) { $values += $element.Extent.Text }
             else { exit 0 }
         }
+        $arguments = @($values | Select-Object -Skip 1)
+        if ($values[0] -eq 'codex' -and $env:NEXUSDESK_BUNDLED_CODEX) {
+            @{ path = $env:NEXUSDESK_BUNDLED_CODEX; arguments = @($arguments) } | ConvertTo-Json -Compress
+            exit 0
+        }
         $resolved = Get-Command -Name $values[0] -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $resolved -and $values[0] -eq 'codex') {
             $resolved = Get-Command -Name 'codex-*-pc-windows-msvc.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         }
         if (-not $resolved) { exit 0 }
         $path = $resolved.Path
-        $arguments = @($values | Select-Object -Skip 1)
         if ($path -and [IO.Path]::GetExtension($path) -in @('.ps1', '.cmd')) {
             # npm 的 Codex 启动器在垫片程序旁有固定的 JS 入口。
             $entry = Join-Path (Split-Path $path) 'node_modules/@openai/codex/bin/codex.js'
@@ -649,6 +665,9 @@ fn direct_terminal_command(
         @{ path = $path; arguments = @($arguments) } | ConvertTo-Json -Compress
     "#]);
     configure_windows_utf8_command(&mut probe);
+    if is_codex_command(command) {
+        super::software_manager::configure_codex_probe(&mut probe)?;
+    }
     probe.env("NEXUSDESK_STARTUP_COMMAND", command);
     if let Some(cwd) = cwd {
         probe.current_dir(cwd);
@@ -660,13 +679,18 @@ fn direct_terminal_command(
     if output.stdout.is_empty() {
         return Ok(None);
     }
-    #[derive(serde::Deserialize)]
-    struct Invocation {
-        path: String,
-        arguments: Vec<String>,
-    }
-    let invocation: Invocation =
-        serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
+    serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+fn direct_terminal_command(
+    command: &str,
+    cwd: Option<&str>,
+    overrides: &[String],
+) -> Result<Option<CommandBuilder>, String> {
+    let Some(invocation) = resolve_windows_invocation(command, cwd)? else {
+        return Ok(None);
+    };
     let mut cmd = CommandBuilder::new(invocation.path);
     let mut arguments = invocation.arguments;
     let offset = usize::from(arguments.first().is_some_and(|arg| {

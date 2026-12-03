@@ -22,6 +22,7 @@ $packages = @(
     @{ name = 'ffmpeg'; id = 'yt-dlp.FFmpeg'; entry = 'bin\ffmpeg.exe' },
     @{ name = 'yt-dlp'; id = 'yt-dlp.yt-dlp'; entry = 'yt-dlp.exe' },
     @{ name = 'git'; id = 'Git.Git'; entry = 'cmd\git.exe' },
+    @{ name = 'codex'; id = 'OpenAI.Codex'; entry = 'bin\codex.exe' },
     @{ name = 'libreoffice'; id = 'TheDocumentFoundation.LibreOffice'; entry = 'program\soffice.exe' }
 )
 foreach ($package in $packages) {

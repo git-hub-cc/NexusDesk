@@ -19,6 +19,9 @@ const softwareFiles = [
   "scrcpy/scrcpy.exe", "scrcpy/scrcpy-server",
   "ffmpeg/bin/ffmpeg.exe", "ffmpeg/bin/ffprobe.exe",
   "yt-dlp/yt-dlp.exe", "git/cmd/git.exe",
+  "codex/bin/codex.exe", "codex/bin/codex-exec-server.exe", "codex/codex-package.json",
+  "codex/codex-path/rg.exe", "codex/codex-resources/codex-command-runner.exe",
+  "codex/codex-resources/codex-windows-sandbox-setup.exe", "codex/LICENSE", "codex/NOTICE",
 ];
 
 function validateSoftware() {

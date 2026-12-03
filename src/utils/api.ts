@@ -74,7 +74,11 @@ export const musicApi = {
 };
 export interface VideoToolStatus { ytDlpAvailable: boolean; path: string | null; ffmpegAvailable: boolean }
 export interface ManagedSoftware { id: string; name: string }
-export interface SoftwareStatus { installed: boolean; source: "bundled" | "winget" | null }
+export interface SoftwareStatus {
+    installed: boolean;
+    source: "bundled" | "winget" | null;
+    codexLaunch?: { source: "bundled" | "system"; version: string | null };
+}
 export const softwareApi = {
     list: (): Promise<ManagedSoftware[]> => invoke("managed_software_list"),
     status: (id: string): Promise<SoftwareStatus> => invoke("managed_software_status", { id }),

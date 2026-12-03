@@ -1,12 +1,18 @@
 import { Check, Download, LoaderCircle, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { softwareApi, type ManagedSoftware, type SoftwareStatus } from "@/utils/api";
+import { flushGlobalSettings, settingsStorage } from "@/utils/globalSettings";
 import { SettingsPage } from "./SettingsPage";
+
+const CODEX_SOURCE_KEY = "nexusdesk.codex.launchSource";
+const CODEX_ID = "OpenAI.Codex";
 
 export function SoftwareSettings() {
   const [software, setSoftware] = useState<ManagedSoftware[]>([]);
   const [installed, setInstalled] = useState<Record<string, boolean>>({});
   const [sources, setSources] = useState<Record<string, SoftwareStatus["source"]>>({});
+  const [codexLaunch, setCodexLaunch] = useState<SoftwareStatus["codexLaunch"]>();
+  const [codexSource, setCodexSource] = useState(() => settingsStorage.getItem(CODEX_SOURCE_KEY) ?? "auto");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -36,6 +42,7 @@ export function SoftwareSettings() {
       }
       setInstalled(status);
       setSources(nextSources);
+      setCodexLaunch(results.find(result => result.id === CODEX_ID)?.status?.codexLaunch);
       setSelectedIds(ids => ids.filter(id => status[id] !== true));
       const failures = results.filter(result => "error" in result);
       if (failures.length) {
@@ -50,6 +57,20 @@ export function SoftwareSettings() {
   }, []);
 
   useEffect(() => { void refresh().catch(() => {}); }, [refresh]);
+
+  const changeCodexSource = async (source: string) => {
+    setCodexSource(source);
+    setBusy(CODEX_ID);
+    try {
+      settingsStorage.setItem(CODEX_SOURCE_KEY, source);
+      await flushGlobalSettings();
+      await refresh();
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const selected = software.filter(item => selectedIds.includes(item.id) && installed[item.id] === false);
   const controlsDisabled = busy !== null || loading;
@@ -114,6 +135,23 @@ export function SoftwareSettings() {
             {installed[item.id] && <span className="inline-flex items-center gap-1 text-xs text-green-400"><Check size={13} />已安装（{sources[item.id] === "bundled" ? "随包软件" : "winget"}）</span>}
           </div>
           <code className="break-all text-xs text-gray-500">{item.id}</code>
+          {item.id === CODEX_ID && (codexLaunch || sources[item.id] === "bundled" || codexSource === "system") &&
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <label className="flex items-center gap-2">
+                默认启动来源
+                <select value={codexSource} disabled={controlsDisabled}
+                  onChange={event => void changeCodexSource(event.currentTarget.value)}
+                  className="ide-control rounded border border-ide-panel-border px-2 py-1">
+                  <option value="auto">优先使用随包版本</option>
+                  <option value="system">使用系统版本</option>
+                </select>
+              </label>
+              {!loading && <span className="text-gray-400">
+                {codexLaunch
+                  ? `当前使用${codexLaunch.source === "bundled" ? "随包版本" : "系统版本"}${codexLaunch.version ? ` ${codexLaunch.version}` : ""}`
+                  : "未找到可启动的 Codex"}
+              </span>}
+            </div>}
         </div>
         <button type="button" disabled={controlsDisabled || installed[item.id] === undefined} onClick={() => void run([item], installed[item.id] ? "uninstall" : "install")} title={loading ? "正在读取软件状态" : installed[item.id] === undefined ? "软件状态未知，请刷新重试" : installed[item.id] ? "卸载" : "安装"} aria-label={loading ? `正在读取 ${item.name} 的状态` : installed[item.id] === undefined ? `${item.name} 状态未知` : `${installed[item.id] ? "卸载" : "安装"} ${item.name}`} className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-ide-panel-border text-gray-300 hover:bg-white/5 disabled:opacity-40">
           {loading || busy === item.id ? <LoaderCircle size={15} className="animate-spin" /> : installed[item.id] ? <Trash2 size={15} /> : <Download size={15} />}

@@ -23,7 +23,7 @@ NexusDesk 自有代码采用 Apache License 2.0，正文见仓库根目录的 `L
 | yt-dlp | <https://github.com/yt-dlp/yt-dlp> | 视频下载；检查所分发可执行文件及其内置依赖的许可，不能只查看主仓库许可证 |
 | Git for Windows / PortableGit | <https://gitforwindows.org/> | Git 命令行工具；检查完整发行包内 Git 及其他组件的许可与源码提供要求 |
 | LibreOffice | <https://www.libreoffice.org/about-us/licenses/> | Office 文档转换；核对随包 MSI 及所含组件的许可、声明和源码提供要求 |
-| Codex CLI | <https://github.com/openai/codex> | 用户按需安装及配置；工具、模型服务和账号分别适用对应条款 |
+| Codex CLI | [OpenAI Codex CLI](https://github.com/openai/codex) | 随 Full 分发官方 Windows x64 发行包及对应的 LICENSE 和 NOTICE。模型服务和账号适用各自条款 |
 
 完整版下载逻辑见 `scripts/download-full-software.mjs`。自动解析时生成的 `release/software-lock.json` 记录版本、来源和 SHA256；发布流程将其保存为 `software-provenance` artifact。手工准备软件时也应保留等效记录。哈希校验用于确认文件一致性，不代表已获得分发授权。
 

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { pipeline } from "node:stream/promises";
+import { createZstdDecompress } from "node:zlib";
 import { parse } from "yaml";
 
 const root = process.env.NEXUSDESK_SOURCE_ROOT || fileURLToPath(new URL("../", import.meta.url));
@@ -17,6 +18,19 @@ const packages = [
   { name: "yt-dlp", id: "yt-dlp.yt-dlp", entry: "yt-dlp.exe", type: "portable" },
   { name: "libreoffice", id: "TheDocumentFoundation.LibreOffice", entry: "libreoffice.msi", type: "msi" },
 ];
+const codexVersion = "0.173.0";
+const codexTag = `rust-v${codexVersion}`;
+const codexRelease = `https://github.com/openai/codex/releases/tag/${codexTag}`;
+const codexPackage = {
+  name: "codex",
+  id: "OpenAI.Codex",
+  entry: "bin/codex.exe",
+  type: "tar.zst",
+  version: codexVersion,
+  url: `https://github.com/openai/codex/releases/download/${codexTag}/codex-package-x86_64-pc-windows-msvc.tar.zst`,
+  sha256: "8f26052c4bd12f052ea444fb024ebcfacb7f17f9ae1e66ca40c7c9402b03ba6c",
+  manifest: codexRelease,
+};
 
 export async function request(url, json = false, accept = "application/vnd.github+json") {
   const isGitHubApi = new URL(url).hostname === "api.github.com";
@@ -90,6 +104,20 @@ async function resolvePackages() {
   resolved.push({ name: "git", id: "Git.Git", entry: "cmd/git.exe", type: "7z",
     version: git.tag_name, url: asset.browser_download_url, sha256: asset.digest.slice(7).toLowerCase(),
     manifest: git.html_url });
+  // 手动补发使用当前下载脚本，安装包仍按目标标签的目录结构构建。
+  const packaging = await readFile(join(root, "scripts/package-windows.mjs"), "utf8")
+    .catch(error => { if (error.code !== "ENOENT") throw error; return null; });
+  if (packaging?.includes("codex/codex-x86_64-pc-windows-msvc.exe")) {
+    resolved.push({
+      ...codexPackage,
+      entry: "codex-x86_64-pc-windows-msvc.exe",
+      type: "zip",
+      url: `https://github.com/openai/codex/releases/download/${codexTag}/codex-x86_64-pc-windows-msvc.exe.zip`,
+      sha256: "ed468a3dd2e32167bfe9b15908bd7d1ca1644ea6ba75dea033cd0aafc535b664",
+    });
+  } else if (packaging === null || packaging.includes("codex/bin/codex.exe")) {
+    resolved.push(codexPackage);
+  }
   await mkdir(dirname(lockPath), { recursive: true });
   await writeFile(lockPath, JSON.stringify({ wingetCommit: snapshot.sha, packages: resolved }, null, 2) + "\n", "utf8");
   if (process.env.GITHUB_OUTPUT) {
@@ -136,12 +164,30 @@ async function downloadPackages() {
     } else {
       const unpacked = join(cache, `unpacked-${pkg.name}`);
       await rm(unpacked, { recursive: true, force: true });
-      const result = spawnSync("7z", ["x", archive, `-o${unpacked}`, "-y"], { stdio: "inherit", windowsHide: true });
+      const options = { stdio: "inherit", windowsHide: true };
+      let result;
+      if (pkg.type === "tar.zst") {
+        await mkdir(unpacked, { recursive: true });
+        const tar = join(unpacked, "package.tar");
+        await pipeline(createReadStream(archive), createZstdDecompress(), createWriteStream(tar));
+        result = spawnSync("tar.exe", ["-xf", tar, "-C", unpacked], options);
+      } else {
+        result = spawnSync("7z", ["x", archive, `-o${unpacked}`, "-y"], options);
+      }
       if (result.error || result.status !== 0) throw new Error(`${pkg.name} 解压失败：${result.error || result.status}`);
       const directories = await findEntries(unpacked, pkg.entry);
       if (directories.length !== 1) throw new Error(`${pkg.name} 目录结构不符合预期`);
+      if (pkg.type === "tar.zst") await rm(join(unpacked, "package.tar"));
       await cp(directories[0], target, { recursive: true });
       await rm(unpacked, { recursive: true, force: true });
+    }
+    if (pkg.id === "OpenAI.Codex") {
+      const ref = encodeURIComponent(`rust-v${pkg.version}`);
+      for (const file of ["LICENSE", "NOTICE"]) {
+        const url = `https://api.github.com/repos/openai/codex/contents/${file}?ref=${ref}`;
+        const response = await request(url, false, "application/vnd.github.raw+json");
+        await writeFile(join(target, file), await response.text(), "utf8");
+      }
     }
     console.log(`已准备 ${pkg.name}`);
   }
