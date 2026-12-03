@@ -2,7 +2,8 @@ import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Minimize, FolderOpen, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Minimize, FolderOpen } from "lucide-react";
+import { useAndroidTabAudioStore } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
 import { AndroidFileManager } from "./AndroidFileManager";
@@ -100,6 +101,37 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
   const [imePosition, setImePosition] = useState({ x: 50, y: 50 });
   const [audioMuted, setAudioMuted] = useState(true);
   const [audioSwitching, setAudioSwitching] = useState(false);
+
+  useEffect(() => {
+    const mirrorAudio = {
+      enabled: status === "connected" && !audioMuted,
+      busy: status !== "connected" || audioSwitching,
+      toggle: () => {
+        const current = connection.current;
+        if (!current?.restartAudio || current.audioPending) return;
+        current.audioPending = true;
+        setAudioSwitching(true);
+        const phoneAudio = audioMuted;
+        void current.restartAudio(phoneAudio).then(() => {
+          if (connection.current === current) { setAudioMuted(!phoneAudio); setAudioStatus("等待手机音频"); }
+        }).catch(async reason => {
+          if (connection.current !== current) return;
+          setError(`切换在手机上外发声音失败：${String(reason)}`);
+          try { await current.restartAudio!(!phoneAudio); }
+          catch (fallback) { if (connection.current === current) setAudioStatus(`音频恢复失败：${String(fallback)}`); }
+        }).finally(() => {
+          current.audioPending = false;
+          if (mounted.current && connection.current === current) setAudioSwitching(false);
+        });
+      },
+    };
+    useAndroidTabAudioStore.setState({ mirrorAudio });
+    return () => {
+      if (useAndroidTabAudioStore.getState().mirrorAudio === mirrorAudio) {
+        useAndroidTabAudioStore.setState({ mirrorAudio: null });
+      }
+    };
+  }, [status, audioMuted, audioSwitching]);
 
   const sendText = (text: string) => {
     if (!text) return;
@@ -870,24 +902,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
         void send(new Uint8Array([10, screenOff ? 2 : 0]));
         setScreenOff(!screenOff);
       }}><Power size={14} /></button>
-      <button type="button" aria-label="手机外放" title="切换手机外放（Android 13+，电脑继续播放）" aria-pressed={!audioMuted} disabled={!connected || audioSwitching} onClick={() => {
-        const current = connection.current;
-        if (!current?.restartAudio || current.audioPending) return;
-        current.audioPending = true;
-        setAudioSwitching(true);
-        const phoneAudio = audioMuted;
-        void current.restartAudio(phoneAudio).then(() => {
-          if (connection.current === current) { setAudioMuted(!phoneAudio); setAudioStatus("等待手机音频"); }
-        }).catch(async reason => {
-          if (connection.current !== current) return;
-          setError(`切换手机外放失败：${String(reason)}`);
-          try { await current.restartAudio!(!phoneAudio); }
-          catch (fallback) { if (connection.current === current) setAudioStatus(`音频恢复失败：${String(fallback)}`); }
-        }).finally(() => {
-          current.audioPending = false;
-          if (mounted.current && connection.current === current) setAudioSwitching(false);
-        });
-      }}>{audioMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}<span>手机外放</span></button>
+
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
       <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => setFilesOpen(!filesOpen)}><FolderOpen size={14} /><span>文件管理</span></button>
     </div>
@@ -1061,7 +1076,7 @@ export function AndroidMirrorPanel({ active, onFullscreenChange }: { active: boo
     </div>
     <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-[11px] text-gray-500`} role="status">
       {connected ? `${serial} · ${dimensions.width} × ${dimensions.height} · 自适应` : status === "stopping" ? "正在断开连接" : status === "connecting" ? "正在启动 scrcpy" : "未连接"}
-      {audioStatus && ` · ${audioStatus}${audioStatus === "声音由电脑播放" ? audioMuted ? "，手机外放已关闭" : "，手机外放已开启" : ""}`}
+      {audioStatus && ` · ${audioStatus}${audioStatus === "声音由电脑播放" ? audioMuted ? "，手机外发声音已关闭" : "，手机外发声音已开启" : ""}`}
     </div>
   </div>;
   // 保持 canvas 节点稳定，避免全屏切换时替换已转移到 Worker 的 OffscreenCanvas。

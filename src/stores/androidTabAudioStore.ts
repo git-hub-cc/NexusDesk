@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { useAndroidAlertStore } from "./androidAlertStore";
-import { MUSIC_HOME, VIDEO_HOME, type Tab } from "./workspaceStore";
+import { MIRROR_HOME, MUSIC_HOME, VIDEO_HOME, type Tab } from "./workspaceStore";
 import { showError } from "@/utils/dialogs";
 
 export interface AndroidDevice {
@@ -23,14 +23,15 @@ export const useAndroidTabAudioStore = create<{
   deviceSerial: string;
   labels: Record<string, string>;
   playback: Playback | null;
-}>(() => ({ deviceSerial: "", labels: {}, playback: null }));
+  mirrorAudio: { enabled: boolean; busy: boolean; toggle: () => void } | null;
+}>(() => ({ deviceSerial: "", labels: {}, playback: null, mirrorAudio: null }));
 
 const store = useAndroidTabAudioStore;
 export const tabAudioAvailable = /^Win/.test(navigator.platform);
 
 export function supportsTabAudio(tab: Tab) {
   const url = tab.browser?.url ?? "";
-  return tabAudioAvailable && (url === MUSIC_HOME || url === VIDEO_HOME || /^https?:\/\//i.test(url));
+  return url === MIRROR_HOME || (tabAudioAvailable && (url === MUSIC_HOME || url === VIDEO_HOME || /^https?:\/\//i.test(url)));
 }
 
 export async function listConnectedAndroidDevices() {
@@ -76,7 +77,7 @@ export async function startAndroidTabAudio(tab: Tab) {
     const devices = await listConnectedAndroidDevices();
     const preferred = store.getState().deviceSerial || useAndroidAlertStore.getState().rule?.serial;
     const device = devices.find(entry => entry.serial === preferred)
-      ?? (!preferred && devices.length === 1 ? devices[0] : undefined);
+      ?? (devices.length === 1 ? devices[0] : undefined);
     if (!device) throw new Error("请在「设置 → 安卓连接」选择已连接的安卓设备。");
     if (store.getState().playback !== current) return;
     if (current) await stopAndroidTabAudio();
