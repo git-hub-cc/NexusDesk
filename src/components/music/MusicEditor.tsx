@@ -14,6 +14,10 @@ import { importMedia, importSummary } from "@/utils/mediaImport";
 import { useVirtualList } from "@/hooks/useVirtualList";
 import { chorusRange, type MusicChorus } from "@/utils/musicChorus";
 import { parseLyrics, activeLyricIndex } from "@/utils/musicLyrics";
+import {
+  registerTabAudioSource, tabAudioAvailable, updatePhoneMusic, useAndroidTabAudioStore,
+  type PhoneMusicTrack,
+} from "@/stores/androidTabAudioStore";
 
 type LibraryTab = "online" | "local" | `playlist:${string}`;
 const LIBRARY_TAB_KEY = "nexusdesk.music.libraryTab";
@@ -40,6 +44,15 @@ function MusicSearchButton({ term, kind, onSearch, className = "" }: {
 export function MusicEditor({ active, tabId }: { active: boolean; tabId: string }) {
   useEffect(() => registerTabAudioSource(tabId, "music"), [tabId]);
   const audio = useRef<HTMLAudioElement>(null);
+  const mp3Path = useRef<string | null>(null);
+  const phoneRevision = useRef(0);
+  const phoneTrack = useRef<{ session: string; track: PhoneMusicTrack; position: number } | null>(null);
+  const phoneSession = useAndroidTabAudioStore(state => {
+    const playback = state.playback;
+    return playback?.tabId === tabId && playback.started ? playback.id : null;
+  });
+  const phoneEvent = useAndroidTabAudioStore(state => state.musicEvent?.session === phoneSession
+    ? state.musicEvent : null);
   const playbackRequest = useRef(0);
   const pendingChorusStart = useRef<MusicChorus | null>(null);
   const searchGeneration = useRef(0);
@@ -219,10 +232,70 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   useEffect(() => () => { playbackRequest.current++; }, []);
   const trackListRef = useRef<HTMLDivElement>(null);
 
+  const sendPhoneTrack = useCallback((session: string, track: PhoneMusicTrack | null) => {
+    const revision = ++phoneRevision.current;
+    void updatePhoneMusic(session, revision, track).catch(reason => {
+      const playback = useAndroidTabAudioStore.getState().playback;
+      if (playback?.id === session && playback.status !== "stopping" &&
+          revision === phoneRevision.current) setError(String(reason));
+    });
+  }, []);
+
+  const startPhoneTrack = useCallback((session: string, path: string, time: number, shouldPlay: boolean) => {
+    const track = {
+      path, generation: phoneRevision.current + 1, seek: 0,
+      positionMs: Math.round(time * 1000), playing: shouldPlay,
+      looping: playbackMode.id === "single", volume,
+    };
+    phoneTrack.current = { session, track, position: time };
+    audio.current?.pause();
+    audio.current?.removeAttribute("src");
+    audio.current?.load();
+    setPlaying(shouldPlay);
+    sendPhoneTrack(session, track);
+  }, [playbackMode.id, sendPhoneTrack, volume]);
+
+  useEffect(() => {
+    const player = audio.current;
+    if (!player) return;
+    const previous = phoneTrack.current;
+    if (previous && previous.session !== phoneSession) {
+      phoneTrack.current = null;
+      player.crossOrigin = "anonymous";
+      player.src = convertFileSrc(previous.track.path);
+      player.currentTime = previous.position;
+      if (previous.track.playing) {
+        void player.play().catch(() => {
+          if (!phoneTrack.current) { setPlaying(false); setError("无法在电脑上继续播放当前歌曲"); }
+        });
+      }
+    }
+    if (phoneSession && mp3Path.current && !phoneTrack.current && player.getAttribute("src")) {
+      startPhoneTrack(phoneSession, mp3Path.current, player.currentTime, !player.paused);
+    }
+  }, [phoneSession, startPhoneTrack]);
+
+  useEffect(() => {
+    const phone = phoneTrack.current;
+    if (!phone || phone.session !== phoneSession ||
+        (phone.track.volume === volume && phone.track.looping === (playbackMode.id === "single"))) return;
+    phone.track = { ...phone.track, volume, looping: playbackMode.id === "single" };
+    sendPhoneTrack(phone.session, phone.track);
+  }, [phoneSession, playbackMode.id, sendPhoneTrack, volume]);
+
   const playTrack = async (track: MusicTrack, queue: MusicTrack[], source: LibraryTab = tab) => {
     const player = audio.current;
     if (!player) return;
     const request = ++playbackRequest.current;
+    const saved = track.path ? track : localTracks.find(item => item.id === track.id);
+    mp3Path.current = saved?.path && /\.mp3$/i.test(saved.path) ? saved.path : null;
+    const playback = useAndroidTabAudioStore.getState().playback;
+    const session = playback?.tabId === tabId && playback.started && playback.status !== "stopping"
+      ? playback.id : null;
+    if (phoneTrack.current && (!mp3Path.current || !session)) {
+      sendPhoneTrack(phoneTrack.current.session, null);
+      phoneTrack.current = null;
+    }
     pendingChorusStart.current = null;
     setChorus(null);
     player.pause();
@@ -235,13 +308,26 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     setLyrics("");
     setSelection(null);
     setPosition(0); setDuration(track.duration / 1000 || 0);
+    if (session && mp3Path.current) {
+      setCurrent({ ...track, ...saved });
+      startPhoneTrack(session, mp3Path.current, 0, true);
+      setError("");
+      return;
+    }
     try {
-      const saved = track.path ? track : localTracks.find(item => item.id === track.id);
       const [playUrl, nextChorus] = await Promise.all([
         saved?.path ? Promise.resolve(convertFileSrc(saved.path)) : resolveGDStudioPlayUrl(track.id),
         saved?.path || source === "local" ? Promise.resolve(null) : musicApi.chorus(track.id),
       ]);
       if (request !== playbackRequest.current) return;
+      const playback = useAndroidTabAudioStore.getState().playback;
+      if (mp3Path.current && playback?.tabId === tabId && playback.started &&
+          playback.status !== "stopping") {
+        setCurrent({ ...track, ...saved });
+        startPhoneTrack(playback.id, mp3Path.current, 0, true);
+        setError("");
+        return;
+      }
       if (saved?.path) setCurrent({ ...track, ...saved });
       setChorus(nextChorus);
       // 等实际时长加载后再定位，避免试听音源的时长小于副歌起点。
@@ -258,9 +344,9 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
         player.src = playUrl;
         await player.play();
       }
-      if (request === playbackRequest.current) { setPlaying(true); setError(""); }
+      if (request === playbackRequest.current && !phoneTrack.current) { setPlaying(true); setError(""); }
     } catch (reason) {
-      if (request === playbackRequest.current) { setPlaying(false); setError(reason instanceof Error ? reason.message : "播放失败，请检查网络或尝试其他歌曲"); }
+      if (request === playbackRequest.current && !phoneTrack.current) { setPlaying(false); setError(reason instanceof Error ? reason.message : "播放失败，请检查网络或尝试其他歌曲"); }
     }
   };
 
@@ -274,6 +360,13 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   const seekTo = (next: number) => {
     pendingChorusStart.current = null;
     setPosition(next);
+    const phone = phoneTrack.current;
+    if (phone) {
+      phone.position = next;
+      phone.track = { ...phone.track, seek: phone.track.seek + 1, positionMs: Math.round(next * 1000) };
+      sendPhoneTrack(phone.session, phone.track);
+      return;
+    }
     if (audio.current) audio.current.currentTime = next;
   };
 
@@ -290,6 +383,13 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
 
   const togglePlayback = async () => {
     if (!audio.current || !current) return;
+    const phone = phoneTrack.current;
+    if (phone) {
+      phone.track = { ...phone.track, playing: !phone.track.playing };
+      setPlaying(phone.track.playing);
+      sendPhoneTrack(phone.session, phone.track);
+      return;
+    }
     if (audio.current.paused) {
       try { await audio.current.play(); setPlaying(true); }
       catch { setError("无法播放当前歌曲"); }
@@ -315,6 +415,23 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       : playable[(Math.max(index, 0) + direction + playable.length) % playable.length];
     if (next) void playTrack(next, queueTracks, queueSource);
   };
+
+  const handledPhoneEvent = useRef<typeof phoneEvent>(null);
+  useEffect(() => {
+    const phone = phoneTrack.current;
+    if (!phone || !phoneEvent || phoneEvent === handledPhoneEvent.current ||
+        phone.session !== phoneEvent.session || phone.track.generation !== phoneEvent.generation ||
+        phone.track.seek !== phoneEvent.seek) return;
+    handledPhoneEvent.current = phoneEvent;
+    phone.position = phoneEvent.position;
+    setPosition(phoneEvent.position);
+    setDuration(phoneEvent.duration);
+    if (phoneEvent.ended) {
+      phone.track = { ...phone.track, playing: false };
+      setPlaying(false);
+      playNext(1);
+    }
+  }, [phoneEvent, playNext]);
 
   const persistPlaylists = async (next: MusicPlaylist[]) => {
     const remembered = rememberPlaylistTracks(next, localTracks);
@@ -345,7 +462,20 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       if (playlists.some(playlist => playlist.trackIds.includes(track.id))) await persistPlaylists(playlists);
       await musicApi.deleteLocal(track.id);
       await refreshLocal();
-      if (current?.id === track.id) { playbackRequest.current++; pendingChorusStart.current = null; setChorus(null); audio.current?.pause(); audio.current?.removeAttribute("src"); setCurrent(null); setPlaying(false); }
+      if (current?.id === track.id) {
+        playbackRequest.current++;
+        mp3Path.current = null;
+        if (phoneTrack.current) {
+          sendPhoneTrack(phoneTrack.current.session, null);
+          phoneTrack.current = null;
+        }
+        pendingChorusStart.current = null;
+        setChorus(null);
+        audio.current?.pause();
+        audio.current?.removeAttribute("src");
+        setCurrent(null);
+        setPlaying(false);
+      }
       setNotice(`已删除：${track.title}`);
     } catch (reason) { setError(String(reason)); }
   };
@@ -447,7 +577,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   });
 
   return <div className={`music-page absolute inset-0 flex flex-col bg-ide-bg text-gray-200 ${active ? "" : "hidden"}`}>
-    <audio ref={audio} data-android-tab-audio="music" loop={playbackMode.id === "single"} onLoadedMetadata={handleLoadedMetadata} onTimeUpdate={event => setPosition(event.currentTarget.currentTime)} onDurationChange={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => playNext(1)} onError={() => { if (current && audio.current?.src) { setPlaying(false); setError(`歌曲“${current.title}”加载失败，播放地址可能已失效或当前浏览器无法访问该音源`); } }} />
+    <audio ref={audio} data-android-tab-audio="music" loop={playbackMode.id === "single"} onLoadedMetadata={handleLoadedMetadata} onTimeUpdate={event => { if (!phoneTrack.current) setPosition(event.currentTarget.currentTime); }} onDurationChange={event => { if (!phoneTrack.current) setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0); }} onPlay={() => { if (!phoneTrack.current) setPlaying(true); }} onPause={() => { if (!phoneTrack.current) setPlaying(false); }} onEnded={() => { if (!phoneTrack.current) playNext(1); }} onError={() => { if (!phoneTrack.current && current && audio.current?.src) { setPlaying(false); setError(`歌曲“${current.title}”加载失败，播放地址可能已失效或当前浏览器无法访问该音源`); } }} />
     <div className="music-search-row flex shrink-0 items-center gap-3 px-5 py-4">
       <form onSubmit={search} className="music-search-form ide-control-shell min-w-0 flex-1">
         <Search size={16} className="shrink-0 text-gray-500" />
@@ -546,4 +676,3 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     </footer>
   </div>;
 }
-import { registerTabAudioSource, tabAudioAvailable } from "@/stores/androidTabAudioStore";

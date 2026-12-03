@@ -9,6 +9,54 @@ struct Session {
     label: String,
     stop: Option<oneshot::Sender<()>>,
     finished: tokio::sync::watch::Receiver<bool>,
+    music: Option<tokio::sync::watch::Sender<MusicUpdate>>,
+}
+
+#[derive(Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicUpdate {
+    revision: u32,
+    track: Option<MusicPlayback>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MusicPlayback {
+    path: std::path::PathBuf,
+    generation: u32,
+    seek: u32,
+    position_ms: i32,
+    playing: bool,
+    looping: bool,
+    volume: f32,
+}
+
+#[tauri::command]
+pub fn android_tab_music_update(
+    window: Window,
+    id: String,
+    update: MusicUpdate,
+) -> Result<(), String> {
+    let state = window.state::<TabAudioState>();
+    let session = state.0.lock().unwrap();
+    let music = session
+        .as_ref()
+        .filter(|entry| entry.owner == window.label() && entry.id == id && entry.stop.is_some())
+        .and_then(|entry| entry.music.as_ref())
+        .ok_or("手机音乐播放会话已结束。")?;
+    if let Some(track) = &update.track
+        && (track.position_ms < 0 || !(0.0..=1.0).contains(&track.volume))
+    {
+        return Err("无效的手机音乐播放参数。".into());
+    }
+    music.send_if_modified(|current| {
+        if update.revision <= current.revision {
+            return false;
+        }
+        *current = update;
+        true
+    });
+    Ok(())
 }
 
 #[derive(Default)]
@@ -71,12 +119,12 @@ pub fn android_tab_audio_start(
 #[cfg(windows)]
 mod windows_audio {
     use super::*;
-    use std::{process::Stdio, time::Duration};
+    use std::{path::PathBuf, process::Stdio, time::Duration};
     use tauri::Webview;
     use tokio::{
         io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-        process::{Child, Command},
-        sync::mpsc,
+        process::{Child, ChildStdin, Command},
+        sync::{mpsc, watch},
         time::timeout,
     };
     use webview2_com::{
@@ -106,6 +154,7 @@ mod windows_audio {
         };
         let (stop, cancelled) = oneshot::channel();
         let (done, finished) = tokio::sync::watch::channel(false);
+        let (music, music_updates) = watch::channel(MusicUpdate::default());
         let state = window.state::<TabAudioState>();
         let mut session = state.0.lock().unwrap();
         if session.is_some() {
@@ -117,6 +166,7 @@ mod windows_audio {
             label: label.clone(),
             stop: Some(stop),
             finished,
+            music: (local_source.as_deref() == Some("music")).then_some(music),
         });
         drop(session);
         tauri::async_runtime::spawn(async move {
@@ -128,6 +178,7 @@ mod windows_audio {
                 key,
                 &events,
                 cancelled,
+                music_updates,
             )
             .await;
             window.state::<TabAudioState>().0.lock().unwrap().take();
@@ -147,7 +198,10 @@ mod windows_audio {
         command
     }
 
-    async fn player(serial: &str, remote: &str) -> Result<Child, String> {
+    async fn player(
+        serial: &str,
+        remote: &str,
+    ) -> Result<(Child, BufReader<tokio::process::ChildStdout>), String> {
         let temp = tempfile::NamedTempFile::new().map_err(|error| error.to_string())?;
         std::fs::write(temp.path(), include_bytes!("../../android/tab-audio.dex"))
             .map_err(|error| error.to_string())?;
@@ -178,14 +232,15 @@ mod windows_audio {
             .spawn()
             .map_err(|error| error.to_string())?;
         let mut ready = String::new();
-        BufReader::new(child.stdout.take().ok_or("无法读取安卓播放器状态。")?)
+        let mut stdout = BufReader::new(child.stdout.take().ok_or("无法读取安卓播放器状态。")?);
+        stdout
             .read_line(&mut ready)
             .await
             .map_err(|error| error.to_string())?;
         if ready.trim() != "ready" {
             return Err("手机无法启动媒体播放，请确认设备运行 Android 7.0 或更高版本。".into());
         }
-        Ok(child)
+        Ok((child, stdout))
     }
 
     async fn run(
@@ -196,6 +251,7 @@ mod windows_audio {
         key: String,
         events: &Channel<String>,
         mut cancelled: oneshot::Receiver<()>,
+        music: watch::Receiver<MusicUpdate>,
     ) -> Result<(), String> {
         let remote = format!("/data/local/tmp/{key}.dex");
         let opened = tokio::select! {
@@ -206,15 +262,34 @@ mod windows_audio {
             },
         };
         let result = match opened {
-            Ok(Some(child)) => {
-                stream(window, label, local_source, key, events, cancelled, child).await
+            Ok(Some((child, stdout))) => {
+                let stream = stream(
+                    window,
+                    label,
+                    local_source,
+                    &key,
+                    events,
+                    child,
+                    stdout,
+                    music,
+                    &serial,
+                );
+                tokio::select! {
+                    _ = &mut cancelled => Ok(()),
+                    result = stream => result,
+                }
             }
             Ok(None) => Ok(()),
             Err(reason) => Err(reason),
         };
         let _ = timeout(
             Duration::from_secs(3),
-            adb(&serial).args(["shell", "rm", "-f", &remote]).output(),
+            adb(&serial)
+                .args([
+                    "shell",
+                    &format!("rm -f {remote} /data/local/tmp/{key}_music_*"),
+                ])
+                .output(),
         )
         .await;
         result
@@ -224,27 +299,34 @@ mod windows_audio {
         window: Window,
         label: &str,
         local_source: Option<String>,
-        key: String,
+        key: &str,
         events: &Channel<String>,
-        mut cancelled: oneshot::Receiver<()>,
         mut player: Child,
+        stdout: BufReader<tokio::process::ChildStdout>,
+        mut music: watch::Receiver<MusicUpdate>,
+        serial: &str,
     ) -> Result<(), String> {
         let view = window.get_webview(label).ok_or("网页标签页已关闭。")?;
         let mut stdin = player.stdin.take().ok_or("无法写入安卓播放器。")?;
         let (packets, mut audio) = mpsc::channel(4);
         let (ended, mut navigation) = mpsc::channel(1);
-        let registration = attach(
+        let is_music = local_source.as_deref() == Some("music");
+        let _registration = attach(
             &view,
-            key.clone(),
+            key.to_owned(),
             local_source,
             packets,
             ended,
             events.clone(),
         )
         .await?;
-        let result = loop {
+        let mut lines = stdout.lines();
+        let mut read_music_events = is_music;
+        let mut cached = None;
+        let mut active_track = None;
+        let mut music_pending = is_music;
+        loop {
             tokio::select! {
-                _ = &mut cancelled => break Ok(()),
                 _ = navigation.recv() => break Ok(()),
                 _ = player.wait() => {
                     let mut detail = String::new();
@@ -263,19 +345,151 @@ mod windows_audio {
                 }
                 packet = audio.recv() => {
                     let Some(packet) = packet else { break Ok(()); };
-                    if !matches!(timeout(Duration::from_secs(1), stdin.write_all(&packet)).await, Ok(Ok(()))) {
-                        break Err("发送声音到手机失败。".into());
+                    if active_track.is_none() {
+                        write_player(&mut stdin, &packet).await?;
                     }
                 }
+                line = lines.next_line(), if read_music_events => {
+                    match line.map_err(|error| error.to_string())? {
+                        Some(line) if line.starts_with("music:") => { let _ = events.send(line); }
+                        None => read_music_events = false,
+                        _ => {}
+                    }
+                }
+                changed = music.changed(), if is_music && !music_pending => {
+                    music_pending = changed.is_ok();
+                }
+                _ = std::future::ready(()), if music_pending => {
+                    music_pending = false;
+                    let update = music.borrow_and_update().clone();
+                    let Some(track) = update.track else {
+                        if active_track.take().is_some() {
+                            write_player(&mut stdin, b"music-clear\n").await?;
+                        }
+                        continue;
+                    };
+                    if active_track != Some(track.generation) {
+                        write_player(&mut stdin, b"music-clear\n").await?;
+                        active_track = None;
+                        let _ = events.send("waiting".into());
+                    }
+                    let upload = cache_track(serial, key, &track.path, update.revision, &mut cached);
+                    tokio::pin!(upload);
+                    let remote = tokio::select! {
+                        result = &mut upload => result?,
+                        _ = music.wait_for(|next| {
+                            next.track.as_ref().map(|item| item.generation) != Some(track.generation)
+                        }) => {
+                            music_pending = true;
+                            continue;
+                        }
+                    };
+                    let latest = music.borrow_and_update().clone();
+                    let Some(track) = latest.track.filter(|item| item.generation == track.generation) else {
+                        music_pending = true;
+                        continue;
+                    };
+                    let command = format!(
+                        "music {} {} {} {} {} {} {}\n",
+                        track.generation, track.seek, track.position_ms,
+                        u8::from(track.playing), u8::from(track.looping), track.volume, remote,
+                    );
+                    write_player(&mut stdin, command.as_bytes()).await?;
+                    active_track = Some(track.generation);
+                }
             }
-        };
-        drop(stdin);
-        let _ = view.with_webview(move |platform| unsafe {
-            if let Ok(core) = platform.controller().CoreWebView2() {
-                registration.detach(&core, &key);
-            }
+        }
+    }
+
+    async fn write_player(stdin: &mut ChildStdin, bytes: &[u8]) -> Result<(), String> {
+        match timeout(Duration::from_secs(1), stdin.write_all(bytes)).await {
+            Ok(Ok(())) => Ok(()),
+            _ => Err("发送声音到手机失败。".into()),
+        }
+    }
+
+    struct CachedTrack {
+        path: PathBuf,
+        modified: std::time::SystemTime,
+        size: u64,
+        remote: String,
+    }
+
+    async fn cache_track(
+        serial: &str,
+        key: &str,
+        path: &std::path::Path,
+        revision: u32,
+        cached: &mut Option<CachedTrack>,
+    ) -> Result<String, String> {
+        let root = super::super::music_cmds::music_dir()
+            .and_then(|root| root.canonicalize().map_err(|error| error.to_string()))?;
+        let path = path.canonicalize().map_err(|_| "找不到本地音乐文件。")?;
+        if !path.starts_with(root)
+            || !path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+            || !path.is_file()
+        {
+            return Err("请选择本地曲库中的 MP3 文件。".into());
+        }
+        let metadata = path.metadata().map_err(|error| error.to_string())?;
+        let modified = metadata.modified().map_err(|error| error.to_string())?;
+        if let Some(entry) = cached.as_ref().filter(|entry| {
+            entry.path == path && entry.modified == modified && entry.size == metadata.len()
+        }) {
+            return Ok(entry.remote.clone());
+        }
+        let remote = format!("/data/local/tmp/{key}_music_{revision}.mp3");
+        let result = timeout(
+            Duration::from_secs(60),
+            adb(serial).arg("push").arg(&path).arg(&remote).output(),
+        )
+        .await
+        .map_err(|_| "传送本地音乐到手机超时。")?
+        .map_err(|error| error.to_string())?;
+        if !result.status.success() {
+            return Err(format!(
+                "无法传送音乐到手机：{}",
+                String::from_utf8_lossy(&result.stderr).trim()
+            ));
+        }
+        let previous = cached.replace(CachedTrack {
+            path,
+            modified,
+            size: metadata.len(),
+            remote: remote.clone(),
         });
-        result
+        if let Some(previous) = previous {
+            let _ = timeout(
+                Duration::from_secs(3),
+                adb(serial)
+                    .args(["shell", "rm", "-f", &previous.remote])
+                    .output(),
+            )
+            .await;
+        }
+        Ok(remote)
+    }
+
+    struct AttachedView {
+        view: Webview,
+        key: String,
+        registration: Option<Registration>,
+    }
+
+    impl Drop for AttachedView {
+        fn drop(&mut self) {
+            let key = std::mem::take(&mut self.key);
+            let Some(registration) = self.registration.take() else {
+                return;
+            };
+            let _ = self.view.with_webview(move |platform| unsafe {
+                if let Ok(core) = platform.controller().CoreWebView2() {
+                    registration.detach(&core, &key);
+                }
+            });
+        }
     }
 
     struct Registration {
@@ -346,8 +560,9 @@ mod windows_audio {
         packets: mpsc::Sender<Vec<u8>>,
         ended: mpsc::Sender<()>,
         events: Channel<String>,
-    ) -> Result<Registration, String> {
+    ) -> Result<AttachedView, String> {
         let (send, receive) = oneshot::channel();
+        let attached_view = view.clone();
         view.with_webview(move |platform| unsafe {
             let result = (|| {
                 let controller = platform.controller();
@@ -446,7 +661,7 @@ mod windows_audio {
                     )
                 })();
                 match result {
-                    Ok(()) => Ok(registration),
+                    Ok(()) => Ok(AttachedView { view: attached_view, key, registration: Some(registration) }),
                     Err(error) => {
                         registration.detach(&core, &key);
                         Err(error)

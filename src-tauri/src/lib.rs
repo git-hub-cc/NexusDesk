@@ -246,6 +246,7 @@ pub fn run() {
             commands::android_mirror::mirror_devices,
             commands::android_mirror::android_play_alert,
             commands::android_tab_audio::android_tab_audio_start,
+            commands::android_tab_audio::android_tab_music_update,
             commands::android_tab_audio::android_tab_audio_stop,
             commands::android_mirror::mirror_connect_wifi,
             commands::android_mirror::mirror_list_files,

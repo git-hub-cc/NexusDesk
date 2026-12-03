@@ -1,16 +1,24 @@
+import android.app.Application;
 import android.content.AttributionSource;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.MediaDataSource;
+import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Looper;
+import android.os.Handler;
 import android.os.Process;
 import android.util.Base64;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 
 // 用 Android 36 的 android.jar、javac --release 8 和 D8 --min-api 24 生成 tab-audio.dex。
@@ -20,16 +28,78 @@ public final class TabAudio {
 
   public static void main(String[] args) {
     try {
-      play();
-      System.exit(0);
+      Looper.prepareMainLooper();
+      Context context = Build.VERSION.SDK_INT >= 34 ? shellContext() : null;
+      MusicPlayer music = new MusicPlayer(context);
+      new Thread(() -> {
+        try {
+          play(music, context);
+          System.exit(0);
+        } catch (Exception error) {
+          error.printStackTrace();
+          System.exit(1);
+        }
+      }, "tab-audio-input").start();
+      Looper.loop();
     } catch (Exception error) {
       System.err.println(error);
       System.exit(1);
     }
   }
 
-  private static void play() throws Exception {
-    Looper.prepareMainLooper();
+  private static Context shellContext() throws Exception {
+    Class<?> activityThread = Class.forName("android.app.ActivityThread");
+    Constructor<?> constructor = activityThread.getDeclaredConstructor();
+    constructor.setAccessible(true);
+    Context context = (Context) activityThread.getMethod("getSystemContext")
+        .invoke(constructor.newInstance());
+    return new ContextWrapper(context) {
+      @Override
+      public AttributionSource getAttributionSource() {
+        return new AttributionSource.Builder(Process.myUid())
+            .setPackageName("com.android.shell")
+            .build();
+      }
+    };
+  }
+
+  private static void startMusic(MediaPlayer player) throws Exception {
+    if (Build.VERSION.SDK_INT < 37) {
+      player.start();
+      return;
+    }
+    Class<?> activityThread = Class.forName("android.app.ActivityThread");
+    Field currentThread = activityThread.getDeclaredField("sCurrentActivityThread");
+    currentThread.setAccessible(true);
+    Object thread = currentThread.get(null);
+    if (thread == null) {
+      Constructor<?> constructor = activityThread.getDeclaredConstructor();
+      constructor.setAccessible(true);
+      thread = constructor.newInstance();
+      currentThread.set(null, thread);
+    }
+    Field initialApplication = activityThread.getDeclaredField("mInitialApplication");
+    initialApplication.setAccessible(true);
+    if (initialApplication.get(thread) != null) {
+      player.start();
+      return;
+    }
+    Context system = (Context) activityThread.getMethod("getSystemContext").invoke(thread);
+    Context shell = system.createPackageContext("com.android.shell", 0);
+    Application application = new Application();
+    Method attach = Application.class.getDeclaredMethod("attach", Context.class);
+    attach.setAccessible(true);
+    attach.invoke(application, shell);
+    // Android 37 启动媒体需要 Application。仅在 start 期间提供 shell 上下文。
+    initialApplication.set(thread, application);
+    try {
+      player.start();
+    } finally {
+      initialApplication.set(thread, null);
+    }
+  }
+
+  private static void play(MusicPlayer music, Context context) throws Exception {
     int channelMask = AudioFormat.CHANNEL_OUT_STEREO;
     int encoding = AudioFormat.ENCODING_PCM_16BIT;
     int bufferSize = AudioTrack.getMinBufferSize(SAMPLE_RATE, channelMask, encoding);
@@ -48,33 +118,29 @@ public final class TabAudio {
             .build())
         .setTransferMode(AudioTrack.MODE_STREAM)
         .setBufferSizeInBytes(Math.max(bufferSize, 8192));
-    if (Build.VERSION.SDK_INT >= 34) {
-      Class<?> activityThread = Class.forName("android.app.ActivityThread");
-      Constructor<?> constructor = activityThread.getDeclaredConstructor();
-      constructor.setAccessible(true);
-      Context context = (Context) activityThread.getMethod("getSystemContext")
-          .invoke(constructor.newInstance());
-      builder.setContext(new ContextWrapper(context) {
-        @Override
-        public AttributionSource getAttributionSource() {
-          return new AttributionSource.Builder(Process.myUid())
-              .setPackageName("com.android.shell")
-              .build();
-        }
-      });
-    }
+    if (context != null) builder.setContext(context);
     AudioTrack track = builder.build();
     try {
-      track.play();
       System.out.println("ready");
       System.out.flush();
       BufferedReader input =
           new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII));
       for (String line; (line = input.readLine()) != null; ) {
+        if (line.equals("music-clear")) {
+          music.clear();
+          continue;
+        }
+        if (line.startsWith("music ")) {
+          track.pause();
+          track.flush();
+          music.update(line);
+          continue;
+        }
         byte[] pcm = Base64.decode(line, Base64.DEFAULT);
         if (pcm.length != 4096 * FRAME_SIZE) {
           throw new IllegalArgumentException("Invalid PCM packet size");
         }
+        if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) track.play();
         for (int offset = 0; offset < pcm.length; ) {
           int written = track.write(pcm, offset, pcm.length - offset, AudioTrack.WRITE_BLOCKING);
           if (written <= 0) {
@@ -85,6 +151,132 @@ public final class TabAudio {
       }
     } finally {
       track.release();
+    }
+  }
+
+  private static final class MusicPlayer {
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Context context;
+    private MediaPlayer player;
+    private long generation = -1;
+    private long seek = -1;
+    private final Runnable report = new Runnable() {
+      @Override
+      public void run() {
+        if (player == null) return;
+        publish("state");
+        if (player.isPlaying()) handler.postDelayed(this, 250);
+      }
+    };
+
+    MusicPlayer(Context context) {
+      this.context = context;
+    }
+
+    void clear() {
+      handler.post(this::release);
+    }
+
+    private void release() {
+      handler.removeCallbacks(report);
+      if (player != null) {
+        player.release();
+        player = null;
+      }
+    }
+
+    private void publish(String kind) {
+      int duration = player.getDuration();
+      int position = Math.min(player.getCurrentPosition(), duration);
+      System.out.println("music:" + kind + " " + generation + " " + seek + " "
+          + position + " " + duration + " "
+          + (player.isPlaying() ? 1 : 0));
+    }
+
+    void update(String line) {
+      handler.post(() -> {
+        try {
+          apply(line.split(" "));
+        } catch (Exception error) {
+          error.printStackTrace();
+          System.exit(1);
+        }
+      });
+    }
+
+    private void apply(String[] fields) throws Exception {
+      long nextGeneration = Long.parseLong(fields[1]);
+      long nextSeek = Long.parseLong(fields[2]);
+      int position = Integer.parseInt(fields[3]);
+      boolean playing = fields[4].equals("1");
+      boolean looping = fields[5].equals("1");
+      float volume = Float.parseFloat(fields[6]);
+      if (player == null || generation != nextGeneration) {
+        release();
+        generation = nextGeneration;
+        seek = -1;
+        player = context == null ? new MediaPlayer() : new MediaPlayer(context);
+        player.setAudioAttributes(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build());
+        player.setDataSource(new MusicFile(fields[7]));
+        player.prepare();
+        player.setOnCompletionListener(completed -> {
+          handler.removeCallbacks(report);
+          publish("ended");
+        });
+        player.setOnSeekCompleteListener(seeked -> publish("state"));
+        player.setOnErrorListener((failed, what, extra) -> {
+          System.err.println("MediaPlayer error: " + what + ", " + extra);
+          System.exit(1);
+          return true;
+        });
+      }
+      player.setLooping(looping);
+      player.setVolume(volume, volume);
+      if (seek != nextSeek) {
+        seek = nextSeek;
+        position = Math.min(position, player.getDuration());
+        if (position != player.getCurrentPosition()) {
+          if (Build.VERSION.SDK_INT >= 26) player.seekTo(position, MediaPlayer.SEEK_CLOSEST);
+          else player.seekTo(position);
+        }
+      }
+      if (playing != player.isPlaying()) {
+        if (playing) {
+          startMusic(player);
+        } else {
+          player.pause();
+        }
+      }
+      handler.removeCallbacks(report);
+      report.run();
+    }
+  }
+
+  private static final class MusicFile extends MediaDataSource {
+    private final RandomAccessFile file;
+
+    MusicFile(String path) throws IOException {
+      file = new RandomAccessFile(path, "r");
+    }
+
+    @Override
+    public synchronized int readAt(long position, byte[] buffer, int offset, int size)
+        throws IOException {
+      file.seek(position);
+      return file.read(buffer, offset, size);
+    }
+
+    @Override
+    public synchronized long getSize() throws IOException {
+      return file.length();
+    }
+
+    @Override
+    public synchronized void close() throws IOException {
+      file.close();
     }
   }
 }

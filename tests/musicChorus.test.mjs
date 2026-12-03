@@ -81,6 +81,8 @@ const playback = ts.transpileModule(editor.slice(editor.indexOf('  const playTra
 
 function playerHarness(options = {}) {
   const state = { chorus: null, position: 0, playing: false, lyrics: 'previous track lyrics' };
+  const phoneTrack = { current: null };
+  const phoneCommands = [];
   const media = {
     url: '', currentTime: 0, duration: options.duration ?? 180, paused: true,
     pause() { this.paused = true; },
@@ -98,6 +100,14 @@ function playerHarness(options = {}) {
   };
   const bindings = {
     audio: { current: media }, playbackRequest: { current: 0 }, pendingChorusStart: { current: null },
+    mp3Path: { current: null }, phoneTrack, tabId: 'music-tab',
+    useAndroidTabAudioStore: { getState: () => ({ playback: options.phoneSession
+      ? { id: 'session', tabId: 'music-tab', started: true } : null }) },
+    startPhoneTrack(session, path, position, playing) {
+      phoneTrack.current = { session, track: { path, playing, seek: 0 }, position };
+      phoneCommands.push({ session, path, position, playing });
+    },
+    sendPhoneTrack(session, track) { phoneCommands.push({ session, track }); },
     tab: 'online', queueTracks: [], queueSearchTerm: { current: '' }, searchTerm: '',
     localTracks: options.localTracks ?? [], current: {}, chorusRange,
     tabAudioAvailable: false,
@@ -111,11 +121,28 @@ function playerHarness(options = {}) {
     setPlaying(value) { state.playing = value; },
     setLyrics(value) { state.lyrics = value; },
   };
-  const handlers = new Function(...Object.keys(bindings), `${playback}\nreturn { playTrack, handleLoadedMetadata, togglePlayback };`)(...Object.values(bindings));
-  return { ...handlers, media, state };
+  const handlers = new Function(...Object.keys(bindings), `${playback}\nreturn { playTrack, handleLoadedMetadata, togglePlayback, seekTo };`)(...Object.values(bindings));
+  return { ...handlers, media, state, phoneCommands };
 }
 
 const song = { id: '33894312', duration: 180000, path: null };
+
+test('phone output sends a local MP3 and returns to browser playback for an online song', async () => {
+  const player = playerHarness({ phoneSession: true });
+  const saved = { ...song, path: 'C:/Music/song.mp3' };
+  await player.playTrack(saved, [saved], 'local');
+  assert.equal(player.media.src, '');
+  assert.deepEqual(player.phoneCommands[0], {
+    session: 'session', path: saved.path, position: 0, playing: true,
+  });
+  await player.togglePlayback();
+  player.seekTo(12.5);
+  assert.equal(player.phoneCommands[1].track.playing, false);
+  assert.equal(player.phoneCommands[2].track.positionMs, 12500);
+  await player.playTrack(song, [song], 'online');
+  assert.deepEqual(player.phoneCommands[3], { session: 'session', track: null });
+  assert.equal(player.media.src, 'https://example.com/33894312.mp3');
+});
 
 test('search playback starts at the chorus and resume keeps the chosen position', async () => {
   const player = playerHarness();
@@ -182,7 +209,8 @@ function seekHarness(chorus, duration, width = 408) {
   const audio = { current: { currentTime: 5 } };
   const pendingChorusStart = { current: chorus };
   let position = 5;
-  const bindings = { chorus, duration, chorusRange, audio, pendingChorusStart, setPosition(value) { position = value; } };
+  const bindings = { chorus, duration, chorusRange, audio, pendingChorusStart,
+    phoneTrack: { current: null }, setPosition(value) { position = value; } };
   const handler = new Function(...Object.keys(bindings), `${seekHandlers}\nreturn handleProgressPointerUp;`)(...Object.values(bindings));
   return {
     audio, pendingChorusStart,

@@ -118,7 +118,7 @@ pub async fn music_lyric(id: String) -> Result<Option<String>, String> {
     lyrics_cache::get_lyrics(&music_dir()?, &id).await
 }
 
-fn music_dir() -> Result<PathBuf, String> {
+pub(super) fn music_dir() -> Result<PathBuf, String> {
     let directory = dirs::home_dir()
         .ok_or("Cannot find home directory")?
         .join(".nexus")

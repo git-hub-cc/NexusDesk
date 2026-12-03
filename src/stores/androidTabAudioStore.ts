@@ -17,6 +17,17 @@ interface Playback {
   tabId: string;
   device: AndroidDevice;
   status: PlaybackStatus;
+  started?: boolean;
+}
+
+interface MusicPlaybackEvent {
+  session: string;
+  generation: number;
+  seek: number;
+  position: number;
+  duration: number;
+  playing: boolean;
+  ended: boolean;
 }
 
 export interface MirrorAudioControl {
@@ -29,16 +40,32 @@ export const useAndroidTabAudioStore = create<{
   deviceSerial: string;
   labels: Record<string, string>;
   playback: Playback | null;
+  musicEvent: MusicPlaybackEvent | null;
   mirrorAudioByPane: Record<"left" | "right", MirrorAudioControl | null>;
 }>(() => ({
   deviceSerial: "",
   labels: {},
   playback: null,
+  musicEvent: null,
   mirrorAudioByPane: { left: null, right: null },
 }));
 
 const store = useAndroidTabAudioStore;
 export const tabAudioAvailable = /^Win/.test(navigator.platform);
+
+export interface PhoneMusicTrack {
+  path: string;
+  generation: number;
+  seek: number;
+  positionMs: number;
+  playing: boolean;
+  looping: boolean;
+  volume: number;
+}
+
+export function updatePhoneMusic(id: string, revision: number, track: PhoneMusicTrack | null) {
+  return invoke("android_tab_music_update", { id, update: { revision, track } });
+}
 
 export function supportsTabAudio(tab: Tab) {
   const url = tab.browser?.url ?? "";
@@ -56,7 +83,7 @@ export async function stopAndroidTabAudio() {
   store.setState({ playback: { ...playback, status: "stopping" } });
   try {
     await invoke("android_tab_audio_stop", { id: playback.id });
-    if (store.getState().playback?.id === playback.id) store.setState({ playback: null });
+    if (store.getState().playback?.id === playback.id) store.setState({ playback: null, musicEvent: null });
   } catch (error) {
     if (store.getState().playback?.id === playback.id) store.setState({ playback });
     void showError(String(error));
@@ -99,15 +126,31 @@ export async function startAndroidTabAudio(tab: Tab) {
       const playback = store.getState().playback;
       if (playback?.id !== id) return;
       if (event === "ended" || event.startsWith("error:")) {
-        store.setState({ playback: null });
+        store.setState({ playback: null, musicEvent: null });
         if (event.startsWith("error:") && playback.status !== "stopping") void showError(event.slice(6));
       } else if (playback.status !== "stopping" && (event === "waiting" || event === "playing" || event === "unsupported")) {
         store.setState({ playback: { ...playback, status: event } });
+      } else if (playback.status !== "stopping" && event.startsWith("music:")) {
+        const [kind, generation, seek, position, duration, playing] = event.split(" ");
+        store.setState({
+          playback: { ...playback, status: playing === "1" ? "playing" : "waiting" },
+          musicEvent: {
+            session: id,
+            generation: Number(generation),
+            seek: Number(seek),
+            position: Number(position) / 1000,
+            duration: Number(duration) / 1000,
+            playing: playing === "1",
+            ended: kind === "music:ended",
+          },
+        });
       }
     };
     store.setState({ deviceSerial: device.serial, playback: { id, tabId: tab.id, device, status: "connecting" } });
     try {
       await invoke("android_tab_audio_start", { id, label, localSource, serial: device.serial, events });
+      const playback = store.getState().playback;
+      if (playback?.id === id) store.setState({ playback: { ...playback, started: true } });
     } catch (error) {
       if (store.getState().playback?.id === id) store.setState({ playback: null });
       throw error;
