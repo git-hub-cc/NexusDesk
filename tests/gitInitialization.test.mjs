@@ -39,7 +39,7 @@ function fixture({ exists = false, failInit = false } = {}) {
     refreshStatus: async () => { calls.push('status'); state.files = ['note.md']; },
     flushPendingWrites: async () => {},
   };
-  for (const name of ['IsRepository', 'Files', 'Log', 'HasRemote', 'Error', 'Busy', 'Notice', 'Operation', 'Stage']) {
+  for (const name of ['IsRepository', 'Files', 'Log', 'HasRemote', 'BehindCount', 'Error', 'Busy', 'Notice', 'Operation', 'Stage']) {
     values[`set${name}`] = value => { state[name[0].toLowerCase() + name.slice(1)] = value; };
   }
   const actions = new Function(...Object.keys(values), `${compiled}\nreturn { refresh, initializeRepository };`)(...Object.values(values));
@@ -82,4 +82,5 @@ test('existing repository loads data without initializing it', async () => {
   await f.refresh();
   assert.deepEqual(f.calls, ['check', 'status', 'log', 'settings']);
   assert.equal(f.state.isRepository, true);
+  assert.equal(f.state.behindCount, 0);
 });

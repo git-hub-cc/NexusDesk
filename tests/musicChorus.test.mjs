@@ -80,7 +80,7 @@ const playback = ts.transpileModule(editor.slice(editor.indexOf('  const playTra
 }).outputText;
 
 function playerHarness(options = {}) {
-  const state = { chorus: null, position: 0, playing: false };
+  const state = { chorus: null, position: 0, playing: false, lyrics: 'previous track lyrics' };
   const media = {
     url: '', currentTime: 0, duration: options.duration ?? 180, paused: true,
     pause() { this.paused = true; },
@@ -100,6 +100,7 @@ function playerHarness(options = {}) {
     audio: { current: media }, playbackRequest: { current: 0 }, pendingChorusStart: { current: null },
     tab: 'online', queueTracks: [], queueSearchTerm: { current: '' }, searchTerm: '',
     localTracks: options.localTracks ?? [], current: {}, chorusRange,
+    tabAudioAvailable: false,
     convertFileSrc: path => `asset:${path}`,
     resolveGDStudioPlayUrl: async id => `https://example.com/${id}.mp3`,
     musicApi: { chorus: options.chorus ?? (async () => ({ startTime: 47500, endTime: 88500 })) },
@@ -108,6 +109,7 @@ function playerHarness(options = {}) {
     setChorus(value) { state.chorus = value; },
     setPosition(value) { state.position = value; },
     setPlaying(value) { state.playing = value; },
+    setLyrics(value) { state.lyrics = value; },
   };
   const handlers = new Function(...Object.keys(bindings), `${playback}\nreturn { playTrack, handleLoadedMetadata, togglePlayback };`)(...Object.values(bindings));
   return { ...handlers, media, state };
@@ -118,6 +120,8 @@ const song = { id: '33894312', duration: 180000, path: null };
 test('search playback starts at the chorus and resume keeps the chosen position', async () => {
   const player = playerHarness();
   await player.playTrack(song, [song], 'online');
+  assert.equal(player.state.error, '');
+  assert.equal(player.state.lyrics, '');
   assert.equal(player.media.currentTime, 47.5);
   assert.equal(player.state.position, 47.5);
   player.media.currentTime = 72;

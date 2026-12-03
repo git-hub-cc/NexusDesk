@@ -4,7 +4,21 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 
 const source = readFileSync(new URL("../src/components/chat/ChatEditor.tsx", import.meta.url), "utf8");
-const sendSource = source.slice(source.indexOf("  const send = async"), source.indexOf("\n  return <div className={`chat-page"));
+const ast = ts.createSourceFile("ChatEditor.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const declarations = new Map();
+function visit(node) {
+  if (ts.isVariableStatement(node)) {
+    for (const declaration of node.declarationList.declarations) {
+      declarations.set(declaration.name.getText(ast), node.getText(ast));
+    }
+  }
+  ts.forEachChild(node, visit);
+}
+visit(ast);
+const sendSource = ["requestOverrides", "send"].map(name => {
+  assert.ok(declarations.has(name), `Missing ChatEditor declaration: ${name}`);
+  return declarations.get(name);
+}).join("\n");
 const code = ts.transpileModule(sendSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;

@@ -8,7 +8,7 @@ const handlerSource = source.slice(source.indexOf("    let closing = false;"),
   .replaceAll('await import("./stores/workspaceStore")', "workspace")
   .replaceAll('await import("./utils/dialogs")', "dialogs");
 
-async function harness() {
+async function harness(search = "") {
   const calls = [];
   let handler, finishStop;
   const state = { allowClose: true, failStop: false };
@@ -22,6 +22,7 @@ async function harness() {
     async flushPendingWrites() { calls.push("files"); },
   };
   const bindings = {
+    window: { location: { search } },
     getCurrentWindow: () => host, workspace,
     dialogs: { showError: message => calls.push(message) },
     snapshotUI() {},
@@ -50,6 +51,12 @@ test("window closure waits for Android cleanup after saving and ignores duplicat
   h.finishStop();
   await closing;
   assert.equal(h.calls.at(-1), "close");
+});
+
+test("closing a snapshot window saves settings and skips Android cleanup", async () => {
+  const h = await harness("?snapshot=1");
+  await h.close();
+  assert.deepEqual(h.calls, ["prevent", "confirm", "files", "autosaves", "settings", "close"]);
 });
 
 test("cancelling window closure keeps the Android connection intact", async () => {

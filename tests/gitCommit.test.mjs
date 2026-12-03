@@ -31,7 +31,7 @@ async function submit({ failSave = false, failStage = false } = {}) {
   const stages = [];
   const calls = [];
   const execute = new Function('gitApi', 'flushPendingWrites', 'files', 'root', 'message',
-    'locked', 'pendingRef', 'mounted', 'setBusy', 'setError', 'setNotice', 'refresh', 'changeMessage', 'setOperation', 'setStage', compiled);
+    'locked', 'pendingRef', 'mounted', 'setBusy', 'setError', 'setNotice', 'refresh', 'changeMessage', 'setOperation', 'setStage', 'mergeInProgress', compiled);
   await execute({
     async stageMany(root, paths, staged) {
       calls.push(['stageMany', paths, staged]);
@@ -49,7 +49,7 @@ async function submit({ failSave = false, failStage = false } = {}) {
     { path: 'deleted.md', staged: true },
   ], '/repo', 'message', { current: false }, { current: new Set() }, { current: true },
   value => { busy = value; }, value => { error = value; }, () => {}, async () => {}, () => {},
-  value => { operation = value; }, value => { stages.push(value); });
+  value => { operation = value; }, value => { stages.push(value); }, false);
   return { calls, committed, error, busy, operation, stages };
 }
 
@@ -69,7 +69,10 @@ test('save or restage failure prevents commit', async () => {
   for (const options of [{ failSave: true }, { failStage: true }]) {
     const result = await submit(options);
     assert.equal(result.committed, undefined);
-    assert.ok(result.error.includes('failed'));
+    assert.match(result.error, options.failSave ? /save failed/ : /stage failed/);
+    assert.deepEqual(result.calls, options.failSave ? [['save']] : [
+      ['save'], ['stageMany', ['notes/a.md', 'deleted.md'], true],
+    ]);
     assert.equal(result.calls.some(call => call[0] === 'commit'), false);
     assert.equal(result.busy, false);
     assert.equal(result.stages.includes('正在刷新 Git 状态'), false);

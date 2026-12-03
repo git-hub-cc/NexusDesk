@@ -13,4 +13,6 @@ test('document actions recognize supported formats regardless of path separators
   }
   assert.equal(exports.documentExtension('C:\\docs\\file.DOCX'), 'docx');
   assert.equal(exports.isConvertibleDocument('/dir.pdf/note.md'), false);
+  assert.equal(exports.isOcrDocument('C:\\docs\\scan.PDF'), true);
+  assert.equal(exports.isOcrDocument('/dir.pdf/note.md'), false);
 });

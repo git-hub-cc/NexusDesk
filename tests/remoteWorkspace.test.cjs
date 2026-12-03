@@ -47,8 +47,11 @@ test('existing file API routes SFTP tree entries, reads, writes and renames to t
   assert.equal(calls.at(-1).command, 'write_file');
 });
 
-test('shared TerminalSession starts separate remote shells, preserves early replies, and only closes its own channel', async () => {
-  const effects = [], calls = [], terminals = [], channels = [], starts = [];
+test('shared TerminalSession starts separate remote shells, preserves early replies, and only closes its own channel', { timeout: 2000 }, async t => {
+  const effects = [], calls = [], terminals = [], starts = [];
+  const started = [Promise.withResolvers(), Promise.withResolvers()];
+  const acknowledged = [Promise.withResolvers(), Promise.withResolvers()];
+  const writes = [Promise.withResolvers(), Promise.withResolvers()];
   const element = { clientWidth: 800, clientHeight: 300, addEventListener() {}, removeEventListener() {}, toggleAttribute() {} };
   class MockTerminal {
     constructor() {
@@ -62,22 +65,30 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
     onWriteParsed() { return { dispose() {} }; }
     registerLinkProvider() { return { dispose() {} }; }
     onData(handler) { this.input = handler; return { dispose() {} }; }
-    write() { assert.ok(!this.disposed); this.input('\x1b[1;1R'); }
+    write(_data, callback) { assert.ok(!this.disposed); this.input('\x1b[1;1R'); callback(); }
     writeln() {}
   }
   const mocks = {
     '@/stores/terminalStore': { useTerminalStore: selector => selector({ historyTransparency: 0 }) },
+    '@/stores/androidAlertStore': { useAndroidAlertStore: { subscribe: () => () => {}, getState: () => ({}) } },
+    '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: null }) } },
     '@/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: fn => effects.push(fn) },
     'react/jsx-runtime': { jsx() {}, jsxs() {} },
     '@tauri-apps/api/core': {
-      Channel: class { constructor() { channels.push(this); } },
+      Channel: class {},
       invoke: async (command, args) => {
         calls.push({ command, args });
         if (command === 'start_remote_terminal') {
-          channels[starts.length].onmessage(Uint8Array.of(27, 91, 54, 110).buffer);
-          await new Promise(resolve => starts.push(resolve));
+          const index = starts.length;
+          const start = Promise.withResolvers();
+          starts.push(start);
+          args.onEvent.onmessage(Uint8Array.of(27, 91, 54, 110).buffer);
+          started[index].resolve(args);
+          await start.promise;
         }
+        if (command === 'acknowledge_terminal_output') acknowledged[Number(args.id.split('-').at(-1)) - 1].resolve();
+        if (command === 'write_remote_terminal') writes[Number(args.terminalId.split('-').at(-1)) - 1].resolve(args);
       },
     },
     '@/utils/remote': loadRemote(),
@@ -89,8 +100,8 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
   const context = { exports: {}, require: name => mocks[name] ?? {}, crypto: { randomUUID: () => `shell-${++sequence}` },
     window: { addEventListener() {}, removeEventListener() {}, clearTimeout, setTimeout }, setTimeout, clearTimeout,
     document: { fonts: { ready: Promise.resolve() } },
-    requestAnimationFrame: callback => { callback(); return 1; },
-    cancelAnimationFrame() {},
+    requestAnimationFrame: callback => setImmediate(callback),
+    cancelAnimationFrame: clearImmediate,
     ResizeObserver: class { observe() {} disconnect() {} } };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/components/layout/TerminalSession.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText, context);
   const mount = id => {
@@ -99,31 +110,32 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
     effects[before]();
     return effects[before + 1]();
   };
-  const cleanup1 = mount('tab-1');
-  await new Promise(resolve => setImmediate(resolve));
-  const firstStart = calls.find(call => call.command === 'start_remote_terminal');
-  assert.equal(firstStart.args.id, 'server-1');
-  assert.equal(firstStart.args.cwd, '/home');
+  let cleanup1 = mount('tab-1');
+  t.after(() => { cleanup1?.(); for (const start of starts) start.resolve(); });
+  const firstStart = await started[0].promise;
+  assert.equal(firstStart.id, 'server-1');
+  assert.equal(firstStart.cwd, '/home');
+  await acknowledged[0].promise;
   assert.equal(calls.filter(call => call.command === 'write_remote_terminal').length, 0);
-  starts[0]();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(calls.find(call => call.command === 'write_remote_terminal').args.data, '\x1b[1;1R');
+  starts[0].resolve();
+  assert.equal((await writes[0].promise).data, '\x1b[1;1R');
   const cleanup2 = mount('tab-2');
-  await new Promise(resolve => setTimeout(resolve, 180));
-  assert.equal(starts.length, 2);
-  starts[1]();
-  await new Promise(resolve => setImmediate(resolve));
-  const startCalls = calls.filter(call => call.command === 'start_remote_terminal');
-  assert.notEqual(startCalls[0].args.terminalId, startCalls[1].args.terminalId);
+  t.after(cleanup2);
+  const secondStart = await started[1].promise;
+  await acknowledged[1].promise;
+  starts[1].resolve();
+  await writes[1].promise;
+  assert.notEqual(firstStart.terminalId, secondStart.terminalId);
   cleanup1();
+  cleanup1 = undefined;
   await new Promise(resolve => setImmediate(resolve));
   const close = calls.find(call => call.command === 'close_remote_terminal');
-  assert.equal(close.args.terminalId, startCalls[0].args.terminalId);
+  assert.equal(close.args.terminalId, firstStart.terminalId);
   terminals[1].input('echo still-alive\r');
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(calls.at(-1).args.terminalId, startCalls[1].args.terminalId);
+  assert.equal(calls.at(-1).args.terminalId, secondStart.terminalId);
+  assert.equal(calls.at(-1).args.data, 'echo still-alive\r');
   assert.ok(!calls.some(call => call.command === 'close_remote' || call.command === 'start_terminal'));
-  cleanup2();
 });
 
 

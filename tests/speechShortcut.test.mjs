@@ -26,8 +26,9 @@ function setup({ native = true, pending = false, target = null } = {}) {
   window.addEventListener("nexusdesk-speech-close", () => { closes++; speechOpen = false; });
   const context = {
     React, window, CustomEvent, console,
-    FolderTree: "FolderTree", PanelRight: "PanelRight", PanelBottom: "PanelBottom",
-    PanelBottomDashed: "PanelBottomDashed", PanelLeft: "PanelLeft",
+    PanelRight: "PanelRight", PanelLeft: "PanelLeft",
+    SidebarBottomPanelIcon: "SidebarBottomPanelIcon", FullWidthBottomPanelIcon: "FullWidthBottomPanelIcon",
+    ScreenshotIcon: "ScreenshotIcon", isSnapshot: false,
     Settings: "Settings", Mic: "Mic", Dialog: { Trigger: "Trigger" }, SpeechToText: "SpeechToText",
     useState: () => [speechOpen, update => { speechOpen = typeof update === "function" ? update(speechOpen) : update; }],
     useRef: value => { const ref = { current: value }; refs.push(ref); return ref; },

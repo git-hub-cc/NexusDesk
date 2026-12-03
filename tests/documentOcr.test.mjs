@@ -40,13 +40,13 @@ function setup(texts, afterInvoke = () => {}) {
         afterInvoke();
         return result;
     };
-    const api = new Function('invoke', 'documentExtension', 'document', 'mockPdfjs', compiled + '\nreturn { convertDocumentWithOcr, isOcrDocument };')(
-        invoke, path => path.split('.').pop().toLowerCase(), document, mockPdfjs,
+    const convertDocumentWithOcr = new Function('invoke', 'document', 'mockPdfjs', compiled + '\nreturn convertDocumentWithOcr;')(
+        invoke, document, mockPdfjs,
     );
     const controller = new AbortController();
     return {
-        ...api, controller, progress,
-        run: () => api.convertDocumentWithOcr(new Uint8Array(), 'pdf', {
+        controller, progress,
+        run: () => convertDocumentWithOcr(new Uint8Array(), 'pdf', {
             signal: controller.signal, onProgress: (page, total) => progress.push([page, total]),
         }),
         stats: () => ({ calls, destroyed, cleanups }),
