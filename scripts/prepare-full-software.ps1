@@ -32,11 +32,17 @@ foreach ($package in $packages) {
         $package.file = 'libreoffice.msi'
         Copy-Item -LiteralPath $installers[0].FullName -Destination (Join-Path $destination $package.file) -Force
     } else {
+        $directory = Join-Path $source $package.name
+        if ($package.name -eq 'codex') {
+            $metadata = Get-Content -LiteralPath (Join-Path $directory 'codex-package.json') -Encoding UTF8 -Raw | ConvertFrom-Json
+            if (-not $metadata.version) { throw 'Codex package version is missing' }
+            $package.version = $metadata.version
+        }
         $package.file = "$($package.name).zip"
         $archive = Join-Path $destination $package.file
         if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
         Write-Output "Compressing $($package.name)..."
-        [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $source $package.name), $archive, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($directory, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $false)
     }
     $package.sha256 = Get-Sha256 (Join-Path $destination $package.file)
 }

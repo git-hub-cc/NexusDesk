@@ -6,10 +6,16 @@ ManifestDPIAware true
 ; https://github.com/tauri-apps/tauri/pull/10106
 ManifestDPIAwareness PerMonitorV2
 
+{{#if installer_hooks}}
+!include "{{installer_hooks}}"
+{{/if}}
+
 !if "{{compression}}" == "none"
   SetCompress off
+!else ifdef NEXUSDESK_FULL
+  ; 独立压缩各文件，跳过的内置软件包无需解码。
+  SetCompressor "{{compression}}"
 !else
-  ; 设置压缩算法，默认使用 LZMA。
   SetCompressor /SOLID "{{compression}}"
 !endif
 
@@ -73,10 +79,6 @@ Var UpdateMode
 Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
-
-{{#if installer_hooks}}
-!include "{{installer_hooks}}"
-{{/if}}
 
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"

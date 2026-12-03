@@ -38,7 +38,7 @@ icon: arrow
 
 ## 安装前准备
 
-当前说明面向 Windows 安装包。完整版需要可正常运行的 WinGet（Microsoft 应用安装程序），软件查询可能需要访问网络，因此不保证完全离线安装。
+当前说明面向 Windows 安装包。完整版在本机检测工具，按需提取内置软件包。Codex CLI 会在内置版本发生变化或文件不完整时重新部署。内置软件的检测和安装无需 WinGet 或网络。若系统缺少安装程序要求的运行库，安装程序仍可能需要联网下载。
 
 轻量版的语音模型下载需要访问 Hugging Face。Word、PowerPoint 和旧版 Excel 的预览依赖 LibreOffice；PDF 和新版 Excel 的预览不依赖它。
 
