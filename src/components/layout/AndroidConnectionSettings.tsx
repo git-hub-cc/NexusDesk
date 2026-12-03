@@ -173,7 +173,7 @@ export function AndroidConnectionSettings() {
         {rule && <button type="button" className={buttonClass} onClick={() => useAndroidAlertStore.setState({ rule: null })}>停止监听</button>}
         {rule && <span role="status" className="text-gray-400">正在监听 {sessions.find(session => session.id === rule.sessionId)?.name}</span>}
       </div>
-      <p role="status" className={failed ? "text-red-400" : "text-gray-400"}>{playing ? "正在播放提醒音…" : message}</p>
+      {message && <p role="status" className={failed ? "text-red-400" : "text-gray-400"}>{message}</p>}
       </section>
     </div>
   </SettingsPage>;
