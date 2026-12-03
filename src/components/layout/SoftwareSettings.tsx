@@ -182,7 +182,7 @@ export function SoftwareSettings() {
               <code className="break-all">{item.id}</code>
               {item.version && <span>{item.version}</span>}
             </div>
-            {item.id === CODEX_ID && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            {item.id === CODEX_ID && (codexLaunch || item.bundled || codexSource === "system") && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
               <label className="flex items-center gap-2">
                 默认启动来源
                 <select value={codexSource} disabled={controlsDisabled}
