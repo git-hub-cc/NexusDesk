@@ -122,6 +122,13 @@ pub fn init_db(
     conn.execute_batch("CREATE TABLE IF NOT EXISTS global_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS terminal_history (command TEXT PRIMARY KEY, position INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS colors (category TEXT PRIMARY KEY COLLATE NOCASE, color TEXT NOT NULL);")?;
+    if global {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS software_installations (
+                package_id TEXT PRIMARY KEY COLLATE NOCASE
+            );",
+        )?;
+    }
     conn.execute_batch("CREATE INDEX IF NOT EXISTS links_source ON links(source_path);")?;
     let collation = if cfg!(windows) { " COLLATE NOCASE" } else { "" };
     for column in ["source_path", "target_path"] {

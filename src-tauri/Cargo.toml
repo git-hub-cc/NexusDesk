@@ -48,6 +48,7 @@ dirs = "5.0.1"
 gray_matter = "0.2.6"
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1.10.4"
+unicode-width = "0.2"
 ignore = "0.4"
 portable-pty = "0.9"
 libc = "0.2"

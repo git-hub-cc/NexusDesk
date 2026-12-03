@@ -74,14 +74,19 @@ export const musicApi = {
 };
 export interface VideoToolStatus { ytDlpAvailable: boolean; path: string | null; ffmpegAvailable: boolean }
 export interface ManagedSoftware { id: string; name: string }
-export interface SoftwareStatus {
-    installed: boolean;
-    source: "bundled" | "winget" | null;
-    codexLaunch?: { source: "bundled" | "system"; version: string | null };
+export interface SoftwarePackage extends ManagedSoftware { version: string }
+export interface InstalledSoftware extends SoftwarePackage { bundled: boolean; managed: boolean }
+export interface SoftwareInventory {
+    installed: InstalledSoftware[];
+    available: ManagedSoftware[];
+    codexLaunch: { source: "bundled" | "system"; version: string | null } | null;
+    listError: string | null;
 }
 export const softwareApi = {
-    list: (): Promise<ManagedSoftware[]> => invoke("managed_software_list"),
-    status: (id: string): Promise<SoftwareStatus> => invoke("managed_software_status", { id }),
+    inventory: (): Promise<SoftwareInventory> => invoke("managed_software_inventory"),
+    search: (query: string): Promise<SoftwarePackage[]> => invoke("managed_software_search", { query }),
+    hasStoreSource: (): Promise<boolean> => invoke("managed_software_has_store_source"),
+    removeStoreSource: (): Promise<void> => invoke("managed_software_remove_store_source"),
     install: (id: string): Promise<void> => invoke("managed_software_install", { id }),
     uninstall: (id: string): Promise<void> => invoke("managed_software_uninstall", { id }),
 };

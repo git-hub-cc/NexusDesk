@@ -1,8 +1,11 @@
+use crate::core::db::with_global_db;
 use base64::Engine;
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::process::Command;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(180);
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(1800);
@@ -62,6 +65,32 @@ const SOFTWARE: [ManagedSoftware; 11] = [
     },
 ];
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoftwarePackage {
+    id: String,
+    name: String,
+    version: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledSoftware {
+    #[serde(flatten)]
+    package: SoftwarePackage,
+    bundled: bool,
+    managed: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoftwareInventory {
+    installed: Vec<InstalledSoftware>,
+    available: Vec<ManagedSoftware>,
+    codex_launch: Option<CodexLaunch>,
+    list_error: Option<String>,
+}
+
 async fn winget_path() -> Result<PathBuf, String> {
     let mut command = Command::new("where.exe");
     command.arg("winget.exe");
@@ -100,7 +129,10 @@ async fn winget(args: &[&str]) -> Result<String, String> {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command.kill_on_drop(true);
-    let is_status_query = matches!(args.first(), Some(&"list" | &"--version"));
+    let is_status_query = matches!(
+        args.first(),
+        Some(&"list" | &"search" | &"source" | &"--version")
+    );
     let timeout = if is_status_query {
         STATUS_TIMEOUT
     } else {
@@ -129,13 +161,13 @@ async fn winget(args: &[&str]) -> Result<String, String> {
             .find(|text| !text.is_empty())
             .unwrap_or("winget 未返回错误详情");
         return Err(format!(
-            "winget 操作失败（退出码 {}，{}）：{}",
-            output.status,
+            "winget 操作失败（退出码 {:#010x}，{}）：{}",
+            output.status.code().unwrap_or_default() as u32,
             path.display(),
             details.chars().take(500).collect::<String>()
         ));
     }
-    Ok(format!("{stdout}{stderr}"))
+    Ok(stdout.into_owned())
 }
 
 async fn set_user_execution_policy() -> Result<(), String> {
@@ -174,26 +206,13 @@ async fn package_is_installed(id: &str) -> Result<bool, String> {
     ])
     .await;
     match output {
-        Ok(output) => Ok(output
-            .lines()
-            .any(|line| line.split_whitespace().any(|column| column == id))),
-        Err(error)
-            if error.contains("0x8a150014")
-                || error.contains("找不到与输入条件匹配的已安装程序包") =>
-        {
-            Ok(false)
-        }
+        Ok(output) => Ok(output.lines().any(|line| {
+            line.split_whitespace()
+                .any(|column| column.eq_ignore_ascii_case(id))
+        })),
+        Err(error) if error.contains("0x8a150014") => Ok(false),
         Err(error) => Err(error),
     }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SoftwareStatus {
-    installed: bool,
-    source: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    codex_launch: Option<CodexLaunch>,
 }
 
 #[derive(Serialize)]
@@ -225,6 +244,18 @@ fn bundled_software(id: &str) -> Option<(PathBuf, PathBuf)> {
         }
     }
     Some((root, entry))
+}
+
+fn search_installations() -> Result<HashSet<String>, String> {
+    with_global_db(|conn| {
+        let mut statement = conn
+            .prepare("SELECT package_id FROM software_installations")
+            .map_err(|error| error.to_string())?;
+        statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .and_then(|rows| rows.collect())
+            .map_err(|error| error.to_string())
+    })
 }
 
 #[cfg(windows)]
@@ -285,28 +316,21 @@ async fn codex_launch() -> Option<CodexLaunch> {
     Some(CodexLaunch { source, version })
 }
 
-async fn software_status(id: &str) -> Result<SoftwareStatus, String> {
+async fn run_elevated_powershell(script: &str) -> Result<bool, String> {
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'; try {{ $p = Start-Process -FilePath \"$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile -NonInteractive -EncodedCommand {encoded}' -Wait -PassThru; exit $p.ExitCode }} catch {{ exit 1 }}"
+    );
+    let mut command = Command::new("powershell.exe");
+    command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
     #[cfg(windows)]
-    let codex_launch = if id == "OpenAI.Codex" {
-        codex_launch().await
-    } else {
-        None
-    };
-    #[cfg(not(windows))]
-    let codex_launch = None;
-    if bundled_software(id).is_some_and(|(_, entry)| entry.is_file()) {
-        return Ok(SoftwareStatus {
-            installed: true,
-            source: Some("bundled"),
-            codex_launch,
-        });
-    }
-    let installed = package_is_installed(id).await?;
-    Ok(SoftwareStatus {
-        installed,
-        source: installed.then_some("winget"),
-        codex_launch,
-    })
+    command.creation_flags(0x08000000);
+    let status = command
+        .status()
+        .await
+        .map_err(|error| format!("无法请求管理员权限：{error}"))?;
+    Ok(status.success())
 }
 
 async fn remove_bundled_software(directory: &std::path::Path) -> Result<(), String> {
@@ -320,48 +344,244 @@ async fn remove_bundled_software(directory: &std::path::Path) -> Result<(), Stri
         "$ErrorActionPreference = 'Stop'; try {{ Remove-Item -LiteralPath '{}' -Recurse -Force; exit 0 }} catch {{ exit 1 }}",
         directory.to_string_lossy().replace('\'', "''")
     );
-    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-    let script = format!(
-        "$ErrorActionPreference = 'Stop'; try {{ $p = Start-Process -FilePath \"$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile -NonInteractive -EncodedCommand {encoded}' -Wait -PassThru; exit $p.ExitCode }} catch {{ exit 1 }}"
-    );
-    let mut command = Command::new("powershell.exe");
-    command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    let status = command
-        .status()
-        .await
-        .map_err(|error| format!("无法请求卸载权限：{error}"))?;
-    if !status.success() || directory.exists() {
+    if !run_elevated_powershell(&script).await? || directory.exists() {
         return Err("随包软件卸载未完成：请允许管理员权限，并关闭占用程序后重试。".into());
     }
     Ok(())
 }
 
 #[tauri::command]
-pub async fn managed_software_list() -> Result<Vec<ManagedSoftware>, String> {
-    Ok(SOFTWARE.to_vec())
+pub async fn managed_software_inventory() -> Result<SoftwareInventory, String> {
+    let listed = query_packages(&["list", "--accept-source-agreements"]).await;
+    #[cfg(windows)]
+    let codex_launch = codex_launch().await;
+    #[cfg(not(windows))]
+    let codex_launch = None;
+    let (packages, list_error) = match listed {
+        Ok(packages) => (packages, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    let mut system: HashMap<_, _> = packages
+        .into_iter()
+        .map(|package| (package.id.to_ascii_lowercase(), package))
+        .collect();
+    let mut installed = Vec::new();
+    let mut available = Vec::new();
+    for software in SOFTWARE {
+        let system_package = system.remove(&software.id.to_ascii_lowercase());
+        let bundled = bundled_software(software.id).is_some_and(|(_, entry)| entry.is_file());
+        if bundled || system_package.is_some() {
+            installed.push(InstalledSoftware {
+                package: SoftwarePackage {
+                    id: software.id.to_owned(),
+                    name: software.name.to_owned(),
+                    version: system_package
+                        .filter(|_| !bundled)
+                        .map(|item| item.version)
+                        .unwrap_or_default(),
+                },
+                bundled,
+                managed: true,
+            });
+        } else if list_error.is_none() {
+            available.push(software);
+        }
+    }
+    installed.sort_by_key(|item| {
+        !(item.package.id == "TheDocumentFoundation.LibreOffice"
+            || bundled_software(&item.package.id).is_some())
+    });
+    let search_installed = search_installations()?;
+    let mut remaining: Vec<_> = system
+        .into_iter()
+        .map(|(id, package)| InstalledSoftware {
+            package,
+            bundled: false,
+            managed: search_installed.contains(&id),
+        })
+        .collect();
+    remaining.sort_by_cached_key(|item| {
+        (
+            !item.managed,
+            item.package.name.to_lowercase(),
+            item.package.id.to_ascii_lowercase(),
+        )
+    });
+    installed.extend(remaining);
+    Ok(SoftwareInventory {
+        installed,
+        available,
+        codex_launch,
+        list_error,
+    })
+}
+
+fn parse_package_table(output: &str) -> Result<Vec<SoftwarePackage>, String> {
+    let mut lines = output.lines().peekable();
+    let header = loop {
+        let Some(line) = lines.next() else {
+            return Err("无法读取 WinGet 软件列表的表头。".into());
+        };
+        if lines
+            .peek()
+            .is_some_and(|line| line.len() > 2 && line.bytes().all(|byte| byte == b'-'))
+        {
+            lines.next();
+            break line;
+        }
+    };
+    let mut columns = header.split_ascii_whitespace().scan(0, |offset, name| {
+        let start = *offset + header[*offset..].find(name)?;
+        *offset = start + name.len();
+        Some((name, header[..start].width()))
+    });
+    let Some((_, id_column)) = columns.find(|(name, _)| *name == "ID") else {
+        return Err("无法读取 WinGet 软件列表的包 ID。".into());
+    };
+    let Some((_, version_column)) = columns.next() else {
+        return Err("无法读取 WinGet 软件列表的版本列。".into());
+    };
+    let after_version = columns.next().map_or(usize::MAX, |(_, column)| column);
+    Ok(lines
+        .filter_map(|line| {
+            // WinGet 按终端显示宽度对齐，中文字符可占两列。
+            let at = |boundary| {
+                let mut width = 0;
+                for (index, character) in line.char_indices() {
+                    if width >= boundary {
+                        return index;
+                    }
+                    width += character.width().unwrap_or_default();
+                }
+                line.len()
+            };
+            let id_start = at(id_column);
+            let version_start = at(version_column);
+            let name = line[..id_start].trim();
+            let id = line[id_start..version_start].trim();
+            let version = line[version_start..at(after_version)].trim();
+            if name.is_empty()
+                || id.is_empty()
+                || id.chars().any(char::is_whitespace)
+                || version.is_empty()
+            {
+                return None;
+            }
+            Some(SoftwarePackage {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                version: version.to_owned(),
+            })
+        })
+        .collect())
+}
+
+async fn query_packages(args: &[&str]) -> Result<Vec<SoftwarePackage>, String> {
+    match winget(args).await {
+        Ok(output) => parse_package_table(&output),
+        Err(error) if error.contains("0x8a150014") => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+fn valid_package_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
 #[tauri::command]
-pub async fn managed_software_status(id: String) -> Result<SoftwareStatus, String> {
-    if !SOFTWARE.iter().any(|software| software.id == id) {
-        return Err("未知的软件包 ID".into());
+pub async fn managed_software_search(query: String) -> Result<Vec<SoftwarePackage>, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
     }
-    software_status(&id).await
+    let mut packages = query_packages(&[
+        "search",
+        "--query",
+        query,
+        "--source",
+        "winget",
+        "--count",
+        "50",
+        "--accept-source-agreements",
+    ])
+    .await?;
+    let mut seen = HashSet::new();
+    packages.retain(|package| {
+        valid_package_id(&package.id) && seen.insert(package.id.to_ascii_lowercase())
+    });
+    Ok(packages)
+}
+
+async fn software_sources() -> Result<(bool, bool), String> {
+    let output = winget(&["source", "list"]).await?;
+    let mut names = output
+        .lines()
+        .filter_map(|line| line.split_whitespace().next());
+    let mut has_winget = false;
+    let mut has_store = false;
+    for name in &mut names {
+        has_winget |= name.eq_ignore_ascii_case("winget");
+        has_store |= name.eq_ignore_ascii_case("msstore");
+    }
+    Ok((has_winget, has_store))
+}
+
+#[tauri::command]
+pub async fn managed_software_has_store_source() -> Result<bool, String> {
+    software_sources().await.map(|(_, has_store)| has_store)
+}
+
+#[tauri::command]
+pub async fn managed_software_remove_store_source() -> Result<(), String> {
+    let _operation = SOFTWARE_OPERATION.lock().await;
+    let (has_winget, has_store) = software_sources().await?;
+    if !has_winget {
+        return Err("找不到 winget 软件源。".into());
+    }
+    if !has_store {
+        return Ok(());
+    }
+    let script = r#"
+$ErrorActionPreference = 'Stop'
+$package = Get-AppxPackage -Name Microsoft.DesktopAppInstaller
+if (-not $package) { exit 1 }
+& (Join-Path $package.InstallLocation 'winget.exe') source remove --name msstore --disable-interactivity
+exit $LASTEXITCODE
+"#;
+    if winget(&["source", "remove", "--name", "msstore"])
+        .await
+        .is_err()
+        && !run_elevated_powershell(script).await?
+    {
+        return Err("未能移除 Microsoft Store 源，请允许管理员权限后重试。".into());
+    }
+    match software_sources().await? {
+        (true, false) => Ok(()),
+        _ => Err("WinGet 源复查失败，请刷新后重试。".into()),
+    }
 }
 
 #[tauri::command]
 pub async fn managed_software_install(id: String) -> Result<(), String> {
     let _operation = SOFTWARE_OPERATION.lock().await;
-    if !SOFTWARE.iter().any(|software| software.id == id) {
+    if !valid_package_id(&id) {
         return Err("未知的软件包 ID".into());
     }
-    if software_status(&id).await?.installed {
+    let managed = SOFTWARE
+        .iter()
+        .find(|software| software.id.eq_ignore_ascii_case(&id));
+    if managed.is_some_and(|software| {
+        bundled_software(software.id).is_some_and(|(_, entry)| entry.is_file())
+    }) || package_is_installed(&id).await?
+    {
         return Ok(());
     }
-    set_user_execution_policy().await?;
+    if managed.is_some() {
+        set_user_execution_policy().await?;
+    }
     winget(&[
         "install",
         "--id",
@@ -373,6 +593,16 @@ pub async fn managed_software_install(id: String) -> Result<(), String> {
         "--accept-package-agreements",
     ])
     .await?;
+    if managed.is_none() {
+        with_global_db(|conn| {
+            conn.execute(
+                "INSERT INTO software_installations (package_id) VALUES (?1) ON CONFLICT DO NOTHING",
+                [id.to_ascii_lowercase()],
+            )
+            .map(|_| ())
+            .map_err(|error| format!("WinGet 已完成安装，但无法保存安装记录：{error}"))
+        })?;
+    }
     if !package_is_installed(&id).await? {
         return Err(format!(
             "winget 已返回成功，但没有检测到 {id}。请刷新软件状态后重试。"
@@ -384,23 +614,59 @@ pub async fn managed_software_install(id: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn managed_software_uninstall(id: String) -> Result<(), String> {
     let _operation = SOFTWARE_OPERATION.lock().await;
-    if !SOFTWARE.iter().any(|software| software.id == id) {
-        return Err("未知的软件包 ID".into());
+    let built_in = SOFTWARE
+        .iter()
+        .find(|software| software.id.eq_ignore_ascii_case(&id));
+    if built_in.is_none() && !search_installations()?.contains(&id.to_ascii_lowercase()) {
+        return Err("该软件没有 NexusDesk 安装记录".into());
     }
-    if let Some((directory, entry)) = bundled_software(&id)
+    let id = built_in.map_or(id.as_str(), |software| software.id);
+    if let Some((directory, entry)) = bundled_software(id)
         && entry.is_file()
     {
         remove_bundled_software(&directory).await?;
         return Ok(());
     }
-    if !package_is_installed(&id).await? {
-        return Ok(());
+    if package_is_installed(id).await? {
+        winget(&["uninstall", "--id", id, "--exact", "--source", "winget"]).await?;
+        if package_is_installed(id).await? {
+            return Err(format!(
+                "winget 已返回成功，但 {id} 仍显示为已安装。请刷新软件状态后重试。"
+            ));
+        }
     }
-    winget(&["uninstall", "--id", &id, "--exact", "--source", "winget"]).await?;
-    if package_is_installed(&id).await? {
-        return Err(format!(
-            "winget 已返回成功，但 {id} 仍显示为已安装。请刷新软件状态后重试。"
-        ));
+    if built_in.is_none() {
+        with_global_db(|conn| {
+            conn.execute(
+                "DELETE FROM software_installations WHERE package_id = ?1",
+                [id],
+            )
+            .map(|_| ())
+            .map_err(|error| format!("软件已卸载，但无法清除安装记录：{error}"))
+        })?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_package_table;
+
+    #[test]
+    fn parses_localized_package_columns() {
+        let packages = parse_package_table(concat!(
+            "正在读取软件包\r\n",
+            "名称                 ID                      版本         匹配\r\n",
+            "-------------------------------------------------------------------------\r\n",
+            "源码智造编辑器       Codemao.SmartEditor     1.1.0        Moniker: editor\r\n",
+            "OmaWrite for Windows AbrarZShahriar.OmaWrite 0.5.0.1      Tag: editor\r\n",
+            "<由于结果限制而截断了其他条目>\r\n",
+        ))
+        .unwrap();
+        assert_eq!(packages.len(), 2);
+        assert_eq!(packages[0].name, "源码智造编辑器");
+        assert_eq!(packages[0].id, "Codemao.SmartEditor");
+        assert_eq!(packages[1].id, "AbrarZShahriar.OmaWrite");
+        assert_eq!(packages[1].version, "0.5.0.1");
+    }
 }
