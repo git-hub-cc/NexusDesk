@@ -1,6 +1,8 @@
-use super::*;
+use super::{open, revert_file, safe_work_path};
+use git2::{ErrorCode, Repository};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::path::Path;
 
 // 磁盘记录保存在工作树的 Git 目录中，应用重启后仍然存在。
 // 串行执行修改，防止重复快捷键两次消耗同一记录。

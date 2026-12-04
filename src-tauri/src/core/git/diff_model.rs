@@ -1,4 +1,7 @@
-use super::*;
+use super::{head_tree, open, safe_work_path};
+use git2::DiffOptions;
+use serde::Serialize;
+use std::path::Path;
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]

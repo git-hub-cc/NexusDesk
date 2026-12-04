@@ -47,21 +47,31 @@ function startStats(id, initialVisible) {
 function codecFromConfig(data) {
   for (let i = 0; i + 7 < data.length; i++) {
     const prefix = data[i] === 0 && data[i + 1] === 0 ? data[i + 2] === 1 ? 3 : data[i + 2] === 0 && data[i + 3] === 1 ? 4 : 0 : 0;
-    if (prefix && (data[i + prefix] & 31) === 7) return `avc1.${Array.from(data.slice(i + prefix + 1, i + prefix + 4), b => b.toString(16).padStart(2, "0")).join("")}`;
+    if (prefix && (data[i + prefix] & 31) === 7) {
+      return `avc1.${Array.from(data.slice(i + prefix + 1, i + prefix + 4), b => b.toString(16).padStart(2, "0")).join("")}`;
+    }
   }
 }
 function configure(data) {
   config = data.slice();
   const codec = codecFromConfig(config);
-  if (!codec) throw new Error("Invalid H.264 configuration");
-  if (decoder && decoder.state !== "closed") decoder.close();
+  if (!codec) {
+    throw new Error("Invalid H.264 configuration");
+  }
+  if (decoder && decoder.state !== "closed") {
+    decoder.close();
+  }
   metrics.clearPending();
   const activeDecoder = new VideoDecoder({
     output(frame) {
       try {
-        if (decoder !== activeDecoder) return;
+        if (decoder !== activeDecoder) {
+          return;
+        }
         metrics.output(frame.timestamp, performance.now());
-        if (!visible) return;
+        if (!visible) {
+          return;
+        }
         const dimensionsChanged = canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight;
         if (dimensionsChanged) {
           canvas.width = frame.displayWidth;
@@ -76,7 +86,9 @@ function configure(data) {
         const drawStarted = performance.now();
         context.drawImage(frame, 0, 0);
         metrics.drew(drawStarted, performance.now());
-      } finally { frame.close(); }
+      } finally {
+        frame.close();
+      }
     },
     error(error) { self.postMessage({ type: "error", message: String(error) }); },
   });
@@ -146,10 +158,14 @@ function openSocket(url) {
   socket = connection;
   connection.binaryType = "arraybuffer";
   connection.onopen = () => {
-    if (socket === connection) transport = "socket";
+    if (socket === connection) {
+      transport = "socket";
+    }
   };
   connection.onmessage = event => {
-    if (socket !== connection) return;
+    if (socket !== connection) {
+      return;
+    }
     try {
       receivePacket(event.data);
       connection.send("ack");
@@ -158,19 +174,27 @@ function openSocket(url) {
     }
   };
   connection.onclose = () => {
-    if (socket === connection) socket = undefined;
+    if (socket === connection) {
+      socket = undefined;
+    }
   };
 }
 
 self.onmessage = event => {
   const message = event.data;
   try {
-    if (message.type === "init") { canvas = message.canvas; context = canvas.getContext("2d"); }
-    else if (message.type === "start") startStats(message.id, message.visible);
-    else if (message.id !== sessionId) return;
-    else if (message.type === "socket" && transport === "pending") openSocket(message.url);
-    else if (message.type === "visible") visible = message.visible;
-    else if (message.type === "packet") {
+    if (message.type === "init") {
+      canvas = message.canvas;
+      context = canvas.getContext("2d");
+    } else if (message.type === "start") {
+      startStats(message.id, message.visible);
+    } else if (message.id !== sessionId) {
+      return;
+    } else if (message.type === "socket" && transport === "pending") {
+      openSocket(message.url);
+    } else if (message.type === "visible") {
+      visible = message.visible;
+    } else if (message.type === "packet") {
       socket?.close();
       socket = undefined;
       transport = "ipc";
@@ -180,8 +204,12 @@ self.onmessage = event => {
       sessionId = undefined;
       socket?.close();
       socket = undefined;
-      if (decoder && decoder.state !== "closed") decoder.close();
+      if (decoder && decoder.state !== "closed") {
+        decoder.close();
+      }
       decoder = undefined;
     }
-  } catch (error) { self.postMessage({ type: "error", message: String(error) }); }
+  } catch (error) {
+    self.postMessage({ type: "error", message: String(error) });
+  }
 };

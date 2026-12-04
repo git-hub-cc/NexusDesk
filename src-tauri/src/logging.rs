@@ -35,31 +35,35 @@ impl Logger {
         let mut output = (if console { &self.console } else { &self.rust })
             .lock()
             .map_err(|_| io::Error::other("Log lock poisoned"))?;
-        if output.file.is_none()
-            || output.day != day
-            || output.bytes + line.len() as u64 > MAX_BYTES
-        {
-            let directory = self.root.join(&day);
-            std::fs::create_dir_all(&directory)?;
-            let file = loop {
-                output.sequence += 1;
-                let path = directory.join(format!(
-                    "{}-{}-{:04}.log",
-                    if console { "console" } else { "rust" },
-                    self.session,
-                    output.sequence
-                ));
-                match OpenOptions::new().write(true).create_new(true).open(path) {
-                    Ok(file) => break file,
-                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                    Err(error) => return Err(error),
-                }
-            };
-            output.file = Some(file);
-            output.day = day;
-            output.bytes = 0;
-        }
-        let file = output.file.as_mut().unwrap();
+        let file = match &mut *output {
+            Output {
+                day: file_day,
+                file: Some(file),
+                bytes,
+                ..
+            } if *file_day == day && *bytes + line.len() as u64 <= MAX_BYTES => file,
+            output => {
+                let directory = self.root.join(&day);
+                std::fs::create_dir_all(&directory)?;
+                let file = loop {
+                    output.sequence += 1;
+                    let path = directory.join(format!(
+                        "{}-{}-{:04}.log",
+                        if console { "console" } else { "rust" },
+                        self.session,
+                        output.sequence
+                    ));
+                    match OpenOptions::new().write(true).create_new(true).open(path) {
+                        Ok(file) => break file,
+                        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                        Err(error) => return Err(error),
+                    }
+                };
+                output.day = day;
+                output.bytes = 0;
+                output.file.insert(file)
+            }
+        };
         file.write_all(line.as_bytes())?;
         file.flush()?;
         output.bytes += line.len() as u64;

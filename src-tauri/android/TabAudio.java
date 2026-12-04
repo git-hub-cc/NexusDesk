@@ -56,7 +56,9 @@ public final class TabAudio {
   private static AudioDeviceInfo builtInSpeaker(Context context) {
     AudioManager manager = context.getSystemService(AudioManager.class);
     for (AudioDeviceInfo device : manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-      if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return device;
+      if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+        return device;
+      }
     }
     throw new IllegalStateException("未找到手机内置扬声器");
   }
@@ -71,7 +73,9 @@ public final class TabAudio {
     long deadline = SystemClock.elapsedRealtime() + 500;
     do {
       AudioDeviceInfo routed = routing.getRoutedDevice();
-      if (routed != null && routed.getId() == speaker.getId()) return;
+      if (routed != null && routed.getId() == speaker.getId()) {
+        return;
+      }
       SystemClock.sleep(10);
     } while (SystemClock.elapsedRealtime() < deadline);
     throw new IllegalStateException("标签页声音未路由到手机扬声器");
@@ -149,7 +153,9 @@ public final class TabAudio {
             .build())
         .setTransferMode(AudioTrack.MODE_STREAM)
         .setBufferSizeInBytes(Math.max(bufferSize, 8192));
-    if (Build.VERSION.SDK_INT >= 34) builder.setContext(context);
+    if (Build.VERSION.SDK_INT >= 34) {
+      builder.setContext(context);
+    }
     AudioTrack track = builder.build();
     try {
       preferSpeaker(track, speaker);
@@ -219,7 +225,9 @@ public final class TabAudio {
     private final Runnable report = new Runnable() {
       @Override
       public void run() {
-        if (player == null) return;
+        if (player == null) {
+          return;
+        }
         publish("state");
         if (player.isPlaying()) {
           handler.postDelayed(this, 250);
@@ -290,7 +298,9 @@ public final class TabAudio {
         player.prepare();
         preferSpeaker(player, speaker);
         player.addOnRoutingChangedListener(routing -> {
-          if (routing != player || !player.isPlaying()) return;
+          if (routing != player || !player.isPlaying()) {
+            return;
+          }
           AudioDeviceInfo routed = routing.getRoutedDevice();
           if (routed == null || routed.getId() != speaker.getId()) {
             player.setVolume(0, 0);
