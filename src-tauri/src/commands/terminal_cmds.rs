@@ -63,7 +63,6 @@ impl Drop for LifecycleOperation {
 }
 
 struct Session {
-    termination: Option<LifecycleOperation>,
     id: String,
     owner: String,
     pid: Option<u32>,
@@ -71,6 +70,7 @@ struct Session {
 }
 
 struct SessionResources {
+    termination: LifecycleOperation,
     master: Arc<Mutex<Box<dyn MasterPty + Send>>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Box<dyn Child + Send + Sync>,
@@ -100,12 +100,11 @@ impl Drop for Session {
         };
         let id = self.id.clone();
         // 整体转移所有权，保证最后一个 PTY 引用不会在界面线程上析构。
-        let termination = self.termination.take().expect("会话终止跟踪已存在");
-        std::thread::spawn(move || cleanup_session(id, resources, termination));
+        std::thread::spawn(move || cleanup_session(id, resources));
     }
 }
 
-fn cleanup_session(id: String, mut resources: SessionResources, termination: LifecycleOperation) {
+fn cleanup_session(id: String, mut resources: SessionResources) {
     let started_at = Instant::now();
     let pid = resources.child.process_id();
     let _watchdog = watch_terminal_operation(&id, "cleanup");
@@ -149,7 +148,7 @@ fn cleanup_session(id: String, mut resources: SessionResources, termination: Lif
     }
     log::info!(target: "terminal", "session termination requested id={id} pid={pid:?}");
     // 退出只等待进程终止，不等待可能阻塞的 wait 和 PTY 释放。
-    drop(termination);
+    drop(resources.termination);
     log::info!(target: "terminal", "session child wait begin id={id} pid={pid:?}");
     if let Err(error) = resources.child.wait() {
         log::warn!(target: "terminal", "Cannot reap terminal process pid={pid:?} elapsed_ms={}: {error}", started_at.elapsed().as_millis());
@@ -849,11 +848,11 @@ pub async fn start_terminal(
         let pid = child.process_id();
         log::info!(target: "terminal", "session started id={id} owner={} kind={} pid={pid:?} cols={} rows={} startup_ms={}", window.label(), if is_codex { "codex" } else { "shell" }, cols.max(1), rows.max(1), started_at.elapsed().as_millis());
         let session = Session {
-            termination: Some(state.1.cleanup()),
             id: id.clone(),
             owner: window.label().into(),
             pid,
             resources: Some(SessionResources {
+                termination: state.1.cleanup(),
                 master: Arc::new(Mutex::new(pair.master)),
                 writer: Arc::new(Mutex::new(writer)),
                 child,
@@ -882,7 +881,10 @@ pub async fn start_terminal(
                     if session.pid != pid {
                         break;
                     }
-                    match session.resources.as_mut().unwrap().child.try_wait() {
+                    let Some(resources) = session.resources.as_mut() else {
+                        break;
+                    };
+                    match resources.child.try_wait() {
                         Ok(Some(status)) => {
                             log::info!(target: "terminal", "session process exited id={monitor_id} pid={pid:?} status={status} lifetime_ms={}", started_at.elapsed().as_millis());
                             sessions.remove(&monitor_id)
@@ -993,8 +995,10 @@ pub async fn write_terminal(
         let _watchdog = watch_terminal_operation(&id, "input");
         let (writer, _master) = {
             let sessions = sessions.lock().map_err(|e| e.to_string())?;
-            let session = sessions.get(&id).ok_or("终端会话已关闭")?;
-            let resources = session.resources.as_ref().unwrap();
+            let resources = sessions
+                .get(&id)
+                .and_then(|session| session.resources.as_ref())
+                .ok_or("终端会话已关闭")?;
             (resources.writer.clone(), resources.master.clone())
         };
         #[cfg(unix)]
@@ -1069,7 +1073,12 @@ pub async fn resize_terminal(
         let _watchdog = watch_terminal_operation(&id, "resize");
         let master = {
             let sessions = sessions.lock().map_err(|e| e.to_string())?;
-            sessions.get(&id).ok_or("终端会话已关闭")?.resources.as_ref().unwrap().master.clone()
+            sessions
+                .get(&id)
+                .and_then(|session| session.resources.as_ref())
+                .ok_or("终端会话已关闭")?
+                .master
+                .clone()
         };
         let started_at = Instant::now();
         log::info!(target: "terminal", "session resize begin id={id} cols={cols} rows={rows}");

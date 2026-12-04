@@ -10,7 +10,7 @@ import { persist } from "zustand/middleware";
 import { globalJsonStorage, settingsStorage } from "@/utils/globalSettings";
 import debounce from "lodash/debounce";
 import { buildTreeStatuses } from "@/utils/fileTreeAppearance";
-import { fsApi, gitApi, type TransferOptions, type TreeFileStatus } from "@/utils/api";
+import { fsApi, gitApi, type MoveOutcome, type TransferOptions, type TreeFileStatus } from "@/utils/api";
 import type { ReverseTreeNode } from "@/utils/treeGraph";
 import type { TreeLocationEntry } from "@/utils/gitTreeLocation";
 import { isRemotePath, remotePath } from "@/utils/remote";
@@ -342,6 +342,11 @@ const directoryRequests = new Map<string, Promise<TreeLocationEntry[] | undefine
 const loadedDirectories = new Set<string>();
 const directoryFollowups = new Map<string, Promise<TreeLocationEntry[] | undefined>>();
 
+function invalidateProjectRequests() {
+  loadedDirectories.clear();
+  return ++projectVersion;
+}
+
 const preserveLoadedChildren = (previous: FileTreeEntry[], incoming: FileTreeEntry[]): FileTreeEntry[] => {
   const existing = new Map(previous.map(node => [pathKey(node.id), node]));
   const next = incoming.map(node => {
@@ -495,6 +500,51 @@ const resolveSplitMode = (
   };
 };
 
+function createMovedPathMapper(moved: MoveOutcome["moved"]) {
+  return (path: string) => {
+    const normalized = normalizePath(path);
+    const entry = moved.find(({ source, subtree }) => subtree ? isWithinPath(path, source) : samePath(path, source));
+    if (!entry) return path;
+    const suffix = normalized.slice(normalizePath(entry.source).length);
+    return entry.target + (entry.target.includes("\\") ? suffix.replace(/\//g, "\\") : suffix);
+  };
+}
+
+function remapMovedTabs(
+  state: Pick<WorkspaceState, "activeLeftTabId" | "activeRightTabId" | "leftTabs" | "rightTabs" | "rootPath">,
+  remap: (path: string) => string,
+) {
+  let { activeLeftTabId, activeRightTabId } = state;
+  const remapTab = (tab: Tab): Tab => {
+    const path = remap(tab.path);
+    return { ...tab, id: remap(tab.id), path,
+      title: path !== tab.path && !tab.diff && !tab.revision ? pathName(path) : tab.title };
+  };
+  const dedupe = (tabs: Tab[]) => {
+    const result: Tab[] = [];
+    for (const tab of tabs.map(remapTab)) {
+      const duplicate = !tab.diff && !tab.revision && !tab.browser && !tab.reverseTree
+        ? result.find(existing => !existing.diff && !existing.revision && !existing.browser && !existing.reverseTree && samePath(existing.path, tab.path))
+        : undefined;
+      if (!duplicate) { result.push(tab); continue; }
+      const keep = tab.isDirty ? tab : duplicate;
+      const remove = keep === tab ? duplicate : tab;
+      Object.assign(duplicate, keep, { id: duplicate.id, path: tab.path, title: pathName(tab.path) });
+      if (activeLeftTabId === remove.id) activeLeftTabId = duplicate.id;
+      if (activeRightTabId === remove.id) activeRightTabId = duplicate.id;
+    }
+    return result;
+  };
+  const nextLeft = dedupe(state.leftTabs);
+  const nextRight = dedupe(state.rightTabs);
+  const resolved = resolveTabTitles(nextLeft, nextRight, state.rootPath);
+  return {
+    ...resolved,
+    activeLeftTabId: activeLeftTabId && remap(activeLeftTabId),
+    activeRightTabId: activeRightTabId && remap(activeRightTabId),
+  };
+}
+
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
     (set, get) => {
@@ -552,8 +602,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           if (session.remoteId === id) useTerminalStore.getState().removeSession(session.id);
         }
         for (const [key, entry] of saves) if (entry.path.startsWith(prefix)) { entry.schedule.cancel(); saves.delete(key); }
-        ++projectVersion;
-        loadedDirectories.clear();
+        invalidateProjectRequests();
         set(state => {
           const leftTabs = state.leftTabs.filter(tab => !tab.path.startsWith(prefix));
           const rightTabs = state.rightTabs.filter(tab => !tab.path.startsWith(prefix));
@@ -754,8 +803,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         for (const session of useTerminalStore.getState().sessions) {
           useTerminalStore.getState().removeSession(session.id);
         }
-        ++projectVersion;
-        loadedDirectories.clear();
+        invalidateProjectRequests();
         set({
           rootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [],
           searchScopePath: null, partitionSearchPaths: null, sidebarMode: "physical", pinnedTabsRestored: false,
@@ -777,8 +825,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           } catch (error) { showError(String(error)); return false; }
         }
         try { await flushPendingWrites(); } catch (error) { showError(String(error)); return false; }
-        let version = ++projectVersion;
-        loadedDirectories.clear();
+        let version = invalidateProjectRequests();
         try {
           const treeData = await fsApi.readDirectory(path);
           if (version !== projectVersion) return false;
@@ -787,7 +834,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           if (isRemotePath(get().rootPath) && (!isRemotePath(path) || remotePath(get().rootPath!).id !== remotePath(path).id)) {
             set(state => ({ projectPinnedTabs: pinnedTabsByProject(state), projectSessions: sessionsByProject(state) }));
             await get().disconnectRemote();
-            version = ++projectVersion;
+            version = invalidateProjectRequests();
           }
 
           if (get().rootPath !== path) {
@@ -957,48 +1004,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             redo: async () => { await get().movePhysicalEntry(sourcePath, targetDir, name); },
           });
         }
-        const remap = (path: string) => {
-          const normalized = normalizePath(path);
-          const entry = moved.find(({ source, subtree }) => subtree ? isWithinPath(path, source) : samePath(path, source));
-          if (!entry) return path;
-          const suffix = normalized.slice(normalizePath(entry.source).length);
-          return entry.target + (entry.target.includes("\\") ? suffix.replace(/\//g, "\\") : suffix);
-        };
+        const remap = createMovedPathMapper(moved);
         for (const [key, entry] of [...saves]) {
           if (remap(entry.path) !== entry.path) { entry.schedule.cancel(); saves.delete(key); }
         }
-        set(state => {
-          const remapTab = (tab: Tab): Tab => {
-            const path = remap(tab.path);
-            return { ...tab, id: remap(tab.id), path,
-              title: path !== tab.path && !tab.diff && !tab.revision ? pathName(path) : tab.title };
-          };
-          const dedupe = (tabs: Tab[]) => {
-            const result: Tab[] = [];
-            for (const tab of tabs.map(remapTab)) {
-              const duplicate = !tab.diff && !tab.revision && !tab.browser && !tab.reverseTree
-                ? result.find(existing => !existing.diff && !existing.revision && !existing.browser && !existing.reverseTree && samePath(existing.path, tab.path))
-                : undefined;
-              if (!duplicate) { result.push(tab); continue; }
-              const keep = tab.isDirty ? tab : duplicate;
-              const remove = keep === tab ? duplicate : tab;
-              Object.assign(duplicate, keep, { id: duplicate.id, path: tab.path, title: pathName(tab.path) });
-              if (remove.id === state.activeLeftTabId || remove.id === state.activeRightTabId) {
-                if (state.activeLeftTabId === remove.id) state.activeLeftTabId = duplicate.id;
-                if (state.activeRightTabId === remove.id) state.activeRightTabId = duplicate.id;
-              }
-            }
-            return result;
-          };
-          const nextLeft = dedupe(state.leftTabs);
-          const nextRight = dedupe(state.rightTabs);
-          const resolved = resolveTabTitles(nextLeft, nextRight, state.rootPath);
-          return {
-            ...resolved,
-            activeLeftTabId: state.activeLeftTabId && remap(state.activeLeftTabId),
-            activeRightTabId: state.activeRightTabId && remap(state.activeRightTabId),
-          };
-        });
+        set(state => remapMovedTabs(state, remap));
         window.dispatchEvent(new Event("nexusdesk:files-moved"));
         loadedDirectories.clear();
         await Promise.all([...new Set([parentPath(sourcePath), targetDir])]

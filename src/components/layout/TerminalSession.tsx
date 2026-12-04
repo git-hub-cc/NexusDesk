@@ -23,6 +23,114 @@ import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/
 const RESIZE_REDRAW_GRACE_MS = 150;
 const INPUT_TRACE_DURATION_MS = 120_000;
 
+function listenForTerminalClipboard({
+  element, terminal, id, remote, canPaste, focusTerminal, report, traceInput,
+}: {
+  element: HTMLElement;
+  terminal: Terminal;
+  id: string;
+  remote: boolean;
+  canPaste: () => boolean;
+  focusTerminal: () => void;
+  report: (error: unknown) => void;
+  traceInput: () => void;
+}) {
+  const contextMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (terminal.hasSelection()) {
+      if (!remote) console.info(`Terminal context menu id=${id} action=copy`);
+      void navigator.clipboard.writeText(terminal.getSelection()).catch(report);
+    } else {
+      void navigator.clipboard.readText().then(text => {
+        const ready = canPaste();
+        if (!remote) {
+          console.info(`Terminal clipboard paste id=${id} utf16_units=${text.length} ready=${ready}`);
+        }
+        if (ready) {
+          traceInput();
+          terminal.paste(text);
+          focusTerminal();
+        }
+      }).catch(error => {
+        if (!remote) console.warn(`Terminal clipboard paste failed id=${id}`);
+        report(error);
+      });
+    }
+  };
+  element.addEventListener("contextmenu", contextMenu, true);
+  return () => element.removeEventListener("contextmenu", contextMenu, true);
+}
+
+function listenForTerminalDrop({
+  element, terminal, session, canPaste, focusTerminal, report, setDraggingFiles,
+}: {
+  element: HTMLElement;
+  terminal: Terminal;
+  session: SessionInfo;
+  canPaste: () => boolean;
+  focusTerminal: () => void;
+  report: (error: unknown) => void;
+  setDraggingFiles: (dragging: boolean) => void;
+}) {
+  const dragTypes = ['application/x-nexusdesk-files', 'application/x-nexusdesk-file', 'application/x-nexusdesk-logical-file'];
+  const pastePaths = (paths: unknown) => {
+    if (!canPaste()) throw new Error("终端尚未就绪或已退出");
+    const text = terminalDropText(paths, session, navigator.userAgent.includes('Windows'));
+    if (text) terminal.paste(text);
+    focusTerminal();
+  };
+  const externalDrop = (event: Event) => {
+    const detail = (event as CustomEvent<TerminalDropDetail>).detail;
+    if (detail.sessionId !== session.id) return;
+    setDraggingFiles(false);
+    try {
+      if (detail.error) throw new Error(detail.error);
+      pastePaths(detail.paths);
+    } catch (error) { report(error); }
+  };
+  window.addEventListener(terminalDropEvent, externalDrop);
+  const dragOver = (event: DragEvent) => {
+    const transfer = event.dataTransfer;
+    if (!transfer?.types.some(type => type === 'Files' || dragTypes.includes(type))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDraggingFiles(true);
+    transfer.dropEffect = 'copy';
+  };
+  const dragEnd = () => setDraggingFiles(false);
+  const drop = (event: DragEvent) => {
+    const transfer = event.dataTransfer;
+    if (!transfer || !transfer.types.some(type => type === 'Files' || dragTypes.includes(type))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDraggingFiles(false);
+    try {
+      if (!dragTypes.some(type => transfer.types.includes(type))) {
+        const bridge = (window as unknown as { chrome?: { webview?: { postMessageWithAdditionalObjects?: (message: string, files: File[]) => void } } }).chrome?.webview;
+        if (!bridge?.postMessageWithAdditionalObjects) throw new Error("当前环境无法获取拖入文件的完整路径");
+        bridge.postMessageWithAdditionalObjects(`nexusdesk-terminal-drop:${JSON.stringify({ sessionId: session.id })}`, Array.from(transfer.files));
+        return;
+      }
+      const multiple = transfer.getData(dragTypes[0]);
+      const paths: unknown = multiple ? JSON.parse(multiple) : [transfer.getData(dragTypes[1]) || transfer.getData(dragTypes[2])];
+      pastePaths(paths);
+    } catch (error) { report(error); }
+  };
+  const dropElement = element.parentElement ?? element;
+  dropElement.addEventListener('dragover', dragOver, true);
+  dropElement.addEventListener('drop', drop, true);
+  dropElement.addEventListener('dragleave', dragEnd, true);
+  window.addEventListener('dragend', dragEnd);
+  return () => {
+    dropElement.removeEventListener('dragover', dragOver, true);
+    dropElement.removeEventListener('drop', drop, true);
+    dropElement.removeEventListener('dragleave', dragEnd, true);
+    window.removeEventListener('dragend', dragEnd);
+    window.removeEventListener(terminalDropEvent, externalDrop);
+  };
+}
+
 export function TerminalSession({ session, active, autoResize, resizeRequest, onExit }: {
   session: SessionInfo;
   active: boolean;
@@ -213,78 +321,16 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       terminal.scrollLines(Math.sign(lines) * Math.max(1, Math.round(Math.abs(lines))));
     };
     element.addEventListener('wheel', wheel, { capture: true, passive: false });
-    const contextMenu = (event: MouseEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (terminal.hasSelection()) {
-        if (!remoteId) console.info(`Terminal context menu id=${id} action=copy`);
-        void navigator.clipboard.writeText(terminal.getSelection()).catch(report);
-      } else {
-        void navigator.clipboard.readText().then(text => {
-          const ready = !disposed && started && !exited;
-          if (!remoteId) {
-            console.info(`Terminal clipboard paste id=${id} utf16_units=${text.length} ready=${ready}`);
-          }
-          if (ready) {
-            if (!remoteId) traceInputUntil = performance.now() + INPUT_TRACE_DURATION_MS;
-            terminal.paste(text);
-            focusTerminal();
-          }
-        }).catch(error => {
-          if (!remoteId) console.warn(`Terminal clipboard paste failed id=${id}`);
-          report(error);
-        });
-      }
-    };
-    const dragTypes = ['application/x-nexusdesk-files', 'application/x-nexusdesk-file', 'application/x-nexusdesk-logical-file'];
-    const pastePaths = (paths: unknown) => {
-      if (!started || exited || disposed) throw new Error("终端尚未就绪或已退出");
-      const text = terminalDropText(paths, session, navigator.userAgent.includes('Windows'));
-      if (text) terminal.paste(text);
-      focusTerminal();
-    };
-    const externalDrop = (event: Event) => {
-      const detail = (event as CustomEvent<TerminalDropDetail>).detail;
-      if (detail.sessionId !== session.id) return;
-      setDraggingFiles(false);
-      try {
-        if (detail.error) throw new Error(detail.error);
-        pastePaths(detail.paths);
-      } catch (error) { report(error); }
-    };
-    window.addEventListener(terminalDropEvent, externalDrop);
-    const dragOver = (event: DragEvent) => {
-      if (!event.dataTransfer?.types.some(type => type === 'Files' || dragTypes.includes(type))) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setDraggingFiles(true);
-      event.dataTransfer!.dropEffect = 'copy';
-    };
-    const dragEnd = () => setDraggingFiles(false);
-    const drop = (event: DragEvent) => {
-      const transfer = event.dataTransfer;
-      if (!transfer || !transfer.types.some(type => type === 'Files' || dragTypes.includes(type))) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setDraggingFiles(false);
-      try {
-        if (!dragTypes.some(type => transfer.types.includes(type))) {
-          const bridge = (window as unknown as { chrome?: { webview?: { postMessageWithAdditionalObjects?: (message: string, files: File[]) => void } } }).chrome?.webview;
-          if (!bridge?.postMessageWithAdditionalObjects) throw new Error("当前环境无法获取拖入文件的完整路径");
-          bridge.postMessageWithAdditionalObjects(`nexusdesk-terminal-drop:${JSON.stringify({ sessionId: session.id })}`, Array.from(transfer.files));
-          return;
-        }
-        const multiple = transfer.getData(dragTypes[0]);
-        const paths: unknown = multiple ? JSON.parse(multiple) : [transfer.getData(dragTypes[1]) || transfer.getData(dragTypes[2])];
-        pastePaths(paths);
-      } catch (error) { report(error); }
-    };
-    element.addEventListener('contextmenu', contextMenu, true);
-    const dropElement = element.parentElement ?? element;
-    dropElement.addEventListener('dragover', dragOver, true);
-    dropElement.addEventListener('drop', drop, true);
-    dropElement.addEventListener('dragleave', dragEnd, true);
-    window.addEventListener('dragend', dragEnd);
+    const canPaste = () => started && !exited && !disposed;
+    const removeClipboardListener = listenForTerminalClipboard({
+      element, terminal, id, remote: Boolean(remoteId), canPaste, focusTerminal, report,
+      traceInput: () => {
+        if (!remoteId) traceInputUntil = performance.now() + INPUT_TRACE_DURATION_MS;
+      },
+    });
+    const removeDropListeners = listenForTerminalDrop({
+      element, terminal, session, canPaste, focusTerminal, report, setDraggingFiles,
+    });
     let hoveredLink: ILink | undefined;
     let linkClickTimer: number | undefined;
     let pendingLinkPath: string | undefined;
@@ -735,12 +781,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       parsedOutput.dispose();
       unsubscribeAlertPreview();
       element.removeEventListener('wheel', wheel, true);
-      element.removeEventListener('contextmenu', contextMenu, true);
-      dropElement.removeEventListener('dragover', dragOver, true);
-      dropElement.removeEventListener('drop', drop, true);
-      dropElement.removeEventListener('dragleave', dragEnd, true);
-      window.removeEventListener('dragend', dragEnd);
-      window.removeEventListener(terminalDropEvent, externalDrop);
+      removeClipboardListener();
+      removeDropListeners();
       window.clearTimeout(linkClickTimer);
       window.removeEventListener('keydown', updateLinkModifier);
       window.removeEventListener('keyup', updateLinkModifier);

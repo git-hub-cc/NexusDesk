@@ -6,7 +6,6 @@ fn closed_window_rejects_an_already_pending_startup() {
     let startup = state.1.start("project").unwrap();
     state.close_window("project");
     let session = super::Session {
-        termination: Some(state.1.cleanup()),
         id: "pending".into(),
         owner: "project".into(),
         pid: None,
@@ -79,11 +78,11 @@ async fn closing_live_conpty_detaches_promptly_and_drains_to_eof() {
     let mut reader = pair.master.try_clone_reader().unwrap();
     let writer = pair.master.take_writer().unwrap();
     let session = Session {
-        termination: Some(Arc::new(TerminalLifecycle::default()).cleanup()),
         id: "live-conpty-test".into(),
         owner: "test".into(),
         pid: child.process_id(),
         resources: Some(SessionResources {
+            termination: Arc::new(TerminalLifecycle::default()).cleanup(),
             master: Arc::new(Mutex::new(pair.master)),
             writer: Arc::new(Mutex::new(writer)),
             child,

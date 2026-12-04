@@ -88,22 +88,37 @@ test("preview reading positions stay isolated when projects share tab IDs", () =
 test("source location is captured on tab change before the outgoing DOM is hidden", () => {
   let listener;
   let saved;
-  const view = { top: 1000, anchor: 2300 };
-  const start = editor.indexOf("const unsubscribeLocation =");
-  const source = editor.slice(start, editor.indexOf("    const snapshotLocation", start));
-  vm.runInNewContext(source, {
-    pane: "left", view, previousTabId: { current: "a" },
-    useWorkspaceStore: { subscribe: callback => { listener = callback; } },
-    saveLocation: (pane, id, view) => { saved = { pane, id, ...view }; },
-  });
-  listener({ activeLeftTabId: "b" }, { activeLeftTabId: "a" });
+  const view = { top: 1000, anchor: 2300, scrollDOM: new EventTarget() };
+  const source = editor.slice(editor.indexOf("function trackEditorLocation("), editor.indexOf("const CodeMirrorEditorImpl"));
+  const context = {
+    window: new EventTarget(),
+    useWorkspaceStore: {
+      getState: () => ({ rootPath: "project-a" }),
+      subscribe: callback => {
+        listener = callback;
+        return () => { listener = undefined; };
+      },
+    },
+    saveLocation: (pane, id, view, root) => {
+      saved = { pane, id, root, top: view.top, anchor: view.anchor };
+    },
+  };
+  vm.runInNewContext(ts.transpile(source), context);
+  const stopTracking = context.trackEditorLocation(view, "left", () => "a", () => "a");
+  listener({ activeLeftTabId: "b", rootPath: "project-b" }, { activeLeftTabId: "a", rootPath: "project-a" });
   view.top = 0; // Store 通知后，React 隐藏或移除旧编辑器。
-  assert.deepEqual(saved, { pane: "left", id: "a", top: 1000, anchor: 2300 });
+  assert.deepEqual(saved, { pane: "left", id: "a", root: "project-a", top: 1000, anchor: 2300 });
   saved = undefined;
   listener({ activeLeftTabId: "b" }, { activeLeftTabId: "b" });
   assert.equal(saved, undefined, "autosave updates must not overwrite the cached location");
   listener({ activeLeftTabId: "c" }, { activeLeftTabId: "b" });
   assert.equal(saved, undefined, "background editors must not capture another tab's location");
+  stopTracking();
+  assert.equal(listener, undefined);
+  saved = undefined;
+  view.scrollDOM.dispatchEvent(new Event("scroll"));
+  context.window.dispatchEvent(new Event("blur"));
+  assert.equal(saved, undefined, "unmounted editors must stop capturing locations");
 });
 
 function textTabHarness() {

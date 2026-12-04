@@ -11,7 +11,7 @@ import { defaultKeymap, history, historyKeymap, indentMore, indentLess, insertBl
 import { search, searchKeymap, openSearchPanel } from "@codemirror/search";
 import * as ContextMenu from "@/utils/nativeMenu";
 import { Heading2, Bold, Italic, Code, Quote, Link as LinkIcon, Image as ImageIcon, Minus, Table as TableIcon, Video as VideoIcon, Globe, Send } from "lucide-react";
-import { flushEditorContent, hasPendingEditorContent, queueEditorContent, useWorkspaceStore } from "@/stores/workspaceStore";
+import { flushEditorContent, hasPendingEditorContent, queueEditorContent, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { createLinkWire, fileHeadings, headingAt, highlightLinkTarget, linkEditors, linkTargetDecoration, relativeNotePath } from "./dragLink";
 import { InsertTableDialog } from "./InsertTableDialog";
 import { fsApi } from "@/utils/api";
@@ -86,6 +86,87 @@ function saveLocation(pane: "left" | "right", id: string | null | undefined, vie
     anchor: view.state.selection.main.anchor, head: view.state.selection.main.head,
     top: view.scrollDOM.scrollTop, left: view.scrollDOM.scrollLeft,
   });
+}
+
+function editorFileInput({
+  getTab, getView, importFiles, reportError,
+}: {
+  getTab: () => Tab | undefined;
+  getView: () => EditorView | null;
+  importFiles: (files: File[], paths?: string[]) => Promise<void>;
+  reportError: (message: string) => void;
+}) {
+  const isMarkdown = () => /\.(md|markdown|mdown|mkd)$/i.test(getTab()?.path ?? "");
+  return EditorView.domEventHandlers({
+    paste: (event, view) => {
+      if (/\.(http|rest)$/i.test(getTab()?.path ?? "")) {
+        const converted = curlToHttp(event.clipboardData?.getData("text/plain") ?? "");
+        if (converted !== null && getView() === view && !view.state.readOnly) {
+          event.preventDefault();
+          view.dispatch({ ...view.state.replaceSelection(converted), userEvent: "input.paste", scrollIntoView: true });
+          return true;
+        }
+      }
+      if (!isMarkdown()) return false;
+      const files = Array.from(event.clipboardData?.files ?? []);
+      if (files.length) { event.preventDefault(); void importFiles(files); return true; }
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      const id = getTab()?.id;
+      event.preventDefault();
+      const pasteText = () => {
+        if (text && getView() === view && getTab()?.id === id) {
+          view.dispatch({ ...view.state.replaceSelection(text), userEvent: "input.paste", scrollIntoView: true });
+        }
+      };
+      void fsApi.readFileClipboard().then(data => {
+        if (data.paths.length && getTab()?.id === id) return importFiles([], data.paths);
+        pasteText();
+      }).catch(error => { if (text) pasteText(); else reportError(String(error)); });
+      return true;
+    },
+    dragover: (event) => {
+      if (isMarkdown() && event.dataTransfer?.types.some(type => ["Files", "application/x-nexusdesk-file", "application/x-nexusdesk-logical-file"].includes(type))) { event.preventDefault(); return true; }
+      return false;
+    },
+    drop: (event) => {
+      if (!isMarkdown()) return false;
+      const path = event.dataTransfer?.getData("application/x-nexusdesk-file") || event.dataTransfer?.getData("application/x-nexusdesk-logical-file");
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (!path && !files.length) return false;
+      event.preventDefault(); event.stopPropagation();
+      void importFiles(files, path ? [path] : []); return true;
+    },
+  });
+}
+
+function trackEditorLocation(
+  view: EditorView,
+  pane: CodeMirrorEditorProps["pane"],
+  getPreviousTabId: () => string | undefined,
+  getCurrentTabId: () => string | undefined,
+) {
+  const locationRoot = useWorkspaceStore.getState().rootPath;
+  // 在 React 隐藏或替换 DOM 前捕获即将离开的文档状态。
+  const unsubscribeLocation = useWorkspaceStore.subscribe((state, previous) => {
+    const activeId = pane === "left" ? state.activeLeftTabId : state.activeRightTabId;
+    const previousId = pane === "left" ? previous.activeLeftTabId : previous.activeRightTabId;
+    if ((activeId !== previousId || state.rootPath !== previous.rootPath) && previousId === getPreviousTabId()) saveLocation(pane, getPreviousTabId(), view, previous.rootPath);
+  });
+  const snapshotLocation = () => saveLocation(pane, getPreviousTabId(), view, locationRoot);
+  const trackLocation = () => {
+    if (getPreviousTabId() === getCurrentTabId()) snapshotLocation();
+  };
+  view.scrollDOM.addEventListener("scroll", trackLocation, { passive: true });
+  window.addEventListener("nexusdesk-snapshot-ui", snapshotLocation);
+  window.addEventListener("blur", snapshotLocation);
+
+  return () => {
+    unsubscribeLocation();
+    view.scrollDOM.removeEventListener("scroll", trackLocation);
+    window.removeEventListener("nexusdesk-snapshot-ui", snapshotLocation);
+    window.removeEventListener("blur", snapshotLocation);
+    snapshotLocation();
+  };
 }
 
 const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, navigationEnabled = true }) => {
@@ -557,6 +638,12 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
             }
           }
         }),
+        editorFileInput({
+          getTab: () => tabRef.current,
+          getView: () => viewRef.current,
+          importFiles,
+          reportError: setAssetError,
+        }),
         EditorView.domEventHandlers({
           compositionstart: () => {
             clearTimeout(compositionTimer);
@@ -613,44 +700,6 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
             if (target && target.tagName === "INPUT" && target.closest(".cm-search")) {
               target.setAttribute("autocomplete", "off");
             }
-          },
-          paste: (event) => {
-            if (/\.(http|rest)$/i.test(tabRef.current?.path ?? "")) {
-              const converted = curlToHttp(event.clipboardData?.getData("text/plain") ?? "");
-              if (converted !== null && viewRef.current && !viewRef.current.state.readOnly) {
-                event.preventDefault();
-                viewRef.current.dispatch({ ...viewRef.current.state.replaceSelection(converted), userEvent: "input.paste", scrollIntoView: true });
-                return true;
-              }
-            }
-            if (!/\.(md|markdown|mdown|mkd)$/i.test(tabRef.current?.path ?? "")) return false;
-            const files = Array.from(event.clipboardData?.files ?? []);
-            if (files.length) { event.preventDefault(); void importFiles(files); return true; }
-            const text = event.clipboardData?.getData("text/plain") ?? "";
-            const view = viewRef.current, id = tabRef.current?.id;
-            event.preventDefault();
-            const pasteText = () => {
-              if (text && view && viewRef.current === view && tabRef.current?.id === id) {
-                view.dispatch({ ...view.state.replaceSelection(text), userEvent: "input.paste", scrollIntoView: true });
-              }
-            };
-            void fsApi.readFileClipboard().then(data => {
-              if (data.paths.length && tabRef.current?.id === id) return importFiles([], data.paths);
-              pasteText();
-            }).catch(error => { if (text) pasteText(); else setAssetError(String(error)); });
-            return true;
-          },
-          dragover: (event) => {
-            if (/\.(md|markdown|mdown|mkd)$/i.test(tabRef.current?.path ?? "") && event.dataTransfer?.types.some(type => ["Files", "application/x-nexusdesk-file", "application/x-nexusdesk-logical-file"].includes(type))) { event.preventDefault(); return true; }
-            return false;
-          },
-          drop: (event) => {
-            if (!/\.(md|markdown|mdown|mkd)$/i.test(tabRef.current?.path ?? "")) return false;
-            const path = event.dataTransfer?.getData("application/x-nexusdesk-file") || event.dataTransfer?.getData("application/x-nexusdesk-logical-file");
-            const files = Array.from(event.dataTransfer?.files ?? []);
-            if (!path && !files.length) return false;
-            event.preventDefault(); event.stopPropagation();
-            void importFiles(files, path ? [path] : []); return true;
           },
           focus: () => {
             setFocusedPane(pane);
@@ -785,22 +834,11 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     });
 
     viewRef.current = view;
-    const locationRoot = useWorkspaceStore.getState().rootPath;
     linkEditors.set(view, () => navigationEnabledRef.current ? tabRef.current : undefined);
 
-    // 在 React 隐藏或替换 DOM 前捕获即将离开的文档状态。
-    const unsubscribeLocation = useWorkspaceStore.subscribe((state, previous) => {
-      const activeId = pane === "left" ? state.activeLeftTabId : state.activeRightTabId;
-      const previousId = pane === "left" ? previous.activeLeftTabId : previous.activeRightTabId;
-      if ((activeId !== previousId || state.rootPath !== previous.rootPath) && previousId === previousTabId.current) saveLocation(pane, previousTabId.current, view, previous.rootPath);
-    });
-    const snapshotLocation = () => saveLocation(pane, previousTabId.current, view, locationRoot);
-    const trackLocation = () => {
-      if (previousTabId.current === tabRef.current?.id) snapshotLocation();
-    };
-    view.scrollDOM.addEventListener("scroll", trackLocation, { passive: true });
-    window.addEventListener("nexusdesk-snapshot-ui", snapshotLocation);
-    window.addEventListener("blur", snapshotLocation);
+    const stopTrackingLocation = trackEditorLocation(
+      view, pane, () => previousTabId.current, () => tabRef.current?.id,
+    );
 
     const handleJump = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -817,11 +855,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     window.addEventListener("editor-jump", handleJump);
 
     return () => {
-      unsubscribeLocation();
-      view.scrollDOM.removeEventListener("scroll", trackLocation);
-      window.removeEventListener("nexusdesk-snapshot-ui", snapshotLocation);
-      window.removeEventListener("blur", snapshotLocation);
-      saveLocation(pane, previousTabId.current, view, locationRoot);
+      stopTrackingLocation();
       clearTimeout(compositionTimer);
       window.removeEventListener("editor-jump", handleJump);
       cancelDrag.current?.();

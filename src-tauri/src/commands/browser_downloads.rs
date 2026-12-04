@@ -500,8 +500,53 @@ pub fn observe(
             }
         }
     }
+    struct PendingDownload {
+        args: ICoreWebView2DownloadStartingEventArgs,
+        deferral: StartingDeferral,
+    }
+
+    impl PendingDownload {
+        fn finish(
+            self,
+            result: std::result::Result<std::path::PathBuf, String>,
+            owner: &tauri::Window,
+            progress: &Mutex<Progress>,
+            managed: &AtomicBool,
+            cancelled: &AtomicBool,
+        ) -> bool {
+            match result {
+                Ok(path) => {
+                    unsafe {
+                        let _ = self.args.SetCancel(true);
+                    }
+                    let mut progress = progress.lock().unwrap();
+                    progress.item.path = path.to_string_lossy().into();
+                    progress.item.state = "completed".into();
+                    progress.item.message = "下载完成".into();
+                    progress.publish(owner, true);
+                }
+                Err(_) if cancelled.load(Ordering::Relaxed) => unsafe {
+                    let _ = self.args.SetCancel(true);
+                },
+                Err(_) => {
+                    let mut progress = progress.lock().unwrap();
+                    progress.item.received = 0;
+                    progress.item.connections = 1;
+                    progress.started = Instant::now();
+                    progress.item.message = "已切换为浏览器下载".into();
+                    progress.publish(owner, true);
+                    managed.store(false, Ordering::Relaxed);
+                }
+            }
+            drop(self.deferral);
+            progress.lock().unwrap().item.state != "downloading"
+        }
+    }
+
     // COM 对象留在各自的 UI 单元中，网络操作在 Tokio 上运行。
-    thread_local! { static PENDING: RefCell<HashMap<String, (ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Deferral)>> = RefCell::new(HashMap::new()); }
+    thread_local! {
+        static PENDING: RefCell<HashMap<String, PendingDownload>> = RefCell::new(HashMap::new());
+    }
     let view_handle = view.clone();
     view.with_webview(move |platform| unsafe {
         let setup = (|| -> windows::core::Result<()> {
@@ -536,7 +581,7 @@ pub fn observe(
             core.cast::<ICoreWebView2_4>()?.add_DownloadStarting(&DownloadStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()); };
                 // 即使响应来自缓存或立即完成，也要先安装处理器再放行。
-                let mut deferral = StartingDeferral(Some(args.GetDeferral()?));
+                let deferral = StartingDeferral(Some(args.GetDeferral()?));
                 let nav = navigation.load(Ordering::Relaxed);
                 {
                     let mut ids = navigation_downloads().lock().unwrap();
@@ -670,18 +715,27 @@ pub fn observe(
                         }).is_err() || !active { break; }
                     }
                 });
-                let can_parallel = total >= 4 * 1024 * 1024 && methods.lock().unwrap().get(&url).is_some_and(|m| m == "GET")
-                    && tauri::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
-                if !can_parallel || progress.lock().unwrap().item.state != "downloading" {
+                let can_parallel = total >= 4 * 1024 * 1024
+                    && methods.lock().unwrap().get(&url).is_some_and(|method| method == "GET");
+                if !can_parallel {
                     return Ok(());
                 }
-                PENDING.with(|pending| pending.borrow_mut().insert(id.clone(), (args.clone(), deferral.0.take().unwrap())));
+                let Ok(cookie_url) = tauri::Url::parse(&url) else {
+                    return Ok(());
+                };
+                if !matches!(cookie_url.scheme(), "http" | "https")
+                    || progress.lock().unwrap().item.state != "downloading"
+                {
+                    return Ok(());
+                }
+                PENDING.with(|pending| {
+                    pending.borrow_mut().insert(id.clone(), PendingDownload { args: args.clone(), deferral });
+                });
                 managed.store(true, Ordering::Relaxed);
                 let popup_label = view_handle.label().to_owned();
                 let event_label = event_label.clone();
                 let view = view_handle.clone(); let window = window.clone();
                 tauri::async_runtime::spawn(async move {
-                    let cookie_url = tauri::Url::parse(&url).unwrap();
                     let cookies = tauri::async_runtime::spawn_blocking(move || view.cookies_for_url(cookie_url)).await;
                     let result = match cookies {
                         Ok(Ok(cookies)) => {
@@ -703,28 +757,13 @@ pub fn observe(
                     };
                     let owner = window.clone();
                     let _ = window.run_on_main_thread(move || {
-                        PENDING.with(|pending| {
-                            if let Some((args, deferral)) = pending.borrow_mut().remove(&id) {
-                                match result {
-                                    Ok(path) => {
-                                        let _ = args.SetCancel(true);
-                                        let mut p = progress.lock().unwrap(); p.item.path = path.to_string_lossy().into();
-                                        p.item.state = "completed".into(); p.item.message = "下载完成".into(); p.publish(&owner, true);
-                                    }
-                                    Err(_) if cancelled.load(Ordering::Relaxed) => { let _ = args.SetCancel(true); }
-                                    Err(_) => {
-                                        let mut p = progress.lock().unwrap(); p.item.received = 0; p.item.connections = 1;
-                                        p.started = Instant::now(); p.item.message = "已切换为浏览器下载".into(); p.publish(&owner, true);
-                                        managed.store(false, Ordering::Relaxed);
-                                    }
-                                }
-                                let _ = deferral.Complete();
-                                if progress.lock().unwrap().item.state != "downloading" {
-                                    CANCEL.with(|items| items.borrow_mut().remove(&id));
-                                    close_download_popup(&owner, &popup_label, &event_label);
-                                }
-                            }
-                        });
+                        let pending = PENDING.with(|pending| pending.borrow_mut().remove(&id));
+                        if let Some(pending) = pending
+                            && pending.finish(result, &owner, &progress, &managed, &cancelled)
+                        {
+                            CANCEL.with(|items| items.borrow_mut().remove(&id));
+                            close_download_popup(&owner, &popup_label, &event_label);
+                        }
                     });
                 });
                 Ok(())

@@ -468,8 +468,16 @@ fn installed_scrcpy_streams_h264_and_pcm_and_releases_its_forward() {
     let clipboard_channel = Channel::<String>::new(|_| Ok(()));
     let started = start(&session, 720, channel, clipboard_channel, None);
     if started.is_ok() {
-        *session.audio_session.lock().unwrap() =
-            Some(start_audio(&session.serial, false, audio_channel, &session.stopped).unwrap());
+        *session.audio_session.lock().unwrap() = Some(
+            start_audio(
+                &session.serial,
+                false,
+                audio_channel,
+                &session.stopped,
+                None,
+            )
+            .unwrap(),
+        );
     }
     let frame = if started.is_ok() {
         receiver.recv_timeout(Duration::from_secs(10)).ok()

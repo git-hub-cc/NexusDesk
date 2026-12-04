@@ -188,7 +188,7 @@ mod windows_impl {
     fn download_url(source: &str) -> Result<reqwest::Url, String> {
         let source = source.trim();
         let id = if valid_id(source) {
-            Some(source.to_owned())
+            source.to_owned()
         } else {
             let url = reqwest::Url::parse(source)
                 .map_err(|_| "请输入扩展 ID、Chrome / Edge 商店链接或 HTTPS CRX 地址")?;
@@ -219,13 +219,11 @@ mod windows_impl {
                 url.host_str(),
                 Some("chromewebstore.google.com" | "chrome.google.com")
             ) {
-                Some(
-                    url.path_segments()
-                        .and_then(|mut parts| parts.rfind(|part| !part.is_empty()))
-                        .filter(|id| valid_id(id))
-                        .ok_or("商店链接中缺少有效的扩展 ID")?
-                        .to_owned(),
-                )
+                url.path_segments()
+                    .and_then(|mut parts| parts.rfind(|part| !part.is_empty()))
+                    .filter(|id| valid_id(id))
+                    .ok_or("商店链接中缺少有效的扩展 ID")?
+                    .to_owned()
             } else {
                 return Ok(url);
             }
@@ -236,7 +234,7 @@ mod windows_impl {
             .append_pair("response", "redirect")
             .append_pair("prodversion", "142.0.0.0")
             .append_pair("acceptformat", "crx2,crx3")
-            .append_pair("x", &format!("id={}&uc", id.unwrap()));
+            .append_pair("x", &format!("id={id}&uc"));
         Ok(url)
     }
 
