@@ -3,9 +3,11 @@ import { create } from "zustand";
 import { useAndroidAlertStore } from "./androidAlertStore";
 import { MIRROR_HOME, MUSIC_HOME, VIDEO_HOME, type Tab } from "./workspaceStore";
 import { showError } from "@/utils/dialogs";
+import { MirrorAudio } from "@/components/editor/mirrorAudio";
 
 export interface AndroidDevice {
   serial: string;
+  physical_serial?: string | null;
   model: string;
   status: string;
 }
@@ -15,6 +17,7 @@ type PlaybackStatus = "connecting" | "waiting" | "playing" | "unsupported" | "st
 interface Playback {
   id: string;
   tabId: string;
+  tab: Tab;
   device: AndroidDevice;
   status: PlaybackStatus;
   started?: boolean;
@@ -33,6 +36,8 @@ interface MusicPlaybackEvent {
 export interface MirrorAudioControl {
   enabled: boolean;
   busy: boolean;
+  device: string;
+  serial: string;
   toggle: () => void;
 }
 
@@ -51,7 +56,80 @@ export const useAndroidTabAudioStore = create<{
 }));
 
 const store = useAndroidTabAudioStore;
+let tabPhoneAudio: MirrorAudio | undefined;
 export const tabAudioAvailable = /^Win/.test(navigator.platform);
+
+export type MirrorAudioMode = "suspended" | "computer" | "phone";
+
+export interface MirrorAudioRoute {
+  deviceKey: string;
+  mode: MirrorAudioMode;
+  setMode: (mode: MirrorAudioMode) => Promise<void>;
+}
+
+const mirrorRoutes = new Set<MirrorAudioRoute>();
+let audioQueue = Promise.resolve();
+
+function queueAudioChange(change: () => Promise<void>) {
+  const result = audioQueue.then(change);
+  audioQueue = result.catch(() => {});
+  return result;
+}
+
+export function registerMirrorAudio(route: MirrorAudioRoute) {
+  mirrorRoutes.add(route);
+  return () => { mirrorRoutes.delete(route); };
+}
+
+export function restoreMirrorAudio() {
+  return queueAudioChange(resumeComputerAudio);
+}
+
+async function resumeComputerAudio() {
+  const inUse = new Set([...mirrorRoutes].filter(route => route.mode !== "suspended").map(route => route.deviceKey));
+  const playback = store.getState().playback;
+  if (playback) inUse.add(playback.device.physical_serial ?? playback.device.serial);
+  for (const route of mirrorRoutes) {
+    if (inUse.has(route.deviceKey)) continue;
+    try {
+      await route.setMode("computer");
+      if (route.mode === "computer") inUse.add(route.deviceKey);
+    } catch { /* 投屏面板显示路由错误。 */ }
+  }
+}
+
+async function suspendMirrorAudio(deviceKey: string, except?: MirrorAudioRoute) {
+  for (const route of mirrorRoutes) {
+    if (route.deviceKey === deviceKey && route !== except) await route.setMode("suspended");
+  }
+}
+
+export function toggleMirrorPhoneAudio(route: MirrorAudioRoute) {
+  return queueAudioChange(async () => {
+    if (!mirrorRoutes.has(route)) return;
+    const playback = store.getState().playback;
+    const playbackDevice = playback?.device;
+    const sameDevice = (playbackDevice?.physical_serial ?? playbackDevice?.serial) === route.deviceKey;
+    const previous = [...mirrorRoutes].find(item => item.deviceKey === route.deviceKey && item.mode === "phone");
+    try {
+      if (route.mode === "phone") {
+        await route.setMode("computer");
+      } else {
+        await suspendMirrorAudio(route.deviceKey, route);
+        if (sameDevice) await stopTabPlayback();
+        if (mirrorRoutes.has(route)) await route.setMode("phone");
+      }
+    } catch (error) {
+      if (previous && mirrorRoutes.has(previous)) await previous.setMode("phone").catch(() => {});
+      else if (playback && sameDevice && !store.getState().playback) {
+        await startTabPlayback(playback.tab, false, playback.device.serial);
+      }
+      throw error;
+    } finally {
+      await resumeComputerAudio();
+    }
+  });
+}
 
 export interface PhoneMusicTrack {
   path: string;
@@ -77,17 +155,36 @@ export async function listConnectedAndroidDevices() {
   return devices.filter(device => device.status === "device");
 }
 
-export async function stopAndroidTabAudio() {
+async function stopTabPlayback() {
   const playback = store.getState().playback;
   if (!playback) return;
   store.setState({ playback: { ...playback, status: "stopping" } });
   try {
     await invoke("android_tab_audio_stop", { id: playback.id });
-    if (store.getState().playback?.id === playback.id) store.setState({ playback: null, musicEvent: null });
+    if (store.getState().playback?.id === playback.id) clearTabPlayback();
   } catch (error) {
     if (store.getState().playback?.id === playback.id) store.setState({ playback });
-    void showError(String(error));
+    else return;
+    throw error;
   }
+}
+
+function clearTabPlayback() {
+  const audio = tabPhoneAudio;
+  tabPhoneAudio = undefined;
+  store.setState({ playback: null, musicEvent: null });
+  void audio?.close().catch(() => {});
+}
+
+export function stopAndroidTabAudio() {
+  return queueAudioChange(async () => {
+    try {
+      await stopTabPlayback();
+      await resumeComputerAudio();
+    } catch (error) {
+      void showError(String(error));
+    }
+  });
 }
 
 export function registerTabAudioSource(tabId: string, label: string) {
@@ -98,14 +195,29 @@ export function registerTabAudioSource(tabId: string, label: string) {
     const labels = { ...state.labels };
     delete labels[tabId];
     store.setState({ labels });
-    if (state.playback?.tabId === tabId) void stopAndroidTabAudio();
+    if (state.playback?.tabId === tabId) {
+      void queueAudioChange(async () => {
+        if (store.getState().playback?.tabId !== tabId) return;
+        await stopTabPlayback();
+        await resumeComputerAudio();
+      }).catch(error => { void showError(String(error)); });
+    }
   };
 }
 
-export async function startAndroidTabAudio(tab: Tab) {
+export function startAndroidTabAudio(tab: Tab) {
+  return queueAudioChange(() => startTabPlayback(tab));
+}
+
+async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: string) {
   const current = store.getState().playback;
-  if (!supportsTabAudio(tab) || current?.tabId === tab.id ||
-      current?.status === "connecting" || current?.status === "stopping") return;
+  if (!supportsTabAudio(tab) || tab.browser?.url === MIRROR_HOME || current?.tabId === tab.id) return;
+  let previousMirror: MirrorAudioRoute | undefined;
+  const restorePrevious = async () => {
+    if (!restoreOnFailure || store.getState().playback) return;
+    if (previousMirror && mirrorRoutes.has(previousMirror)) await previousMirror.setMode("phone").catch(() => {});
+    if (current) await startTabPlayback(current.tab, false, current.device.serial);
+  };
   try {
     const local = tab.browser?.url === MUSIC_HOME || tab.browser?.url === VIDEO_HOME;
     const source = store.getState().labels[tab.id];
@@ -113,25 +225,58 @@ export async function startAndroidTabAudio(tab: Tab) {
     const label = local ? null : source;
     const localSource = local ? source : null;
     const devices = await listConnectedAndroidDevices();
-    const preferred = store.getState().deviceSerial || useAndroidAlertStore.getState().rule?.serial;
+    const preferred = serial ?? (store.getState().deviceSerial || useAndroidAlertStore.getState().rule?.serial);
     const device = devices.find(entry => entry.serial === preferred)
-      ?? (devices.length === 1 ? devices[0] : undefined);
+      ?? (!serial && new Set(devices.map(entry => entry.physical_serial ?? entry.serial)).size === 1 ? devices[0] : undefined);
     if (!device) throw new Error("请在「设置 → 安卓连接」选择已连接的安卓设备。");
-    if (store.getState().playback !== current) return;
-    if (current) await stopAndroidTabAudio();
-    if (store.getState().playback || store.getState().labels[tab.id] !== source) return;
+    if (store.getState().labels[tab.id] !== source) return;
     const id = crypto.randomUUID();
+    const audio = new MirrorAudio(id);
+    try {
+      await audio.resume();
+      if (store.getState().labels[tab.id] !== source) return;
+      const deviceKey = device.physical_serial ?? device.serial;
+      previousMirror = [...mirrorRoutes].find(route => route.deviceKey === deviceKey && route.mode === "phone");
+      await suspendMirrorAudio(deviceKey);
+      await stopTabPlayback();
+      if (store.getState().labels[tab.id] !== source) {
+        await restorePrevious();
+        return;
+      }
+      tabPhoneAudio = audio;
+    } finally {
+      if (tabPhoneAudio !== audio) void audio.close().catch(() => {});
+    }
+    const phoneAudio = new Channel<ArrayBuffer>();
+    phoneAudio.onmessage = packet => {
+      if (!packet.byteLength || store.getState().playback?.id !== id) return;
+      try { audio.play(packet); }
+      catch (error) {
+        void stopAndroidTabAudio();
+        void showError(String(error));
+      }
+    };
     const events = new Channel<string>();
+    let hasPlayed = false;
     events.onmessage = event => {
       const playback = store.getState().playback;
       if (playback?.id !== id) return;
       if (event === "ended" || event.startsWith("error:")) {
-        store.setState({ playback: null, musicEvent: null });
-        if (event.startsWith("error:") && playback.status !== "stopping") void showError(event.slice(6));
+        if (playback.status === "stopping") return;
+        clearTabPlayback();
+        void queueAudioChange(async () => {
+          if (event.startsWith("error:") && !hasPlayed) await restorePrevious();
+          await resumeComputerAudio();
+        });
+        if (event.startsWith("error:")) void showError(event.slice(6));
+      } else if (event === "ready" && playback.status !== "stopping") {
+        store.setState({ playback: { ...playback, started: true } });
       } else if (playback.status !== "stopping" && (event === "waiting" || event === "playing" || event === "unsupported")) {
+        if (event === "playing") hasPlayed = true;
         store.setState({ playback: { ...playback, status: event } });
       } else if (playback.status !== "stopping" && event.startsWith("music:")) {
         const [kind, generation, seek, position, duration, playing] = event.split(" ");
+        if (playing === "1") hasPlayed = true;
         store.setState({
           playback: { ...playback, status: playing === "1" ? "playing" : "waiting" },
           musicEvent: {
@@ -146,16 +291,17 @@ export async function startAndroidTabAudio(tab: Tab) {
         });
       }
     };
-    store.setState({ deviceSerial: device.serial, playback: { id, tabId: tab.id, device, status: "connecting" } });
+    store.setState({ deviceSerial: device.serial, playback: { id, tabId: tab.id, tab, device, status: "connecting" } });
     try {
-      await invoke("android_tab_audio_start", { id, label, localSource, serial: device.serial, events });
-      const playback = store.getState().playback;
-      if (playback?.id === id) store.setState({ playback: { ...playback, started: true } });
+      await invoke("android_tab_audio_start", { id, label, localSource, serial: device.serial, events, phoneAudio });
     } catch (error) {
-      if (store.getState().playback?.id === id) store.setState({ playback: null });
+      if (store.getState().playback?.id === id) clearTabPlayback();
+      await restorePrevious();
       throw error;
     }
   } catch (error) {
     void showError(error instanceof Error ? error.message : String(error));
+  } finally {
+    await resumeComputerAudio();
   }
 }

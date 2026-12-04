@@ -3,7 +3,10 @@ import android.content.AttributionSource;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRouting;
 import android.media.AudioTrack;
 import android.media.MediaDataSource;
 import android.media.MediaPlayer;
@@ -11,6 +14,7 @@ import android.os.Build;
 import android.os.Looper;
 import android.os.Handler;
 import android.os.Process;
+import android.os.SystemClock;
 import android.util.Base64;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -29,11 +33,15 @@ public final class TabAudio {
   public static void main(String[] args) {
     try {
       Looper.prepareMainLooper();
-      Context context = Build.VERSION.SDK_INT >= 34 ? shellContext() : null;
-      MusicPlayer music = new MusicPlayer(context);
+      if (Build.VERSION.SDK_INT < 30) {
+        throw new IllegalStateException("独占外发需要 Android 11 或更高版本");
+      }
+      Context context = shellContext();
+      AudioDeviceInfo speaker = builtInSpeaker(context);
+      MusicPlayer music = new MusicPlayer(context, speaker);
       new Thread(() -> {
         try {
-          play(music, context);
+          play(music, context, speaker);
           System.exit(0);
         } catch (Exception error) {
           error.printStackTrace();
@@ -45,6 +53,30 @@ public final class TabAudio {
       System.err.println(error);
       System.exit(1);
     }
+  }
+
+  private static AudioDeviceInfo builtInSpeaker(Context context) {
+    AudioManager manager = context.getSystemService(AudioManager.class);
+    for (AudioDeviceInfo device : manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+      if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return device;
+    }
+    throw new IllegalStateException("未找到手机内置扬声器");
+  }
+
+  private static void preferSpeaker(AudioRouting routing, AudioDeviceInfo speaker) {
+    if (!routing.setPreferredDevice(speaker)) {
+      throw new IllegalStateException("无法为标签页选择手机扬声器");
+    }
+  }
+
+  private static void confirmSpeaker(AudioRouting routing, AudioDeviceInfo speaker) {
+    long deadline = SystemClock.elapsedRealtime() + 500;
+    do {
+      AudioDeviceInfo routed = routing.getRoutedDevice();
+      if (routed != null && routed.getId() == speaker.getId()) return;
+      SystemClock.sleep(10);
+    } while (SystemClock.elapsedRealtime() < deadline);
+    throw new IllegalStateException("标签页声音未路由到手机扬声器");
   }
 
   private static Context shellContext() throws Exception {
@@ -99,7 +131,8 @@ public final class TabAudio {
     }
   }
 
-  private static void play(MusicPlayer music, Context context) throws Exception {
+  private static void play(MusicPlayer music, Context context, AudioDeviceInfo speaker)
+      throws Exception {
     int channelMask = AudioFormat.CHANNEL_OUT_STEREO;
     int encoding = AudioFormat.ENCODING_PCM_16BIT;
     int bufferSize = AudioTrack.getMinBufferSize(SAMPLE_RATE, channelMask, encoding);
@@ -118,9 +151,19 @@ public final class TabAudio {
             .build())
         .setTransferMode(AudioTrack.MODE_STREAM)
         .setBufferSizeInBytes(Math.max(bufferSize, 8192));
-    if (context != null) builder.setContext(context);
+    if (Build.VERSION.SDK_INT >= 34) builder.setContext(context);
     AudioTrack track = builder.build();
     try {
+      preferSpeaker(track, speaker);
+      track.setVolume(0);
+      track.play();
+      byte[] silence = new byte[4096];
+      if (track.write(silence, 0, silence.length) != silence.length) {
+        throw new IllegalStateException("无法验证标签页音频路由");
+      }
+      confirmSpeaker(track, speaker);
+      track.pause();
+      track.flush();
       System.out.println("ready");
       System.out.flush();
       BufferedReader input =
@@ -140,7 +183,21 @@ public final class TabAudio {
         if (pcm.length != 4096 * FRAME_SIZE) {
           throw new IllegalArgumentException("Invalid PCM packet size");
         }
-        if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) track.play();
+        if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
+          track.setVolume(0);
+          track.play();
+          if (track.write(silence, 0, silence.length) != silence.length) {
+            throw new IllegalStateException("无法验证标签页音频路由");
+          }
+          confirmSpeaker(track, speaker);
+          track.setVolume(1);
+        } else {
+          AudioDeviceInfo routed = track.getRoutedDevice();
+          if (routed == null || routed.getId() != speaker.getId()) {
+            track.setVolume(0);
+            throw new IllegalStateException("标签页声音的扬声器路由已断开");
+          }
+        }
         for (int offset = 0; offset < pcm.length; ) {
           int written = track.write(pcm, offset, pcm.length - offset, AudioTrack.WRITE_BLOCKING);
           if (written <= 0) {
@@ -157,6 +214,7 @@ public final class TabAudio {
   private static final class MusicPlayer {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Context context;
+    private final AudioDeviceInfo speaker;
     private MediaPlayer player;
     private long generation = -1;
     private long seek = -1;
@@ -169,8 +227,9 @@ public final class TabAudio {
       }
     };
 
-    MusicPlayer(Context context) {
+    MusicPlayer(Context context, AudioDeviceInfo speaker) {
       this.context = context;
+      this.speaker = speaker;
     }
 
     void clear() {
@@ -215,13 +274,23 @@ public final class TabAudio {
         release();
         generation = nextGeneration;
         seek = -1;
-        player = context == null ? new MediaPlayer() : new MediaPlayer(context);
+        player = Build.VERSION.SDK_INT >= 34 ? new MediaPlayer(context) : new MediaPlayer();
         player.setAudioAttributes(new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build());
         player.setDataSource(new MusicFile(fields[7]));
         player.prepare();
+        preferSpeaker(player, speaker);
+        player.addOnRoutingChangedListener(routing -> {
+          if (routing != player || !player.isPlaying()) return;
+          AudioDeviceInfo routed = routing.getRoutedDevice();
+          if (routed == null || routed.getId() != speaker.getId()) {
+            player.setVolume(0, 0);
+            System.err.println("音乐的扬声器路由已断开");
+            System.exit(1);
+          }
+        }, handler);
         player.setOnCompletionListener(completed -> {
           handler.removeCallbacks(report);
           publish("ended");
@@ -234,7 +303,6 @@ public final class TabAudio {
         });
       }
       player.setLooping(looping);
-      player.setVolume(volume, volume);
       if (seek != nextSeek) {
         seek = nextSeek;
         position = Math.min(position, player.getDuration());
@@ -245,11 +313,14 @@ public final class TabAudio {
       }
       if (playing != player.isPlaying()) {
         if (playing) {
+          player.setVolume(0, 0);
           startMusic(player);
+          confirmSpeaker(player, speaker);
         } else {
           player.pause();
         }
       }
+      player.setVolume(volume, volume);
       handler.removeCallbacks(report);
       report.run();
     }

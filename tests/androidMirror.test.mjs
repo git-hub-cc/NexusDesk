@@ -30,7 +30,7 @@ test("moving the mirror tab across panes preserves its React key and inactive ta
   assert.equal(panel(), undefined);
 });
 
-function harness({ audioStart = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false } = {}) {
+function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events.onmessage("ready"), delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false } = {}) {
   const states = [], refs = [], effects = [], calls = [], decoders = [];
   const audioEvents = [];
   const timers = new Set();
@@ -68,9 +68,12 @@ function harness({ audioStart = () => {}, delayedStart = false, delayedStop = fa
   const audioClose = delayedAudioClose ? new Promise(resolve => { releaseAudioClose = resolve; }) : Promise.resolve();
   const screenOff = delayedScreenOff ? new Promise(resolve => { releaseScreenOff = resolve; }) : Promise.resolve();
   const key = delayedKey ? new Promise(resolve => { releaseKey = resolve; }) : Promise.resolve();
-  const audioState = { mirrorAudioByPane: { left: null, right: null } };
+  const audioState = { labels: {}, mirrorAudioByPane: { left: null, right: null } };
   const bindings = {
-    useAndroidTabAudioStore: { getState: () => audioState, setState: patch => Object.assign(audioState, typeof patch === "function" ? patch(audioState) : patch) },
+    useAndroidTabAudioStore: Object.assign(selector => selector(audioState), {
+      getState: () => audioState,
+      setState: patch => Object.assign(audioState, typeof patch === "function" ? patch(audioState) : patch),
+    }),
     ...metrics,
     React, TextEncoder, crypto, document, performance: { now: () => now }, getCurrentWindow: () => host,
     MirrorAudio: class { async resume() {} reset() { audioEvents.push("reset"); } play() { audioEvents.push("play"); } close() { audioEvents.push("close"); return audioClose; } },
@@ -107,12 +110,18 @@ function harness({ audioStart = () => {}, delayedStart = false, delayedStop = fa
       if (command === "mirror_connect_wifi") return "192.168.1.20:5555";
       if (command === "mirror_start") { currentChannel = args.channel; return start; }
       if (command === "mirror_audio_start") return audioStart(args);
+      if (command === "android_tab_audio_start") return tabAudioStart(args);
       if (command === "mirror_stop") return stop;
       if (command === "mirror_control" && args.data[0] === 10 && args.data[1] === 0) return screenOff;
       if (command === "mirror_control" && args.data[0] === 0) return key;
     },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
   };
+  Object.assign(bindings, new Function("create", "Channel", "invoke", "navigator", "crypto", "showError", "MIRROR_HOME", "MUSIC_HOME", "VIDEO_HOME", "useAndroidAlertStore", "MirrorAudio", `
+    ${compile("../src/stores/androidTabAudioStore.ts")}
+    return { registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, startAndroidTabAudio, stopAndroidTabAudio };
+  `)(() => bindings.useAndroidTabAudioStore, bindings.Channel, bindings.invoke, { platform: "Win32" },
+    crypto, () => {}, "nexusdesk:mirror", "nexusdesk:music", "nexusdesk:video", { getState: () => ({}) }, bindings.MirrorAudio));
   if (controlledTimeouts) {
     bindings.setTimeout = (callback, delay) => { const id = {}; timeouts.set(id, { callback, at: now + delay }); return id; };
     bindings.clearTimeout = id => timeouts.delete(id);
@@ -136,7 +145,7 @@ function harness({ audioStart = () => {}, delayedStart = false, delayedStop = fa
     if (sentAtMs !== undefined) new DataView(buffer).setBigUint64(12 + bytes.length, BigInt(sentAtMs));
     currentChannel.onmessage(buffer);
   };
-  return { render, audioState, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
+  return { render, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
     setKeyboardVisible: visible => { keyboardState.visible = visible; },
     blur: () => { document.focused = false; windowListeners.get("blur")?.forEach(callback => callback()); },
     runTimeouts: async ms => {
@@ -601,6 +610,47 @@ test("late audio shutdown from the old session cannot close replacement playback
   } finally { h.unmount(); await tick(); }
 });
 
+test("tab audio on Wi-Fi hands off exclusively to USB mirroring of the same phone", async () => {
+  const h = harness({ discover: () => [
+    { serial: "phone", status: "device", model: "Phone", physical_serial: "phone" },
+    { serial: "192.168.1.20:5555", status: "device", model: "Phone", physical_serial: "phone" },
+  ] });
+  const tab = { id: "web", title: "网页音乐", browser: { url: "https://example.com/" } };
+  h.audioState.labels[tab.id] = "webview";
+  h.audioState.deviceSerial = "192.168.1.20:5555";
+  h.render(); await tick();
+  await h.startTabAudio(tab);
+  connect(h.render()); await tick();
+  try {
+    assert.equal(h.audioState.playback.tabId, tab.id);
+    assert.equal(h.audioState.playback.started, true);
+    assert.equal(h.calls.some(call => call.command === "mirror_audio_start"), false);
+    h.render();
+    h.audioState.mirrorAudioByPane.left.toggle();
+    await tick();
+    h.render();
+    assert.equal(h.audioState.playback, null);
+    assert.equal(h.audioState.mirrorAudioByPane.left.enabled, true);
+    const audioCalls = () => h.calls.filter(call => /^(android_tab_audio|mirror_audio)_/.test(call.command));
+    assert.deepEqual(audioCalls().map(call => call.command), [
+      "android_tab_audio_start", "android_tab_audio_stop", "mirror_audio_start",
+    ]);
+    assert.equal(audioCalls()[0].args.serial, "192.168.1.20:5555");
+    assert.equal(audioCalls().at(-1).args.phoneAudio, true);
+
+    await h.startTabAudio(tab);
+    h.render();
+    assert.equal(h.audioState.mirrorAudioByPane.left.enabled, false);
+    assert.deepEqual(audioCalls().slice(-2).map(call => call.command), [
+      "mirror_audio_stop", "android_tab_audio_start",
+    ]);
+    assert.equal(typeof audioCalls().at(-1).args.phoneAudio.onmessage, "function");
+    await h.stopTabAudio();
+    assert.equal(audioCalls().at(-1).command, "mirror_audio_start");
+    assert.equal(audioCalls().at(-1).args.phoneAudio, false);
+  } finally { h.unmount(); await tick(); }
+});
+
 test("failed phone speaker switch restores audio without stopping video", async () => {
   const h = harness({ audioStart: ({ phoneAudio }) => { if (phoneAudio) throw new Error("unsupported"); } });
   h.render(); await tick(); connect(h.render()); await tick();
@@ -614,6 +664,29 @@ test("failed phone speaker switch restores audio without stopping video", async 
   } finally { h.unmount(); await tick(); }
 });
 
+test("failed tab speaker routing restores the previous phone audio source", async () => {
+  const h = harness({ tabAudioStart: () => {} });
+  const tab = { id: "web", title: "网页音乐", browser: { url: "https://example.com/" } };
+  h.audioState.labels[tab.id] = "webview";
+  h.render(); await tick(); connect(h.render()); await tick();
+  try {
+    h.render();
+    h.audioState.mirrorAudioByPane.left.toggle();
+    await tick(); h.render();
+    assert.equal(h.audioState.mirrorAudioByPane.left.enabled, true);
+    await h.startTabAudio(tab);
+    h.render();
+    assert.equal(h.audioState.mirrorAudioByPane.left.enabled, false);
+    assert.equal(h.audioState.playback.started, undefined);
+    const start = h.calls.find(call => call.command === "android_tab_audio_start");
+    start.args.events.onmessage("error:扬声器路由不可用");
+    await tick(); h.render();
+    assert.equal(h.audioState.playback, null);
+    assert.equal(h.audioState.mirrorAudioByPane.left.enabled, true);
+    assert.equal(h.calls.at(-1).args.phoneAudio, true);
+  } finally { h.unmount(); await tick(); }
+});
+
 test("pending audio switch rejects duplicate clicks and cannot reconnect after disconnect", async () => {
   let release;
   const pending = new Promise(resolve => { release = resolve; });
@@ -623,6 +696,7 @@ test("pending audio switch rejects duplicate clicks and cannot reconnect after d
     h.render();
     const button = h.audioState.mirrorAudioByPane.left;
     button.toggle(); button.toggle();
+    await tick();
     assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").length, 2);
     h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
     release(); await tick(); await tick();

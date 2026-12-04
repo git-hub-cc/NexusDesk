@@ -1,6 +1,9 @@
 use std::sync::Mutex;
 
-use tauri::{Manager, Window, ipc::Channel};
+use tauri::{
+    Manager, Window,
+    ipc::{Channel, Response},
+};
 use tokio::sync::oneshot;
 
 struct Session {
@@ -106,21 +109,30 @@ pub fn android_tab_audio_start(
     label: Option<String>,
     local_source: Option<String>,
     events: Channel<String>,
+    phone_audio: Channel<Response>,
 ) -> Result<(), String> {
     #[cfg(not(windows))]
     {
-        let _ = (window, id, serial, label, local_source, events);
+        let _ = (window, id, serial, label, local_source, events, phone_audio);
         Err("标签页声音目前支持 Windows。".into())
     }
     #[cfg(windows)]
-    windows_audio::start(window, id, serial, label, local_source, events)
+    windows_audio::start(window, id, serial, label, local_source, events, phone_audio)
 }
 
 #[cfg(windows)]
 mod windows_audio {
     use super::*;
     use crate::commands::browser_native;
-    use std::{path::PathBuf, process::Stdio, time::Duration};
+    use std::{
+        path::PathBuf,
+        process::Stdio,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
     use tauri::Webview;
     use tokio::{
         io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -144,6 +156,7 @@ mod windows_audio {
         label: Option<String>,
         local_source: Option<String>,
         events: Channel<String>,
+        phone_audio: Channel<Response>,
     ) -> Result<(), String> {
         let key = format!("nexusTabAudio_{}", uuid::Uuid::new_v4().simple());
         let (label, local_source) = if let Some(label) = label {
@@ -178,6 +191,7 @@ mod windows_audio {
                 serial,
                 key,
                 &events,
+                phone_audio,
                 cancelled,
                 music_updates,
             )
@@ -239,7 +253,18 @@ mod windows_audio {
             .await
             .map_err(|error| error.to_string())?;
         if ready.trim() != "ready" {
-            return Err("手机无法启动媒体播放，请确认设备运行 Android 7.0 或更高版本。".into());
+            let mut detail = String::new();
+            if let Some(stderr) = child.stderr.take() {
+                let _ = timeout(
+                    Duration::from_secs(1),
+                    stderr.take(4096).read_to_string(&mut detail),
+                )
+                .await;
+            }
+            return Err(format!(
+                "手机无法将标签页声音单独输出到扬声器。{}",
+                detail.trim()
+            ));
         }
         Ok((child, stdout))
     }
@@ -251,34 +276,59 @@ mod windows_audio {
         serial: String,
         key: String,
         events: &Channel<String>,
+        phone_audio: Channel<Response>,
         mut cancelled: oneshot::Receiver<()>,
         music: watch::Receiver<MusicUpdate>,
     ) -> Result<(), String> {
+        let route_serial = serial.clone();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let stop_startup = stopped.clone();
+        let mut opening_route = tauri::async_runtime::spawn_blocking(move || {
+            super::super::android_mirror::start_audio(&route_serial, false, phone_audio, &stopped)
+        });
+        let mut route = tokio::select! {
+            result = &mut opening_route => result.map_err(|error| error.to_string())??,
+            _ = &mut cancelled => {
+                stop_startup.store(true, Ordering::Release);
+                let _ = opening_route.await;
+                return Ok(());
+            }
+        };
         let remote = format!("/data/local/tmp/{key}.dex");
         let opened = tokio::select! {
             _ = &mut cancelled => Ok(None),
+            _ = &mut route.ended => Err("手机原生音频路由已断开。".into()),
             result = timeout(Duration::from_secs(12), player(&serial, &remote)) => match result {
                 Ok(result) => result.map(Some),
                 Err(_) => Err("连接安卓播放器超时。".into()),
             },
         };
         let result = match opened {
-            Ok(Some((child, stdout))) => {
+            Ok(Some((mut child, stdout))) => {
                 let stream = stream(
                     window,
                     label,
                     local_source,
                     &key,
                     events,
-                    child,
+                    &mut child,
                     stdout,
                     music,
                     &serial,
                 );
-                tokio::select! {
+                let result = tokio::select! {
                     _ = &mut cancelled => Ok(()),
+                    _ = &mut route.ended => Err("手机原生音频路由已断开。".into()),
                     result = stream => result,
+                };
+                // 等待手机播放器收到标准输入结束信号，避免切换时仍有旧音源在播放。
+                if !matches!(
+                    timeout(Duration::from_secs(2), child.wait()).await,
+                    Ok(Ok(_))
+                ) {
+                    let _ = child.kill().await;
                 }
+                result
             }
             Ok(None) => Ok(()),
             Err(reason) => Err(reason),
@@ -293,6 +343,7 @@ mod windows_audio {
                 .output(),
         )
         .await;
+        let _ = tauri::async_runtime::spawn_blocking(move || drop(route)).await;
         result
     }
 
@@ -302,7 +353,7 @@ mod windows_audio {
         local_source: Option<String>,
         key: &str,
         events: &Channel<String>,
-        mut player: Child,
+        player: &mut Child,
         stdout: BufReader<tokio::process::ChildStdout>,
         mut music: watch::Receiver<MusicUpdate>,
         serial: &str,
@@ -321,6 +372,7 @@ mod windows_audio {
             events.clone(),
         )
         .await?;
+        let _ = events.send("ready".into());
         let mut lines = stdout.lines();
         let mut read_music_events = is_music;
         let mut cached = None;

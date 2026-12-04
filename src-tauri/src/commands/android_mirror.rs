@@ -34,11 +34,12 @@ fn validate_version(version: &str) -> Result<(), String> {
 }
 type Sessions = Arc<Mutex<HashMap<String, Arc<Session>>>>;
 
-struct AudioSession {
+pub(super) struct AudioSession {
     serial: String,
     port: Option<String>,
     child: Option<Child>,
     socket: Option<TcpStream>,
+    pub(super) ended: tokio::sync::oneshot::Receiver<()>,
 }
 
 impl Drop for AudioSession {
@@ -64,20 +65,15 @@ impl Drop for AudioSession {
     }
 }
 
-fn start_audio(
-    session: &Session,
+pub(super) fn start_audio(
+    serial: &str,
     phone_audio: bool,
     channel: Channel<Response>,
+    stopped: &AtomicBool,
 ) -> Result<AudioSession, String> {
     if phone_audio {
         let mut command = adb();
-        command.args([
-            "-s",
-            &session.serial,
-            "shell",
-            "getprop",
-            "ro.build.version.sdk",
-        ]);
+        command.args(["-s", serial, "shell", "getprop", "ro.build.version.sdk"]);
         if output(command)?.parse::<u32>().unwrap_or(0) < 33 {
             return Err("手机和电脑同时播放声音需要 Android 13 或更高版本".into());
         }
@@ -89,21 +85,21 @@ fn start_audio(
         & 0x7fffffff;
     let remote = format!("/data/local/tmp/nexusdesk-audio-{scid:08x}.jar");
     let mut push = adb();
-    push.args(["-s", &session.serial, "push"])
-        .arg(server)
-        .arg(&remote);
+    push.args(["-s", serial, "push"]).arg(server).arg(&remote);
     output(push)?;
     let result = (|| {
+        let (finished, ended) = tokio::sync::oneshot::channel();
         let mut audio = AudioSession {
-            serial: session.serial.clone(),
+            serial: serial.into(),
             port: None,
             child: None,
             socket: None,
+            ended,
         };
         let mut forward = adb();
         forward.args([
             "-s",
-            &session.serial,
+            serial,
             "forward",
             "tcp:0",
             &format!("localabstract:scrcpy_{scid:08x}"),
@@ -114,7 +110,7 @@ fn start_audio(
         let mut command = adb();
         command.args([
             "-s",
-            &session.serial,
+            serial,
             "shell",
             &format!("CLASSPATH={remote}"),
             "app_process",
@@ -148,23 +144,23 @@ fn start_audio(
         if let Some(stdout) = child.stdout.take() {
             collect_server_logs(
                 stdout,
-                session.id.clone(),
-                session.serial.clone(),
+                format!("audio-{scid:08x}"),
+                serial.into(),
                 "audio-stdout",
             );
         }
         if let Some(stderr) = child.stderr.take() {
             collect_server_logs(
                 stderr,
-                session.id.clone(),
-                session.serial.clone(),
+                format!("audio-{scid:08x}"),
+                serial.into(),
                 "audio-stderr",
             );
         }
         audio.child = Some(child);
         let deadline = Instant::now() + Duration::from_secs(12);
         let mut socket = loop {
-            if session.stopped.load(Ordering::Acquire) {
+            if stopped.load(Ordering::Acquire) {
                 return Err("连接已取消".into());
             }
             if let Ok(mut socket) = TcpStream::connect_timeout(
@@ -194,11 +190,12 @@ fn start_audio(
                 }
             }
             let _ = channel.send(Response::new(Vec::<u8>::new()));
+            let _ = finished.send(());
         });
         Ok(audio)
     })();
     let mut remove = adb();
-    remove.args(["-s", &session.serial, "shell", "rm", "-f", &remote]);
+    remove.args(["-s", serial, "shell", "rm", "-f", &remote]);
     let _ = output(remove);
     result
 }
@@ -219,11 +216,31 @@ pub async fn mirror_audio_start(
         }
         let mut slot = session.audio_session.lock().unwrap();
         slot.take();
-        *slot = Some(start_audio(&session, phone_audio, channel)?);
+        *slot = Some(start_audio(
+            &session.serial,
+            phone_audio,
+            channel,
+            &session.stopped,
+        )?);
         Ok(())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn mirror_audio_stop(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+) -> Result<(), String> {
+    let session = state.session(window.label(), &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = session.lifecycle.lock().unwrap();
+        session.audio_session.lock().unwrap().take();
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 fn remove_session(sessions: &Sessions, id: &str, session: &Arc<Session>) {
@@ -948,6 +965,7 @@ pub struct Device {
     serial: String,
     status: String,
     model: String,
+    physical_serial: Option<String>,
 }
 
 fn parse_devices(output: &str) -> Vec<Device> {
@@ -985,6 +1003,7 @@ fn parse_devices(output: &str) -> Vec<Device> {
                 }
                 .into(),
                 model,
+                physical_serial: None,
             })
         })
         .collect()
@@ -1015,6 +1034,24 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
                 }
             }
         }
+        thread::scope(|scope| {
+            for device in devices
+                .iter_mut()
+                .filter(|device| device.status == "device")
+            {
+                scope.spawn(move || {
+                    let mut command = adb();
+                    command.args(["-s", &device.serial, "shell", "getprop", "ro.serialno"]);
+                    device.physical_serial = output_with_timeout(command, Duration::from_secs(2))
+                        .ok()
+                        .filter(|serial| {
+                            !serial.is_empty()
+                                && !serial.eq_ignore_ascii_case("unknown")
+                                && !serial.chars().any(char::is_whitespace)
+                        });
+                });
+            }
+        });
         Ok(devices)
     })
     .await

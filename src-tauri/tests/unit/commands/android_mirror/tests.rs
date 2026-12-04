@@ -255,6 +255,7 @@ fn audio_session(socket: TcpStream) -> AudioSession {
         port: None,
         child: None,
         socket: Some(socket),
+        ended: tokio::sync::oneshot::channel().1,
     }
 }
 
@@ -468,7 +469,7 @@ fn installed_scrcpy_streams_h264_and_pcm_and_releases_its_forward() {
     let started = start(&session, 720, channel, clipboard_channel, None);
     if started.is_ok() {
         *session.audio_session.lock().unwrap() =
-            Some(start_audio(&session, false, audio_channel).unwrap());
+            Some(start_audio(&session.serial, false, audio_channel, &session.stopped).unwrap());
     }
     let frame = if started.is_ok() {
         receiver.recv_timeout(Duration::from_secs(10)).ok()

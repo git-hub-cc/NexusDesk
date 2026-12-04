@@ -96,8 +96,14 @@ export const TabUI = forwardRef<HTMLDivElement, {
   onClick?: (e: React.MouseEvent) => void;
   onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   style?: React.CSSProperties;
-} & React.HTMLAttributes<HTMLDivElement>>(({ tab, pane: _pane, isActive, isOverlay, isDraggingPlaceholder, onClose, onClick, onKeyDown, style, ...props }, ref) => {
-  const audioDevice = useAndroidTabAudioStore(state => state.playback?.tabId === tab.id ? state.playback.device.model : undefined);
+} & React.HTMLAttributes<HTMLDivElement>>(({ tab, pane, isActive, isOverlay, isDraggingPlaceholder, onClose, onClick, onKeyDown, style, ...props }, ref) => {
+  const audioDevice = useAndroidTabAudioStore(state => {
+    if (tab.browser?.url === MIRROR_HOME) {
+      const mirror = state.mirrorAudioByPane[pane];
+      return mirror?.enabled ? mirror.device : undefined;
+    }
+    return state.playback?.tabId === tab.id ? state.playback.device.model : undefined;
+  });
   return (
       <div
           ref={ref}
@@ -142,9 +148,12 @@ TabUI.displayName = "TabUI";
 const SortableTab = ({ tab, pane, isActive, closeImages, tabs, phoneConnected }: { tab: Tab, pane: "left" | "right", isActive: boolean, closeImages: (ids: string[], action: () => void) => Promise<void>, tabs: Tab[], phoneConnected: boolean }) => {
   const windowDrag = useWindowDrag(true);
   const audioSelected = useAndroidTabAudioStore(state => state.playback?.tabId === tab.id);
+  const playback = useAndroidTabAudioStore(state => state.playback);
   const mirrorAudio = useAndroidTabAudioStore(state => state.mirrorAudioByPane[pane]);
   const isMirror = tab.browser?.url === MIRROR_HOME;
-  const phoneAudioSelected = isMirror ? mirrorAudio?.enabled : audioSelected;
+  const phoneAudioSelected = isMirror ? mirrorAudio?.enabled : audioSelected && playback?.started;
+  const switchingPhoneAudio = audioSelected && (!playback?.started || playback.status === "stopping");
+  const tabOnMirrorPhone = isMirror && playback && playback.device.serial === mirrorAudio?.serial;
   const supportsAudio = !isSnapshot && supportsTabAudio(tab);
   const { setActiveTab, closeTab, closeOtherTabs, closeLeftTabs, closeRightTabs, splitRight, closeSplit, toggleTabPin } = useWorkspaceStore(useShallow(state => ({ setActiveTab: state.setActiveTab, closeTab: state.closeTab, closeOtherTabs: state.closeOtherTabs, closeLeftTabs: state.closeLeftTabs, closeRightTabs: state.closeRightTabs, splitRight: state.splitRight, closeSplit: state.closeSplit, toggleTabPin: state.toggleTabPin })));
   const sortableId = `${pane}-${tab.id}`;
@@ -193,12 +202,12 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs, phoneConnected }:
           <ContextMenu.Content aria-label="标签页操作" collisionPadding={8} className="ide-menu w-48 text-sm" onClick={event => event.stopPropagation()}>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => toggleTabPin(tab.id, pane)}>{tab.isPinned ? "取消固定" : "固定"}</ContextMenu.Item>
             {supportsAudio && phoneConnected &&
-              <ContextMenu.Item className="ide-menu-item" disabled={isMirror && (!mirrorAudio || mirrorAudio.busy)} onSelect={() => {
+              <ContextMenu.Item className="ide-menu-item" disabled={switchingPhoneAudio || (isMirror && (!mirrorAudio || mirrorAudio.busy))} onSelect={() => {
                 if (isMirror) mirrorAudio?.toggle();
                 else void (audioSelected ? stopAndroidTabAudio() : startAndroidTabAudio(tab));
               }}>
                 <Smartphone size={14} aria-hidden="true" />
-                {phoneAudioSelected ? "停止在手机上外发声音" : "在手机上外发声音"}
+                {switchingPhoneAudio ? "正在切换手机外发声音" : phoneAudioSelected ? "停止在手机上外发声音" : tabOnMirrorPhone ? "切换为播放手机自身声音" : "在手机上外发声音"}
               </ContextMenu.Item>}
             <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.filter(t => t.id !== tab.id && !t.isPinned).map(t => t.id), () => closeOtherTabs(tab.id, pane))}>关闭其他</ContextMenu.Item>
