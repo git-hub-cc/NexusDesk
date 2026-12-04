@@ -409,7 +409,7 @@ function RepositoryPanel({ root }: { root: string }) {
         if (!revision && isRepository) void undoRevert();
     }}>
         <div className="flex items-center gap-3 px-2 py-1 border-b border-ide-panel-border">
-            <button className={revision ? "text-blue-400" : "text-white"} onClick={returnToLocal}>本地更改 ({files.length})</button>
+            <button className={revision ? "text-blue-400" : "text-gray-400"} onClick={returnToLocal}>本地更改 ({files.length})</button>
             <button
               title="刷新 Git 状态"
               aria-label="刷新 Git 状态"
