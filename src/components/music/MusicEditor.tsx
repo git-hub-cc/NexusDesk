@@ -1,6 +1,6 @@
 import { storedNumber, useGlobalPreference } from "@/hooks/usePersistentState";
 import { settingsStorage } from "@/utils/globalSettings";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import * as ContextMenu from "@radix-ui/react-context-menu";
@@ -419,21 +419,22 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
 
 
   const handledPhoneEvent = useRef<typeof phoneEvent>(null);
-  useEffect(() => {
+  const handlePhoneEvent = useEffectEvent((event: typeof phoneEvent) => {
     const phone = phoneTrack.current;
-    if (!phone || !phoneEvent || phoneEvent === handledPhoneEvent.current ||
-        phone.session !== phoneEvent.session || phone.track.generation !== phoneEvent.generation ||
-        phone.track.seek !== phoneEvent.seek) return;
-    handledPhoneEvent.current = phoneEvent;
-    phone.position = phoneEvent.position;
-    setPosition(phoneEvent.position);
-    setDuration(phoneEvent.duration);
-    if (phoneEvent.ended) {
+    if (!phone || !event || event === handledPhoneEvent.current ||
+        phone.session !== event.session || phone.track.generation !== event.generation ||
+        phone.track.seek !== event.seek) return;
+    handledPhoneEvent.current = event;
+    phone.position = event.position;
+    setPosition(event.position);
+    setDuration(event.duration);
+    if (event.ended) {
       phone.track = { ...phone.track, playing: false };
       setPlaying(false);
       playNext(1);
     }
-  }, [phoneEvent, playNext]);
+  });
+  useEffect(() => { handlePhoneEvent(phoneEvent); }, [phoneEvent]);
 
   const persistPlaylists = async (next: MusicPlaylist[]) => {
     const remembered = rememberPlaylistTracks(next, localTracks);

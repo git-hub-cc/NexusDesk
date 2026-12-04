@@ -28,7 +28,7 @@ function linkAt(view: EditorView, event: { clientX: number; clientY: number }): 
   const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
   if (position === null) return null;
   const line = view.state.doc.lineAt(position);
-  for (const match of line.text.matchAll(/https?:\/\/[^\s<>"'`\[\])]+/gi)) {
+  for (const match of line.text.matchAll(/https?:\/\/[^\s<>"'`[\])]+/gi)) {
     const url = match[0].replace(/[.,;:!?，。；：！？、]+$/, "");
     const from = line.from + match.index;
     const to = from + url.length;

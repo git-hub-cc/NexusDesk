@@ -3,7 +3,7 @@ import { DialogShell } from "@/components/DialogShell";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ExternalLink, Puzzle, Settings, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const STORE_URL = "https://chromewebstore.google.com/?hl=zh-CN";
 const EDGE_STORE_URL = "https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home";
@@ -27,12 +27,15 @@ export function BrowserExtensions({ getLabel, onOpenUrl, onInstalled, disabled =
   const refreshRequest = useRef(0);
   const actionRequest = useRef(0);
   const latest = useRef({ getLabel, refresh: async () => {}, changeOpened: (_opened: boolean) => {} });
+  const invalidateRequests = useCallback(() => {
+    refreshRequest.current++;
+    actionRequest.current++;
+  }, []);
   const changeOpened = (value: boolean) => {
     setOpened(value);
     onOpenChange?.(value);
     if (!value) {
-      refreshRequest.current++;
-      actionRequest.current++;
+      invalidateRequests();
       setLoading(false);
       setActionPending(false);
     }
@@ -67,8 +70,13 @@ export function BrowserExtensions({ getLabel, onOpenUrl, onInstalled, disabled =
       setMessage(state === "failed" ? "" : message);
       if (state === "completed") void latest.current.refresh();
     }).then(stop => { if (disposed) stop(); else unlisten = stop; }).catch(reason => { if (!disposed) setError(String(reason)); });
-    return () => { disposed = true; refreshRequest.current++; actionRequest.current++; unlisten?.(); window.removeEventListener("nexusdesk-open-extensions", open); };
-  }, []);
+    return () => {
+      disposed = true;
+      invalidateRequests();
+      unlisten?.();
+      window.removeEventListener("nexusdesk-open-extensions", open);
+    };
+  }, [invalidateRequests]);
   useEffect(() => { if (opened && ready) void latest.current.refresh(); }, [opened, ready]);
   if (!navigator.userAgent.includes("Windows")) return null;
   const runAndClose = async (action: () => Promise<void>, lockDialog = false) => {

@@ -8,6 +8,7 @@ export default defineConfig([
   globalIgnores([
     'dist/**',
     'release/**',
+    'src-tauri/resources/software/**',
     'src-tauri/target/**',
     'tests/fixtures/**',
     'website/**',

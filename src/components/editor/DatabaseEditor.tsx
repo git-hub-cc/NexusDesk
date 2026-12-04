@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Database, Plus, RefreshCw, Save, Table2, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import {
   confirmDatabaseChanges, databaseApi, databaseEditors, type DatabaseCell, type DatabaseEdit,
@@ -85,7 +85,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
     setColumnWidths(previous => (previous[key] ?? defaultColumnWidth) === next ? previous : { ...previous, [key]: next });
   }
 
-  async function run(operation: () => Promise<void>) {
+  const run = useCallback(async (operation: () => Promise<void>) => {
     if (pending.current) return false;
     const generation = lifetime.current;
     pending.current = true;
@@ -103,9 +103,9 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
         setBusy(false);
       }
     }
-  }
+  }, []);
 
-  async function load(id: string, name: string, page: number, resetScroll = true) {
+  const load = useCallback(async (id: string, name: string, page: number, resetScroll = true) => {
     const result = await databaseApi.page(id, name, page);
     if (session.current !== id) return;
     setExpandedCell(undefined);
@@ -113,9 +113,9 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
     setData(result);
     setPageInput(String(result.page));
     if (resetScroll) grid.current?.scrollTo(0, 0);
-  }
+  }, []);
 
-  async function open() {
+  const open = useCallback(async () => {
     const generation = lifetime.current;
     const success = await run(async () => {
       const result = await databaseApi.open(tab.path, readOnly);
@@ -133,19 +133,19 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
       }
     });
     if (generation === lifetime.current && !success && !session.current) setStatus("error");
-  }
+  }, [load, readOnly, run, tab.path]);
 
   useEffect(() => {
-    lifetime.current++;
+    const generation = ++lifetime.current;
     void open();
     return () => {
-      lifetime.current++;
+      lifetime.current = generation + 1;
       pending.current = false;
       const id = session.current;
       session.current = undefined;
       if (id) void databaseApi.close(id).catch(console.error);
     };
-  }, [tab.path, readOnly]);
+  }, [open]);
 
   useLayoutEffect(() => {
     const registered: DatabaseEditorActions = {
