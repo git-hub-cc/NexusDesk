@@ -40,10 +40,10 @@ async function formatWithoutWorker(source: string, extension: string, selection:
 
 function getFormatterWorker() {
   if (formatterWorker) return formatterWorker;
-  console.info("[format-chain] worker create");
+  if (import.meta.env.APP_DEBUG) console.info("[format-chain] worker create");
   formatterWorker = new Worker(new URL("../../workers/formatter.worker.js", import.meta.url), { type: "module" });
   formatterWorker.onmessage = ({ data }: MessageEvent<FormatResponse>) => {
-    console.info("[format-chain] worker response", { id: data.id, type: data.type, formattedLength: data.type === "formatted" ? data.formatted.length : undefined, message: data.type === "error" ? data.message : undefined });
+    if (import.meta.env.APP_DEBUG) console.info("[format-chain] worker response", { id: data.id, type: data.type, formattedLength: data.type === "formatted" ? data.formatted.length : undefined, message: data.type === "error" ? data.message : undefined });
     const request = pending.get(data.id);
     if (!request) return;
     pending.delete(data.id);
@@ -63,7 +63,7 @@ function getFormatterWorker() {
 
 function formatInWorker(source: string, extension: string, selection: { from: number; to: number; empty: boolean }) {
   const id = ++requestId;
-  console.info("[format-chain] worker request", { id, extension, sourceLength: source.length, selectionFrom: selection.from, selectionTo: selection.to, selectionEmpty: selection.empty });
+  if (import.meta.env.APP_DEBUG) console.info("[format-chain] worker request", { id, extension, sourceLength: source.length, selectionFrom: selection.from, selectionTo: selection.to, selectionEmpty: selection.empty });
   return new Promise<string>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     // SelectionRange 的 empty 是 getter，结构化克隆后不会保留，显式传递布尔值。
@@ -74,9 +74,9 @@ function formatInWorker(source: string, extension: string, selection: { from: nu
 export async function formatCode(view: EditorView, path: string, isCurrent: () => boolean) {
   const original = view.state;
   const extension = path.split(".").pop()?.toLowerCase() ?? "";
-  console.info("[format-chain] start", { path, extension, docLength: original.doc.length, readOnly: original.readOnly, composing: view.composing, selectionFrom: original.selection.main.from, selectionTo: original.selection.main.to });
+  if (import.meta.env.APP_DEBUG) console.info("[format-chain] start", { path, extension, docLength: original.doc.length, readOnly: original.readOnly, composing: view.composing, selectionFrom: original.selection.main.from, selectionTo: original.selection.main.to });
   if (original.readOnly || view.composing) {
-    console.warn("[format-chain] skipped", { path, reason: original.readOnly ? "read-only" : "composing" });
+    if (import.meta.env.APP_DEBUG) console.warn("[format-chain] skipped", { path, reason: original.readOnly ? "read-only" : "composing" });
     return;
   }
   if (!parsers[extension] && extension !== "http" && extension !== "rest") throw new Error("当前文件类型暂不支持格式化");
@@ -85,7 +85,7 @@ export async function formatCode(view: EditorView, path: string, isCurrent: () =
   const normalizedSelection = { from: selection.from, to: selection.to, empty: selection.from === selection.to };
   let formatted: string;
   if (typeof Worker === "undefined") {
-    console.info("[format-chain] formatter path", { mode: "main-thread", extension });
+    if (import.meta.env.APP_DEBUG) console.info("[format-chain] formatter path", { mode: "main-thread", extension });
     formatted = await formatWithoutWorker(source, extension, normalizedSelection);
   } else {
     try {
@@ -98,11 +98,11 @@ export async function formatCode(view: EditorView, path: string, isCurrent: () =
   }
   const current = isCurrent();
   const unchanged = formatted === source;
-  console.info("[format-chain] result", { path, sourceLength: source.length, formattedLength: formatted.length, changed: !unchanged, current, sameDocument: view.state.doc === original.doc, readOnly: view.state.readOnly, composing: view.composing });
+  if (import.meta.env.APP_DEBUG) console.info("[format-chain] result", { path, sourceLength: source.length, formattedLength: formatted.length, changed: !unchanged, current, sameDocument: view.state.doc === original.doc, readOnly: view.state.readOnly, composing: view.composing });
   if (!current || view.state.doc !== original.doc || view.state.readOnly || view.composing || unchanged) return;
   let from = 0, oldEnd = source.length, newEnd = formatted.length;
   while (from < oldEnd && from < newEnd && source[from] === formatted[from]) from++;
   while (oldEnd > from && newEnd > from && source[oldEnd - 1] === formatted[newEnd - 1]) { oldEnd--; newEnd--; }
   view.dispatch({ changes: { from, to: oldEnd, insert: formatted.slice(from, newEnd) }, annotations: isolateHistory.of("full"), userEvent: "input.format" });
-  console.info("[format-chain] dispatched", { path, replaceFrom: from, replaceTo: oldEnd, insertedLength: newEnd - from });
+  if (import.meta.env.APP_DEBUG) console.info("[format-chain] dispatched", { path, replaceFrom: from, replaceTo: oldEnd, insertedLength: newEnd - from });
 }

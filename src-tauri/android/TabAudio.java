@@ -2,7 +2,6 @@ import android.app.Application;
 import android.content.AttributionSource;
 import android.content.Context;
 import android.content.ContextWrapper;
-import android.hardware.display.DisplayManager;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
@@ -15,10 +14,8 @@ import android.os.Build;
 import android.os.Looper;
 import android.os.Handler;
 import android.os.Process;
-import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Base64;
-import android.view.Display;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.IOException;
@@ -32,57 +29,6 @@ import java.nio.charset.StandardCharsets;
 public final class TabAudio {
   private static final int SAMPLE_RATE = 48000;
   private static final int FRAME_SIZE = 4;
-  private static final long REPORT_INTERVAL_MS = 5000;
-
-  private static void diagnostic(String message) {
-    System.out.println("diag:" + message + " device_epoch_ms=" + System.currentTimeMillis()
-        + " elapsed_ms=" + SystemClock.elapsedRealtime() + " uptime_ms=" + SystemClock.uptimeMillis());
-  }
-
-  private static void watchPower(Context context, Handler handler) {
-    PowerManager power;
-    DisplayManager displays;
-    try {
-      power = context.getSystemService(PowerManager.class);
-      displays = context.getSystemService(DisplayManager.class);
-    } catch (RuntimeException error) {
-      diagnostic("power unavailable error=" + error.getClass().getSimpleName());
-      return;
-    }
-    if (power == null) {
-      diagnostic("power unavailable");
-      return;
-    }
-    handler.post(new Runnable() {
-      private Boolean interactive;
-      private boolean idle;
-      private boolean powerSave;
-      private int displayState;
-
-      @Override
-      public void run() {
-        try {
-          boolean nextInteractive = power.isInteractive();
-          boolean nextIdle = power.isDeviceIdleMode();
-          boolean nextPowerSave = power.isPowerSaveMode();
-          Display display = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
-          int nextDisplayState = display == null ? Display.STATE_UNKNOWN : display.getState();
-          if (interactive == null || interactive != nextInteractive
-              || idle != nextIdle || powerSave != nextPowerSave || displayState != nextDisplayState) {
-            interactive = nextInteractive;
-            idle = nextIdle;
-            powerSave = nextPowerSave;
-            displayState = nextDisplayState;
-            diagnostic("power interactive=" + interactive + " idle=" + idle
-                + " power_save=" + powerSave + " display_state=" + displayState);
-          }
-          handler.postDelayed(this, 1000);
-        } catch (RuntimeException error) {
-          diagnostic("power unavailable error=" + error.getClass().getSimpleName());
-        }
-      }
-    });
-  }
 
   public static void main(String[] args) {
     try {
@@ -93,7 +39,7 @@ public final class TabAudio {
       MusicPlayer music = new MusicPlayer(context, speaker, handler);
       new Thread(() -> {
         try {
-          play(music, context, speaker, handler);
+          play(music, context, speaker);
           System.exit(0);
         } catch (Exception error) {
           error.printStackTrace();
@@ -183,8 +129,7 @@ public final class TabAudio {
     }
   }
 
-  private static void play(
-      MusicPlayer music, Context context, AudioDeviceInfo speaker, Handler handler)
+  private static void play(MusicPlayer music, Context context, AudioDeviceInfo speaker)
       throws Exception {
     int channelMask = AudioFormat.CHANNEL_OUT_STEREO;
     int encoding = AudioFormat.ENCODING_PCM_16BIT;
@@ -219,26 +164,9 @@ public final class TabAudio {
       track.flush();
       System.out.println("ready");
       System.out.flush();
-      diagnostic("player_ready sdk=" + Build.VERSION.SDK_INT
-          + " buffer_frames=" + track.getBufferSizeInFrames());
-      watchPower(context, handler);
       BufferedReader input =
           new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII));
-      long windowStart = SystemClock.elapsedRealtime();
-      long lastPacket = 0;
-      long maxInputGap = 0;
-      long maxWrite = 0;
-      int packets = 0;
       for (String line; (line = input.readLine()) != null; ) {
-        if (line.equals("mark")) {
-          int playState = track.getPlayState();
-          boolean active = playState == AudioTrack.PLAYSTATE_PLAYING;
-          diagnostic("pcm_mark audio_session_id=" + track.getAudioSessionId()
-              + " active=" + active + " play_state=" + playState
-              + (active ? " underruns_total=" + track.getUnderrunCount() : ""));
-          music.mark();
-          continue;
-        }
         if (line.equals("music-clear")) {
           music.clear();
           continue;
@@ -249,9 +177,6 @@ public final class TabAudio {
           music.update(line);
           continue;
         }
-        long received = SystemClock.elapsedRealtime();
-        if (lastPacket != 0) maxInputGap = Math.max(maxInputGap, received - lastPacket);
-        lastPacket = received;
         byte[] pcm = Base64.decode(line, Base64.DEFAULT);
         if (pcm.length != 4096 * FRAME_SIZE) {
           throw new IllegalArgumentException("Invalid PCM packet size");
@@ -264,7 +189,6 @@ public final class TabAudio {
           }
           confirmSpeaker(track, speaker);
           track.setVolume(1);
-          diagnostic("pcm_started");
         } else {
           AudioDeviceInfo routed = track.getRoutedDevice();
           if (routed == null || routed.getId() != speaker.getId()) {
@@ -272,7 +196,6 @@ public final class TabAudio {
             throw new IllegalStateException("标签页声音的扬声器路由已断开");
           }
         }
-        long writeStart = SystemClock.elapsedRealtime();
         for (int offset = 0; offset < pcm.length; ) {
           int written = track.write(pcm, offset, pcm.length - offset, AudioTrack.WRITE_BLOCKING);
           if (written <= 0) {
@@ -280,21 +203,7 @@ public final class TabAudio {
           }
           offset += written;
         }
-        long now = SystemClock.elapsedRealtime();
-        maxWrite = Math.max(maxWrite, now - writeStart);
-        packets++;
-        if (now - windowStart >= REPORT_INTERVAL_MS) {
-          diagnostic("pcm window_ms=" + (now - windowStart) + " packets=" + packets
-              + " max_input_gap_ms=" + maxInputGap + " max_write_ms=" + maxWrite
-              + " underruns_total=" + track.getUnderrunCount()
-              + " played_frames=" + Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
-          windowStart = now;
-          maxInputGap = 0;
-          maxWrite = 0;
-          packets = 0;
-        }
       }
-      diagnostic("input_eof");
     } finally {
       track.release();
     }
@@ -307,28 +216,12 @@ public final class TabAudio {
     private MediaPlayer player;
     private long generation = -1;
     private long seek = -1;
-    private long lastReportAt;
-    private long windowStart;
-    private int windowPosition;
-    private long maxReportGap;
     private final Runnable report = new Runnable() {
       @Override
       public void run() {
         if (player == null) return;
         publish("state");
         if (player.isPlaying()) {
-          long now = SystemClock.elapsedRealtime();
-          if (lastReportAt != 0) maxReportGap = Math.max(maxReportGap, now - lastReportAt);
-          lastReportAt = now;
-          if (now - windowStart >= REPORT_INTERVAL_MS) {
-            int position = player.getCurrentPosition();
-            diagnostic("music_playback generation=" + generation + " seek=" + seek
-                + " window_ms=" + (now - windowStart) + " from_position_ms=" + windowPosition
-                + " position_ms=" + position + " max_report_gap_ms=" + maxReportGap);
-            windowStart = now;
-            windowPosition = position;
-            maxReportGap = 0;
-          }
           handler.postDelayed(this, 250);
         }
       }
@@ -344,28 +237,6 @@ public final class TabAudio {
       handler.post(this::release);
     }
 
-    void mark() {
-      handler.post(() -> {
-        try {
-          if (player == null) return;
-          PowerManager power = context.getSystemService(PowerManager.class);
-          DisplayManager displays = context.getSystemService(DisplayManager.class);
-          Display display = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
-          AudioDeviceInfo routed = player.getRoutedDevice();
-          diagnostic("music_mark generation=" + generation + " seek=" + seek
-              + " audio_session_id=" + player.getAudioSessionId()
-              + " position_ms=" + player.getCurrentPosition() + " playing=" + player.isPlaying()
-              + " device_type=" + (routed == null ? 0 : routed.getType())
-              + " interactive=" + (power == null ? "unknown" : power.isInteractive())
-              + " idle=" + (power == null ? "unknown" : power.isDeviceIdleMode())
-              + " power_save=" + (power == null ? "unknown" : power.isPowerSaveMode())
-              + " display_state=" + (display == null ? Display.STATE_UNKNOWN : display.getState()));
-        } catch (RuntimeException error) {
-          diagnostic("music_mark_failed error=" + error.getClass().getSimpleName());
-        }
-      });
-    }
-
     private MediaPlayer createPlayer() {
       MediaPlayer result = Build.VERSION.SDK_INT >= 34
           ? new MediaPlayer(context) : new MediaPlayer();
@@ -378,7 +249,6 @@ public final class TabAudio {
 
     private void release() {
       handler.removeCallbacks(report);
-      lastReportAt = 0;
       if (player != null) {
         player.release();
         player = null;
@@ -394,10 +264,9 @@ public final class TabAudio {
     }
 
     void update(String line) {
-      long received = SystemClock.elapsedRealtime();
       handler.post(() -> {
         try {
-          apply(line.split(" "), received);
+          apply(line.split(" "));
         } catch (Exception error) {
           error.printStackTrace();
           System.exit(1);
@@ -405,17 +274,13 @@ public final class TabAudio {
       });
     }
 
-    private void apply(String[] fields, long received) throws Exception {
+    private void apply(String[] fields) throws Exception {
       long nextGeneration = Long.parseLong(fields[1]);
       long nextSeek = Long.parseLong(fields[2]);
       int position = Integer.parseInt(fields[3]);
       boolean playing = fields[4].equals("1");
       boolean looping = fields[5].equals("1");
       float volume = Float.parseFloat(fields[6]);
-      long started = SystemClock.elapsedRealtime();
-      diagnostic("music_command generation=" + nextGeneration + " seek=" + nextSeek
-          + " playing=" + playing + " position_ms=" + position
-          + " handler_wait_ms=" + (started - received));
       if (player == null || generation != nextGeneration) {
         release();
         generation = nextGeneration;
@@ -427,8 +292,6 @@ public final class TabAudio {
         player.addOnRoutingChangedListener(routing -> {
           if (routing != player || !player.isPlaying()) return;
           AudioDeviceInfo routed = routing.getRoutedDevice();
-          diagnostic("music_route generation=" + generation + " audio_session_id="
-              + player.getAudioSessionId() + " device_type=" + (routed == null ? 0 : routed.getType()));
           if (routed == null || routed.getId() != speaker.getId()) {
             player.setVolume(0, 0);
             System.err.println("音乐的扬声器路由已断开");
@@ -437,13 +300,7 @@ public final class TabAudio {
         }, handler);
         player.setOnCompletionListener(completed -> {
           handler.removeCallbacks(report);
-          lastReportAt = 0;
-          diagnostic("music_ended generation=" + generation);
           publish("ended");
-        });
-        player.setOnInfoListener((source, what, extra) -> {
-          diagnostic("music_info generation=" + generation + " what=" + what + " extra=" + extra);
-          return false;
         });
         player.setOnSeekCompleteListener(seeked -> publish("state"));
         player.setOnErrorListener((failed, what, extra) -> {
@@ -470,12 +327,6 @@ public final class TabAudio {
         }
       }
       player.setVolume(volume, volume);
-      lastReportAt = 0;
-      windowStart = SystemClock.elapsedRealtime();
-      windowPosition = player.getCurrentPosition();
-      maxReportGap = 0;
-      diagnostic("music_applied generation=" + generation + " apply_ms=" + (windowStart - started)
-          + " position_ms=" + windowPosition + " audio_session_id=" + player.getAudioSessionId());
       handler.removeCallbacks(report);
       report.run();
     }

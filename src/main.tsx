@@ -34,8 +34,7 @@ window.addEventListener("keydown", event => {
     void invoke("capture_start").catch(error => console.error("无法启动截图:", error));
   }
 
-  // 保留 F12 的 WebView2 原生开发者工具快捷键，便于查看元素和调试页面。
-  const isFunctionKey = /^f(1[0-2]|[1-9])$/.test(key) && key !== "f12";
+  const isFunctionKey = /^f(1[0-2]|[1-9])$/.test(key) && (!import.meta.env.APP_DEBUG || key !== "f12");
 
   // 2. 拦截带有 Ctrl/Cmd 的组合键，但放行系统原生文本编辑键 (A, C, V, X, Z, Y)
   // 防止触发浏览器的 Ctrl+P(打印), Ctrl+S(保存网页), Ctrl+O(打开文件), Ctrl+T(新标签页) 等
@@ -67,8 +66,10 @@ async function boot() {
     import("./App"), import("./stores/workspaceStore"),
     import("./stores/terminalStore"),
   ]);
-  // 诊断模块依赖工作区 Store，必须等全局配置加载后再初始化。
-  await import("./utils/memoryDiagnostics");
+  if (import.meta.env.APP_DEBUG) {
+    // 诊断模块依赖工作区 Store，必须等全局配置加载后再初始化。
+    await import("./utils/memoryDiagnostics");
+  }
   window.addEventListener("global-settings-changed", () => {
     void useWorkspaceStore.persist?.rehydrate();
     void useTerminalStore.persist.rehydrate();

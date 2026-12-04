@@ -47,7 +47,7 @@ test('shared settings are available before stores hydrate and refresh across pro
 test('application boot restores recent projects before diagnostics and preserves them across restart', async () => {
   const key = 'nexusdesk-workspace-storage';
   const initial = JSON.stringify({ state: { recentProjects: ['B', 'A'] }, version: 0 });
-  async function boot(values) {
+  async function boot(values, debug) {
     let finishRead;
     const loaded = new Promise(resolve => { finishRead = resolve; });
     const env = setup({ values, read: async values => { await loaded; return values; } });
@@ -60,18 +60,22 @@ test('application boot restores recent projects before diagnostics and preserves
       return { useWorkspaceStore: store };
     };
     let rendered;
+    let diagnosticsLoaded = false;
     const ready = new Promise(resolve => { rendered = resolve; });
-    const source = fs.readFileSync('src/main.tsx', 'utf8');
+    const source = fs.readFileSync('src/main.tsx', 'utf8')
+      .replaceAll('import.meta.env.APP_DEBUG', String(debug));
     vm.runInNewContext(ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React },
     }).outputText, {
-      exports: {}, console, URLSearchParams, Event, performance: require('node:perf_hooks').performance,
+      exports: {}, console, URLSearchParams, Event, Element: class {}, performance: require('node:perf_hooks').performance,
       window: Object.assign(env.window, { location: { search: '' } }),
       document: { addEventListener() {}, getElementById: () => ({}) },
       require(name) {
         switch (name) {
           case './utils/globalSettings': return env;
-          case './utils/memoryDiagnostics': return workspace();
+          case './utils/memoryDiagnostics':
+            diagnosticsLoaded = true;
+            return workspace();
           case './stores/workspaceStore': return workspace();
           case './stores/terminalStore': return { useTerminalStore: { persist: { rehydrate() {} } } };
           case './utils/focusPolicy': return { installFocusPolicy() {} };
@@ -85,13 +89,17 @@ test('application boot restores recent projects before diagnostics and preserves
     assert.equal(store, undefined, 'stores must not initialize while settings are loading');
     finishRead();
     await ready;
+    assert.equal(diagnosticsLoaded, debug);
+    const f12 = Object.assign(new Event('keydown', { cancelable: true }), { key: 'F12' });
+    env.window.dispatchEvent(f12);
+    assert.equal(f12.defaultPrevented, !debug);
     return { env, store };
   }
-  const first = await boot({ [key]: initial });
+  const first = await boot({ [key]: initial }, true);
   assert.deepEqual(first.store.getState().recentProjects, ['B', 'A']);
   first.store.setState({ transient: true });
   await first.env.flushGlobalSettings();
-  const restarted = await boot(first.env.disk);
+  const restarted = await boot(first.env.disk, false);
   assert.deepEqual(restarted.store.getState().recentProjects, ['B', 'A']);
 });
 

@@ -720,7 +720,7 @@ test("tab audio on Wi-Fi hands off exclusively to USB mirroring of the same phon
   } finally { h.unmount(); await tick(); }
 });
 
-test("music speaker playback uses audio return only when enabled for the next session", async () => {
+test("music speaker playback keeps audio return off across sessions", async () => {
   const h = harness();
   const tab = { id: "music", title: "音乐", browser: { url: "nexusdesk:music" } };
   h.audioState.labels[tab.id] = "music";
@@ -731,12 +731,11 @@ test("music speaker playback uses audio return only when enabled for the next se
     startCalls()[0].args.phoneAudio.onmessage(new ArrayBuffer(16));
     assert.deepEqual(h.audioEvents, []);
 
-    h.audioState.musicAudioReturn = true;
     await h.stopTabAudio();
     await h.startTabAudio(tab);
-    assert.equal(startCalls()[1].args.audioReturn, true);
+    assert.equal(startCalls()[1].args.audioReturn, false);
     startCalls()[1].args.phoneAudio.onmessage(new ArrayBuffer(16));
-    assert.deepEqual(h.audioEvents, ["play"]);
+    assert.deepEqual(h.audioEvents, []);
   } finally {
     await h.stopTabAudio();
     h.unmount();

@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 const source = fs.readFileSync(new URL("../src/utils/logging.ts", import.meta.url), "utf8");
-const script = ts.transpileModule(source, {
+const script = ts.transpileModule(source.replaceAll("import.meta.env.APP_DEBUG", "false"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
@@ -33,6 +33,7 @@ test("diagnostic export waits for an existing console write and drains every pen
     }),
   };
   vm.runInNewContext(script, context);
+  assert.deepEqual([...intervals.keys()], [250]);
   for (let index = 0; index < 150; index++) console.info(`entry ${index}`);
   intervals.get(250)();
   let completed = false;

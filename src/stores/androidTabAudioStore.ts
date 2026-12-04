@@ -149,10 +149,6 @@ export function updatePhoneMusic(id: string, revision: number, track: PhoneMusic
   return invoke("android_tab_music_update", { id, update: { revision, track } });
 }
 
-export function markPhoneAudioStutter(id: string) {
-  return invoke("android_tab_audio_mark", { id });
-}
-
 export function supportsTabAudio(tab: Tab) {
   const url = tab.browser?.url ?? "";
   return url === MIRROR_HOME || (tabAudioAvailable && (url === MUSIC_HOME || url === VIDEO_HOME || /^https?:\/\//i.test(url)));

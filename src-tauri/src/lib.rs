@@ -3,6 +3,7 @@ mod clone_service;
 pub mod commands;
 pub mod core;
 mod logging;
+#[cfg(debug_assertions)]
 mod memory_diagnostics;
 mod profiles;
 #[cfg(windows)]
@@ -218,6 +219,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            #[cfg(debug_assertions)]
             memory_diagnostics::start(app.handle().clone());
             profiles::create_main(app.handle())?;
             commands::menu_cmds::warmup(app.handle())?;
@@ -247,7 +249,6 @@ pub fn run() {
             commands::android_mirror::android_play_alert,
             commands::android_tab_audio::android_tab_audio_start,
             commands::android_tab_audio::android_tab_music_update,
-            commands::android_tab_audio::android_tab_audio_mark,
             commands::android_tab_audio::android_tab_audio_stop,
             commands::android_mirror::mirror_connect_wifi,
             commands::android_mirror::mirror_list_files,

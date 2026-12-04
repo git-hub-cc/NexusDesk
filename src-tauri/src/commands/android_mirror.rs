@@ -182,34 +182,11 @@ pub(super) fn start_audio(
         socket.set_read_timeout(None).map_err(|e| e.to_string())?;
         audio.socket = Some(socket.try_clone().map_err(|e| e.to_string())?);
         thread::spawn(move || {
-            let mut window_start = Instant::now();
-            let mut packets = 0;
-            let mut max_read = Duration::ZERO;
-            let mut last_pts: Option<u64> = None;
-            let mut max_pts_gap_us = 0;
             let reason = loop {
-                let read_start = Instant::now();
                 let packet = match read_audio_packet(&mut socket) {
                     Ok(packet) => packet,
                     Err(error) => break error.to_string(),
                 };
-                if let Some(session) = &tab_audio_session {
-                    packets += 1;
-                    max_read = max_read.max(read_start.elapsed());
-                    let pts = u64::from_be_bytes(packet[..8].try_into().unwrap()) & ((1 << 61) - 1);
-                    if let Some(previous) = last_pts.replace(pts) {
-                        max_pts_gap_us = max_pts_gap_us.max(pts.saturating_sub(previous));
-                    }
-                    if window_start.elapsed() >= Duration::from_secs(5) {
-                        log::info!(target: "android_tab_audio",
-                            "route_return session={session} window_ms={} packets={packets} max_read_ms={} max_pts_gap_us={max_pts_gap_us}",
-                            window_start.elapsed().as_millis(), max_read.as_millis());
-                        window_start = Instant::now();
-                        packets = 0;
-                        max_read = Duration::ZERO;
-                        max_pts_gap_us = 0;
-                    }
-                }
                 if channel.send(Response::new(packet)).is_err() {
                     break "desktop channel closed".into();
                 }

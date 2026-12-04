@@ -7,7 +7,7 @@ import { history, undo } from "@codemirror/commands";
 
 let source = readFileSync(new URL("../src/components/editor/formatCode.ts", import.meta.url), "utf8");
 source = source.replace(/(["'])(@codemirror\/commands|prettier\/[^"']+)\1/g, (_, quote, name) => JSON.stringify(import.meta.resolve(name)));
-const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+const compiled = ts.transpileModule(source.replaceAll("import.meta.env.APP_DEBUG", "false"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const { formatCode } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 function editor(doc, selection, readOnly = false) {
   const view = { state: EditorState.create({ doc, selection, extensions: [history(), EditorState.readOnly.of(readOnly)] }), composing: false };

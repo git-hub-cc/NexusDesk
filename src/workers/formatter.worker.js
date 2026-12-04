@@ -33,12 +33,12 @@ async function formatHttp(source, selection) {
 self.onmessage = async ({ data }) => {
   const { id, source, extension, selection } = data;
   const normalizedSelection = { ...selection, empty: selection.from === selection.to };
-  console.info("[format-chain-worker] request", { id, extension, sourceLength: source.length, selection });
+  if (import.meta.env.APP_DEBUG) console.info("[format-chain-worker] request", { id, extension, sourceLength: source.length, selection });
   try {
     const formatted = extension === "http" || extension === "rest"
       ? await formatHttp(source, normalizedSelection)
       : await prettierStandalone.format(source, { parser: parsers[extension], plugins, tabWidth: 2, endOfLine: "lf", proseWrap: "preserve", ...(!normalizedSelection.empty ? { rangeStart: normalizedSelection.from, rangeEnd: normalizedSelection.to } : {}) });
-    console.info("[format-chain-worker] success", { id, extension, formattedLength: formatted.length });
+    if (import.meta.env.APP_DEBUG) console.info("[format-chain-worker] success", { id, extension, formattedLength: formatted.length });
     self.postMessage({ id, type: "formatted", formatted });
   } catch (error) {
     console.error("[format-chain-worker] failure", { id, extension, error: String(error) });

@@ -21,7 +21,6 @@
         "minWidth": 640,
         "decorations": false,
         "dragDropEnabled": false,
-        "devtools": true,
         "backgroundColor": [
           43,
           45,

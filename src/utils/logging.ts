@@ -12,7 +12,6 @@ if (isTauri()) {
   const queue: Entry[] = [];
   let pending: Promise<void> | undefined;
   const originalError = console.error.bind(console);
-  let lastHeartbeat = performance.now();
   let lastLongTaskLog = 0;
   function format(value: unknown): string {
     try {
@@ -34,20 +33,23 @@ if (isTauri()) {
   }
   window.addEventListener("error", event => enqueue("error", [event.error ?? `${event.message} (${event.filename}:${event.lineno}:${event.colno})`]));
   window.addEventListener("unhandledrejection", event => enqueue("error", ["Unhandled promise rejection:", event.reason]));
-  window.setInterval(() => {
-    const now = performance.now();
-    const gapMs = Math.round(now - lastHeartbeat);
-    lastHeartbeat = now;
-    enqueue("info", [`WebView heartbeat gap_ms=${gapMs} visibility=${document.visibilityState} url=${window.location.pathname}`]);
-  }, 10_000);
-  window.addEventListener("pageshow", () => {
-    const now = performance.now();
-    const gapMs = Math.round(now - lastHeartbeat);
-    lastHeartbeat = now;
-    enqueue("warn", [`WebView pageshow gap_ms=${gapMs} visibility=${document.visibilityState}`]);
-  });
-  window.addEventListener("focus", () => enqueue("info", ["WebView focus"]));
-  window.addEventListener("blur", () => enqueue("info", ["WebView blur"]));
+  if (import.meta.env.APP_DEBUG) {
+    let lastHeartbeat = performance.now();
+    window.setInterval(() => {
+      const now = performance.now();
+      const gapMs = Math.round(now - lastHeartbeat);
+      lastHeartbeat = now;
+      enqueue("info", [`WebView heartbeat gap_ms=${gapMs} visibility=${document.visibilityState} url=${window.location.pathname}`]);
+    }, 10_000);
+    window.addEventListener("pageshow", () => {
+      const now = performance.now();
+      const gapMs = Math.round(now - lastHeartbeat);
+      lastHeartbeat = now;
+      enqueue("warn", [`WebView pageshow gap_ms=${gapMs} visibility=${document.visibilityState}`]);
+    });
+    window.addEventListener("focus", () => enqueue("info", ["WebView focus"]));
+    window.addEventListener("blur", () => enqueue("info", ["WebView blur"]));
+  }
   if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {
     const observer = new PerformanceObserver(list => {
       const now = Date.now();

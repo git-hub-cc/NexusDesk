@@ -13,7 +13,6 @@ struct Session {
     stop: Option<oneshot::Sender<()>>,
     finished: tokio::sync::watch::Receiver<bool>,
     music: Option<tokio::sync::watch::Sender<MusicUpdate>>,
-    markers: tokio::sync::mpsc::Sender<()>,
 }
 
 #[derive(Clone, Default, serde::Deserialize)]
@@ -33,21 +32,6 @@ struct MusicPlayback {
     playing: bool,
     looping: bool,
     volume: f32,
-}
-
-#[tauri::command]
-pub fn android_tab_audio_mark(window: Window, id: String) -> Result<(), String> {
-    let state = window.state::<TabAudioState>();
-    let session = state.0.lock().unwrap();
-    let entry = session
-        .as_ref()
-        .filter(|entry| entry.owner == window.label() && entry.id == id && entry.stop.is_some())
-        .ok_or("手机音频播放会话已结束。")?;
-    log::info!(target: "android_tab_audio", "stutter_mark id={id}");
-    entry
-        .markers
-        .try_send(())
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -166,7 +150,7 @@ mod windows_audio {
         process::Stdio,
         sync::{
             Arc,
-            atomic::{AtomicBool, AtomicU64, Ordering},
+            atomic::{AtomicBool, Ordering},
         },
         time::{Duration, Instant},
     };
@@ -175,7 +159,7 @@ mod windows_audio {
         io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
         process::{Child, ChildStdin, Command},
         sync::{mpsc, watch},
-        time::{MissedTickBehavior, interval, timeout},
+        time::timeout,
     };
     use webview2_com::{
         CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
@@ -185,7 +169,6 @@ mod windows_audio {
     use windows::core::{Interface, PCWSTR, PWSTR};
 
     const ENCODED_PACKET_BYTES: usize = (4096_usize * 4).div_ceil(3) * 4;
-    const REPORT_INTERVAL: Duration = Duration::from_secs(5);
 
     pub(super) fn start(
         window: Window,
@@ -208,7 +191,6 @@ mod windows_audio {
         let (stop, cancelled) = oneshot::channel();
         let (done, finished) = tokio::sync::watch::channel(false);
         let (music, music_updates) = watch::channel(MusicUpdate::default());
-        let (markers, marks) = mpsc::channel(4);
         let audio_return =
             local_source.as_deref() != Some("music") || audio_return.unwrap_or(false);
         let state = window.state::<TabAudioState>();
@@ -223,7 +205,6 @@ mod windows_audio {
             stop: Some(stop),
             finished,
             music: (local_source.as_deref() == Some("music")).then_some(music),
-            markers,
         });
         drop(session);
         tauri::async_runtime::spawn(async move {
@@ -244,7 +225,6 @@ mod windows_audio {
                 phone_audio,
                 cancelled,
                 music_updates,
-                marks,
                 audio_return,
             )
             .await;
@@ -341,7 +321,6 @@ mod windows_audio {
         phone_audio: Channel<Response>,
         mut cancelled: oneshot::Receiver<()>,
         music: watch::Receiver<MusicUpdate>,
-        marks: mpsc::Receiver<()>,
         audio_return: bool,
     ) -> Result<(), String> {
         let mut route = if audio_return {
@@ -400,7 +379,6 @@ mod windows_audio {
                     stdout,
                     music,
                     &serial,
-                    marks,
                 );
                 let result = tokio::select! {
                     _ = &mut cancelled => Ok(()),
@@ -447,20 +425,17 @@ mod windows_audio {
         stdout: BufReader<tokio::process::ChildStdout>,
         mut music: watch::Receiver<MusicUpdate>,
         serial: &str,
-        mut marks: mpsc::Receiver<()>,
     ) -> Result<(), String> {
         let view = window.get_webview(label).ok_or("网页标签页已关闭。")?;
         let mut stdin = player.stdin.take().ok_or("无法写入安卓播放器。")?;
         let (packets, mut audio) = mpsc::channel(4);
         let (ended, mut navigation) = mpsc::channel(1);
-        let dropped = Arc::new(AtomicU64::new(0));
         let is_music = local_source.as_deref() == Some("music");
         let _registration = attach(
             &view,
             key.to_owned(),
             local_source,
             packets,
-            dropped.clone(),
             ended,
             events.clone(),
         )
@@ -472,20 +447,8 @@ mod windows_audio {
         let mut cached = None;
         let mut active_track = None;
         let mut music_pending = is_music;
-        let mut reports = interval(REPORT_INTERVAL);
-        reports.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        reports.tick().await;
-        let mut window_start = Instant::now();
-        let mut pcm_sent = 0;
-        let mut pcm_skipped = 0;
-        let mut max_write = Duration::ZERO;
-        let mut last_music_event = None;
-        let mut max_music_gap = Duration::ZERO;
         loop {
             tokio::select! {
-                Some(()) = marks.recv() => {
-                    write_player(&mut stdin, b"mark\n", key, "mark").await?;
-                }
                 _ = navigation.recv() => {
                     log::info!(target: "android_tab_audio", "capture_navigation session={key}");
                     break Ok(());
@@ -509,36 +472,13 @@ mod windows_audio {
                 packet = audio.recv() => {
                     let Some(packet) = packet else { break Ok(()); };
                     if active_track.is_none() {
-                        max_write = max_write.max(write_player(&mut stdin, &packet, key, "pcm").await?);
-                        pcm_sent += 1;
-                    } else {
-                        pcm_skipped += 1;
+                        write_player(&mut stdin, &packet, key, "pcm").await?;
                     }
-                }
-                _ = reports.tick() => {
-                    let dropped = dropped.swap(0, Ordering::Relaxed);
-                    let music_event_age = last_music_event.map(|at: Instant| at.elapsed().as_millis());
-                    log::info!(target: "android_tab_audio",
-                        "adb_output session={key} window_ms={} pcm_sent={pcm_sent} pcm_skipped={pcm_skipped} queue_dropped={dropped} queued={} max_write_ms={} music_event_age_ms={music_event_age:?} max_music_event_gap_ms={}",
-                        window_start.elapsed().as_millis(), audio.len(), max_write.as_millis(),
-                        max_music_gap.as_millis());
-                    window_start = Instant::now();
-                    pcm_sent = 0;
-                    pcm_skipped = 0;
-                    max_write = Duration::ZERO;
-                    max_music_gap = Duration::ZERO;
                 }
                 line = lines.next_line(), if read_player_output => {
                     match line.map_err(|error| error.to_string())? {
                         Some(line) if is_music && line.starts_with("music:") => {
-                            let now = Instant::now();
-                            if let Some(last) = last_music_event.replace(now) {
-                                max_music_gap = max_music_gap.max(now.duration_since(last));
-                            }
                             let _ = events.send(line);
-                        }
-                        Some(line) if line.starts_with("diag:") => {
-                            log::info!(target: "android_tab_audio", "device session={key} {}", &line[5..]);
                         }
                         None => {
                             read_player_output = false;
@@ -587,9 +527,7 @@ mod windows_audio {
                         track.generation, track.seek, track.position_ms,
                         u8::from(track.playing), u8::from(track.looping), track.volume, remote,
                     );
-                    let elapsed = write_player(&mut stdin, command.as_bytes(), key, "music").await?;
-                    log::info!(target: "android_tab_audio", "music_sent session={key} revision={} generation={} seek={} playing={} position_ms={} elapsed_ms={}",
-                        latest.revision, track.generation, track.seek, track.playing, track.position_ms, elapsed.as_millis());
+                    write_player(&mut stdin, command.as_bytes(), key, "music").await?;
                     active_track = Some(track.generation);
                 }
             }
@@ -601,10 +539,9 @@ mod windows_audio {
         bytes: &[u8],
         key: &str,
         kind: &str,
-    ) -> Result<Duration, String> {
-        let started = Instant::now();
+    ) -> Result<(), String> {
         match timeout(Duration::from_secs(1), stdin.write_all(bytes)).await {
-            Ok(Ok(())) => return Ok(started.elapsed()),
+            Ok(Ok(())) => return Ok(()),
             Ok(Err(error)) => {
                 log::warn!(target: "android_tab_audio", "adb_write_failed session={key} kind={kind} error={error}")
             }
@@ -751,17 +688,6 @@ mod windows_audio {
         pcm: String,
     }
 
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct CaptureReport {
-        window_ms: u64,
-        packets: u64,
-        max_gap_ms: u64,
-        sources: usize,
-        running: bool,
-        visible: bool,
-    }
-
     unsafe fn devtools(
         core: &ICoreWebView2,
         method: &str,
@@ -781,7 +707,6 @@ mod windows_audio {
         key: String,
         local_source: Option<String>,
         packets: mpsc::Sender<Vec<u8>>,
-        dropped: Arc<AtomicU64>,
         ended: mpsc::Sender<()>,
         events: Channel<String>,
     ) -> Result<AttachedView, String> {
@@ -809,7 +734,6 @@ mod windows_audio {
                 let original_mute = registration.was_muted;
                 let event_key = key.clone();
                 let event_label = label.clone();
-                let mut last_report = Instant::now();
                 let receiver = core.GetDevToolsProtocolEventReceiver(PCWSTR(
                     wide("Runtime.bindingCalled").as_ptr(),
                 ))?;
@@ -845,18 +769,7 @@ mod windows_audio {
                                         // Windows 上的 adb shell 可能把 PCM 中的 Ctrl+Z 当成文件结束。
                                         let mut bytes = message.pcm.into_bytes();
                                         bytes.push(b'\n');
-                                        if matches!(packets.try_send(bytes), Err(mpsc::error::TrySendError::Full(_))) {
-                                            dropped.fetch_add(1, Ordering::Relaxed);
-                                        }
-                                    }
-                                }
-                                "capture" if last_report.elapsed() >= Duration::from_secs(4) => {
-                                    if let Ok(report) = serde_json::from_str::<CaptureReport>(&call.payload) {
-                                        last_report = Instant::now();
-                                        log::info!(target: "android_tab_audio",
-                                            "capture session={event_key} window_ms={} packets={} max_gap_ms={} sources={} running={} visible={}",
-                                            report.window_ms, report.packets, report.max_gap_ms,
-                                            report.sources, report.running, report.visible);
+                                        let _ = packets.try_send(bytes);
                                     }
                                 }
                                 "playing" | "waiting" | "unsupported" => {
