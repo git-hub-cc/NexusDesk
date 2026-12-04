@@ -21,6 +21,7 @@ import { receiveCommitDraft } from "@/utils/codexCommitMessage";
 import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/utils/terminalDrop";
 
 const RESIZE_REDRAW_GRACE_MS = 150;
+const INPUT_TRACE_DURATION_MS = 120_000;
 
 export function TerminalSession({ session, active, autoResize, resizeRequest, onExit }: {
   session: SessionInfo;
@@ -193,6 +194,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     let started = false;
     let startRequested = false;
     let exited = false;
+    let traceInputUntil = 0;
     const pendingInput: string[] = [];
     const report = (error: unknown) => {
       if (disposed) return;
@@ -215,11 +217,23 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       event.preventDefault();
       event.stopPropagation();
       if (terminal.hasSelection()) {
+        if (!remoteId) console.info(`Terminal context menu id=${id} action=copy`);
         void navigator.clipboard.writeText(terminal.getSelection()).catch(report);
       } else {
         void navigator.clipboard.readText().then(text => {
-          if (!disposed && started && !exited) { terminal.paste(text); focusTerminal(); }
-        }).catch(report);
+          const ready = !disposed && started && !exited;
+          if (!remoteId) {
+            console.info(`Terminal clipboard paste id=${id} utf16_units=${text.length} ready=${ready}`);
+          }
+          if (ready) {
+            if (!remoteId) traceInputUntil = performance.now() + INPUT_TRACE_DURATION_MS;
+            terminal.paste(text);
+            focusTerminal();
+          }
+        }).catch(error => {
+          if (!remoteId) console.warn(`Terminal clipboard paste failed id=${id}`);
+          report(error);
+        });
       }
     };
     const dragTypes = ['application/x-nexusdesk-files', 'application/x-nexusdesk-file', 'application/x-nexusdesk-logical-file'];
@@ -399,21 +413,32 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     let writeQueue: Promise<void> = Promise.resolve();
     let pendingWrite = "";
     let writeScheduled = false;
+    let nextInputBatch = 0;
+    let pendingInputBatch: number | undefined;
     // 合并连续输出，减少 xterm 解析和布局次数。
     let outputQueue: Uint8Array[] = [];
     let outputFlushScheduled = false;
     const queueInput = (data: string) => {
       pendingWrite += data;
       if (data.includes('\x03')) console.info(`Terminal interrupt queued id=${id} pending_chars=${pendingWrite.length}`);
+      if (!remoteId && performance.now() < traceInputUntil) {
+        pendingInputBatch ??= ++nextInputBatch;
+        console.info(`Terminal input queued id=${id} batch=${pendingInputBatch} utf16_units=${data.length}`);
+      }
       if (writeScheduled) return;
       writeScheduled = true;
       // 同一轮事件和等待中的输入合并发送，始终保持原始字节顺序。
       writeQueue = writeQueue.then(async () => {
         writeScheduled = false;
         const batch = pendingWrite;
+        const inputBatch = pendingInputBatch;
         pendingWrite = "";
+        pendingInputBatch = undefined;
+        if (inputBatch !== undefined) {
+          console.info(`Terminal input dispatch id=${id} batch=${inputBatch} utf16_units=${batch.length} skipped=${disposed || exited}`);
+        }
         if (!disposed && !exited) {
-          await terminalInvoke<void>("write_terminal", { id, data: batch });
+          await terminalInvoke<void>("write_terminal", { id, data: batch, inputBatch });
         }
       }).catch(report);
     };
@@ -645,6 +670,11 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
 
     const input = terminal.onData(data => {
       if (disposed) return;
+      const interrupt = data.includes('\x03');
+      if (!remoteId && interrupt) traceInputUntil = performance.now() + INPUT_TRACE_DURATION_MS;
+      if (!remoteId && performance.now() < traceInputUntil) {
+        console.info(`Terminal xterm input id=${id} utf16_units=${data.length} interrupt=${interrupt} started=${started} exited=${exited}`);
+      }
       if (exited) {
         terminal.write(data.replace(/\r/g, "\r\n"));
         return;
@@ -664,7 +694,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
             }).catch(error => { if (!disposed) setHistoryError(String(error)); });
           }
         }
-        if (data.includes('\r') || data.includes('\x03') || data.includes('\x1b')) setQuery('');
+        if (data.includes('\r') || interrupt || data.includes('\x1b')) setQuery('');
         // Enter 也会提交历史条目和粘贴的命令，仅靠本地按键
         // 缓冲无法判断应用是否有命令需要执行。
         queueInput(data);

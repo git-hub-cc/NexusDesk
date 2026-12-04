@@ -984,6 +984,7 @@ fn pump_terminal_output(
 pub async fn write_terminal(
     id: String,
     data: String,
+    input_batch: Option<u32>,
     state: State<'_, TerminalState>,
 ) -> Result<(), String> {
     let sessions = Arc::clone(&state.0);
@@ -1003,8 +1004,15 @@ pub async fn write_terminal(
             .write_all(data.as_bytes())
             .and_then(|_| writer.flush())
             .map_err(|e| e.to_string());
-        if started_at.elapsed().as_millis() >= 500 || result.is_err() || data.contains('\x03') {
-            log::info!(target: "terminal", "session input complete id={id} bytes={} interrupt={} elapsed_ms={} error={:?}", data.len(), data.contains('\x03'), started_at.elapsed().as_millis(), result.as_ref().err());
+        let elapsed_ms = started_at.elapsed().as_millis();
+        let interrupt = data.contains('\x03');
+        if input_batch.is_some() || elapsed_ms >= 500 || result.is_err() || interrupt {
+            log::info!(
+                target: "terminal",
+                "session input complete id={id} batch={input_batch:?} bytes={} interrupt={interrupt} elapsed_ms={elapsed_ms} error={:?}",
+                data.len(),
+                result.as_ref().err()
+            );
         }
         result
     })
