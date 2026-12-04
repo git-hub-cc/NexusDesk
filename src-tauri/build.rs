@@ -6,11 +6,25 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         prepare_speech_runtime();
         if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-            // 集成测试没有应用清单，Tauri 需要加载第六版公共控件。
-            println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
+            println!("cargo:rerun-if-env-changed=NEXUSDESK_RUST_TEST_HOST");
+            // Cargo 的 rustc-link-arg-tests 仅覆盖集成测试，测试宿主还需要链接库单元测试。
+            let test_host = std::env::var_os("NEXUSDESK_RUST_TEST_HOST").is_some();
+            let link_arg = if test_host {
+                "rustc-link-arg"
+            } else {
+                "rustc-link-arg-tests"
+            };
+            println!("cargo:{link_arg}=/MANIFEST:EMBED");
             println!(
-                "cargo:rustc-link-arg-tests=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
+                "cargo:{link_arg}=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
             );
+            if test_host {
+                // 测试宿主的应用二进制也由链接器嵌入清单，避免与 Tauri 的资源重复。
+                let attributes = tauri_build::Attributes::new()
+                    .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
+                tauri_build::try_build(attributes).expect("构建 Tauri 测试宿主资源失败");
+                return;
+            }
         }
     }
     tauri_build::build()

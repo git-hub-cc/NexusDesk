@@ -94,9 +94,10 @@ for (const entry of mappings) {
 
 const args = process.argv.slice(2);
 if (!args.includes('--generate-only')) {
+  const env = { ...rustEnvironment(), NEXUSDESK_RUST_TEST_HOST: '1' };
   const result = spawnSync('cargo', [
     'test', '--manifest-path', path.join(host, 'Cargo.toml'), ...args,
-  ], { cwd: host, env: rustEnvironment(), stdio: 'inherit', windowsHide: true });
+  ], { cwd: host, env, stdio: 'inherit', windowsHide: true });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 }
