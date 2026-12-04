@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { useAndroidAlertStore } from "./androidAlertStore";
-import { MIRROR_HOME, MUSIC_HOME, VIDEO_HOME, type Tab } from "./workspaceStore";
+import { hasAndroidMirrorTab, MIRROR_HOME, MUSIC_HOME, VIDEO_HOME, useWorkspaceStore, type Tab } from "./workspaceStore";
 import { showError } from "@/utils/dialogs";
 import { MirrorAudio } from "@/components/editor/mirrorAudio";
 
@@ -43,12 +43,14 @@ export interface MirrorAudioControl {
 
 export const useAndroidTabAudioStore = create<{
   deviceSerial: string;
+  devices: AndroidDevice[] | null;
   labels: Record<string, string>;
   playback: Playback | null;
   musicEvent: MusicPlaybackEvent | null;
   mirrorAudioByPane: Record<"left" | "right", MirrorAudioControl | null>;
 }>(() => ({
   deviceSerial: "",
+  devices: null,
   labels: {},
   playback: null,
   musicEvent: null,
@@ -291,7 +293,10 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
         });
       }
     };
-    store.setState({ deviceSerial: device.serial, playback: { id, tabId: tab.id, tab, device, status: "connecting" } });
+    store.setState({
+      ...(hasAndroidMirrorTab(useWorkspaceStore.getState()) ? {} : { deviceSerial: device.serial }),
+      playback: { id, tabId: tab.id, tab, device, status: "connecting" },
+    });
     try {
       await invoke("android_tab_audio_start", { id, label, localSource, serial: device.serial, events, phoneAudio });
     } catch (error) {

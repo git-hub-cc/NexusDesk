@@ -59,6 +59,10 @@ export const VIDEO_HOME = "nexusdesk:video";
 export const CHAT_HOME = "nexusdesk:chat";
 export const MIRROR_HOME = "nexusdesk:mirror";
 
+export function hasAndroidMirrorTab(state: Pick<WorkspaceState, "leftTabs" | "rightTabs">) {
+  return [...state.leftTabs, ...state.rightTabs].some(tab => tab.browser?.url === MIRROR_HOME);
+}
+
 function persistedPinnedTabs(tabs: Tab[]): Tab[] {
   return tabs.filter(tab => tab.isPinned).map(tab => {
     const { content, isDirty, saveError, diskVersion, reloadToken, suppressInitialDownloads, ...metadata } = tab;

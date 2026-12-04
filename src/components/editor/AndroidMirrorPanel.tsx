@@ -9,6 +9,7 @@ import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirr
 import { AndroidFileManager } from "./AndroidFileManager";
 
 type Device = AndroidDevice;
+const emptyDevices: Device[] = [];
 
 function clipboardTextStats(text: string) {
   return {
@@ -50,8 +51,9 @@ function codecFromConfig(data: Uint8Array): string | undefined {
 }
 
 export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { active: boolean; pane: "left" | "right"; onFullscreenChange?: (fullscreen: boolean) => void }) {
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [serial, setSerial] = useState("");
+  const discoveredDevices = useAndroidTabAudioStore(state => state.devices);
+  const devices = discoveredDevices ?? emptyDevices;
+  const serial = useAndroidTabAudioStore(state => state.deviceSerial);
   const [maxSize, setMaxSize] = useGlobalPreference<number>("nexusdesk.android.maxSize", value => value === 720 || value === 1440 ? value : 1080);
   const [videoTransport, setVideoTransport] = useGlobalPreference<"auto" | "ipc">(
     "nexusdesk.android.videoTransport", value => value === "ipc" ? "ipc" : "auto",
@@ -61,7 +63,6 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const [audioStatus, setAudioStatus] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [wifiBusy, setWifiBusy] = useState(false);
-  const [scanned, setScanned] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenHint, setFullscreenHint] = useState(false);
   const gesture = useRef<Gesture | null>(null);
@@ -195,18 +196,22 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   };
 
   const effectActions = useRef<{ disconnect: typeof disconnect; cancelGesture: typeof cancelGesture; releasePointer: typeof releasePointer; setMirrorFullscreen: typeof setMirrorFullscreen; send: typeof send } | null>(null);
-  const refresh = async (recover = false) => {
-    if (refreshPending.current) return;
+  const refresh = async (recover = false, preferredSerial?: string) => {
+    if (refreshPending.current && !preferredSerial) return;
     refreshPending.current = true;
     const request = ++refreshRequest.current;
     setRefreshing(true); setError("");
     try {
       const list = await invoke<Device[]>("mirror_devices", { recover });
       if (!mounted.current || refreshRequest.current !== request) return;
-      setScanned(true);
-      setDevices(list);
-      setSerial(previous => list.some(device => device.serial === previous && device.status === "device")
-        ? previous : list.find(device => device.status === "device")?.serial ?? "");
+      useAndroidTabAudioStore.setState(({ deviceSerial }) => {
+        if (connection.current || stopping.current) return { devices: list };
+        const connected = list.filter(device => device.status === "device");
+        const selected = connected.find(device => device.serial === (preferredSerial ?? deviceSerial))
+          ?? connected.find(device => device.serial === deviceSerial)
+          ?? connected[0];
+        return { devices: list, deviceSerial: selected?.serial ?? "" };
+      });
     } catch (reason) { if (mounted.current && refreshRequest.current === request) setError(String(reason)); }
     finally {
       if (refreshRequest.current === request) {
@@ -753,8 +758,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     setWifiBusy(true); setError("");
     try {
       const endpoint = await invoke<string>("mirror_connect_wifi", { serial });
-      await refresh();
-      setSerial(endpoint);
+      if (mounted.current) await refresh(false, endpoint);
     } catch (reason) { setError(String(reason)); }
     finally { setWifiBusy(false); }
   };
@@ -914,8 +918,8 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     }}>
     <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-1" style={{ justifyContent: "flex-start", display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
       <Smartphone size={15} />
-      <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded bg-ide-bg p-1 text-xs" value={serial} disabled={status !== "idle"} onChange={e => setSerial(e.target.value)}>
-        <option value="">{refreshing ? "正在查找设备…" : scanned && !devices.length ? "未发现设备" : "选择设备"}</option>
+      <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded bg-ide-bg p-1 text-xs" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
+        <option value="">{refreshing ? "正在查找设备…" : discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>
         {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
           {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status !== "device" ? `（${device.status}）` : ""}
         </option>)}
@@ -929,7 +933,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         <option value="auto">自动直连</option>
         <option value="ipc">兼容模式</option>
       </select>
-      <button disabled={status === "stopping" || (status === "idle" && !serial)} onClick={() => status === "idle" ? void connect() : disconnect()}>
+      <button disabled={status === "stopping" || (status === "idle" && (!serial || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
         {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
       </button>
       {([["返回", ArrowLeft, () => key(4)], ["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
@@ -1102,7 +1106,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       {!dimensions.width && <div role="status" className="max-w-sm p-4 text-center text-xs leading-6 text-gray-400">
         <Smartphone size={40} className="mx-auto mb-3 opacity-40" />
         {status === "stopping" ? "正在断开连接…" : status === "connecting" ? "正在连接设备…" : connected ? "等待手机画面…" : "连接 Android 手机，开启 USB 调试并在手机上允许此电脑。刷新设备列表后选择设备并连接。"}
-        {status === "idle" && scanned && !devices.length && <p className="mt-2 text-amber-400">ADB 未发现设备。请重新插拔 USB 数据线，确认已开启 USB 调试并解锁手机；若出现授权弹窗，请选择允许。设备列表会自动更新，也可点击刷新尝试恢复连接。</p>}
+        {status === "idle" && discoveredDevices && !devices.length && <p className="mt-2 text-amber-400">ADB 未发现设备。请重新插拔 USB 数据线，确认已开启 USB 调试并解锁手机；若出现授权弹窗，请选择允许。设备列表会自动更新，也可点击刷新尝试恢复连接。</p>}
         {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="mt-2 text-amber-400">请在手机上允许此电脑进行 USB 调试，授权后设备列表会自动更新。</p>}
         {status === "idle" && devices.some(device => device.status === "offline") && <p className="mt-2 text-amber-400">设备处于离线状态，请点击刷新恢复连接；若仍离线，请重新插拔数据线。</p>}
         <p className="mt-2 text-gray-500">需要 scrcpy 5.0.0 或更高版本。画面支持点击、拖拽和基础键盘输入。Android 11 及以上支持通过电脑播放手机声音，Android 11 请先解锁手机。</p>

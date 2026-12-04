@@ -68,7 +68,11 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   const audioClose = delayedAudioClose ? new Promise(resolve => { releaseAudioClose = resolve; }) : Promise.resolve();
   const screenOff = delayedScreenOff ? new Promise(resolve => { releaseScreenOff = resolve; }) : Promise.resolve();
   const key = delayedKey ? new Promise(resolve => { releaseKey = resolve; }) : Promise.resolve();
-  const audioState = { labels: {}, mirrorAudioByPane: { left: null, right: null } };
+  const audioState = { deviceSerial: "", devices: null, labels: {}, mirrorAudioByPane: { left: null, right: null } };
+  const mirrorTab = { browser: { url: "nexusdesk:mirror" } };
+  const workspaceState = { leftTabs: [mirrorTab], rightTabs: [] };
+  const hasAndroidMirrorTab = state => state.leftTabs.includes(mirrorTab) || state.rightTabs.includes(mirrorTab);
+  const useWorkspaceStore = Object.assign(selector => selector(workspaceState), { getState: () => workspaceState });
   const bindings = {
     useAndroidTabAudioStore: Object.assign(selector => selector(audioState), {
       getState: () => audioState,
@@ -117,11 +121,11 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
   };
-  Object.assign(bindings, new Function("create", "Channel", "invoke", "navigator", "crypto", "showError", "MIRROR_HOME", "MUSIC_HOME", "VIDEO_HOME", "useAndroidAlertStore", "MirrorAudio", `
+  Object.assign(bindings, new Function("create", "Channel", "invoke", "navigator", "crypto", "showError", "MIRROR_HOME", "MUSIC_HOME", "VIDEO_HOME", "useAndroidAlertStore", "MirrorAudio", "hasAndroidMirrorTab", "useWorkspaceStore", `
     ${compile("../src/stores/androidTabAudioStore.ts")}
     return { registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, startAndroidTabAudio, stopAndroidTabAudio };
   `)(() => bindings.useAndroidTabAudioStore, bindings.Channel, bindings.invoke, { platform: "Win32" },
-    crypto, () => {}, "nexusdesk:mirror", "nexusdesk:music", "nexusdesk:video", { getState: () => ({}) }, bindings.MirrorAudio));
+    crypto, () => {}, "nexusdesk:mirror", "nexusdesk:music", "nexusdesk:video", { getState: () => ({}) }, bindings.MirrorAudio, hasAndroidMirrorTab, useWorkspaceStore));
   if (controlledTimeouts) {
     bindings.setTimeout = (callback, delay) => { const id = {}; timeouts.set(id, { callback, at: now + delay }); return id; };
     bindings.clearTimeout = id => timeouts.delete(id);
@@ -129,12 +133,28 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
   for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "Volume2", "VolumeX", "AndroidFileManager"]) bindings[name] = name;
   const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
+  const alertStore = Object.assign(() => ({}), { getState: () => ({}) });
+  const settingsBindings = {
+    ...bindings, hasAndroidMirrorTab, useWorkspaceStore, useAndroidAlertStore: alertStore,
+    useTerminalStore: selector => selector({ sessions: [] }), useCallback: callback => callback,
+    SettingsPage: "SettingsPage", androidAlertVolumeKey: "", normalizeAndroidAlertVolume: () => 100,
+  };
+  const Settings = new Function(...Object.keys(settingsBindings), `${compile("../src/components/layout/AndroidConnectionSettings.tsx")}\nreturn AndroidConnectionSettings;`)(...Object.values(settingsBindings));
+  const runEffects = (start, end) => effects.slice(start, end).forEach(effect => {
+    if (effect.pending) { effect.cleanup?.(); effect.pending = false; effect.cleanup = effect.callback(); }
+  });
+  const renderSettings = () => {
+    si = ri = ei = 100;
+    const tree = Settings();
+    runEffects(100);
+    return flatten(tree);
+  };
   const render = (active = true, pane = "left") => {
     si = ri = ei = 0;
     const tree = Component({ active, pane });
     tree.props.ref.current = panel;
     flatten(tree).find(node => node.type === "canvas").props.ref.current = canvas;
-    for (const effect of effects) if (effect.pending) { effect.cleanup?.(); effect.pending = false; effect.cleanup = effect.callback(); }
+    runEffects(0, 100);
     return flatten(tree);
   };
   const packet = (flags, bytes, sentAtMs) => {
@@ -145,7 +165,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     if (sentAtMs !== undefined) new DataView(buffer).setBigUint64(12 + bytes.length, BigInt(sentAtMs));
     currentChannel.onmessage(buffer);
   };
-  return { render, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
+  return { render, renderSettings, workspaceState, mirrorTab, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
     setKeyboardVisible: visible => { keyboardState.visible = visible; },
     blur: () => { document.focused = false; windowListeners.get("blur")?.forEach(callback => callback()); },
     runTimeouts: async ms => {
@@ -157,6 +177,46 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const connect = tree => tree.find(node => node.type === "button" && node.children.includes("连接")).props.onClick();
+
+test("Android settings follow the mirror device list and selection until the tab closes", async () => {
+  const devices = [
+    { serial: "phone", status: "device", model: "Phone" },
+    { serial: "other", status: "device", model: "Other" },
+  ];
+  const h = harness({ discover: () => [...devices] });
+  const settingsDevice = () => h.renderSettings().find(node => node.props.id === "android-alert-device");
+  const mirrorDevice = tree => tree.find(node => node.props["aria-label"] === "Android 设备");
+  h.workspaceState.leftTabs = [];
+  assert.equal(settingsDevice().props.disabled, false);
+  await tick();
+  settingsDevice().props.onChange({ target: { value: "other" } });
+
+  h.workspaceState.rightTabs = [h.mirrorTab];
+  h.render(true, "right");
+  await tick();
+  assert.equal(mirrorDevice(h.render(true, "right")).props.value, "other");
+  assert.equal(settingsDevice().props.disabled, true);
+  assert.equal(h.renderSettings().find(node => node.children.includes("刷新设备")).props.disabled, true);
+  settingsDevice().props.onChange({ target: { value: "phone" } });
+  assert.equal(settingsDevice().props.value, "other");
+
+  mirrorDevice(h.render(true, "right")).props.onChange({ target: { value: "phone" } });
+  assert.equal(settingsDevice().props.value, "phone");
+  devices.shift();
+  devices.push({ serial: "new", status: "unauthorized", model: "New" });
+  h.render(true, "right").find(node => node.props["aria-label"] === "刷新设备").props.onClick();
+  await tick();
+  h.render(false, "right");
+  assert.equal(settingsDevice().props.disabled, true);
+  assert.equal(settingsDevice().props.value, "other");
+  assert.equal(flatten(settingsDevice()).find(node => node.props.value === "new").props.disabled, true);
+
+  h.workspaceState.rightTabs = [];
+  assert.equal(settingsDevice().props.disabled, false);
+  assert.equal(settingsDevice().props.value, "other");
+  await tick();
+  h.unmount();
+});
 
 async function swipeHarness(fullscreen = true) {
   const h = harness({ controlledTimeouts: true });
@@ -475,13 +535,18 @@ test("audio close waits for context shutdown and repeated cleanup stops sources 
 });
 
 test("USB devices can switch to their discovered Wi-Fi address without manual input", async () => {
-  const h = harness(); h.render(); await tick();
+  const usb = { serial: "phone", status: "device", model: "Phone" };
+  const wifi = { ...usb, serial: "192.168.1.20:5555" };
+  const h = harness({ discover: () => h.calls.some(call => call.command === "mirror_connect_wifi") ? [usb, wifi] : [usb] });
+  h.render(); await tick();
   const button = h.render().find(node => node.type === "button" && node.children.includes("切换到 Wi-Fi"));
   assert.ok(button);
   await button.props.onClick(); await tick();
   assert.deepEqual(h.calls.find(call => call.command === "mirror_connect_wifi").args, { serial: "phone" });
   const deviceSelect = h.render().find(node => node.props["aria-label"] === "Android 设备");
-  assert.equal(deviceSelect.props.value, "192.168.1.20:5555");
+  assert.equal(deviceSelect.props.value, wifi.serial);
+  const settingsDevice = h.renderSettings().find(node => node.props.id === "android-alert-device");
+  assert.equal(settingsDevice.props.value, wifi.serial);
 });
 
 test("file management works before mirroring and toggling it preserves the video session", async () => {
@@ -620,6 +685,7 @@ test("tab audio on Wi-Fi hands off exclusively to USB mirroring of the same phon
   h.audioState.deviceSerial = "192.168.1.20:5555";
   h.render(); await tick();
   await h.startTabAudio(tab);
+  h.render().find(node => node.props["aria-label"] === "Android 设备").props.onChange({ target: { value: "phone" } });
   connect(h.render()); await tick();
   try {
     assert.equal(h.audioState.playback.tabId, tab.id);

@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { androidAlertVolumeKey, normalizeAndroidAlertVolume, playAndroidAlert, useAndroidAlertStore } from "@/stores/androidAlertStore";
 import { useTerminalStore } from "@/stores/terminalStore";
 import { useAndroidTabAudioStore, type AndroidDevice } from "@/stores/androidTabAudioStore";
+import { hasAndroidMirrorTab, useWorkspaceStore } from "@/stores/workspaceStore";
 import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { SettingsPage } from "./SettingsPage";
 
@@ -14,14 +15,16 @@ export function AndroidConnectionSettings() {
   const { rule, playing, message, failed, previewTarget, previewText } = useAndroidAlertStore();
   const [alertVolume, setAlertVolume] = useGlobalPreference(androidAlertVolumeKey, normalizeAndroidAlertVolume);
   const [volumeInput, setVolumeInput] = useState<string | null>(null);
-  const deviceSerial = useAndroidTabAudioStore(state => state.deviceSerial);
-  const [serial, setSerial] = useState(deviceSerial || rule?.serial || "");
+  const mirrorOpen = useWorkspaceStore(hasAndroidMirrorTab);
+  const serial = useAndroidTabAudioStore(state => state.deviceSerial);
+  const discoveredDevices = useAndroidTabAudioStore(state => state.devices);
   const [sessionId, setSessionId] = useState(rule?.sessionId ?? "");
   const [fromBottom, setFromBottom] = useState(String(rule?.fromBottom ?? 7));
   const [pattern, setPattern] = useState(
     rule?.pattern.source ?? /Worked for (?:(\d+)m )?(\d+)s • \d{2}:\d{2}/.source,
   );
-  const [devices, setDevices] = useState<AndroidDevice[]>([]);
+  const devices = mirrorOpen ? discoveredDevices ?? [] : discoveredDevices?.filter(device => device.status === "device") ?? [];
+  const deviceRequest = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(false);
   const [deviceError, setDeviceError] = useState("");
 
@@ -32,23 +35,38 @@ export function AndroidConnectionSettings() {
     return volume;
   }
 
-  async function refreshDevices(recover = false) {
+  const refreshDevices = useCallback(async (recover = false) => {
+    if (hasAndroidMirrorTab(useWorkspaceStore.getState())) return;
+    deviceRequest.current?.abort();
+    const request = new AbortController();
+    deviceRequest.current = request;
     setLoading(true);
     setDeviceError("");
     try {
-      const connected = (await invoke<AndroidDevice[]>("mirror_devices", { recover }))
-        .filter(device => device.status === "device");
-      setDevices(connected);
-      setSerial(current => current || (connected.length === 1 ? connected[0].serial : ""));
+      const list = await invoke<AndroidDevice[]>("mirror_devices", { recover });
+      if (request.signal.aborted || hasAndroidMirrorTab(useWorkspaceStore.getState())) return;
+      const connected = list.filter(device => device.status === "device");
+      const preferred = useAndroidAlertStore.getState().rule?.serial;
+      useAndroidTabAudioStore.setState(({ deviceSerial }) => {
+        const device = connected.find(device => device.serial === preferred)
+          ?? (connected.length === 1 ? connected[0] : undefined);
+        return { devices: list, deviceSerial: deviceSerial || device?.serial || "" };
+      });
     } catch (error) {
-      setDevices([]);
-      setDeviceError(String(error));
+      if (!request.signal.aborted && !hasAndroidMirrorTab(useWorkspaceStore.getState())) {
+        useAndroidTabAudioStore.setState({ devices: null });
+        setDeviceError(String(error));
+      }
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
-  }
+  }, []);
 
-  useEffect(() => { void refreshDevices(); }, []);
+  useEffect(() => {
+    if (mirrorOpen) return;
+    void refreshDevices();
+    return () => deviceRequest.current?.abort();
+  }, [mirrorOpen, refreshDevices]);
 
   let expression: RegExp | undefined;
   if (pattern) {
@@ -60,7 +78,8 @@ export function AndroidConnectionSettings() {
   }
   const line = Number(fromBottom);
   const validLine = Number.isInteger(line) && line >= 1;
-  const connected = devices.some(device => device.serial === serial);
+  const selected = devices.find(device => device.serial === serial);
+  const connected = selected?.status === "device";
   const hasSession = sessions.some(session => session.id === sessionId);
   useEffect(() => {
     if (!hasSession || !validLine) return;
@@ -76,18 +95,23 @@ export function AndroidConnectionSettings() {
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-device">安卓设备</label>
         <div className="flex gap-2">
-          <select data-allow-native-focus id="android-alert-device" className={inputClass} value={connected ? serial : ""} onChange={event => {
-            setSerial(event.target.value);
-            useAndroidTabAudioStore.setState({ deviceSerial: event.target.value });
+          <select data-allow-native-focus id="android-alert-device" className={`${inputClass} disabled:opacity-60`} value={selected ? serial : ""} disabled={mirrorOpen} onChange={event => {
+            if (!hasAndroidMirrorTab(useWorkspaceStore.getState())) {
+              useAndroidTabAudioStore.setState({ deviceSerial: event.target.value });
+            }
           }}>
-            <option value="">{loading ? "正在查找设备…" : "请选择已连接并授权的手机"}</option>
-            {devices.map(device => <option key={device.serial} value={device.serial}>{device.model} · {device.serial}</option>)}
+            <option value="">{!mirrorOpen && loading ? "正在查找设备…" : "请选择已连接并授权的手机"}</option>
+            {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
+              {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status !== "device" ? `（${device.status}）` : ""}
+            </option>)}
           </select>
-          <button type="button" className={`${buttonClass} shrink-0`} disabled={loading} onClick={() => void refreshDevices(true)}>刷新设备</button>
+          <button type="button" className={`${buttonClass} shrink-0`} disabled={mirrorOpen || loading} onClick={() => void refreshDevices(true)}>刷新设备</button>
         </div>
-        {deviceError && <p role="alert" className="text-red-400">{deviceError}</p>}
+        {!mirrorOpen && deviceError && <p role="alert" className="text-red-400">{deviceError}</p>}
         <p className="text-xs text-gray-400">通过 ADB 连接 Android 7.0 或更高版本的手机。</p>
-        <p className="text-xs text-gray-400">可在工作台的「安卓连接」页面选中通过 USB 连接的手机，点击「切换到 Wi-Fi」。切换后，回到这里刷新设备。</p>
+        <p className="text-xs text-gray-400">{mirrorOpen
+          ? "安卓连接页面已打开，请在该页面选择或刷新设备。"
+          : "可在工作台的「安卓连接」页面选中通过 USB 连接的手机，点击「切换到 Wi-Fi」。"}</p>
       </div>
       <section className="space-y-5 border-t border-ide-panel-border pt-4" aria-labelledby="android-alert-heading">
       <h3 id="android-alert-heading" className="font-semibold">终端提醒</h3>
