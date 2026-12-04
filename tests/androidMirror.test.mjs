@@ -124,7 +124,10 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   Object.assign(bindings, new Function("create", "Channel", "invoke", "navigator", "crypto", "showError", "MIRROR_HOME", "MUSIC_HOME", "VIDEO_HOME", "useAndroidAlertStore", "MirrorAudio", "hasAndroidMirrorTab", "useWorkspaceStore", `
     ${compile("../src/stores/androidTabAudioStore.ts")}
     return { registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, startAndroidTabAudio, stopAndroidTabAudio };
-  `)(() => bindings.useAndroidTabAudioStore, bindings.Channel, bindings.invoke, { platform: "Win32" },
+  `)(initialize => {
+    Object.assign(audioState, initialize());
+    return bindings.useAndroidTabAudioStore;
+  }, bindings.Channel, bindings.invoke, { platform: "Win32" },
     crypto, () => {}, "nexusdesk:mirror", "nexusdesk:music", "nexusdesk:video", { getState: () => ({}) }, bindings.MirrorAudio, hasAndroidMirrorTab, useWorkspaceStore));
   if (controlledTimeouts) {
     bindings.setTimeout = (callback, delay) => { const id = {}; timeouts.set(id, { callback, at: now + delay }); return id; };
@@ -715,6 +718,29 @@ test("tab audio on Wi-Fi hands off exclusively to USB mirroring of the same phon
     assert.equal(audioCalls().at(-1).command, "mirror_audio_start");
     assert.equal(audioCalls().at(-1).args.phoneAudio, false);
   } finally { h.unmount(); await tick(); }
+});
+
+test("music speaker playback uses audio return only when enabled for the next session", async () => {
+  const h = harness();
+  const tab = { id: "music", title: "音乐", browser: { url: "nexusdesk:music" } };
+  h.audioState.labels[tab.id] = "music";
+  const startCalls = () => h.calls.filter(call => call.command === "android_tab_audio_start");
+  try {
+    await h.startTabAudio(tab);
+    assert.equal(startCalls()[0].args.audioReturn, false);
+    startCalls()[0].args.phoneAudio.onmessage(new ArrayBuffer(16));
+    assert.deepEqual(h.audioEvents, []);
+
+    h.audioState.musicAudioReturn = true;
+    await h.stopTabAudio();
+    await h.startTabAudio(tab);
+    assert.equal(startCalls()[1].args.audioReturn, true);
+    startCalls()[1].args.phoneAudio.onmessage(new ArrayBuffer(16));
+    assert.deepEqual(h.audioEvents, ["play"]);
+  } finally {
+    await h.stopTabAudio();
+    h.unmount();
+  }
 });
 
 test("failed phone speaker switch restores audio without stopping video", async () => {

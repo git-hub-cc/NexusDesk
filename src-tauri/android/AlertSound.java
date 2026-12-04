@@ -17,8 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Constructor;
 import java.nio.ByteBuffer;
 
-// 更新 alert-sound.dex 时，先用 Android 36 的 android.jar 和 javac --release 8
-// 编译本文件，再用 D8 --release --min-api 33 将所有生成的 class 文件打包成 classes.dex。
+// 将 JAVA_HOME 指向 JDK 21，然后从仓库根目录运行 .\scripts\build-android-dex.ps1 更新 alert-sound.dex。
 public final class AlertSound {
   private static final long CODEC_TIMEOUT_US = 10_000;
 

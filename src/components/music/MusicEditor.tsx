@@ -15,7 +15,8 @@ import { useVirtualList } from "@/hooks/useVirtualList";
 import { chorusRange, type MusicChorus } from "@/utils/musicChorus";
 import { parseLyrics, activeLyricIndex } from "@/utils/musicLyrics";
 import {
-  registerTabAudioSource, tabAudioAvailable, updatePhoneMusic, useAndroidTabAudioStore,
+  markPhoneAudioStutter, preloadPhoneMusic, registerTabAudioSource, tabAudioAvailable,
+  updatePhoneMusic, useAndroidTabAudioStore,
   type PhoneMusicTrack,
 } from "@/stores/androidTabAudioStore";
 
@@ -53,6 +54,8 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   });
   const phoneEvent = useAndroidTabAudioStore(state => state.musicEvent?.session === phoneSession
     ? state.musicEvent : null);
+  const audioReturn = useAndroidTabAudioStore(state => state.musicAudioReturn);
+  const [markStatus, setMarkStatus] = useState("");
   const playbackRequest = useRef(0);
   const pendingChorusStart = useRef<MusicChorus | null>(null);
   const searchGeneration = useRef(0);
@@ -283,6 +286,19 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     sendPhoneTrack(phone.session, phone.track);
   }, [phoneSession, playbackMode.id, sendPhoneTrack, volume]);
 
+  const playableQueue = useMemo(() => queueTracks.filter(track =>
+    queueSource !== "local" || downloadedIds.has(track.id)), [queueTracks, queueSource, downloadedIds]);
+  const currentId = current?.id;
+  const shuffleCandidates = useMemo(() => playbackMode.id === "shuffle"
+    ? playableQueue.filter(track => track.id !== currentId) : [], [playbackMode.id, playableQueue, currentId]);
+  const nextShuffle = useMemo(() => shuffleCandidates[Math.floor(Math.random() * shuffleCandidates.length)],
+    [shuffleCandidates]);
+  const adjacentTrack = (direction: -1 | 1) => {
+    if (!playableQueue.length) return;
+    const index = playableQueue.findIndex(track => track.id === currentId);
+    return playableQueue[(Math.max(index, 0) + direction + playableQueue.length) % playableQueue.length];
+  };
+
   const playTrack = async (track: MusicTrack, queue: MusicTrack[], source: LibraryTab = tab) => {
     const player = audio.current;
     if (!player) return;
@@ -406,15 +422,24 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
 
   const playNext = (direction: -1 | 1) => {
     if (!queueTracks.length || !current) return;
-    const playable = queueTracks.filter(track => queueSource !== "local" || downloadedIds.has(track.id));
-    if (!playable.length) { setPlaying(false); return; }
-    const index = playable.findIndex(track => track.id === current.id);
-    const candidates = playable.filter(track => track.id !== current.id);
-    const next = playbackMode.id === "shuffle" && candidates.length
-      ? candidates[Math.floor(Math.random() * candidates.length)]
-      : playable[(Math.max(index, 0) + direction + playable.length) % playable.length];
+    const shuffled = direction === 1 && phoneTrack.current
+      ? nextShuffle : shuffleCandidates[Math.floor(Math.random() * shuffleCandidates.length)];
+    const next = shuffled ?? adjacentTrack(direction);
     if (next) void playTrack(next, queueTracks, queueSource);
+    else setPlaying(false);
   };
+  const nextTrack = current && playbackMode.id !== "single" ? nextShuffle ?? adjacentTrack(1) : null;
+  const nextLocal = nextTrack?.path ?? localTracks.find(track => track.id === nextTrack?.id)?.path;
+  const nextMp3 = nextLocal && /\.mp3$/i.test(nextLocal) ? nextLocal : null;
+  useEffect(() => {
+    if (!phoneSession) return;
+    const phone = phoneTrack.current;
+    if (phone && phone.track.generation !== phoneEvent?.generation) return;
+    const path = phone && nextMp3 !== phone.track.path ? nextMp3 : null;
+    void preloadPhoneMusic(phoneSession, path).catch(() => {});
+  }, [phoneSession, phoneEvent?.generation, currentId, nextMp3]);
+
+  useEffect(() => setMarkStatus(""), [phoneSession]);
 
   const handledPhoneEvent = useRef<typeof phoneEvent>(null);
   useEffect(() => {
@@ -669,6 +694,23 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       </div>
       <button type="button" className="music-lyrics-close" aria-label="关闭歌词" onClick={() => setLyricsOpen(false)}><X size={14} /></button>
     </section>}
+    {tabAudioAvailable && (phoneSession || current) && <div className="flex shrink-0 flex-wrap items-center gap-3 px-3 py-1 text-xs">
+      <label className="flex items-center gap-1.5" title="更改设置后，重新开启手机外放即可生效">
+        <input type="checkbox" checked={audioReturn}
+          onChange={event => useAndroidTabAudioStore.setState({ musicAudioReturn: event.target.checked })} />
+        手机原生声音回传电脑（下次外放生效）
+      </label>
+      {phoneSession && <>
+        <button type="button" className="rounded border border-ide-panel-border px-2 py-0.5 hover:bg-ide-hover"
+          onClick={() => {
+            void markPhoneAudioStutter(phoneSession).then(
+              () => setMarkStatus("已标记卡顿"),
+              () => setMarkStatus("卡顿标记发送失败"),
+            );
+          }}>标记卡顿</button>
+        <span role="status">{markStatus}</span>
+      </>}
+    </div>}
     <footer className="music-player shrink-0 border-t border-ide-panel-border">
       <div className="music-now-playing"><div className={`music-cover ${playing ? "is-playing" : ""}`}>{coverSource && current && !coverFailed ? <img src={coverSource} alt={current.album || current.title} onError={() => setCoverFailed(true)} /> : <Music2 size={22} />}</div><div className="min-w-0"><strong>{current ? <MusicSearchButton term={current.title} kind="歌曲" onSearch={searchByKeyword} /> : "尚未播放"}</strong><span>{current ? <MusicSearchButton term={current.artist} kind="歌手" onSearch={searchByKeyword} /> : "从曲库选择一首歌曲"}</span></div></div>
       <div className="music-transport"><div className="music-transport-buttons"><button type="button" title={lyricsOpen ? "收起歌词" : "显示歌词"} aria-label={lyricsOpen ? "收起歌词" : "显示歌词"} disabled={!current} aria-pressed={lyricsOpen} onClick={() => setLyricsOpen(value => !value)}><Captions size={16} /></button><button type="button" title={`${playbackMode.label}（点击切换播放模式）`} aria-label={`播放模式：${playbackMode.label}，点击切换`} onClick={() => setModeIndex(index => (index + 1) % PLAYBACK_MODES.length)}><ModeIcon size={16} /></button><button type="button" title="上一首" aria-label="上一首" onClick={() => playNext(-1)}><SkipBack size={16} /></button><button type="button" title={playing ? "暂停" : "播放"} aria-label={playing ? "暂停" : "播放"} className="music-play-button" onKeyDown={event => { if (event.code === "Space" || event.key === " ") event.preventDefault(); }} disabled={!current} onClick={() => void togglePlayback()}>{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button><button type="button" title="下一首" aria-label="下一首" onClick={() => playNext(1)}><SkipForward size={16} /></button></div><div className="music-progress"><span>{formatTime(position)}</span><label className="music-range" title={chorusLabel} style={{"--value": `${progressPercent}%`} as React.CSSProperties}>{highlightedChorus && <span className="music-chorus-highlight" role="img" aria-label={chorusLabel} style={{ left: `${highlightedChorus.start / duration * 100}%`, width: `${(highlightedChorus.end - highlightedChorus.start) / duration * 100}%` }} />}<input aria-label="播放进度" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(position, duration || 0)} onChange={event => seekTo(Number(event.target.value))} onPointerUp={handleProgressPointerUp} /><output>{formatTime(position)}</output></label><span>{formatTime(duration)}</span></div></div>

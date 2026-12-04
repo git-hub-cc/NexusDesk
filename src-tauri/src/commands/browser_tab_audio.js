@@ -10,6 +10,26 @@
   // DevTools 绑定独立于 Tauri IPC，并且只接受一个字符串参数。
   const publish = window[key];
   const send = (kind, pcm = "") => publish(JSON.stringify({ kind, pcm }));
+  let windowStart = performance.now();
+  let lastPacket = null;
+  let packetCount = 0;
+  let maxGap = 0;
+
+  function reportCapture() {
+    const now = performance.now();
+    publish(JSON.stringify({
+      kind: "capture",
+      windowMs: Math.round(now - windowStart),
+      packets: packetCount,
+      maxGapMs: Math.round(maxGap),
+      sources: sources.size,
+      running: context.state === "running",
+      visible: !document.hidden,
+    }));
+    windowStart = now;
+    packetCount = 0;
+    maxGap = 0;
+  }
 
   function detach(element, source) {
     source.node.disconnect();
@@ -87,6 +107,10 @@
       pcm[i * 2 + 1] = Math.max(-1, Math.min(1, right[i])) * 32767;
     }
     send("pcm", btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))));
+    const now = performance.now();
+    if (lastPacket !== null) maxGap = Math.max(maxGap, now - lastPacket);
+    lastPacket = now;
+    packetCount++;
   };
   processor.connect(context.destination);
   function resume() {
@@ -94,6 +118,7 @@
   }
   function stop() {
     clearInterval(timer);
+    clearInterval(diagnostics);
     window.removeEventListener("pagehide", onPageHide);
     document.removeEventListener("pointerdown", resume, true);
     document.removeEventListener("keydown", resume, true);
@@ -112,6 +137,7 @@
   document.addEventListener("pointerdown", resume, true);
   document.addEventListener("keydown", resume, true);
   const timer = setInterval(scan, 300);
+  const diagnostics = setInterval(reportCapture, 5000);
   send("waiting");
   resume();
   scan();

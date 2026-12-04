@@ -48,6 +48,7 @@ export const useAndroidTabAudioStore = create<{
   labels: Record<string, string>;
   playback: Playback | null;
   musicEvent: MusicPlaybackEvent | null;
+  musicAudioReturn: boolean;
   mirrorAudioByPane: Record<"left" | "right", MirrorAudioControl | null>;
 }>(() => ({
   deviceSerial: "",
@@ -56,6 +57,7 @@ export const useAndroidTabAudioStore = create<{
   labels: {},
   playback: null,
   musicEvent: null,
+  musicAudioReturn: false,
   mirrorAudioByPane: { left: null, right: null },
 }));
 
@@ -149,6 +151,14 @@ export function updatePhoneMusic(id: string, revision: number, track: PhoneMusic
   return invoke("android_tab_music_update", { id, update: { revision, track } });
 }
 
+export function preloadPhoneMusic(id: string, path: string | null) {
+  return invoke("android_tab_music_preload", { id, path });
+}
+
+export function markPhoneAudioStutter(id: string) {
+  return invoke("android_tab_audio_mark", { id });
+}
+
 export function supportsTabAudio(tab: Tab) {
   const url = tab.browser?.url ?? "";
   return url === MIRROR_HOME || (tabAudioAvailable && (url === MUSIC_HOME || url === VIDEO_HOME || /^https?:\/\//i.test(url)));
@@ -235,9 +245,10 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
     if (!device) throw new Error("请在「设置 → 安卓连接」选择已连接的安卓设备。");
     if (store.getState().labels[tab.id] !== source) return;
     const id = crypto.randomUUID();
-    const audio = new MirrorAudio(id);
+    const audioReturn = localSource !== "music" || store.getState().musicAudioReturn;
+    const audio = audioReturn ? new MirrorAudio(id) : undefined;
     try {
-      await audio.resume();
+      await audio?.resume();
       if (store.getState().labels[tab.id] !== source) return;
       const deviceKey = device.physical_serial ?? device.serial;
       previousMirror = [...mirrorRoutes].find(route => route.deviceKey === deviceKey && route.mode === "phone");
@@ -249,11 +260,11 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
       }
       tabPhoneAudio = audio;
     } finally {
-      if (tabPhoneAudio !== audio) void audio.close().catch(() => {});
+      if (audio && tabPhoneAudio !== audio) void audio.close().catch(() => {});
     }
     const phoneAudio = new Channel<ArrayBuffer>();
     phoneAudio.onmessage = packet => {
-      if (!packet.byteLength || store.getState().playback?.id !== id) return;
+      if (!audio || !packet.byteLength || store.getState().playback?.id !== id) return;
       try { audio.play(packet); }
       catch (error) {
         void stopAndroidTabAudio();
@@ -300,7 +311,10 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
       playback: { id, tabId: tab.id, tab, device, status: "connecting" },
     });
     try {
-      await invoke("android_tab_audio_start", { id, label, localSource, serial: device.serial, events, phoneAudio });
+      await invoke("android_tab_audio_start", {
+        id, label, localSource, serial: device.serial, events, phoneAudio,
+        audioReturn,
+      });
     } catch (error) {
       if (store.getState().playback?.id === id) clearTabPlayback();
       await restorePrevious();

@@ -4,7 +4,7 @@ export class MirrorAudio {
   private readonly sources = new Set<AudioBufferSourceNode>();
   private nextTime = 0;
   private closed?: Promise<void>;
-  private stats = { packets: 0, bytes: 0, overflow: 0, inactive: 0 };
+  private stats = { packets: 0, bytes: 0, overflow: 0, inactive: 0, underruns: 0 };
   private statsStarted = performance.now();
 
   constructor(private readonly id: string) {
@@ -24,7 +24,7 @@ export class MirrorAudio {
     this.stats.bytes += packet.byteLength;
     if (performance.now() - this.statsStarted >= 5000) {
       console.info("[android-mirror] audio playback", { id: this.id, ...this.stats, state: this.context.state, bufferedMs: Math.round(Math.max(0, this.nextTime - this.context.currentTime) * 1000), sources: this.sources.size });
-      this.stats = { packets: 0, bytes: 0, overflow: 0, inactive: 0 };
+      this.stats = { packets: 0, bytes: 0, overflow: 0, inactive: 0, underruns: 0 };
       this.statsStarted = performance.now();
     }
     if (this.context.state !== "running") { this.stats.inactive++; return; }
@@ -34,6 +34,7 @@ export class MirrorAudio {
       throw new Error("无效的手机音频数据");
     }
     const now = this.context.currentTime;
+    if (this.nextTime > 0 && this.nextTime < now) this.stats.underruns++;
     // IPC 在停顿后追赶时丢弃过期音频，以限制播放延迟。
     if (this.nextTime > now + 0.25) { this.stats.overflow++; return; }
     const buffer = this.context.createBuffer(2, size / 4, 48000);
