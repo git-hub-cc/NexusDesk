@@ -1325,9 +1325,13 @@ pub(super) async fn prepare_launch(
     state: &CodexProxyState,
     browser_automation: bool,
 ) -> Result<Vec<String>, String> {
-    let (provider_id, upstream) = tauri::async_runtime::spawn_blocking(current_provider)
-        .await
-        .map_err(|error| error.to_string())??;
+    let (provider_id, upstream, use_webscout_search) = tauri::async_runtime::spawn_blocking(|| {
+        let (provider_id, upstream) = current_provider()?;
+        let routing = super::codex_settings::api_routing()?;
+        Ok::<_, String>((provider_id, upstream, routing.use_webscout_search))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     if !provider_id
         .bytes()
         .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
@@ -1349,7 +1353,17 @@ pub(super) async fn prepare_launch(
         "proxy.prepared",
         json!({ "providerId": provider_id, "proxyBaseUrl": proxy_base_url }),
     );
-    Ok(launch_overrides(&provider_id, &proxy_base_url))
+    let mut overrides = launch_overrides(&provider_id, &proxy_base_url);
+    if use_webscout_search {
+        overrides.extend([
+            "-c".into(),
+            r#"web_search="disabled""#.into(),
+            "-c".into(),
+            r#"mcp_servers.nexusdesk-webscout={command="python",args=["-m","webscout_mcp","serve"]}"#
+                .into(),
+        ]);
+    }
+    Ok(overrides)
 }
 
 fn launch_overrides(provider: &str, url: &str) -> Vec<String> {

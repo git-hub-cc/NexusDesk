@@ -196,7 +196,7 @@ export interface GitLogEntry { id: string; parents: string[]; message: string; a
 export interface GitRevisionChange { path: string; status: string }
 export interface GitSettings { remote: string; token: string }
 export interface CodexApiProfile { id: string; name: string; model: string; proxyUrl: string; apiKey?: string; apiKeyConfigured?: boolean }
-export interface CodexRouting { profiles: CodexApiProfile[]; activeProfileId: string; timeoutFallback: boolean; timeoutSeconds: number; errorFallback: boolean; errorLimit: number }
+export interface CodexRouting { profiles: CodexApiProfile[]; activeProfileId: string; timeoutFallback: boolean; timeoutSeconds: number; errorFallback: boolean; errorLimit: number; useWebscoutSearch: boolean }
 export interface CodexSettings extends CodexRouting { model: string; proxyUrl: string; apiKeyConfigured: boolean; trustMode: boolean; showTooltips: boolean; checkForUpdateOnStartup: boolean }
 export type GitProvider = "github" | "gitlab" | "gitee";
 export interface GitRepository { name: string; fullName: string; cloneUrl: string; private: boolean }

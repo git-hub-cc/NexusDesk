@@ -17,6 +17,7 @@ pub struct CodexSettings {
     proxy_url: String,
     api_key_configured: bool,
     trust_mode: bool,
+    use_webscout_search: bool,
     show_tooltips: bool,
     check_for_update_on_startup: bool,
 }
@@ -55,6 +56,7 @@ pub(super) struct ApiRouting {
     pub timeout_seconds: u64,
     pub error_fallback: bool,
     pub error_limit: u32,
+    pub use_webscout_search: bool,
 }
 
 impl Default for ApiRouting {
@@ -66,6 +68,7 @@ impl Default for ApiRouting {
             timeout_seconds: 60,
             error_fallback: false,
             error_limit: 3,
+            use_webscout_search: false,
         }
     }
 }
@@ -358,6 +361,7 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
         api_key_configured,
         trust_mode: config.get("sandbox_mode").and_then(toml::Value::as_str)
             == Some("danger-full-access"),
+        use_webscout_search: routing.use_webscout_search,
         show_tooltips: config
             .get("tui")
             .and_then(|tui| tui.get("show_tooltips"))

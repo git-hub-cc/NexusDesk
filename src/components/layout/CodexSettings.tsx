@@ -26,6 +26,7 @@ function restoreSettings(settings: CodexSettings, draft: Record<string, unknown>
     errorFallback: typeof draft.errorFallback === "boolean" ? draft.errorFallback : settings.errorFallback,
     errorLimit: typeof draft.errorLimit === "number" && Number.isFinite(draft.errorLimit) ? draft.errorLimit : settings.errorLimit,
     trustMode: typeof draft.trustMode === "boolean" ? draft.trustMode : settings.trustMode,
+    useWebscoutSearch: typeof draft.useWebscoutSearch === "boolean" ? draft.useWebscoutSearch : settings.useWebscoutSearch,
     showTooltips: typeof draft.showTooltips === "boolean" ? draft.showTooltips : settings.showTooltips,
     checkForUpdateOnStartup: typeof draft.checkForUpdateOnStartup === "boolean"
       ? draft.checkForUpdateOnStartup : settings.checkForUpdateOnStartup,
@@ -46,6 +47,7 @@ export function CodexSettings() {
   const apiKeyConfigured = selected?.apiKeyConfigured ?? false;
   const updateProfile = (patch: Partial<CodexApiProfile>) => setProfiles(items => items.map(profile => profile.id === activeProfileId ? { ...profile, ...patch } : profile));
   const [trustMode, setTrustMode] = useState(false);
+  const [useWebscoutSearch, setUseWebscoutSearch] = useState(false);
   const [showTooltips, setShowTooltips] = useState(true);
   const [checkForUpdateOnStartup, setCheckForUpdateOnStartup] = useState(true);
   const [autoReview, setAutoReview] = useState(settingsStorage.getItem("nexusdesk.codex.autoReview") === "true");
@@ -67,6 +69,7 @@ export function CodexSettings() {
       setErrorFallback(restored.errorFallback ?? false);
       setErrorLimit(restored.errorLimit ?? 3);
       setTrustMode(restored.trustMode);
+      setUseWebscoutSearch(restored.useWebscoutSearch);
       setShowTooltips(restored.showTooltips);
       setCheckForUpdateOnStartup(restored.checkForUpdateOnStartup);
       setLoaded(true);
@@ -74,7 +77,7 @@ export function CodexSettings() {
     return () => { active = false; };
   }, []);
 
-  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, trustMode, showTooltips, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
+  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, trustMode, useWebscoutSearch, showTooltips, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
 
   useEffect(() => {
     settingsStorage.setItem("nexusdesk.codex.autoReview", String(autoReview));
@@ -104,6 +107,15 @@ export function CodexSettings() {
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={trustMode} onChange={event => setTrustMode(event.target.checked)} />
         <span><span className="block">信任模式</span><span className="mt-0.5 block text-xs text-gray-400">允许 Codex 不受沙箱限制地访问系统。</span></span>
       </label>
+      <div className="grid gap-1">
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={useWebscoutSearch} onChange={event => setUseWebscoutSearch(event.target.checked)} aria-describedby="codex-webscout-help" />
+          <span>停用内置搜索，改用 webscout-mcp</span>
+        </label>
+        <div id="codex-webscout-help" className="pl-5 text-xs text-gray-400">
+          对 NexusDesk 新启动的 Codex 会话生效。首次使用前请运行 <code>python -m pip install webscout-mcp</code>。
+        </div>
+      </div>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={autoReview} onChange={event => setAutoReview(event.target.checked)} />
         <span><span className="block">自动审核模式</span><span className="mt-0.5 block text-xs text-gray-400">开启后，在底部面板点击审核按钮，提交未忽略的变更并启动一次 Codex 变更审核。</span></span>
