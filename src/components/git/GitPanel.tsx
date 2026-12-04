@@ -1,7 +1,7 @@
 import { storedNumber, useProjectUIState } from "@/hooks/usePersistentState";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import { Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload, Download } from "lucide-react";
+import { createLucideIcon, Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload, Download } from "lucide-react";
 import { gitApi, fsApi, type GitFileStatus, type GitLogEntry, type GitRevisionChange } from "@/utils/api";
 import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { GitFileTree, type GitTreeTarget } from "./GitFileTree";
@@ -11,6 +11,12 @@ import { isRemotePath } from "@/utils/remote";
 import { codexCommitMessagePath, commitDraftEvent, getCommitDraft, rememberCommitDraft, receiveCommitDraft } from "@/utils/codexCommitMessage";
 import { setSpeechTarget } from "@/utils/speechTarget";
 import { OperationProgress } from "@/components/OperationProgress";
+
+const CloudSync = createLucideIcon("CloudSync", [
+    ["path", { d: "M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284", key: "cloud" }],
+    ["path", { d: "M8 14h8l-2-2m2 2-2 2", key: "right-arrow" }],
+    ["path", { d: "M16 20H8l2-2m-2 2 2 2", key: "left-arrow" }],
+]);
 
 export function GitPanel() {
     const root = useWorkspaceStore(s => s.rootPath);
@@ -397,9 +403,17 @@ function RepositoryPanel({ root }: { root: string }) {
         if (!revision && isRepository) void undoRevert();
     }}>
         <div className="flex items-center gap-3 px-2 py-1 border-b border-ide-panel-border">
-            <button className={revision ? "text-gray-400 hover:text-white" : "text-blue-400"} onClick={returnToLocal}>本地更改 ({files.length})</button>
-            <button title="刷新 Git 状态" aria-label="刷新 Git 状态" disabled={operationsPending} onClick={() => void run(refresh, false, "正在刷新 Git 状态")}><RefreshCw size={14} className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} /></button>
-            <button title="检查远程更新" aria-label="检查远程更新" disabled={operationsPending || !hasRemote} className="text-sky-400 enabled:hover:text-sky-300 disabled:opacity-40" onClick={() => void run(async () => {
+            <button className={revision ? "text-blue-400" : "text-white"} onClick={returnToLocal}>本地更改 ({files.length})</button>
+            <button
+              title="刷新 Git 状态"
+              aria-label="刷新 Git 状态"
+              disabled={operationsPending}
+              className="text-indigo-500 enabled:hover:text-indigo-400 disabled:opacity-40"
+              onClick={() => void run(refresh, false, "正在刷新 Git 状态")}
+            >
+              <RefreshCw size={14} className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} />
+            </button>
+            <button title="检查远程更新" aria-label="检查远程更新" disabled={operationsPending || !hasRemote} className="text-cyan-600 enabled:hover:text-cyan-500 disabled:opacity-40" onClick={() => void run(async () => {
                 await gitApi.fetch(root);
                 const [, history, behind] = await Promise.all([refreshStatus(), gitApi.log(root, limit), gitApi.behindCount(root)]);
                 if (mounted.current) {
@@ -407,8 +421,8 @@ function RepositoryPanel({ root }: { root: string }) {
                     setBehindCount(behind);
                     setNotice(behind > 0 ? `发现远程更新（落后 ${behind} 个提交）` : "远程分支已是最新");
                 }
-            }, false, "正在检查远程更新")}><RefreshCw size={14} className={busy && stage === "正在检查远程更新" ? "animate-spin" : ""} /></button>
-            {revision ? <span className="text-blue-400 truncate">历史快照 {revision.id.slice(0, 8)}</span> : <span className="text-gray-400">勾选暂存 · 点击文件查看差异</span>}
+            }, false, "正在检查远程更新")}><CloudSync size={14} aria-hidden="true" className={busy && stage === "正在检查远程更新" ? "animate-pulse" : ""} /></button>
+            {revision ? <span className="text-gray-400 truncate">历史快照 {revision.id.slice(0, 8)}</span> : <span className="text-gray-400">勾选暂存 · 点击文件查看差异</span>}
         </div>
         {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="text-red-400 px-2 whitespace-pre-wrap select-text">{error}</p>}
         {notice && <p role="status" className="text-green-400 px-2">{notice}</p>}
