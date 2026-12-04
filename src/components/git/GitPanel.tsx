@@ -31,8 +31,13 @@ function RepositoryPanel({ root }: { root: string }) {
     const [files, setFiles] = useState<GitFileStatus[]>([]);
     const [log, setLog] = useState<GitLogEntry[]>([]);
     const [historyQuery, setHistoryQuery] = useState("");
+    const historyListRef = useRef<HTMLDivElement>(null);
+    const [historyScrolled, setHistoryScrolled] = useState(false);
     const normalizedHistoryQuery = historyQuery.trim().toLowerCase();
     const filteredLog = log.filter(commit => commit.message.toLowerCase().includes(normalizedHistoryQuery));
+    function scrollHistoryToTop() {
+        if (historyListRef.current) historyListRef.current.scrollTop = 0;
+    }
     const [hasRemote, setHasRemote] = useState(false);
     const [behindCount, setBehindCount] = useState(0);
     const [mergeInProgress, setMergeInProgress] = useState(false);
@@ -147,6 +152,7 @@ function RepositoryPanel({ root }: { root: string }) {
         if (!exists) {
             setFiles([]);
             setLog([]);
+            setHistoryScrolled(false);
             setHasRemote(false);
             setError("");
             return;
@@ -498,9 +504,18 @@ function RepositoryPanel({ root }: { root: string }) {
             </div>
             {renderSeparator(1, "调整提交说明与提交历史宽度")}
             <div className="flex-1 min-w-[16rem] shrink-0 min-h-0 flex flex-col p-2">
-                <p className="mb-2 shrink-0">提交历史（点击浏览文件）</p>
+                <button
+                    type="button"
+                    className={`mb-2 shrink-0 self-start ${historyScrolled ? "cursor-pointer text-blue-400" : "cursor-default"}`}
+                    disabled={!historyScrolled}
+                    title={historyScrolled ? "双击回到顶部" : undefined}
+                    onDoubleClick={scrollHistoryToTop}
+                    onClick={event => { if (event.detail === 0) scrollHistoryToTop(); }}
+                >
+                    提交历史（点击浏览文件）
+                </button>
                 <input type="search" aria-label="搜索提交说明" placeholder="搜索提交说明…" title="按提交说明筛选已加载的历史，支持加载更多" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} className="mb-2 w-full shrink-0 bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
-                <div className="min-h-0 flex-1 overflow-auto">
+                <div ref={historyListRef} onScroll={event => setHistoryScrolled(event.currentTarget.scrollTop > 0)} className="min-h-0 flex-1 overflow-auto">
                 {!log.length && <p className="text-gray-400">暂无提交</p>}
                 {!!log.length && !filteredLog.length && <p role="status" className="text-gray-400">已加载的历史中没有匹配的提交</p>}
                 {filteredLog.map(c => <ContextMenu.Root key={c.id}><ContextMenu.Trigger asChild><button data-allow-text-selection className={`block w-full text-left border-l pl-3 pb-3 relative select-text hover:bg-ide-tree-hover ${revision?.id === c.id ? "border-blue-400 bg-ide-selection" : c.pushed ? "border-emerald-500" : "border-amber-500"}`} onClick={event => {
