@@ -514,8 +514,7 @@ mod windows_impl {
     }
 }
 
-#[tauri::command]
-pub async fn browser_install_extension(
+pub(super) async fn browser_install_extension(
     window: tauri::Window,
     label: String,
     source: String,

@@ -70,8 +70,10 @@ impl Drop for ConversionDirectory {
     }
 }
 
-#[tauri::command]
-pub async fn convert_legacy_office(bytes: Vec<u8>, extension: String) -> Result<Vec<u8>, String> {
+pub(super) async fn convert_legacy_office(
+    bytes: Vec<u8>,
+    extension: String,
+) -> Result<Vec<u8>, String> {
     let extension = extension.to_ascii_lowercase();
     let (target, filter) = target_format(&extension)?;
     let executable = find_libreoffice()?;

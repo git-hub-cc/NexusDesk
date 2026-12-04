@@ -110,25 +110,6 @@ mod tests {
         assert_eq!(index_text(f.path(), &paths[1]).unwrap().0, "edited\n");
     }
 
-    #[test]
-    fn index_text_edit_preserves_worktree_and_rejects_stale_versions() {
-        let f = Fixture::new();
-        f.write("initial\n");
-        stage(f.path(), "note.md", true).unwrap();
-        let (_, version) = index_text(f.path(), "note.md").unwrap();
-        let updated = save_index_text(f.path(), "note.md", "edited\n", &version).unwrap();
-        assert_eq!(
-            index_text(f.path(), "note.md").unwrap(),
-            ("edited\n".into(), updated.clone())
-        );
-        assert_eq!(
-            std::fs::read_to_string(f.0.join("note.md")).unwrap(),
-            "initial\n"
-        );
-        assert!(save_index_text(f.path(), "note.md", "stale", &version).is_err());
-        save_index_text(f.path(), "note.md", "second\n", &updated).unwrap();
-        assert_eq!(index_text(f.path(), "note.md").unwrap().0, "second\n");
-    }
     struct Fixture(std::path::PathBuf);
     impl Fixture {
         fn new() -> Self {
@@ -315,8 +296,9 @@ mod tests {
         std::fs::write(f.0.join("note.md"), "original\n").unwrap();
         assert!(get_status(f.path()).unwrap().is_empty());
         assert!(
-            tree_status(f.path())
+            status_snapshot(f.path())
                 .unwrap()
+                .tree
                 .iter()
                 .all(|entry| entry.status == "clean")
         );
@@ -782,23 +764,10 @@ mod tests {
         assert_eq!(revision_files(f.path(), &first).unwrap().len(), 2);
         assert_eq!(revision_files(f.path(), &second).unwrap().len(), 1);
         assert_eq!(
-            revision_content(f.path(), &first, "docs/nested.md").unwrap(),
-            "nested\n"
-        );
-        assert_eq!(
-            revision_content(f.path(), &first, "note.md").unwrap(),
-            "old content\n"
-        );
-        assert_eq!(
-            revision_content(f.path(), &second, "note.md").unwrap(),
-            "new content\n"
-        );
-        assert_eq!(
             std::fs::read_to_string(f.0.join("note.md")).unwrap(),
             "local edits\n"
         );
         assert!(!get_status(f.path()).unwrap()[0].staged);
-        assert!(revision_content(f.path(), &first, "../outside").is_err());
         assert!(revision_files(f.path(), "invalid-id").is_err());
     }
     #[test]

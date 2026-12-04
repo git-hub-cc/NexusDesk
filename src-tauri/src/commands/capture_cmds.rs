@@ -132,8 +132,7 @@ pub(crate) fn report_error(app: &tauri::AppHandle, error: String) {
 pub async fn capture_start(app: tauri::AppHandle) -> Result<(), String> {
     crate::capture_service::request(&app, "start")
 }
-#[tauri::command]
-pub fn capture_cancel(app: tauri::AppHandle) {
+pub(crate) fn capture_cancel(app: tauri::AppHandle) {
     if !crate::capture_service::is_service() {
         let _ = crate::capture_service::request(&app, "cancel");
         return;

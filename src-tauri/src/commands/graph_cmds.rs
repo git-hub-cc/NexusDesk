@@ -162,8 +162,7 @@ fn read_categories(conn: &Connection) -> Result<Vec<GraphSyncCategory>, String> 
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-pub fn apply_graph_sync_data(
+pub(super) fn apply_graph_sync_data(
     root: String,
     data: GraphSyncData,
     app: tauri::AppHandle,

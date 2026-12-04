@@ -798,8 +798,7 @@ pub fn get_logical_sync_data(
     logical_sync_data(guard.as_ref().ok_or("数据库未初始化")?, &root)
 }
 
-#[tauri::command]
-pub fn apply_logical_sync_data(
+pub(super) fn apply_logical_sync_data(
     root: String,
     data: LogicalSyncData,
     app: tauri::AppHandle,

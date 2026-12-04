@@ -17,21 +17,6 @@ fn is_navigation_webview(webview: &tauri::Webview) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub fn navigation_export_data(
-    webview: tauri::Webview,
-    file: String,
-    content: String,
-) -> Result<(), String> {
-    if !is_navigation_webview(&webview)? {
-        return Err("无权导出导航数据".into());
-    }
-    if content.len() > 20 * 1024 * 1024 {
-        return Err("导航数据超过 20 MB".into());
-    }
-    std::fs::write(file, content).map_err(|error| format!("无法写入导出文件：{error}"))
-}
-
-#[tauri::command]
 pub async fn navigation_fetch_icon(webview: tauri::Webview, url: String) -> Option<String> {
     if !is_navigation_webview(&webview).ok()? {
         return None;

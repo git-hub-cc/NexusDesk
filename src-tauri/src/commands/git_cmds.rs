@@ -387,12 +387,6 @@ pub async fn get_git_status_snapshot(repo_path: String) -> Result<git::StatusSna
 }
 
 #[tauri::command]
-pub async fn get_git_tree_status(repo_path: String) -> Result<Vec<git::TreeStatus>, String> {
-    tauri::async_runtime::spawn_blocking(move || git::tree_status(&repo_path))
-        .await
-        .map_err(|e| e.to_string())?
-}
-#[tauri::command]
 pub async fn get_git_image_diff(
     repo_path: String,
     path: String,
@@ -404,12 +398,6 @@ pub async fn get_git_image_diff(
     })
     .await
     .map_err(|e| e.to_string())?
-}
-#[tauri::command]
-pub async fn get_git_status(repo_path: String) -> Result<Vec<git::FileStatus>, String> {
-    tauri::async_runtime::spawn_blocking(move || git::get_status(&repo_path))
-        .await
-        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn stage_git_file(repo_path: String, path: String, staged: bool) -> Result<(), String> {
@@ -450,29 +438,6 @@ pub async fn get_git_diff(repo_path: String, path: String, staged: bool) -> Resu
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub async fn get_git_index_text(
-    repo_path: String,
-    path: String,
-) -> Result<(String, String), String> {
-    tauri::async_runtime::spawn_blocking(move || git::index_text(&repo_path, &path))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn save_git_index_text(
-    repo_path: String,
-    path: String,
-    content: String,
-    expected: String,
-) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        git::save_index_text(&repo_path, &path, &content, &expected)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-#[tauri::command]
 pub async fn get_git_revision_files(
     repo_path: String,
     commit_id: String,
@@ -480,18 +445,6 @@ pub async fn get_git_revision_files(
     tauri::async_runtime::spawn_blocking(move || git::revision_files(&repo_path, &commit_id))
         .await
         .map_err(|e| e.to_string())?
-}
-#[tauri::command]
-pub async fn get_git_revision_content(
-    repo_path: String,
-    commit_id: String,
-    path: String,
-) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        git::revision_content(&repo_path, &commit_id, &path)
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn get_git_revision_changes(

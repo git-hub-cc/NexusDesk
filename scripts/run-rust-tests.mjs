@@ -77,8 +77,8 @@ for (const entry of mappings) {
     addition = `\n#[cfg(${entry.windows ? 'all(test, windows)' : 'test'})]\n#[path = ${JSON.stringify(test)}]\nmod ${entry.module};\n`;
   }
   if (entry.scope) {
-    // 当前唯一内联宿主位于 windows_impl，按下一顶层命令边界定位，避免解析 Rust 函数体。
-    const boundary = '\n}\n\n#[tauri::command]';
+    // 内联宿主模块的结束括号位于行首。
+    const boundary = '\n}\n';
     const offset = source.indexOf(boundary, source.indexOf(`mod ${entry.scope} {`));
     if (offset < 0) throw new Error(`找不到测试宿主模块边界：${entry.source}`);
     source = source.slice(0, offset) + addition + source.slice(offset);

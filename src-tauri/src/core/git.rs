@@ -296,10 +296,6 @@ pub fn get_status(repo_path: &str) -> Result<Vec<FileStatus>, String> {
     Ok(status_snapshot(repo_path)?.files)
 }
 
-pub fn tree_status(repo_path: &str) -> Result<Vec<TreeStatus>, String> {
-    Ok(status_snapshot(repo_path)?.tree)
-}
-
 pub fn stage(repo_path: &str, path: &str, staged: bool) -> Result<(), String> {
     stage_many(repo_path, &[path.to_owned()], staged)
 }
@@ -1176,30 +1172,6 @@ pub fn index_text(repo_path: &str, path: &str) -> Result<(String, String), Strin
     Ok((text.replace("\r\n", "\n"), entry.id.to_string()))
 }
 
-pub fn save_index_text(
-    repo_path: &str,
-    path: &str,
-    content: &str,
-    expected: &str,
-) -> Result<String, String> {
-    valid_path(path)?;
-    let repo = open(repo_path)?;
-    let mut index = repo.index().map_err(|e| e.to_string())?;
-    let entry = index.get_path(Path::new(path), 0).ok_or("暂存文件不存在")?;
-    if index.has_conflicts() || entry.id.to_string() != expected {
-        return Err("FILE_CONFLICT: 暂存区已发生变化，请重新打开对比".into());
-    }
-    index
-        .add_frombuffer(&entry, content.as_bytes())
-        .map_err(|e| e.to_string())?;
-    index.write().map_err(|e| e.to_string())?;
-    Ok(
-        git2::Oid::hash_object(git2::ObjectType::Blob, content.as_bytes())
-            .map_err(|e| e.to_string())?
-            .to_string(),
-    )
-}
-
 pub fn diff(repo_path: &str, path: &str, staged: bool) -> Result<String, String> {
     valid_path(path)?;
     let repo = open(repo_path)?;
@@ -1257,24 +1229,6 @@ pub fn revision_files(repo_path: &str, commit_id: &str) -> Result<Vec<RevisionFi
     .map_err(|e| e.to_string())?;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
-}
-
-pub fn revision_content(repo_path: &str, commit_id: &str, path: &str) -> Result<String, String> {
-    valid_path(path)?;
-    let repo = open(repo_path)?;
-    let commit = repo
-        .find_commit(git2::Oid::from_str(commit_id).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
-    let tree = commit.tree().map_err(|e| e.to_string())?;
-    let entry = tree.get_path(Path::new(path)).map_err(|e| e.to_string())?;
-    let blob = repo.find_blob(entry.id()).map_err(|e| e.to_string())?;
-    if blob.is_binary() {
-        return Err("二进制文件暂不支持文本预览".into());
-    }
-    if blob.size() > 5 * 1024 * 1024 {
-        return Err("文件超过 5 MB，暂不支持预览".into());
-    }
-    String::from_utf8(blob.content().to_vec()).map_err(|_| "文件不是 UTF-8 文本，无法预览".into())
 }
 
 #[derive(Serialize)]
