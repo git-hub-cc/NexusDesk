@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Download, Trash2, X } from "lucide-react";
+import { Copy, Download, Trash2, X } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -112,7 +112,7 @@ export const NetworkMonitor: React.FC = () => {
   };
   const copyMessage = async (label: string, message: string) => {
     try { await navigator.clipboard.writeText(message); setCopyStatus(`${label}已复制`); }
-    catch { setCopyStatus("复制失败，请选中报文手动复制"); }
+    catch { setCopyStatus("复制失败，请选中文本后按 Ctrl+C 手动复制"); }
   };
   useEffect(() => watchCodexProxy(undefined, batch => {
     const updates = batch.filter(item => item.id < clearedThrough.current);
@@ -204,9 +204,12 @@ export const NetworkMonitor: React.FC = () => {
       </div>}
     </div>
     <Dialog.Root open={selectedId !== null} onOpenChange={open => { if (!open) { setSelectedId(null); setDetail(null); } }}>
-      <DialogShell purpose="detail" className="network-detail-dialog gap-3 p-4" aria-describedby="network-detail-description">
+      <DialogShell purpose="detail" data-allow-text-selection className="network-detail-dialog gap-3 p-4 select-text" aria-describedby="network-detail-description">
         <div className="flex items-center justify-between gap-2 shrink-0">
           <Dialog.Title className="text-sm font-semibold">请求详情</Dialog.Title>
+          {selected && <button type="button" data-allow-keyboard-focus tabIndex={0} onClick={() => void copyMessage("链接", selected.url)} className="ml-auto flex select-none items-center gap-1 rounded px-2 py-1 text-xs text-gray-400 hover:bg-ide-tab-hover hover:text-white">
+            <Copy size={13} aria-hidden="true" />复制链接
+          </button>}
           <Dialog.Close aria-label="关闭请求详情" className="p-1 text-gray-400 hover:text-white"><X size={16} /></Dialog.Close>
         </div>
         <Dialog.Description id="network-detail-description" className="text-xs text-gray-400 shrink-0">
