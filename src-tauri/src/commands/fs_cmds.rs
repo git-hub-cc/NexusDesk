@@ -454,6 +454,28 @@ pub async fn get_file_links(
     reverse: bool,
     state: State<'_, AppState>,
 ) -> Result<Vec<(String, String)>, String> {
+    let source = std::path::Path::new(&path);
+    if !reverse
+        && source.is_absolute()
+        && source
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+    {
+        // 直接读取当前文档，支持被 Git 忽略或刚由外部程序更新的文件。
+        return tauri::async_runtime::spawn_blocking(move || {
+            let source = std::path::Path::new(&path);
+            let content = fs::read_markdown_file(source)?;
+            let mut links = fs::collect_links(source, &content)?;
+            for (target, _) in &mut links {
+                *target = target.replace('\\', "/");
+            }
+            links.sort_unstable();
+            links.dedup();
+            Ok(links)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
     let guard = state.db_conn.lock().map_err(|e| e.to_string())?;
     guard
         .as_ref()

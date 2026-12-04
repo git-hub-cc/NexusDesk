@@ -63,10 +63,14 @@ mod markdown_link_tests {
 [协议相对](//example.com/file.md)
 ![图片](image.png)
 `[内联示例](inline.md)`
-```md
-[围栏示例](fenced.md)
+`[[内联双链]]`
+````md
 ```
+[围栏示例](fenced.md)
+[[围栏双链|示例]]
+````
     [缩进示例](indented.md)
+    [[缩进双链]]
 
 \[转义示例](escaped.md)
 [空链接]()

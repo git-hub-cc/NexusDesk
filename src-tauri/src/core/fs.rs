@@ -104,12 +104,37 @@ pub fn read_markdown_file<P: AsRef<Path>>(path: P) -> Result<String, String> {
 }
 
 pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>, String> {
+    use pulldown_cmark::{Event, Parser, Tag};
+
     static LINKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = LINKS.get_or_init(|| {
         regex::Regex::new(r"\[\[([^\]|#]*)(?:#([^\]|]+))?(?:\|[^\]]*)?\]\]").unwrap()
     });
+    let mut markdown_links = Vec::new();
+    let mut code_ranges = Vec::new();
+    for (event, range) in Parser::new(content).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => code_ranges.push(range),
+            Event::Start(Tag::Link { dest_url, .. }) => markdown_links.push(dest_url),
+            _ => {}
+        }
+    }
     let mut links = Vec::new();
+    let mut code_ranges = code_ranges.into_iter().peekable();
     for cap in re.captures_iter(content) {
+        let matched = cap.get(0).unwrap().range();
+        while code_ranges
+            .peek()
+            .is_some_and(|code| code.end <= matched.start)
+        {
+            code_ranges.next();
+        }
+        if code_ranges
+            .peek()
+            .is_some_and(|code| code.start < matched.end)
+        {
+            continue;
+        }
         let decode = |value: &str| {
             value
                 .replace("&#91;", "[")
@@ -126,10 +151,7 @@ pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>
     // URL 协议和协议相对地址不是项目文件关系。
     static SCHEME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let scheme = SCHEME.get_or_init(|| regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").unwrap());
-    for event in pulldown_cmark::Parser::new(content) {
-        let pulldown_cmark::Event::Start(pulldown_cmark::Tag::Link { dest_url, .. }) = event else {
-            continue;
-        };
+    for dest_url in markdown_links {
         let destination = dest_url.trim();
         if destination.starts_with("//") || scheme.is_match(destination) {
             continue;

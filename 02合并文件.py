@@ -1,7 +1,9 @@
 import os
+import re
 import sys
 import subprocess
 import tempfile
+from urllib.parse import quote
 
 # --- 配置 ---
 # 起始搜索目录（'.' 表示当前目录）
@@ -61,16 +63,30 @@ EXCLUDED_DIRS = [
     # 文档、资源与非代码素材
     'docs', 'script', 'combiner',
 
+    # 项目构建脚本与持续集成配置
+    'scripts', '.github',
+
     'dist', 'build',
 
     '.svelte-kit',
 
     'tests', 'build', 'deploy', 'output', 'build_release',
   
-    'QXlsx', 'lib', 'common', 'icons' , 'ocr', 'public', '.cargo'
+    'QXlsx', 'lib', 'common', 'icons' , 'ocr', 'public', '.cargo', 'software', 'website'
 ]
-# 要排除的特定文件名
-EXCLUDED_FILES = ['patch.md','res.md', '.gitignore']
+# 要排除的文件名或相对于起始目录的文件路径
+EXCLUDED_FILES = [
+    'patch.md', 'res.md', '.gitignore',
+    '.editorconfig', '.gitattributes', 'eslint.config.js', 'LICENSE',
+    'postcss.config.js', 'rust-toolchain.toml', 'tailwind.config.js', 'vite.config.ts',
+    'src-tauri/Cargo.toml',
+    'src-tauri/build.rs',
+    'src-tauri/installer-full-hooks.nsh',
+    'src-tauri/installer-hooks.nsh',
+    'src-tauri/installer.nsi',
+    'src-tauri/installer.wxs',
+    'src-tauri/resources/codex-config/config.toml',
+]
 # --- 配置结束 ---
 
 def raise_walk_error(error: OSError) -> None:
@@ -82,6 +98,7 @@ def find_files_recursively(start_dir: str) -> list[str]:
     递归地在目录中查找符合条件的文件。
     """
     target_files = []
+    excluded_files = {os.path.normpath(path) for path in EXCLUDED_FILES}
     # os.walk 会遍历指定目录下的所有子目录和文件
     for dirpath, dirnames, filenames in os.walk(start_dir, onerror=raise_walk_error):
         # 原地修改 dirnames 列表可以阻止 os.walk 进入这些目录
@@ -89,12 +106,13 @@ def find_files_recursively(start_dir: str) -> list[str]:
 
         for filename in filenames:
             full_path = os.path.join(dirpath, filename)
+            relative_path = os.path.relpath(full_path, start_dir)
             file_ext = os.path.splitext(filename)[1].lower()
 
-            # 核心过滤逻辑：不是输出文件 & 后缀不在黑名单 & 文件名不在排除列表
             if (filename != OUTPUT_FILE and
                     file_ext not in EXCLUDED_EXTENSIONS and
-                    filename not in EXCLUDED_FILES):
+                    filename not in excluded_files and
+                    relative_path not in excluded_files):
 
                 target_files.append(os.path.normpath(full_path))
 
@@ -144,7 +162,10 @@ def main() -> int:
         content = ''.join(lines[:LINE_LIMIT]).strip()
         language = os.path.splitext(path)[1][1:].lower() or 'text'
         header = f"\n\n---\n\n## 📄 文件: {path}\n\n---\n\n"
-        merged_files.append((path, f"{header}```{language}\n{content}\n```"))
+        # 围栏须比源码中的反引号串长，避免源码被当成 Markdown 正文。
+        longest_run = max((len(run) for run in re.findall(r'`{3,}', content)), default=2)
+        fence = '`' * (longest_run + 1)
+        merged_files.append((path, f"{header}{fence}{language}\n{content}\n{fence}"))
 
     if failed_files:
         print(f'合并读取成功 {len(merged_files)} 个，失败 {len(failed_files)} 个。', file=sys.stderr)
@@ -153,8 +174,9 @@ def main() -> int:
 
     index = ['# 📚 项目代码合并清单\n\n']
     for number, (path, _) in enumerate(merged_files, 1):
-        anchor = path.replace('\\', '/')
-        index.append(f'{number}. [{path}](#-文件-{anchor})\n')
+        relative_path = os.path.relpath(path, START_DIRECTORY).replace(os.sep, '/')
+        label = f'#-文件-{relative_path}'.replace('[', '\\[').replace(']', '\\]')
+        index.append(f'{number}. [{label}]({quote(relative_path)})\n')
 
     output_path = os.path.join(START_DIRECTORY, OUTPUT_FILE)
     try:
