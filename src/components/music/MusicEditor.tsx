@@ -54,7 +54,6 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   });
   const phoneEvent = useAndroidTabAudioStore(state => state.musicEvent?.session === phoneSession
     ? state.musicEvent : null);
-  const audioReturn = useAndroidTabAudioStore(state => state.musicAudioReturn);
   const [markStatus, setMarkStatus] = useState("");
   const playbackRequest = useRef(0);
   const pendingChorusStart = useRef<MusicChorus | null>(null);
@@ -674,22 +673,15 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       </div>
       <button type="button" className="music-lyrics-close" aria-label="关闭歌词" onClick={() => setLyricsOpen(false)}><X size={14} /></button>
     </section>}
-    {tabAudioAvailable && (phoneSession || current) && <div className="flex shrink-0 flex-wrap items-center gap-3 px-3 py-1 text-xs">
-      <label className="flex items-center gap-1.5" title="更改设置后，重新开启手机外放即可生效">
-        <input type="checkbox" checked={audioReturn}
-          onChange={event => useAndroidTabAudioStore.setState({ musicAudioReturn: event.target.checked })} />
-        手机原生声音回传电脑（下次外放生效）
-      </label>
-      {phoneSession && <>
-        <button type="button" className="rounded border border-ide-panel-border px-2 py-0.5 hover:bg-ide-hover"
-          onClick={() => {
-            void markPhoneAudioStutter(phoneSession).then(
-              () => setMarkStatus("已标记卡顿"),
-              () => setMarkStatus("卡顿标记发送失败"),
-            );
-          }}>标记卡顿</button>
-        <span role="status">{markStatus}</span>
-      </>}
+    {tabAudioAvailable && phoneSession && <div className="flex shrink-0 flex-wrap items-center gap-3 px-3 py-1 text-xs">
+      <button type="button" className="rounded border border-ide-panel-border px-2 py-0.5 hover:bg-ide-hover"
+        onClick={() => {
+          void markPhoneAudioStutter(phoneSession).then(
+            () => setMarkStatus("已标记卡顿"),
+            () => setMarkStatus("卡顿标记发送失败"),
+          );
+        }}>标记卡顿</button>
+      <span role="status">{markStatus}</span>
     </div>}
     <footer className="music-player shrink-0 border-t border-ide-panel-border">
       <div className="music-now-playing"><div className={`music-cover ${playing ? "is-playing" : ""}`}>{coverSource && current && !coverFailed ? <img src={coverSource} alt={current.album || current.title} onError={() => setCoverFailed(true)} /> : <Music2 size={22} />}</div><div className="min-w-0"><strong>{current ? <MusicSearchButton term={current.title} kind="歌曲" onSearch={searchByKeyword} /> : "尚未播放"}</strong><span>{current ? <MusicSearchButton term={current.artist} kind="歌手" onSearch={searchByKeyword} /> : "从曲库选择一首歌曲"}</span></div></div>

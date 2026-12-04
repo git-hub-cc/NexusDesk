@@ -48,7 +48,6 @@ export const useAndroidTabAudioStore = create<{
   labels: Record<string, string>;
   playback: Playback | null;
   musicEvent: MusicPlaybackEvent | null;
-  musicAudioReturn: boolean;
   mirrorAudioByPane: Record<"left" | "right", MirrorAudioControl | null>;
 }>(() => ({
   deviceSerial: "",
@@ -57,7 +56,6 @@ export const useAndroidTabAudioStore = create<{
   labels: {},
   playback: null,
   musicEvent: null,
-  musicAudioReturn: false,
   mirrorAudioByPane: { left: null, right: null },
 }));
 
@@ -241,7 +239,7 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
     if (!device) throw new Error("请在「设置 → 安卓连接」选择已连接的安卓设备。");
     if (store.getState().labels[tab.id] !== source) return;
     const id = crypto.randomUUID();
-    const audioReturn = localSource !== "music" || store.getState().musicAudioReturn;
+    const audioReturn = localSource !== "music";
     const audio = audioReturn ? new MirrorAudio(id) : undefined;
     try {
       await audio?.resume();
