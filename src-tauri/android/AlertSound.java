@@ -99,7 +99,7 @@ public final class AlertSound {
   }
 
   private static void play(Clip clip, float gain) throws Exception {
-    Looper.prepareMainLooper();
+    Looper.prepare();
     Class<?> activityThread = Class.forName("android.app.ActivityThread");
     Constructor<?> constructor = activityThread.getDeclaredConstructor();
     constructor.setAccessible(true);

@@ -39,8 +39,7 @@ public final class TabAudio {
         + " elapsed_ms=" + SystemClock.elapsedRealtime() + " uptime_ms=" + SystemClock.uptimeMillis());
   }
 
-  private static void watchPower(Context context) {
-    Handler handler = new Handler(Looper.getMainLooper());
+  private static void watchPower(Context context, Handler handler) {
     PowerManager power;
     DisplayManager displays;
     try {
@@ -87,13 +86,14 @@ public final class TabAudio {
 
   public static void main(String[] args) {
     try {
-      Looper.prepareMainLooper();
+      Looper.prepare();
+      Handler handler = new Handler(Looper.myLooper());
       Context context = shellContext();
       AudioDeviceInfo speaker = builtInSpeaker(context);
-      MusicPlayer music = new MusicPlayer(context, speaker);
+      MusicPlayer music = new MusicPlayer(context, speaker, handler);
       new Thread(() -> {
         try {
-          play(music, context, speaker);
+          play(music, context, speaker, handler);
           System.exit(0);
         } catch (Exception error) {
           error.printStackTrace();
@@ -183,7 +183,8 @@ public final class TabAudio {
     }
   }
 
-  private static void play(MusicPlayer music, Context context, AudioDeviceInfo speaker)
+  private static void play(
+      MusicPlayer music, Context context, AudioDeviceInfo speaker, Handler handler)
       throws Exception {
     int channelMask = AudioFormat.CHANNEL_OUT_STEREO;
     int encoding = AudioFormat.ENCODING_PCM_16BIT;
@@ -220,7 +221,7 @@ public final class TabAudio {
       System.out.flush();
       diagnostic("player_ready sdk=" + Build.VERSION.SDK_INT
           + " buffer_frames=" + track.getBufferSizeInFrames());
-      watchPower(context);
+      watchPower(context, handler);
       BufferedReader input =
           new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII));
       long windowStart = SystemClock.elapsedRealtime();
@@ -236,14 +237,6 @@ public final class TabAudio {
               + " active=" + active + " play_state=" + playState
               + (active ? " underruns_total=" + track.getUnderrunCount() : ""));
           music.mark();
-          continue;
-        }
-        if (line.equals("preload-clear")) {
-          music.clearPreload();
-          continue;
-        }
-        if (line.startsWith("preload ")) {
-          music.preload(line.substring(8));
           continue;
         }
         if (line.equals("music-clear")) {
@@ -308,13 +301,10 @@ public final class TabAudio {
   }
 
   private static final class MusicPlayer {
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Handler handler;
     private final Context context;
     private final AudioDeviceInfo speaker;
     private MediaPlayer player;
-    private MediaPlayer preloaded;
-    private String preloadedPath;
-    private boolean preloadReady;
     private long generation = -1;
     private long seek = -1;
     private long lastReportAt;
@@ -344,9 +334,10 @@ public final class TabAudio {
       }
     };
 
-    MusicPlayer(Context context, AudioDeviceInfo speaker) {
+    MusicPlayer(Context context, AudioDeviceInfo speaker, Handler handler) {
       this.context = context;
       this.speaker = speaker;
+      this.handler = handler;
     }
 
     void clear() {
@@ -375,17 +366,6 @@ public final class TabAudio {
       });
     }
 
-    void clearPreload() {
-      handler.post(this::releasePreload);
-    }
-
-    private void releasePreload() {
-      if (preloaded != null) preloaded.release();
-      preloaded = null;
-      preloadedPath = null;
-      preloadReady = false;
-    }
-
     private MediaPlayer createPlayer() {
       MediaPlayer result = Build.VERSION.SDK_INT >= 34
           ? new MediaPlayer(context) : new MediaPlayer();
@@ -394,34 +374,6 @@ public final class TabAudio {
           .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
           .build());
       return result;
-    }
-
-    void preload(String path) {
-      handler.post(() -> {
-        releasePreload();
-        long started = SystemClock.elapsedRealtime();
-        try {
-          preloaded = createPlayer();
-          preloadedPath = path;
-          preloaded.setDataSource(new MusicFile(path));
-          preloaded.setOnPreparedListener(prepared -> {
-            if (prepared != preloaded) return;
-            preloadReady = true;
-            diagnostic("music_preload_ready prepare_ms=" + (SystemClock.elapsedRealtime() - started));
-          });
-          preloaded.setOnErrorListener((failed, what, extra) -> {
-            if (failed == preloaded) {
-              diagnostic("music_preload_error what=" + what + " extra=" + extra);
-              releasePreload();
-            }
-            return true;
-          });
-          preloaded.prepareAsync();
-        } catch (Exception error) {
-          diagnostic("music_preload_error error=" + error.getClass().getSimpleName());
-          releasePreload();
-        }
-      });
     }
 
     private void release() {
@@ -468,19 +420,9 @@ public final class TabAudio {
         release();
         generation = nextGeneration;
         seek = -1;
-        if (preloadReady && fields[7].equals(preloadedPath)) {
-          player = preloaded;
-          player.setOnPreparedListener(null);
-          preloaded = null;
-          preloadedPath = null;
-          preloadReady = false;
-          diagnostic("music_preload_used generation=" + generation);
-        } else {
-          releasePreload();
-          player = createPlayer();
-          player.setDataSource(new MusicFile(fields[7]));
-          player.prepare();
-        }
+        player = createPlayer();
+        player.setDataSource(new MusicFile(fields[7]));
+        player.prepare();
         preferSpeaker(player, speaker);
         player.addOnRoutingChangedListener(routing -> {
           if (routing != player || !player.isPlaying()) return;

@@ -42,7 +42,7 @@ try {
         New-Item -ItemType Directory -Path $targetDirectory | Out-Null
         $source = Join-Path $sourceDirectory "$target.java"
 
-        & $javac '-J-Dstderr.encoding=UTF-8' -encoding UTF-8 --release 8 -Xlint:-options `
+        & $javac '-J-Dstderr.encoding=UTF-8' -encoding UTF-8 --release 8 -Xlint:-options -Xlint:deprecation `
             -classpath $androidJar -d $targetDirectory $source
         if ($LASTEXITCODE -ne 0) {
             throw "javac failed for $target.java with exit code $LASTEXITCODE."

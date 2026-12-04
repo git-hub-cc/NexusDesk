@@ -13,7 +13,6 @@ struct Session {
     stop: Option<oneshot::Sender<()>>,
     finished: tokio::sync::watch::Receiver<bool>,
     music: Option<tokio::sync::watch::Sender<MusicUpdate>>,
-    preload: tokio::sync::watch::Sender<Option<std::path::PathBuf>>,
     markers: tokio::sync::mpsc::Sender<()>,
 }
 
@@ -34,33 +33,6 @@ struct MusicPlayback {
     playing: bool,
     looping: bool,
     volume: f32,
-}
-
-#[tauri::command]
-pub fn android_tab_music_preload(
-    window: Window,
-    id: String,
-    path: Option<std::path::PathBuf>,
-) -> Result<(), String> {
-    let state = window.state::<TabAudioState>();
-    let session = state.0.lock().unwrap();
-    let entry = session
-        .as_ref()
-        .filter(|entry| {
-            entry.owner == window.label()
-                && entry.id == id
-                && entry.stop.is_some()
-                && entry.music.is_some()
-        })
-        .ok_or("手机音乐播放会话已结束。")?;
-    entry.preload.send_if_modified(|current| {
-        if *current == path {
-            return false;
-        }
-        *current = path;
-        true
-    });
-    Ok(())
 }
 
 #[tauri::command]
@@ -236,7 +208,6 @@ mod windows_audio {
         let (stop, cancelled) = oneshot::channel();
         let (done, finished) = tokio::sync::watch::channel(false);
         let (music, music_updates) = watch::channel(MusicUpdate::default());
-        let (preload, preload_updates) = watch::channel(None);
         let (markers, marks) = mpsc::channel(4);
         let audio_return =
             local_source.as_deref() != Some("music") || audio_return.unwrap_or(false);
@@ -252,7 +223,6 @@ mod windows_audio {
             stop: Some(stop),
             finished,
             music: (local_source.as_deref() == Some("music")).then_some(music),
-            preload,
             markers,
         });
         drop(session);
@@ -274,7 +244,6 @@ mod windows_audio {
                 phone_audio,
                 cancelled,
                 music_updates,
-                preload_updates,
                 marks,
                 audio_return,
             )
@@ -372,7 +341,6 @@ mod windows_audio {
         phone_audio: Channel<Response>,
         mut cancelled: oneshot::Receiver<()>,
         music: watch::Receiver<MusicUpdate>,
-        preload: watch::Receiver<Option<PathBuf>>,
         marks: mpsc::Receiver<()>,
         audio_return: bool,
     ) -> Result<(), String> {
@@ -432,7 +400,6 @@ mod windows_audio {
                     stdout,
                     music,
                     &serial,
-                    preload,
                     marks,
                 );
                 let result = tokio::select! {
@@ -480,7 +447,6 @@ mod windows_audio {
         stdout: BufReader<tokio::process::ChildStdout>,
         mut music: watch::Receiver<MusicUpdate>,
         serial: &str,
-        mut preload: watch::Receiver<Option<PathBuf>>,
         mut marks: mpsc::Receiver<()>,
     ) -> Result<(), String> {
         let view = window.get_webview(label).ok_or("网页标签页已关闭。")?;
@@ -515,41 +481,10 @@ mod windows_audio {
         let mut max_write = Duration::ZERO;
         let mut last_music_event = None;
         let mut max_music_gap = Duration::ZERO;
-        let mut preparing = None;
-        let mut preloaded: Option<CachedTrack> = None;
         loop {
             tokio::select! {
                 Some(()) = marks.recv() => {
                     write_player(&mut stdin, b"mark\n", key, "mark").await?;
-                }
-                changed = preload.changed(), if is_music => {
-                    if changed.is_ok() {
-                        let path = preload.borrow_and_update().clone();
-                        drop(preparing.take());
-                        preloaded = None;
-                        write_player(&mut stdin, b"preload-clear\n", key, "preload_clear").await?;
-                        let slot = if cached.as_ref().is_some_and(|track: &CachedTrack| track.remote.ends_with("_next_a.mp3")) {
-                            "next_b"
-                        } else {
-                            "next_a"
-                        };
-                        preparing = path.map(|path| Box::pin(async move {
-                            let mut cache = None;
-                            cache_track(serial, key, &path, slot, &mut cache, None).await?;
-                            cache.ok_or_else(|| "未找到预传音乐的缓存记录。".to_owned())
-                        }));
-                    }
-                }
-                result = async { preparing.as_mut().unwrap().await }, if preparing.is_some() => {
-                    preparing = None;
-                    match result {
-                        Ok(track) => {
-                            let command = format!("preload {}\n", track.remote);
-                            write_player(&mut stdin, command.as_bytes(), key, "preload").await?;
-                            preloaded = Some(track);
-                        }
-                        Err(_) => log::warn!(target: "android_tab_audio", "music_preload_failed session={key}"),
-                    }
                 }
                 _ = navigation.recv() => {
                     log::info!(target: "android_tab_audio", "capture_navigation session={key}");
@@ -629,9 +564,8 @@ mod windows_audio {
                         active_track = None;
                         let _ = events.send("waiting".into());
                     }
-                    let revision = update.revision.to_string();
                     let remote = {
-                        let upload = cache_track(serial, key, &track.path, &revision, &mut cached, preloaded.as_ref());
+                        let upload = cache_track(serial, key, &track.path, update.revision, &mut cached);
                         tokio::pin!(upload);
                         tokio::select! {
                             result = &mut upload => result?,
@@ -643,9 +577,6 @@ mod windows_audio {
                             }
                         }
                     };
-                    if preloaded.as_ref().is_some_and(|track| track.remote == remote) {
-                        preloaded = None;
-                    }
                     let latest = music.borrow_and_update().clone();
                     let Some(track) = latest.track.filter(|item| item.generation == track.generation) else {
                         music_pending = true;
@@ -695,9 +626,8 @@ mod windows_audio {
         serial: &str,
         key: &str,
         path: &std::path::Path,
-        revision: &str,
+        revision: u32,
         cached: &mut Option<CachedTrack>,
-        preloaded: Option<&CachedTrack>,
     ) -> Result<String, String> {
         let root = super::super::music_cmds::music_dir()
             .and_then(|root| root.canonicalize().map_err(|error| error.to_string()))?;
@@ -717,31 +647,23 @@ mod windows_audio {
         }) {
             return Ok(entry.remote.clone());
         }
-        let remote = if let Some(entry) = preloaded.filter(|entry| {
-            entry.path == path && entry.modified == modified && entry.size == metadata.len()
-        }) {
-            log::info!(target: "android_tab_audio", "music_preload_hit session={key} revision={revision}");
-            entry.remote.clone()
-        } else {
-            let remote = format!("/data/local/tmp/{key}_music_{revision}.mp3");
-            let started = Instant::now();
-            log::info!(target: "android_tab_audio", "music_push_start session={key} revision={revision} bytes={}", metadata.len());
-            let result = timeout(
-                Duration::from_secs(60),
-                adb(serial).arg("push").arg(&path).arg(&remote).output(),
-            )
-            .await
-            .map_err(|_| "传送本地音乐到手机超时。")?
-            .map_err(|error| error.to_string())?;
-            if !result.status.success() {
-                return Err(format!(
-                    "无法传送音乐到手机：{}",
-                    String::from_utf8_lossy(&result.stderr).trim()
-                ));
-            }
-            log::info!(target: "android_tab_audio", "music_push_complete session={key} revision={revision} elapsed_ms={}", started.elapsed().as_millis());
-            remote
-        };
+        let remote = format!("/data/local/tmp/{key}_music_{revision}.mp3");
+        let started = Instant::now();
+        log::info!(target: "android_tab_audio", "music_push_start session={key} revision={revision} bytes={}", metadata.len());
+        let result = timeout(
+            Duration::from_secs(60),
+            adb(serial).arg("push").arg(&path).arg(&remote).output(),
+        )
+        .await
+        .map_err(|_| "传送本地音乐到手机超时。")?
+        .map_err(|error| error.to_string())?;
+        if !result.status.success() {
+            return Err(format!(
+                "无法传送音乐到手机：{}",
+                String::from_utf8_lossy(&result.stderr).trim()
+            ));
+        }
+        log::info!(target: "android_tab_audio", "music_push_complete session={key} revision={revision} elapsed_ms={}", started.elapsed().as_millis());
         let previous = cached.replace(CachedTrack {
             path,
             modified,

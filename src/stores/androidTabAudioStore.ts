@@ -151,10 +151,6 @@ export function updatePhoneMusic(id: string, revision: number, track: PhoneMusic
   return invoke("android_tab_music_update", { id, update: { revision, track } });
 }
 
-export function preloadPhoneMusic(id: string, path: string | null) {
-  return invoke("android_tab_music_preload", { id, path });
-}
-
 export function markPhoneAudioStutter(id: string) {
   return invoke("android_tab_audio_mark", { id });
 }

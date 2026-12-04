@@ -15,8 +15,8 @@ import { useVirtualList } from "@/hooks/useVirtualList";
 import { chorusRange, type MusicChorus } from "@/utils/musicChorus";
 import { parseLyrics, activeLyricIndex } from "@/utils/musicLyrics";
 import {
-  markPhoneAudioStutter, preloadPhoneMusic, registerTabAudioSource, tabAudioAvailable,
-  updatePhoneMusic, useAndroidTabAudioStore,
+  markPhoneAudioStutter, registerTabAudioSource, tabAudioAvailable, updatePhoneMusic,
+  useAndroidTabAudioStore,
   type PhoneMusicTrack,
 } from "@/stores/androidTabAudioStore";
 
@@ -286,19 +286,6 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     sendPhoneTrack(phone.session, phone.track);
   }, [phoneSession, playbackMode.id, sendPhoneTrack, volume]);
 
-  const playableQueue = useMemo(() => queueTracks.filter(track =>
-    queueSource !== "local" || downloadedIds.has(track.id)), [queueTracks, queueSource, downloadedIds]);
-  const currentId = current?.id;
-  const shuffleCandidates = useMemo(() => playbackMode.id === "shuffle"
-    ? playableQueue.filter(track => track.id !== currentId) : [], [playbackMode.id, playableQueue, currentId]);
-  const nextShuffle = useMemo(() => shuffleCandidates[Math.floor(Math.random() * shuffleCandidates.length)],
-    [shuffleCandidates]);
-  const adjacentTrack = (direction: -1 | 1) => {
-    if (!playableQueue.length) return;
-    const index = playableQueue.findIndex(track => track.id === currentId);
-    return playableQueue[(Math.max(index, 0) + direction + playableQueue.length) % playableQueue.length];
-  };
-
   const playTrack = async (track: MusicTrack, queue: MusicTrack[], source: LibraryTab = tab) => {
     const player = audio.current;
     if (!player) return;
@@ -422,22 +409,15 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
 
   const playNext = (direction: -1 | 1) => {
     if (!queueTracks.length || !current) return;
-    const shuffled = direction === 1 && phoneTrack.current
-      ? nextShuffle : shuffleCandidates[Math.floor(Math.random() * shuffleCandidates.length)];
-    const next = shuffled ?? adjacentTrack(direction);
+    const playable = queueTracks.filter(track => queueSource !== "local" || downloadedIds.has(track.id));
+    if (!playable.length) { setPlaying(false); return; }
+    const index = playable.findIndex(track => track.id === current.id);
+    const candidates = playable.filter(track => track.id !== current.id);
+    const next = playbackMode.id === "shuffle" && candidates.length
+      ? candidates[Math.floor(Math.random() * candidates.length)]
+      : playable[(Math.max(index, 0) + direction + playable.length) % playable.length];
     if (next) void playTrack(next, queueTracks, queueSource);
-    else setPlaying(false);
   };
-  const nextTrack = current && playbackMode.id !== "single" ? nextShuffle ?? adjacentTrack(1) : null;
-  const nextLocal = nextTrack?.path ?? localTracks.find(track => track.id === nextTrack?.id)?.path;
-  const nextMp3 = nextLocal && /\.mp3$/i.test(nextLocal) ? nextLocal : null;
-  useEffect(() => {
-    if (!phoneSession) return;
-    const phone = phoneTrack.current;
-    if (phone && phone.track.generation !== phoneEvent?.generation) return;
-    const path = phone && nextMp3 !== phone.track.path ? nextMp3 : null;
-    void preloadPhoneMusic(phoneSession, path).catch(() => {});
-  }, [phoneSession, phoneEvent?.generation, currentId, nextMp3]);
 
   useEffect(() => setMarkStatus(""), [phoneSession]);
 
