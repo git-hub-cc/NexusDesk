@@ -44,6 +44,7 @@ export interface MirrorAudioControl {
 export const useAndroidTabAudioStore = create<{
   deviceSerial: string;
   devices: AndroidDevice[] | null;
+  mirrorSessionCount: number;
   labels: Record<string, string>;
   playback: Playback | null;
   musicEvent: MusicPlaybackEvent | null;
@@ -51,6 +52,7 @@ export const useAndroidTabAudioStore = create<{
 }>(() => ({
   deviceSerial: "",
   devices: null,
+  mirrorSessionCount: 0,
   labels: {},
   playback: null,
   musicEvent: null,

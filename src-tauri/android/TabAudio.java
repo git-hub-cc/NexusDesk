@@ -25,7 +25,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 
-// 用 Android 36 的 android.jar、javac --release 8 和 D8 --min-api 24 生成 tab-audio.dex。
+// 用 Android 36 的 android.jar、javac --release 8 和 D8 --min-api 33 生成 tab-audio.dex。
 public final class TabAudio {
   private static final int SAMPLE_RATE = 48000;
   private static final int FRAME_SIZE = 4;
@@ -33,9 +33,6 @@ public final class TabAudio {
   public static void main(String[] args) {
     try {
       Looper.prepareMainLooper();
-      if (Build.VERSION.SDK_INT < 30) {
-        throw new IllegalStateException("独占外发需要 Android 11 或更高版本");
-      }
       Context context = shellContext();
       AudioDeviceInfo speaker = builtInSpeaker(context);
       MusicPlayer music = new MusicPlayer(context, speaker);
@@ -307,8 +304,7 @@ public final class TabAudio {
         seek = nextSeek;
         position = Math.min(position, player.getDuration());
         if (position != player.getCurrentPosition()) {
-          if (Build.VERSION.SDK_INT >= 26) player.seekTo(position, MediaPlayer.SEEK_CLOSEST);
-          else player.seekTo(position);
+          player.seekTo(position, MediaPlayer.SEEK_CLOSEST);
         }
       }
       if (playing != player.isPlaying()) {

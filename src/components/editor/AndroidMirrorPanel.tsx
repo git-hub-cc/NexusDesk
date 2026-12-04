@@ -54,12 +54,14 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const discoveredDevices = useAndroidTabAudioStore(state => state.devices);
   const devices = discoveredDevices ?? emptyDevices;
   const serial = useAndroidTabAudioStore(state => state.deviceSerial);
+  const deviceReady = devices.some(device => device.serial === serial && device.status === "device");
   const [maxSize, setMaxSize] = useGlobalPreference<number>("nexusdesk.android.maxSize", value => value === 720 || value === 1440 ? value : 1080);
   const [videoTransport, setVideoTransport] = useGlobalPreference<"auto" | "ipc">(
     "nexusdesk.android.videoTransport", value => value === "ipc" ? "ipc" : "auto",
   );
   const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "stopping">("idle");
   const [error, setError] = useState("");
+  const [deviceError, setDeviceError] = useState("");
   const [audioStatus, setAudioStatus] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [wifiBusy, setWifiBusy] = useState(false);
@@ -197,22 +199,22 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
 
   const effectActions = useRef<{ disconnect: typeof disconnect; cancelGesture: typeof cancelGesture; releasePointer: typeof releasePointer; setMirrorFullscreen: typeof setMirrorFullscreen; send: typeof send } | null>(null);
   const refresh = async (recover = false, preferredSerial?: string) => {
-    if (refreshPending.current && !preferredSerial) return;
+    if (useAndroidTabAudioStore.getState().mirrorSessionCount > 0 || (refreshPending.current && !preferredSerial)) return;
     refreshPending.current = true;
     const request = ++refreshRequest.current;
-    setRefreshing(true); setError("");
+    setRefreshing(true);
     try {
       const list = await invoke<Device[]>("mirror_devices", { recover });
-      if (!mounted.current || refreshRequest.current !== request) return;
+      if (!mounted.current || refreshRequest.current !== request || useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
+      setDeviceError("");
       useAndroidTabAudioStore.setState(({ deviceSerial }) => {
-        if (connection.current || stopping.current) return { devices: list };
         const connected = list.filter(device => device.status === "device");
         const selected = connected.find(device => device.serial === (preferredSerial ?? deviceSerial))
           ?? connected.find(device => device.serial === deviceSerial)
           ?? connected[0];
         return { devices: list, deviceSerial: selected?.serial ?? "" };
       });
-    } catch (reason) { if (mounted.current && refreshRequest.current === request) setError(String(reason)); }
+    } catch (reason) { if (mounted.current && refreshRequest.current === request) setDeviceError(String(reason)); }
     finally {
       if (refreshRequest.current === request) {
         refreshPending.current = false;
@@ -257,6 +259,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       }).finally(() => {
         current.unregisterAudio?.();
         stopping.current = null;
+        useAndroidTabAudioStore.setState(state => ({ mirrorSessionCount: state.mirrorSessionCount - 1 }));
         if (current.audioRoute && current.audioRoute.mode !== "suspended") void restoreMirrorAudio();
         if (mounted.current && !connection.current) setStatus("idle");
       });
@@ -288,7 +291,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   useEffect(() => {
     if (!active || status !== "idle") return;
     const update = () => { if (!document.hidden) void refresh(); };
-    update();
+    void refresh();
     const timer = setInterval(update, 3000);
     document.addEventListener("visibilitychange", update);
     return () => {
@@ -467,7 +470,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   }, [active, status]);
 
   const connect = async () => {
-    if (!serial || connection.current || stopping.current) {
+    if (!deviceReady || wifiBusy || connection.current || stopping.current) {
       console.info("[android-mirror] connect ignored", { serialSelected: Boolean(serial), connectionActive: Boolean(connection.current), stopping: Boolean(stopping.current) });
       return;
     }
@@ -478,6 +481,10 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       setError(reason);
       return;
     }
+    // 连接前已发出的设备查询可能在会话开始后才返回。
+    refreshRequest.current++;
+    refreshPending.current = false;
+    setRefreshing(false);
     setError(""); setStatus("connecting");
     setPhoneAudioEnabled(false); setAudioSwitching(false);
     const id = crypto.randomUUID();
@@ -551,10 +558,12 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       console.error("[android-mirror] decoder initialization failed", { serial, error: String(reason) });
       setStatus("idle");
       setError(String(reason));
+      void refresh();
       return;
     }
     const current: Connection = { audioGeneration: 0, id, serial, decoder, worker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, lastFrameAt: performance.now(), lastKeepaliveAt: 0 };
     connection.current = current;
+    useAndroidTabAudioStore.setState(state => ({ mirrorSessionCount: state.mirrorSessionCount + 1 }));
     worker?.postMessage({ type: "start", id, visible: visible.current });
     let statsStarted = performance.now();
     current.statsTimer = setInterval(() => {
@@ -623,7 +632,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
             current.audioGeneration++;
             route.mode = "suspended";
             setPhoneAudioEnabled(false);
-            audioFailed("音频不可用：需要 Android 11+；Android 11 请解锁手机后重新连接，部分应用不允许录音");
+            audioFailed("音频不可用。请检查应用是否允许录音，然后重新连接。");
             return;
           }
           if (!current.audio) return;
@@ -921,11 +930,11 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded bg-ide-bg p-1 text-xs" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
         <option value="">{refreshing ? "正在查找设备…" : discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>
         {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
-          {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status !== "device" ? `（${device.status}）` : ""}
+          {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status === "unsupported" ? "（需要 Android 13 或更高版本）" : device.status === "version_unknown" ? "（无法读取 Android 版本，请刷新设备）" : device.status !== "device" ? `（${device.status}）` : ""}
         </option>)}
       </select>
-      <button aria-label="刷新设备" title="刷新设备并尝试恢复离线连接" disabled={refreshing || status !== "idle"} onClick={() => void refresh(true)}><RefreshCw size={14} className={refreshing ? "animate-spin" : ""} /></button>
-      {serial && !serial.includes(":") && <button type="button" disabled={status !== "idle" || wifiBusy || devices.find(device => device.serial === serial)?.status !== "device"} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
+      {status === "idle" && <button aria-label="刷新设备" title="刷新设备并尝试恢复离线连接" disabled={refreshing} onClick={() => void refresh(true)}><RefreshCw size={14} className={refreshing ? "animate-spin" : ""} /></button>}
+      {serial && !serial.includes(":") && <button type="button" disabled={status !== "idle" || wifiBusy || !deviceReady} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
       <select aria-label="投屏最长边像素" title="最长边像素，断开后可调整" className="rounded bg-ide-bg p-1 text-xs" value={maxSize} disabled={status !== "idle"} onChange={e => setMaxSize(Number(e.target.value))}>
         {[720, 1080, 1440].map(size => <option key={size} value={size}>{size}px</option>)}
       </select>
@@ -933,7 +942,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         <option value="auto">自动直连</option>
         <option value="ipc">兼容模式</option>
       </select>
-      <button disabled={status === "stopping" || (status === "idle" && (!serial || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
+      <button disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
         {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
       </button>
       {([["返回", ArrowLeft, () => key(4)], ["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
@@ -949,6 +958,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     {fullscreen && <button aria-label="退出投屏全屏" title="退出全屏（Esc）" className="absolute right-4 top-4 z-10 rounded bg-black/60 p-2 text-white opacity-40 hover:opacity-100 focus:opacity-100" onClick={toggleFullscreen}><Minimize size={20} /></button>}
     {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded bg-black/60 px-3 py-2 text-xs text-white">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
     {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-xs text-red-400">{error}</div>}
+    {status === "idle" && deviceError && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-xs text-red-400">{deviceError}</div>}
     <div className="flex min-h-0 min-w-0 flex-1">
     <div ref={mirrorStage} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden" style={{ containerType: "size" }}>
       {connected && <div className="pointer-events-none absolute left-2 top-2 z-10 select-none rounded bg-black/60 px-2 py-1 font-mono text-xs tabular-nums text-white" title="每秒实际绘制的投屏帧数">
@@ -1109,7 +1119,8 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         {status === "idle" && discoveredDevices && !devices.length && <p className="mt-2 text-amber-400">ADB 未发现设备。请重新插拔 USB 数据线，确认已开启 USB 调试并解锁手机；若出现授权弹窗，请选择允许。设备列表会自动更新，也可点击刷新尝试恢复连接。</p>}
         {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="mt-2 text-amber-400">请在手机上允许此电脑进行 USB 调试，授权后设备列表会自动更新。</p>}
         {status === "idle" && devices.some(device => device.status === "offline") && <p className="mt-2 text-amber-400">设备处于离线状态，请点击刷新恢复连接；若仍离线，请重新插拔数据线。</p>}
-        <p className="mt-2 text-gray-500">需要 scrcpy 5.0.0 或更高版本。画面支持点击、拖拽和基础键盘输入。Android 11 及以上支持通过电脑播放手机声音，Android 11 请先解锁手机。</p>
+        {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="mt-2 text-amber-400">无法读取 Android 版本。设备列表会自动更新，也可点击刷新重试。</p>}
+        <p className="mt-2 text-gray-500">需要 scrcpy 5.0.0 或更高版本。画面支持点击、拖拽和基础键盘输入。手机需要运行 Android 13 或更高版本。</p>
       </div>}
     </div>
     {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} onClose={() => setFilesOpen(false)} /></div>}

@@ -71,13 +71,7 @@ pub(super) fn start_audio(
     channel: Channel<Response>,
     stopped: &AtomicBool,
 ) -> Result<AudioSession, String> {
-    if phone_audio {
-        let mut command = adb();
-        command.args(["-s", serial, "shell", "getprop", "ro.build.version.sdk"]);
-        if output(command)?.parse::<u32>().unwrap_or(0) < 33 {
-            return Err("手机和电脑同时播放声音需要 Android 13 或更高版本".into());
-        }
-    }
+    require_supported_android(serial)?;
     let (server, version) = server_tools()?;
     let scid = std::process::id()
         .wrapping_mul(65537)
@@ -329,6 +323,23 @@ fn android_sdk_directories() -> Vec<PathBuf> {
     directories
 }
 
+const MIN_ANDROID_SDK: u32 = 33;
+
+fn android_sdk(serial: &str) -> Result<u32, String> {
+    let mut command = adb();
+    command.args(["-s", serial, "shell", "getprop", "ro.build.version.sdk"]);
+    output_with_timeout(command, Duration::from_secs(2))?
+        .parse::<u32>()
+        .map_err(|_| "无法读取手机的 Android 版本。".into())
+}
+
+fn require_supported_android(serial: &str) -> Result<(), String> {
+    if android_sdk(serial)? < MIN_ANDROID_SDK {
+        return Err("安卓连接需要 Android 13 或更高版本。".into());
+    }
+    Ok(())
+}
+
 fn output(command: Command) -> Result<String, String> {
     output_with_timeout(command, Duration::from_secs(15))
 }
@@ -439,6 +450,7 @@ pub async fn mirror_list_files(
     path: String,
 ) -> Result<Vec<AndroidFileEntry>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
         remote_path(&path)?;
         // 让 ls 报告目录缺失或权限错误；名称使用以 NUL 分隔的
         // shell 通配符结果，以完整保留空格、换行和符号链接。
@@ -459,6 +471,7 @@ pub async fn mirror_push_file(
     remote_dir: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
         remote_path(&remote_dir)?;
         let local =
             std::fs::canonicalize(&local_path).map_err(|e| format!("无法读取本地文件：{e}"))?;
@@ -489,6 +502,7 @@ pub async fn mirror_download_file(
     local_dir: String,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
         self::remote_path(&remote_path)?;
         let directory = std::path::Path::new(&local_dir);
         if !directory.is_absolute() || !directory.is_dir() {
@@ -540,6 +554,7 @@ pub async fn mirror_download_file(
 #[tauri::command]
 pub async fn mirror_read_file(serial: String, path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
         remote_path(&path)?;
         let script = format!(
             "[ -f {0} ] || {{ echo '不是普通文件' >&2; exit 1; }}; cat -- {0}",
@@ -556,6 +571,7 @@ pub async fn mirror_read_file(serial: String, path: String) -> Result<String, St
 #[tauri::command]
 pub async fn mirror_read_image(serial: String, path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
         use base64::Engine;
         remote_path(&path)?;
         let script = format!(
@@ -601,6 +617,7 @@ fn delete_script(paths: &[String]) -> Result<String, String> {
 pub async fn mirror_delete_files(serial: String, paths: Vec<String>) -> Result<(), String> {
     let script = delete_script(&paths)?;
     tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
         let mut command = adb();
         command.args(["-s", &serial, "shell", &script]);
         output_with_timeout(command, Duration::from_secs(1800)).map(|_| ())
@@ -616,6 +633,7 @@ pub async fn mirror_create_folder(
     name: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
         remote_path(&parent)?;
         if name.is_empty() || matches!(name.as_str(), "." | "..") || name.contains(['/', '\\', '\0']) {
             return Err("文件夹名称不能包含路径分隔符".into());
@@ -639,6 +657,7 @@ pub async fn mirror_copy_file(
     remote_dir: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
         remote_path(&source_path)?;
         remote_path(&remote_dir)?;
         let name = source_path.rsplit('/').find(|part| !part.is_empty()).ok_or("无效的源文件路径")?;
@@ -730,6 +749,7 @@ pub async fn mirror_move_files(
 ) -> Result<usize, String> {
     let script = move_files_script(&paths, &remote_dir)?;
     tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
         let mut command = adb();
         command.args(["-s", &serial, "shell", &script]);
         output_with_timeout(command, Duration::from_secs(1800))?
@@ -1040,6 +1060,15 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
                 .filter(|device| device.status == "device")
             {
                 scope.spawn(move || {
+                    device.status = match android_sdk(&device.serial) {
+                        Ok(sdk) if sdk >= MIN_ANDROID_SDK => "device",
+                        Ok(_) => "unsupported",
+                        Err(_) => "version_unknown",
+                    }
+                    .into();
+                    if device.status != "device" {
+                        return;
+                    }
                     let mut command = adb();
                     command.args(["-s", &device.serial, "shell", "getprop", "ro.serialno"]);
                     device.physical_serial = output_with_timeout(command, Duration::from_secs(2))
@@ -1065,17 +1094,7 @@ pub async fn android_play_alert(serial: String, volume_percent: Option<f64>) -> 
         return Err("提醒音量必须在 1% 到 100% 之间。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let mut device = adb();
-        device.args(["-s", &serial, "get-state"]);
-        if output(device)? != "device" {
-            return Err("手机未连接或尚未授权 ADB 调试。".into());
-        }
-
-        let mut sdk = adb();
-        sdk.args(["-s", &serial, "shell", "getprop", "ro.build.version.sdk"]);
-        if output(sdk)?.parse::<u32>().unwrap_or(0) < 24 {
-            return Err("手机外放提醒需要 Android 7.0 或更高版本。".into());
-        }
+        require_supported_android(&serial)?;
 
         let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
         let local_player = directory.path().join("alert-sound.dex");
@@ -1127,6 +1146,7 @@ pub async fn mirror_connect_wifi(serial: String) -> Result<String, String> {
             return Err("请先通过 USB 连接并授权手机，再切换 Wi-Fi 投屏。".into());
         }
 
+        require_supported_android(&serial)?;
         let mut address = adb();
         address.args([
             "-s", &serial, "shell", "ip", "-f", "inet", "addr", "show", "wlan0",
@@ -1206,9 +1226,12 @@ fn refresh_brightness(serial: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn mirror_refresh_brightness(serial: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || refresh_brightness(&serial))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
+        refresh_brightness(&serial)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn tool_directories() -> Vec<PathBuf> {
@@ -1334,6 +1357,7 @@ fn start(
     clipboard_channel: Channel<String>,
     mut direct: Option<VideoSocket>,
 ) -> Result<(), String> {
+    require_supported_android(&session.serial)?;
     let (server, version) = server_tools()?;
     let adb_path = resolve_adb();
     log::info!(target: "android_mirror", "start serial={} max_size={} adb={} scrcpy={} server={}", session.serial, max_size, adb_path.display(), version, server.display());

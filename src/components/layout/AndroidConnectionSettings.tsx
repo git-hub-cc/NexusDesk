@@ -23,7 +23,7 @@ export function AndroidConnectionSettings() {
   const [pattern, setPattern] = useState(
     rule?.pattern.source ?? /Worked for (?:(\d+)m )?(\d+)s • \d{2}:\d{2}/.source,
   );
-  const devices = mirrorOpen ? discoveredDevices ?? [] : discoveredDevices?.filter(device => device.status === "device") ?? [];
+  const devices = discoveredDevices ?? [];
   const deviceRequest = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(false);
   const [deviceError, setDeviceError] = useState("");
@@ -102,13 +102,13 @@ export function AndroidConnectionSettings() {
           }}>
             <option value="">{!mirrorOpen && loading ? "正在查找设备…" : "请选择已连接并授权的手机"}</option>
             {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
-              {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status !== "device" ? `（${device.status}）` : ""}
+              {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status === "unsupported" ? "（需要 Android 13 或更高版本）" : device.status === "version_unknown" ? "（无法读取 Android 版本，请刷新设备）" : device.status !== "device" ? `（${device.status}）` : ""}
             </option>)}
           </select>
           <button type="button" className={`${buttonClass} shrink-0`} disabled={mirrorOpen || loading} onClick={() => void refreshDevices(true)}>刷新设备</button>
         </div>
         {!mirrorOpen && deviceError && <p role="alert" className="text-red-400">{deviceError}</p>}
-        <p className="text-xs text-gray-400">通过 ADB 连接 Android 7.0 或更高版本的手机。</p>
+        <p className="text-xs text-gray-400">通过 ADB 连接手机，需要 Android 13 或更高版本。</p>
         <p className="text-xs text-gray-400">{mirrorOpen
           ? "安卓连接页面已打开，请在该页面选择或刷新设备。"
           : "可在工作台的「安卓连接」页面选中通过 USB 连接的手机，点击「切换到 Wi-Fi」。"}</p>

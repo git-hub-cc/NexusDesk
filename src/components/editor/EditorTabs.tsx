@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import React, { useState, useEffect, useLayoutEffect, forwardRef, useRef } from "react";
 import * as ContextMenu from "@/utils/nativeMenu";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
-import { X, ChevronDown, Pin, ExternalLink, GitBranch, Clock, Globe, Compass, Music2, Video, Smartphone, MessageCircle } from "lucide-react";
+import { X, ChevronDown, Pin, ExternalLink, GitBranch, Clock, Globe, Compass, Music2, Video, Smartphone, MessageCircle, Speaker } from "lucide-react";
 import { openNavigationHome } from "./BrowserEditor";
 import { MUSIC_HOME, VIDEO_HOME, CHAT_HOME, MIRROR_HOME, retryFileSave, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
@@ -128,8 +128,8 @@ export const TabUI = forwardRef<HTMLDivElement, {
           {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-sky-400" /> : <Globe size={12} className="shrink-0 text-sky-400" />)}
           <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓连接" : tab.title}</span>
         </span>
-        {audioDevice !== undefined && <span className="shrink-0 text-sky-400" title={`声音输出到 ${audioDevice || "安卓设备"}`}>
-          <Smartphone size={12} role="img" aria-label={`声音输出到 ${audioDevice || "安卓设备"}`} />
+        {audioDevice !== undefined && <span className="shrink-0" title={`声音输出到 ${audioDevice || "安卓设备"}`}>
+          <Speaker size={12} color="white" role="img" aria-label={`声音输出到 ${audioDevice || "安卓设备"}`} />
         </span>}
         {tab.isPinned && <Pin size={12} className="shrink-0 text-gray-400 rotate-45" />}
         <SaveIndicator isDirty={!!tab.isDirty} error={tab.saveError} path={tab.path} />
@@ -206,7 +206,7 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs, phoneConnected }:
                 if (isMirror) mirrorAudio?.toggle();
                 else void (audioSelected ? stopAndroidTabAudio() : startAndroidTabAudio(tab));
               }}>
-                <Smartphone size={14} aria-hidden="true" />
+                <Speaker size={14} color="white" aria-hidden="true" />
                 {switchingPhoneAudio ? "正在切换手机外发声音" : phoneAudioSelected ? "停止在手机上外发声音" : tabOnMirrorPhone ? "切换为播放手机自身声音" : "在手机上外发声音"}
               </ContextMenu.Item>}
             <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />

@@ -489,7 +489,7 @@ fn installed_scrcpy_streams_h264_and_pcm_and_releases_its_forward() {
         "No H.264 config received"
     );
     assert!(frame.is_some(), "No H.264 keyframe received");
-    let audio = audio.expect("No PCM audio received (requires Android 11+)");
+    let audio = audio.expect("No PCM audio received");
     assert!(audio.len() > 12, "Audio capture disabled by device");
     assert_eq!((audio.len() - 12) % 4, 0);
     assert!(session.child.lock().unwrap().is_none());

@@ -4,7 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { EditorTabs } from "@/components/editor/EditorTabs";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { listConnectedAndroidDevices, supportsTabAudio } from "@/stores/androidTabAudioStore";
+import { listConnectedAndroidDevices, supportsTabAudio, useAndroidTabAudioStore } from "@/stores/androidTabAudioStore";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { isSnapshot } from "@/utils/snapshot";
 import { TitleBar } from "./TitleBar";
@@ -14,6 +14,7 @@ export function WindowTitleBar() {
   const hasAudioTabs = useWorkspaceStore(state => state.leftTabs.some(supportsTabAudio)
     || (state.isSplitMode && state.rightTabs.some(supportsTabAudio)));
   const [phoneConnected, setPhoneConnected] = useState(false);
+  const mirroring = useAndroidTabAudioStore(state => state.mirrorSessionCount > 0);
   const leftSidebarVisible = useLayoutStore(state => state.leftSidebarVisible);
   const leftSidebarWidth = useLayoutStore(state => state.leftSidebarWidth);
   const appWindow = getCurrentWindow();
@@ -23,10 +24,15 @@ export function WindowTitleBar() {
       setPhoneConnected(false);
       return;
     }
+    if (mirroring) {
+      setPhoneConnected(true);
+      return;
+    }
     let disposed = false;
     const refresh = async () => {
+      if (useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
       const devices = await listConnectedAndroidDevices().catch(() => []);
-      if (disposed) return;
+      if (disposed || useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
       setPhoneConnected(devices.length > 0);
       timer = window.setTimeout(refresh, 5000);
     };
@@ -35,7 +41,7 @@ export function WindowTitleBar() {
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [hasAudioTabs]);
+  }, [hasAudioTabs, mirroring]);
 
   return (
     <header className="window-title-bar flex h-9 shrink-0 items-center border-b border-ide-panel-border bg-ide-tab-bg select-none">

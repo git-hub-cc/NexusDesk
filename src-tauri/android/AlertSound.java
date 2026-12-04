@@ -18,7 +18,7 @@ import java.lang.reflect.Constructor;
 import java.nio.ByteBuffer;
 
 // 更新 alert-sound.dex 时，先用 Android 36 的 android.jar 和 javac --release 8
-// 编译本文件，再用 D8 --release --min-api 24 将所有生成的 class 文件打包成 classes.dex。
+// 编译本文件，再用 D8 --release --min-api 33 将所有生成的 class 文件打包成 classes.dex。
 public final class AlertSound {
   private static final long CODEC_TIMEOUT_US = 10_000;
 
