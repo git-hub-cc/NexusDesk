@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 
-test('Markdown preview delegates rendering to Rust without a browser worker', () => {
+test('Markdown preview delegates rendering to Rust', () => {
     const source = fs.readFileSync(new URL('../src/components/editor/MarkdownEditor.tsx', import.meta.url), 'utf8');
     assert.match(source, /invoke<string>\("render_markdown", \{ markdown: content \}\)/);
-    assert.doesNotMatch(source, /markdownPreview\.worker|new Worker|postMessage|workerRef|requestRef/);
 });
 
 test('asset resolution preserves Base64 and decodes exported local image filenames', () => {

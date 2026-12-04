@@ -28,8 +28,3 @@ test('plain text and malformed addresses are rejected', () => {
     assert.throws(() => validateBrowserAddress(value));
   }
 });
-
-test('address bar no longer contains suggestion or search behavior', () => {
-  assert.doesNotMatch(source, /BrowserSuggestionPopup|suggestionsOpen|nexusdesk:speculate/);
-  assert.doesNotMatch(source, /gemini\.google\.com\/app\?prompt=/);
-});

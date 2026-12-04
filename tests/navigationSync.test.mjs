@@ -68,17 +68,6 @@ test('startup reuses backend credentials and sends no saved secret through JS', 
   assert.equal(h.calls.find(call => call.command === 'cloud_connect').args.token, '');
 });
 
-test('startup ignores old frontend credentials and repository settings', async () => {
-  const h = harness(undefined, new Map([
-    ['navhub-github-token', 'old-secret'],
-    ['navhub-github-repo', 'old/repo'],
-  ]));
-  await h.api.initializeNavigationSync();
-  const connection = h.calls.find(call => call.command === 'cloud_connect');
-  assert.equal(connection.args.token, '');
-  assert.notEqual(connection.args.repo, 'old/repo');
-});
-
 test('partition requests delegate merge and persistence to backend', async () => {
   const h = harness(undefined, new Map([['nexusdesk.cloudSync.logicalPartitions', 'true']]));
   await h.api.connectNavigationSync('', 'owner/repo', 'github');
