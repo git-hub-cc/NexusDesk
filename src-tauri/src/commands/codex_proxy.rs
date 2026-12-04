@@ -1732,6 +1732,15 @@ fn append_commit_draft(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error.to_string()),
     };
+    let mut current_lines = current.trim_end_matches(['\r', '\n']).lines().rev();
+    if message
+        .trim_end_matches(['\r', '\n'])
+        .lines()
+        .rev()
+        .all(|line| current_lines.next() == Some(line))
+    {
+        return Ok(None);
+    }
     let next = if current.trim().is_empty() {
         message.into()
     } else {

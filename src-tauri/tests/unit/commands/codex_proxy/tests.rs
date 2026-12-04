@@ -612,3 +612,30 @@ fn backend_drafts_append_manual_edits_and_isolate_nested_repositories() {
     assert_eq!(result.0, subdir.to_str().unwrap());
     assert_eq!(result.1, "nested");
 }
+
+#[test]
+fn backend_drafts_skip_matching_trailing_lines() {
+    let temp = tempfile::tempdir().unwrap();
+    git2::Repository::init(temp.path()).unwrap();
+    let root = temp.path().to_str().unwrap();
+    let current = "first\r\nsummary\r\ndetail\r\n";
+    codex_commit_draft_save(root.into(), current.into()).unwrap();
+
+    assert!(
+        append_commit_draft(root, None, "summary\ndetail")
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        std::fs::read_to_string(draft_path(root).unwrap()).unwrap(),
+        current
+    );
+
+    for message in ["tail", "first"] {
+        assert!(append_commit_draft(root, None, message).unwrap().is_some());
+    }
+    assert_eq!(
+        std::fs::read_to_string(draft_path(root).unwrap()).unwrap(),
+        format!("{current}\ntail\nfirst")
+    );
+}
