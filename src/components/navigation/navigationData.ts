@@ -1,3 +1,4 @@
+import { isRecord } from "@/utils/jsonTypes";
 import { NAVIGATION_DATA_CHANGED } from "./navigationEvents";
 import resourceDataUrl from "@/assets/navigation/data/01资源.json?url";
 import serviceDataUrl from "@/assets/navigation/data/02服务.json?url";
@@ -51,9 +52,49 @@ export function upsertNavigationSite(data: NavigationData, categoryId: string, s
   }) };
 }
 
+function parseIcon(value: unknown): NavigationSite["icon"] {
+  if (typeof value === "string") return value;
+  if (!isRecord(value)) return undefined;
+  const { sprite, x, y, width, height, spriteWidth, spriteHeight } = value;
+  if (typeof sprite === "string" && typeof x === "number" && typeof y === "number"
+    && typeof width === "number" && typeof height === "number"
+    && typeof spriteWidth === "number" && typeof spriteHeight === "number"
+    && [x, y, width, height, spriteWidth, spriteHeight].every(Number.isFinite)
+    && x >= 0 && y >= 0 && width > 0 && height > 0 && spriteWidth > 0 && spriteHeight > 0) {
+    return { sprite, x, y, width, height, spriteWidth, spriteHeight };
+  }
+  return undefined;
+}
+
+function parseSites(input: unknown[]): NavigationSite[] {
+  const sites: NavigationSite[] = [];
+  for (const value of input) {
+    if (!isRecord(value) || typeof value.title !== "string" || !value.title
+      || typeof value.url !== "string" || !value.url) continue;
+    const site: NavigationSite = {
+      id: typeof value.id === "string" ? value.id : "",
+      title: value.title,
+      url: value.url,
+    };
+    if (typeof value.desc === "string") site.desc = value.desc;
+    const icon = parseIcon(value.icon);
+    if (icon !== undefined) site.icon = icon;
+    if (typeof value.proxy === "boolean") site.proxy = value.proxy;
+    sites.push(site);
+  }
+  return sites;
+}
+
 function parseData(value: unknown): NavigationData | null {
-  if (!value || typeof value !== "object" || !Array.isArray((value as NavigationData).categories)) return null;
-  return value as NavigationData;
+  if (!isRecord(value) || !Array.isArray(value.categories)) return null;
+  const categories: NavigationCategory[] = [];
+  const entries: unknown[] = value.categories;
+  for (const category of entries) {
+    if (!isRecord(category) || typeof category.categoryId !== "string" || !category.categoryId
+      || typeof category.categoryName !== "string" || !category.categoryName || !Array.isArray(category.sites)) continue;
+    categories.push({ categoryId: category.categoryId, categoryName: category.categoryName, sites: parseSites(category.sites) });
+  }
+  return entries.length && !categories.length ? null : { categories };
 }
 
 function siteKey(site: NavigationSite) {
@@ -90,8 +131,12 @@ async function loadBundledData(): Promise<NavigationData> {
 }
 
 export async function loadNavigationData(): Promise<NavigationData> {
+  let raw: string | null = null;
   let stored: NavigationData | null = null;
-  try { stored = parseData(JSON.parse(settingsStorage.getItem(STORAGE_KEY) ?? "null")); }
+  try {
+    raw = settingsStorage.getItem(STORAGE_KEY);
+    stored = parseData(JSON.parse(raw ?? "null"));
+  }
   catch { /* 损坏的配置使用内置数据。 */ }
   if (stored) {
     const custom = stored.categories.find(category => category.categoryId === CUSTOM_CATEGORY_ID)
@@ -100,7 +145,7 @@ export async function loadNavigationData(): Promise<NavigationData> {
       ...category,
       sites: category.sites.map(site => ({ ...site, id: site.id || crypto.randomUUID() })),
     })) };
-    if (JSON.stringify(normalized) !== JSON.stringify(stored)) saveNavigationData(normalized);
+    if (JSON.stringify(normalized) !== raw) saveNavigationData(normalized);
     return normalized;
   }
 

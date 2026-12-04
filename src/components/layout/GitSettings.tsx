@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { gitApi, type GitSettings as GitSettingsValue } from "@/utils/api";
+import { gitApi } from "@/utils/api";
 import { readSettingsDraft, useSettingsAutosave, waitForSettingsSave } from "@/utils/useSettingsAutosave";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { SettingsPage } from "./SettingsPage";
@@ -18,8 +18,10 @@ export function GitSettings() {
     setLoadedRoot(null);
     if (root) void waitForSettingsSave(draftKey).then(() => gitApi.settings(root)).then(value => {
       if (!active) return;
-      const restored = { ...value, ...readSettingsDraft<GitSettingsValue>(draftKey) };
-      setRemote(restored.remote); setToken(restored.token); setLoadedRoot(root);
+      const draft = readSettingsDraft(draftKey);
+      setRemote(typeof draft.remote === "string" ? draft.remote : value.remote);
+      setToken(typeof draft.token === "string" ? draft.token : value.token);
+      setLoadedRoot(root);
     }).catch(reason => { if (active) setError(String(reason)); });
     return () => { active = false; };
   }, [root, draftKey]);

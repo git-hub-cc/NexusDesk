@@ -1,3 +1,4 @@
+import { isRecord, isStringArray } from "./jsonTypes";
 import type { MusicTrack } from "@/utils/api";
 
 const ORIGIN = "https://music.gdstudio.org";
@@ -100,7 +101,7 @@ function encodeApiValue(value: string): string {
     `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-async function apiRequest<T>(params: Record<string, string>): Promise<T> {
+async function apiRequest<T>(params: Record<string, string>, parse: (value: unknown) => T): Promise<T> {
   // 签名和请求必须复用官网编码结果，避免特殊字符和空格的编码差异。
   const encoded = Object.fromEntries(Object.entries(params).map(([key, value]) => [key, encodeApiValue(value)]));
   const query = Object.entries(encoded).map(([key, value]) => `${encodeApiValue(key)}=${value}`).join("&");
@@ -108,11 +109,8 @@ async function apiRequest<T>(params: Record<string, string>): Promise<T> {
     try {
       const s = await signature(encoded.id ?? encoded.name ?? "");
       const text = await resource(`/api.php?${query}&s=${s}`);
-      const data = JSON.parse(text);
-      if (params.types === "search" ? !Array.isArray(data) : !data || typeof data.url !== "string") {
-        throw new Error("音乐服务返回了无效数据");
-      }
-      return data as T;
+      const data: unknown = JSON.parse(text);
+      return parse(data);
     } catch (error) {
       if (attempt) throw error;
       // 网站部署可能使尚未过期的缓存签名器失效。
@@ -122,21 +120,38 @@ async function apiRequest<T>(params: Record<string, string>): Promise<T> {
   throw new Error("音乐服务请求失败");
 }
 
-interface GDTrack {
-  id: string | number; name: string; artist: string | string[]; album?: string;
-  extra_data?: { duration?: number | string };
+function parseTracks(value: unknown): MusicTrack[] {
+  if (!Array.isArray(value)) throw new Error("音乐服务返回了无效的搜索数据");
+  const tracks: MusicTrack[] = [];
+  const entries: unknown[] = value;
+  for (const track of entries) {
+    if (!isRecord(track) || (typeof track.id !== "string" && typeof track.id !== "number")) continue;
+    const duration = isRecord(track.extra_data) ? track.extra_data.duration : undefined;
+    const seconds = typeof duration === "number" || typeof duration === "string" ? Number(duration) : 0;
+    const artist = track.artist;
+    tracks.push({
+      id: String(track.id),
+      title: typeof track.name === "string" ? track.name : "未知歌曲",
+      artist: isStringArray(artist) ? artist.join(" / ") : typeof artist === "string" ? artist : "未知歌手",
+      album: typeof track.album === "string" ? track.album : "未知专辑",
+      duration: Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : 0,
+      path: null,
+      coverPath: null,
+    });
+  }
+  return tracks;
+}
+
+function parsePlayback(value: unknown): { url: string; error?: string } {
+  if (!isRecord(value) || typeof value.url !== "string") throw new Error("音乐服务返回了无效的播放数据");
+  return { url: value.url, error: typeof value.error === "string" ? value.error : undefined };
 }
 
 export async function searchGDStudio(query: string, offset = 0): Promise<MusicTrack[]> {
   query = query.trim();
   if (!query) return [];
   const page = Math.floor(offset / 30) + 1;
-  const data = await apiRequest<GDTrack[]>({ types: "search", count: "30", source: "netease", pages: String(page), name: query });
-  return data.filter(track => track?.id != null).map(track => ({
-    id: String(track.id), title: track.name ?? "未知歌曲",
-    artist: Array.isArray(track.artist) ? track.artist.join(" / ") : track.artist ?? "未知歌手",
-    album: track.album ?? "未知专辑", duration: Number(track.extra_data?.duration ?? 0) * 1000, path: null, coverPath: null,
-  }));
+  return apiRequest({ types: "search", count: "30", source: "netease", pages: String(page), name: query }, parseTracks);
 }
 
 export function resolveGDStudioPlayUrl(id: string): Promise<string> {
@@ -150,7 +165,7 @@ export function resolveGDStudioPlayUrl(id: string): Promise<string> {
 }
 
 async function resolvePlayUrl(id: string): Promise<string> {
-  const result = await apiRequest<{ url?: string; error?: string }>({ types: "url", id, source: "netease", br: "320" });
+  const result = await apiRequest({ types: "url", id, source: "netease", br: "320" }, parsePlayback);
   if (!result?.url || result.url === "err") throw new Error(result?.error || "该歌曲暂无可用的播放地址，请尝试其他歌曲");
   try {
     const url = new URL(result.url);

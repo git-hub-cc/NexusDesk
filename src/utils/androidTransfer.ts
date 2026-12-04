@@ -1,3 +1,4 @@
+import { isRecord, isStringArray, parseDroppedPaths } from "./jsonTypes";
 import { invoke } from "@tauri-apps/api/core";
 import { fsApi } from "./api";
 import { isRemotePath } from "./remote";
@@ -17,9 +18,9 @@ export function topLevelPaths(paths: string[], local = false): string[] {
 
 export function parseAndroidFiles(text: string): AndroidFiles | null {
   try {
-    const data = JSON.parse(text);
-    if (typeof data.serial !== "string" || !data.serial || !Array.isArray(data.paths) || !data.paths.length
-      || !data.paths.every((path: unknown) => typeof path === "string" && path.startsWith("/") && !path.includes("\0"))) return null;
+    const data: unknown = JSON.parse(text);
+    if (!isRecord(data) || typeof data.serial !== "string" || !data.serial || !isStringArray(data.paths) || !data.paths.length
+      || !data.paths.every(path => path.startsWith("/") && !path.includes("\0"))) return null;
     return { serial: data.serial, paths: topLevelPaths(data.paths) };
   } catch { return null; }
 }
@@ -53,8 +54,8 @@ export async function uploadLocalFiles(serial: string, paths: string[], remoteDi
 export function localDropPaths(data: DataTransfer): string[] {
   const multiple = data.getData("application/x-nexusdesk-files");
   if (multiple) {
-    const paths: unknown = JSON.parse(multiple);
-    if (!Array.isArray(paths) || !paths.every(path => typeof path === "string")) throw new Error("无效的文件拖拽数据");
+    const paths = parseDroppedPaths(multiple);
+    if (!paths) throw new Error("无效的文件拖拽数据");
     return paths;
   }
   const path = data.getData("application/x-nexusdesk-file") || data.getData("application/x-nexusdesk-logical-file");

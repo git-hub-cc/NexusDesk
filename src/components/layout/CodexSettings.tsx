@@ -1,12 +1,36 @@
+import { isRecord } from "@/utils/jsonTypes";
 import { useEffect, useState } from "react";
-import { codexSettingsApi, type CodexApiProfile } from "@/utils/api";
+import { codexSettingsApi, type CodexApiProfile, type CodexSettings } from "@/utils/api";
 import { settingsStorage } from "@/utils/globalSettings";
 import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/codexReview";
 import { readSettingsDraft, useSettingsAutosave, waitForSettingsSave } from "@/utils/useSettingsAutosave";
 import { SettingsPage } from "./SettingsPage";
 
 const DRAFT_KEY = "nexusdesk.settingsDraft:codex";
-type SettingsInput = Parameters<typeof codexSettingsApi.save>[0];
+
+function isCodexProfile(value: unknown): value is CodexApiProfile {
+  return isRecord(value) && typeof value.id === "string" && typeof value.name === "string"
+    && typeof value.model === "string" && typeof value.proxyUrl === "string"
+    && (value.apiKey === undefined || typeof value.apiKey === "string")
+    && (value.apiKeyConfigured === undefined || typeof value.apiKeyConfigured === "boolean");
+}
+
+function restoreSettings(settings: CodexSettings, draft: Record<string, unknown>): CodexSettings {
+  return {
+    ...settings,
+    profiles: Array.isArray(draft.profiles) && draft.profiles.every(isCodexProfile) ? draft.profiles : settings.profiles,
+    activeProfileId: typeof draft.activeProfileId === "string" ? draft.activeProfileId : settings.activeProfileId,
+    timeoutFallback: typeof draft.timeoutFallback === "boolean" ? draft.timeoutFallback : settings.timeoutFallback,
+    timeoutSeconds: typeof draft.timeoutSeconds === "number" && Number.isFinite(draft.timeoutSeconds)
+      ? draft.timeoutSeconds : settings.timeoutSeconds,
+    errorFallback: typeof draft.errorFallback === "boolean" ? draft.errorFallback : settings.errorFallback,
+    errorLimit: typeof draft.errorLimit === "number" && Number.isFinite(draft.errorLimit) ? draft.errorLimit : settings.errorLimit,
+    trustMode: typeof draft.trustMode === "boolean" ? draft.trustMode : settings.trustMode,
+    showTooltips: typeof draft.showTooltips === "boolean" ? draft.showTooltips : settings.showTooltips,
+    checkForUpdateOnStartup: typeof draft.checkForUpdateOnStartup === "boolean"
+      ? draft.checkForUpdateOnStartup : settings.checkForUpdateOnStartup,
+  };
+}
 
 export function CodexSettings() {
   const [profiles, setProfiles] = useState<CodexApiProfile[]>([]);
@@ -34,7 +58,7 @@ export function CodexSettings() {
     let active = true;
     void waitForSettingsSave(DRAFT_KEY).then(() => codexSettingsApi.read()).then(settings => {
       if (!active) return;
-      const restored = { ...settings, ...readSettingsDraft<SettingsInput>(DRAFT_KEY) };
+      const restored = restoreSettings(settings, readSettingsDraft(DRAFT_KEY));
       const groups = restored.profiles;
       setProfiles(groups);
       setActiveProfileId(groups.some(profile => profile.id === restored.activeProfileId) ? restored.activeProfileId : groups[0]?.id ?? "");

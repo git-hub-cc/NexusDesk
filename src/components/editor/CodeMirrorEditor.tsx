@@ -1,3 +1,4 @@
+import { isRecord } from "@/utils/jsonTypes";
 import { samePath } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
 import { invoke } from "@tauri-apps/api/core";
@@ -881,19 +882,22 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
       const previousId = previousTabId.current;
       const root = useWorkspaceStore.getState().rootPath;
       const location = root ? locationsRef.current.get(`${projectKey(root)}:${activeTabId}`) : undefined;
-      const saved = root && activeTabId ? readUI<{ anchor: number; head: number; top: number; left: number }>(root, `editor:${pane}:${activeTabId}`) : undefined;
+      const saved = root && activeTabId ? readUI(root, `editor:${pane}:${activeTabId}`) : undefined;
       if (location) {
         const length = view.state.doc.length;
         const anchor = Math.min(location.anchor, length);
         const head = Math.min(location.head, length);
         view.dispatch({ selection: { anchor, head }, effects: location.scroll });
-      } else if (saved && [saved.anchor, saved.head, saved.top, saved.left].every(value => Number.isFinite(value) && value >= 0)) {
+      } else if (isRecord(saved) && typeof saved.anchor === "number" && typeof saved.head === "number"
+        && typeof saved.top === "number" && typeof saved.left === "number"
+        && [saved.anchor, saved.head, saved.top, saved.left].every(value => Number.isFinite(value) && value >= 0)) {
         const length = view.state.doc.length;
         view.dispatch({ selection: { anchor: Math.min(saved.anchor, length), head: Math.min(saved.head, length) } });
+        const { top, left } = saved;
         view.requestMeasure({ read: () => null, write: () => {
           if (previousTabId.current !== activeTabId) return;
-          view.scrollDOM.scrollTop = saved.top;
-          view.scrollDOM.scrollLeft = saved.left;
+          view.scrollDOM.scrollTop = top;
+          view.scrollDOM.scrollLeft = left;
         } });
       } else if (previousId !== activeTabId) {
         view.dispatch({ selection: { anchor: 0 } });

@@ -1,3 +1,4 @@
+import { isRecord } from "./jsonTypes";
 import { useEffect, useRef, useState } from "react";
 import { settingsStorage } from "./globalSettings";
 
@@ -13,10 +14,10 @@ export function waitForSettingsSave(key: string): Promise<void> {
   return (queues.get(key) || Promise.resolve()).catch(() => {});
 }
 
-export function readSettingsDraft<T>(key: string): Partial<T> {
+export function readSettingsDraft(key: string): Record<string, unknown> {
   try {
-    const value = JSON.parse(settingsStorage.getItem(key) || "null");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    const value: unknown = JSON.parse(settingsStorage.getItem(key) || "null");
+    return isRecord(value) ? value : {};
   } catch { return {}; }
 }
 
@@ -26,6 +27,8 @@ export function useSettingsAutosave<T>(key: string, value: T, enabled: boolean, 
   const mounted = useRef(false);
   const pending = useRef<(() => void) | null>(null);
   const serialized = JSON.stringify(value);
+  const valueRef = useRef(value);
+  useEffect(() => { valueRef.current = value; }, [value]);
   const saveRef = useRef(save);
   saveRef.current = save;
 
@@ -46,11 +49,12 @@ export function useSettingsAutosave<T>(key: string, value: T, enabled: boolean, 
     if (!enabled) return;
     settingsStorage.setItem(key, serialized);
     const write = saveRef.current;
+    const snapshot = structuredClone(valueRef.current);
     const flush = () => {
       if (pending.current !== flush) return;
       pending.current = null;
       if (mounted.current) { setBusy(true); setError(""); }
-      const task = (queues.get(key) || Promise.resolve()).catch(() => {}).then(() => write(JSON.parse(serialized)));
+      const task = (queues.get(key) || Promise.resolve()).catch(() => {}).then(() => write(snapshot));
       queues.set(key, task);
       void task.then(() => {
         if (settingsStorage.getItem(key) === serialized) settingsStorage.setItem(key, "");

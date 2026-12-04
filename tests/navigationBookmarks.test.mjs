@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { isRecord } from "../src/utils/jsonTypes.ts";
 
 function createNavigation(stored) {
   const values = new Map();
@@ -18,7 +19,7 @@ function createNavigation(stored) {
       setItem: (key, value) => values.set(key, value),
       removeItem: key => values.delete(key),
     },
-    require: name => name === './navigationEvents' ? { NAVIGATION_DATA_CHANGED: 'nexusdesk-navigation-data-changed' } : name === '@/utils/globalSettings'
+    require: name => name === '@/utils/jsonTypes' ? { isRecord } : name === './navigationEvents' ? { NAVIGATION_DATA_CHANGED: 'nexusdesk-navigation-data-changed' } : name === '@/utils/globalSettings'
       ? { settingsStorage: {
         getItem: key => values.get(key) ?? null,
         setItem: (key, value) => values.set(key, value),
@@ -94,4 +95,25 @@ test('bookmark favicon uses the website origin and supports addresses without a 
   assert.equal(api.navigationFaviconUrl('http://localhost:8080/path'), 'http://localhost:8080/favicon.ico');
   assert.throws(() => api.navigationFaviconUrl('file:///secret'));
   assert.throws(() => api.navigationFaviconUrl('https://'));
+});
+
+test('stored navigation skips malformed nested entries and restores legacy site IDs', async () => {
+  const { api } = createNavigation({
+    categories: [
+      null,
+      { categoryId: 123, categoryName: 'Invalid', sites: [] },
+      { categoryId: 'custom-user-sites', categoryName: '我的导航', sites: [
+        { title: 'Invalid URL', url: 123 },
+        { title: 'Legacy site', url: 'https://example.com/', proxy: 'false', icon: { sprite: '/sprite.webp' } },
+      ] },
+    ],
+  });
+  const data = await api.loadNavigationData();
+  assert.equal(data.categories.length, 1);
+  const sites = data.categories[0].sites;
+  assert.equal(sites.length, 1);
+  assert.equal(sites[0].title, 'Legacy site');
+  assert.ok(sites[0].id);
+  assert.equal(sites[0].proxy, undefined);
+  assert.equal(sites[0].icon, undefined);
 });

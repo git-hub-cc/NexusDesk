@@ -7,10 +7,9 @@ import { loadNavigationData, mergeNavigationData, saveNavigationData, type Navig
 import { initializeNavigationSync } from "./navigationSync";
 import { NavigationSiteDialog } from "./NavigationSiteDialog";
 import { NavigationSiteIcon } from "./NavigationSiteIcon";
+import { parseSearchConfig, type SearchConfig } from "./searchConfig";
 import "./navigation.css";
 
-type SearchEngine = { name: string; url: string; proxy?: boolean; desc?: string };
-type SearchConfig = { categories: { label: string; value: string }[]; engines: Record<string, SearchEngine[]> };
 function newSite(): NavigationSite { return { id: crypto.randomUUID(), title: "", url: "https://", desc: "", proxy: false }; }
 
 export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTab?: boolean) => void }) {
@@ -35,9 +34,9 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
     void (async () => {
       const [, config] = await Promise.all([
         dataRequest.load(loadNavigationData, next => { dataRef.current = next; setData(next); }),
-        fetch(engineConfigUrl, { signal: AbortSignal.timeout(10000) }).then(response => {
+        fetch(engineConfigUrl, { signal: AbortSignal.timeout(10000) }).then(async response => {
           if (!response.ok) throw new Error(`读取搜索配置失败 (${response.status})`);
-          return response.json() as Promise<SearchConfig>;
+          return parseSearchConfig(await response.json());
         }),
       ]);
       if (!alive) return;

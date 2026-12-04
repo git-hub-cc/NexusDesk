@@ -1,3 +1,4 @@
+import { isRecord } from "@/utils/jsonTypes";
 import { useEditorSplit } from "./useEditorSplit";
 import { EditorModeButtons } from "./EditorModeButtons";
 import { settingsStorage } from "@/utils/globalSettings";
@@ -146,7 +147,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
   const [saving, setSaving] = useState(false);
   const [responseTab, setResponseTab] = useState<"body" | "extract" | "urls" | "base64">("body");
   const [templates, setTemplates] = useState<Record<string, string>>(() => {
-    try { const saved = JSON.parse(settingsStorage.getItem("nexusdesk.http.extraction.v1") || "{}"); return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {}; } catch { return {}; }
+    try { return readExtractionTemplates(); } catch { return {}; }
   });
   const [storageError, setStorageError] = useState("");
   const templateInputRef = useRef<HTMLTextAreaElement>(null);
@@ -177,7 +178,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
     const next = { ...templates, [key]: value };
     setTemplates(next);
     try {
-      const saved = JSON.parse(settingsStorage.getItem("nexusdesk.http.extraction.v1") || "{}");
+      const saved = readExtractionTemplates();
       settingsStorage.setItem("nexusdesk.http.extraction.v1", JSON.stringify({ ...saved, [key]: value }));
       setStorageError("");
     } catch { setStorageError("本地缓存不可用，模板仅在当前页面保留。"); }
@@ -419,6 +420,14 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
     </div>
   );
 });
+
+function readExtractionTemplates(): Record<string, string> {
+  const saved: unknown = JSON.parse(settingsStorage.getItem("nexusdesk.http.extraction.v1") || "{}");
+  if (!isRecord(saved)) return {};
+  return Object.fromEntries(Object.entries(saved).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string",
+  ));
+}
 
 export function HttpEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
   const setFocusedPane = useWorkspaceStore(state => state.setFocusedPane);

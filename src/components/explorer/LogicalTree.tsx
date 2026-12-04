@@ -1,3 +1,4 @@
+import { parseDroppedPaths } from "@/utils/jsonTypes";
 import type { TreeApi, NodeApi } from "react-arborist";
 import type { FileTreeEntry } from "@/utils/fileTree";
 import { displayPath, isWithinPath, pathKey } from "@/utils/paths";
@@ -168,14 +169,8 @@ export const LogicalTree: React.FC = React.memo(() => {
     const physicalFilesStr = e.dataTransfer.getData("application/x-nexusdesk-files");
     const physical = e.dataTransfer.getData("application/x-nexusdesk-file");
     
-    let pathsToMove: string[] = [];
-    if (physicalFilesStr) {
-        try { pathsToMove = JSON.parse(physicalFilesStr); } catch { /* 不是有效的内部拖拽数据时，继续检查其他拖拽格式。 */ }
-    } else if (physical) {
-        pathsToMove = [physical];
-    } else if (logical) {
-        pathsToMove = [logical];
-    }
+    const physicalPaths = parseDroppedPaths(physicalFilesStr) ?? (physical ? [physical] : undefined);
+    const pathsToMove = physicalPaths ?? (logical ? [logical] : []);
     
     if (pathsToMove.length > 0) {
       e.preventDefault();
@@ -186,8 +181,7 @@ export const LogicalTree: React.FC = React.memo(() => {
       }
       
       void (async () => {
-        const physicalPaths = physicalFilesStr || physical ? pathsToMove : [];
-        const numericNames = physicalPaths.filter(path => /\p{N}/u.test(path.split(/[\\/]/).pop()?.[0] ?? ""));
+        const numericNames = (physicalPaths ?? []).filter(path => /\p{N}/u.test(path.split(/[\\/]/).pop()?.[0] ?? ""));
         if (numericNames.length && !await confirmDelete({
           title: "名称以数字开头",
           description: "这些文件或目录的名称以数字开头。后续新增、删除或调整内容时，可能需要批量重命名才能保持顺序。仍要移入该逻辑分区吗？",

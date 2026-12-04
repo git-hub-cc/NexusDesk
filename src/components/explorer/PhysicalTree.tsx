@@ -1,3 +1,4 @@
+import { parseDroppedPaths } from "@/utils/jsonTypes";
 import type { TransferOptions } from "@/utils/api";
 import type { TreeApi, NodeApi } from "react-arborist";
 import type { FileTreeEntry } from "@/utils/fileTree";
@@ -576,12 +577,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         if (logical) {
             void runOperation(() => handleTransferWithConflict("copy", logical, target));
         } else {
-            let physicalPaths: string[] = [];
-            if (physicalFilesStr) {
-                try { physicalPaths = JSON.parse(physicalFilesStr); } catch { /* 不是有效的内部拖拽数据时，继续检查其他拖拽格式。 */ }
-            } else if (physical) {
-                physicalPaths = [physical];
-            }
+            const physicalPaths = parseDroppedPaths(physicalFilesStr) ?? (physical ? [physical] : []);
 
             if (physicalPaths.length > 0) {
                 void runOperation(async () => {

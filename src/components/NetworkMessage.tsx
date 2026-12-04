@@ -1,16 +1,14 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
-type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-
 // 逐层解码序列化内容，避免通过替换转义字符破坏
 // JSON 字符串值中合法的引号、换行和反斜杠。
-function parseJsonValue(source: string): { value: JsonValue } | null {
+function parseJsonValue(source: string): { value: unknown } | null {
   let text = source.trim().replace(/^\uFEFF/, "");
-  let original: { value: JsonValue } | null = null;
+  let original: { value: unknown } | null = null;
   for (let layer = 0; layer < 8; layer++) {
     try {
-      const value = JSON.parse(text) as JsonValue;
+      const value: unknown = JSON.parse(text);
       original ??= { value };
       if (typeof value !== "string") return value !== null && typeof value === "object" ? { value } : original;
       if (value === text) break;
@@ -48,7 +46,7 @@ function parseJsonMessage(message: string) {
 type Expansion = { mode: "initial" | "all" | "none"; overrides: Map<string, boolean> };
 
 function JsonNode({ value, path, depth, name, comma, expansion, toggle }: {
-  value: JsonValue; path: string; depth: number; name?: string; comma: boolean;
+  value: unknown; path: string; depth: number; name?: string; comma: boolean;
   expansion: Expansion; toggle: (path: string, open: boolean) => void;
 }) {
   if (typeof value === "string") {
@@ -64,7 +62,7 @@ function JsonNode({ value, path, depth, name, comma, expansion, toggle }: {
   </div>;
 
   const array = Array.isArray(value);
-  const entries = Object.entries(value);
+  const entries: [string, unknown][] = Object.entries(value);
   const open = expansion.overrides.get(path) ?? (expansion.mode === "all" || (expansion.mode === "initial" && depth < 2));
   const start = array ? "[" : "{";
   const end = array ? "]" : "}";

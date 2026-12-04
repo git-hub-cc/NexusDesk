@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import { isRecord } from "../src/utils/jsonTypes.ts";
 
 const markdown = readFileSync(new URL("../src/components/editor/MarkdownEditor.tsx", import.meta.url), "utf8");
 const editor = readFileSync(new URL("../src/components/editor/CodeMirrorEditor.tsx", import.meta.url), "utf8");
@@ -14,6 +15,7 @@ function previewHarness() {
   const positions = readFileSync(new URL("../src/components/editor/previewPositions.ts", import.meta.url), "utf8").replace(/^import .*;$/gm, "").replace("export const", "const");
   const source = positions + markdown.slice(markdown.indexOf("function MarkdownPreviewPane("), markdown.indexOf("const MarkdownPreview ="));
   const context = {
+    isRecord,
     React: { createElement() {} },
     useLayoutEffect: setup => { cleanup = setup(); },
     useWorkspaceStore: { getState: () => state },

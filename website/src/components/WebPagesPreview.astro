@@ -8,13 +8,15 @@ import PreviewTools from './PreviewTools.astro';
 import PreviewWindowControls from './PreviewWindowControls.astro';
 import { base } from '../lib/paths';
 import '../styles/web-pages-preview.css';
+import { parseSearchConfig } from '../../../src/components/navigation/searchConfig';
 
-const { categories } = JSON.parse(
+const searchConfig: unknown = JSON.parse(
   await readFile(
     resolve('../src/assets/navigation/data/00engines.json'),
     'utf8',
   ),
 );
+const { categories } = parseSearchConfig(searchConfig);
 const folders = [
   '.github',
   'dist',

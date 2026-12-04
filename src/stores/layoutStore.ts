@@ -1,3 +1,4 @@
+import { isRecord } from "@/utils/jsonTypes";
 import { create } from "zustand";
 import { readUI, writeUI } from "@/utils/uiPersistence";
 
@@ -70,7 +71,8 @@ export function setLayoutResizing(resizing: boolean) {
   }
 }
 export function restoreProjectLayout(root: string) {
-  const saved = readUI<Record<string, unknown>>(root, "layout");
+  const raw = readUI(root, "layout");
+  const saved = isRecord(raw) ? raw : undefined;
   const values = { ...defaults };
   for (const [key, fallback] of Object.entries(defaults)) {
     const value = saved?.[key];

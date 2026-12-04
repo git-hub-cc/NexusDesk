@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { isRecord, isStringArray, parseDroppedPaths } from "../src/utils/jsonTypes.ts";
 
 const source = readFileSync(new URL("../src/utils/androidTransfer.ts", import.meta.url), "utf8")
   .replace(/^import .*;\r?$/gm, "").replace(/^export /gm, "");
@@ -18,7 +19,7 @@ function harness({ local = [], text = "", failDownload = 0 } = {}) {
       return `${args.localDir}/${args.remotePath.split("/").pop()}`;
     }
   };
-  const api = new Function("invoke", "fsApi", "isRemotePath", `${code}\nreturn { parseAndroidFiles, topLevelPaths, copyAndroidFiles, readAndroidClipboard, downloadAndroidFiles, uploadLocalFiles, localDropPaths, pasteToAndroid };`)(invoke, { readFileClipboard: async () => ({ paths: local, cut: true }) }, path => path.startsWith("sftp:"));
+  const api = new Function("invoke", "fsApi", "isRemotePath", "isRecord", "isStringArray", "parseDroppedPaths", `${code}\nreturn { parseAndroidFiles, topLevelPaths, copyAndroidFiles, readAndroidClipboard, downloadAndroidFiles, uploadLocalFiles, localDropPaths, pasteToAndroid };`)(invoke, { readFileClipboard: async () => ({ paths: local, cut: true }) }, path => path.startsWith("sftp:"), isRecord, isStringArray, parseDroppedPaths);
   return { ...api, calls, reads: () => reads };
 }
 
@@ -104,4 +105,11 @@ test("Android rows select on click, activate on double click, and allow copy or 
   const deletion = flatten(rendered).find(element => element.type === "item" && element.children.includes("删除 "));
   deletion.props.onSelect();
   assert.deepEqual(calls.at(-1), ["remove", [data.path, "/sdcard/b.txt"]]);
+});
+
+test("multi-path drag data accepts only arrays of paths", () => {
+  assert.deepEqual(parseDroppedPaths('["C:/one","C:/two"]'), ["C:/one", "C:/two"]);
+  for (const payload of ['null', '"C:/one"', '["C:/one", 2]', '{"0":"C:/one","length":1}', '[']) {
+    assert.equal(parseDroppedPaths(payload), undefined);
+  }
 });

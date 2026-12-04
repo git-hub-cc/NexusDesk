@@ -1,3 +1,4 @@
+import { isRecord } from "./jsonTypes";
 import { settingsStorage } from "./globalSettings";
 
 export const speechModels = [
@@ -33,14 +34,14 @@ function boundedNumber(value: unknown, fallback: number, minimum: number, maximu
 
 export function readSpeechPreferences(): SpeechPreferences {
   try {
-    const parsed = JSON.parse(settingsStorage.getItem(speechPreferencesKey) || "null");
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const parsed: unknown = JSON.parse(settingsStorage.getItem(speechPreferencesKey) || "null");
+    if (isRecord(parsed)) {
       return {
         inputDeviceId: typeof parsed.inputDeviceId === "string" ? parsed.inputDeviceId : "",
         // 旧版 Whisper 模型自动迁移，保留仍受支持的语言与过滤偏好。
         model: "sensevoice-small",
         filterNoise: parsed.filterNoise !== false,
-        language: speechLanguages.some(item => item.id === parsed.language) ? parsed.language : "",
+        language: speechLanguages.find(item => item.id === parsed.language)?.id ?? "",
         minVolume: boundedNumber(parsed.minVolume, defaults.minVolume, 0.005, 0.1),
         minDurationSeconds: boundedNumber(parsed.minDurationSeconds, defaults.minDurationSeconds, 0.1, 5),
         minTextLength: boundedNumber(parsed.minTextLength, defaults.minTextLength, 1, 20),

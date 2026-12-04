@@ -50,7 +50,10 @@ export function extractResponseUrls(body: string): ExtractedUrl[] {
   };
   // 先解码 JSON 字符串，包括转义斜杠和 Unicode 转义。
   const decoded = body.replace(/"(?:[^"\\]|\\.)*"/g, value => {
-    try { return `"${JSON.parse(value)}"`; } catch { return value; }
+    try {
+      const decoded: unknown = JSON.parse(value);
+      return typeof decoded === "string" ? '"' + decoded + '"' : value;
+    } catch { return value; }
   });
   scan(decoded);
   return results;

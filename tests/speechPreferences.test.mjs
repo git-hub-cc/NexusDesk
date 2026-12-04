@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import { isRecord } from "../src/utils/jsonTypes.ts";
 
 const source = readFileSync(new URL("../src/utils/speechPreferences.ts", import.meta.url), "utf8")
   .replace(/^import .*;$/gm, "");
@@ -10,7 +11,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
 function read(value) {
-  const context = { exports: {}, settingsStorage: { getItem: () => value } };
+  const context = { exports: {}, isRecord, settingsStorage: { getItem: () => value } };
   vm.runInNewContext(compiled, context);
   return JSON.parse(JSON.stringify(context.exports.readSpeechPreferences()));
 }

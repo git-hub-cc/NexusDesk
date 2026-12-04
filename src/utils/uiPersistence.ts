@@ -8,9 +8,12 @@ let deadline: ReturnType<typeof setTimeout> | undefined;
 
 export const projectKey = pathKey;
 
-export function readUI<T>(root: string, category: string): T | undefined {
+export function readUI(root: string, category: string): unknown {
   const key = `nexusdesk-ui:${projectKey(root)}:${category}`;
-  try { return JSON.parse(pending.get(key) ?? settingsStorage.getItem(key) ?? "null") ?? undefined; }
+  try {
+    const value: unknown = JSON.parse(pending.get(key) ?? settingsStorage.getItem(key) ?? "null");
+    return value ?? undefined;
+  }
   catch { return undefined; }
 }
 

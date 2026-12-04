@@ -1,3 +1,4 @@
+import { isRecord } from "@/utils/jsonTypes";
 import { ReplyCopyButton } from "./ReplyCopyButton";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { useChatAutoScroll } from "./useChatAutoScroll";
@@ -29,10 +30,23 @@ async function referenceFilesFromPaths(paths: string[]): Promise<File[]> {
   }));
 }
 
+function isMessage(value: unknown): value is Message {
+  return isRecord(value) && (value.role === "user" || value.role === "assistant")
+    && typeof value.content === "string" && (value.images === undefined
+      || (Array.isArray(value.images) && value.images.every((image: unknown) =>
+        isRecord(image) && typeof image.name === "string" && typeof image.url === "string")));
+}
+
+function isSavedConversation(value: unknown): value is SavedConversation {
+  return isRecord(value) && typeof value.id === "string" && typeof value.title === "string"
+    && typeof value.savedAt === "number" && Number.isFinite(value.savedAt)
+    && Array.isArray(value.messages) && value.messages.every(isMessage);
+}
+
 function readHistory(): SavedConversation[] {
   try {
     const value: unknown = JSON.parse(settingsStorage.getItem(HISTORY_KEY) ?? localStorage.getItem(HISTORY_KEY) ?? "[]");
-    return Array.isArray(value) ? value.filter(item => item && typeof item.id === "string" && Array.isArray(item.messages)) : [];
+    return Array.isArray(value) ? value.filter(isSavedConversation) : [];
   } catch { return []; }
 }
 

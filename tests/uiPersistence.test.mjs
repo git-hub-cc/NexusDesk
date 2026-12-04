@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { create } from "zustand";
+import { isRecord } from "../src/utils/jsonTypes.ts";
 
 function load(path, globals) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8").replace(/^import .*;$/gm, "");
@@ -27,7 +28,7 @@ function harness(disk = new Map(), isSnapshot = false) {
       setItem: (key, value) => { writes.push([key, value]); disk.set(key, value); },
     },
   });
-  const layout = load("../src/stores/layoutStore.ts", { create, readUI: ui.readUI, writeUI: ui.writeUI });
+  const layout = load("../src/stores/layoutStore.ts", { create, isRecord, readUI: ui.readUI, writeUI: ui.writeUI });
   return { ...ui, ...layout, timers, writes, disk };
 }
 

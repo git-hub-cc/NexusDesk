@@ -1,3 +1,4 @@
+import { isRecord } from "@/utils/jsonTypes";
 import { settingsStorage } from "@/utils/globalSettings";
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -12,26 +13,28 @@ import { useLayoutStore } from "@/stores/layoutStore";
 import { readSettingsDraft } from "@/utils/useSettingsAutosave";
 
 const FORM_KEY = "nexusdesk.sftp.form";
-type ConnectionForm = { host: string; port: string; username: string; password: string };
 type SavedConnection = { id: string; host: string; port: number; username: string; password: string };
 
 function savedConnections(): SavedConnection[] {
   return settingsStorage.entries("sftp-connection:").flatMap(([key, raw]) => {
     try {
-      const value = JSON.parse(raw);
-      if (typeof value.host !== "string" || typeof value.username !== "string" || typeof value.password !== "string" || !Number.isInteger(value.port)) return [];
-      return [{ ...value, id: key.slice("sftp-connection:".length) }];
+      const value: unknown = JSON.parse(raw);
+      if (!isRecord(value)) return [];
+      const { host, port, username, password } = value;
+      if (typeof host !== "string" || typeof port !== "number" || !Number.isInteger(port)
+        || port < 1 || port > 65535 || typeof username !== "string" || typeof password !== "string") return [];
+      return [{ host, port, username, password, id: key.slice("sftp-connection:".length) }];
     } catch { return []; }
   });
 }
 
 export function SftpConnectDialog({ onClose }: { onClose: () => void }) {
   const [connections] = useState(savedConnections);
-  const [saved] = useState(() => readSettingsDraft<ConnectionForm>(FORM_KEY));
-  const [host, setHost] = useState(saved.host || "");
-  const [port, setPort] = useState(saved.port || "22");
-  const [username, setUsername] = useState(saved.username || "root");
-  const [password, setPassword] = useState(saved.password || "");
+  const [saved] = useState(() => readSettingsDraft(FORM_KEY));
+  const [host, setHost] = useState((typeof saved.host === "string" && saved.host) || "");
+  const [port, setPort] = useState((typeof saved.port === "string" && saved.port) || "22");
+  const [username, setUsername] = useState((typeof saved.username === "string" && saved.username) || "root");
+  const [password, setPassword] = useState((typeof saved.password === "string" && saved.password) || "");
   const [trust, setTrust] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
