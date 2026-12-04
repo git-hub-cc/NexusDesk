@@ -428,7 +428,7 @@ function RepositoryPanel({ root }: { root: string }) {
                     setNotice(behind > 0 ? `发现远程更新（落后 ${behind} 个提交）` : "远程分支已是最新");
                 }
             }, false, "正在检查远程更新")}><CloudSync size={14} aria-hidden="true" className={busy && stage === "正在检查远程更新" ? "animate-pulse" : ""} /></button>
-            {revision ? <span className="text-gray-400 truncate">历史快照 {revision.id.slice(0, 8)}</span> : <span className="text-gray-400">勾选暂存 · 点击文件查看差异</span>}
+            {revision && <span className="text-gray-400 truncate">历史快照 {revision.id.slice(0, 8)}</span>}
         </div>
         {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="text-red-400 px-2 whitespace-pre-wrap select-text">{error}</p>}
         {notice && <p role="status" className="text-green-400 px-2">{notice}</p>}
@@ -440,7 +440,7 @@ function RepositoryPanel({ root }: { root: string }) {
         <div ref={columnsRef} className="flex flex-1 min-h-0 overflow-auto" style={resizing ? { cursor: "ew-resize", userSelect: "none" } : undefined}>
             <div className="min-w-0 min-h-0 shrink-0 overflow-hidden p-2 flex flex-col" style={{ width: `${fileWidth}%` }}>
                 {revision ? loadingRevision ? <OperationProgress key={revision.id} label="正在读取提交文件" /> : <>
-                    <p className="text-gray-500 mb-1">提交更改 ({revisionFiles.length}) · {revision.parents.length > 1 ? "相对第一父提交" : "相对父提交"} · 点击查看差异</p>
+                    <p className="text-gray-500 mb-1">提交更改 ({revisionFiles.length})</p>
                     {!revisionFiles.length && <p className="text-gray-400">此提交没有文件差异</p>}
                     <GitFileTree key={revision.id} files={revisionFiles} renderFile={(file, name) => <button className={`flex items-center gap-2 text-left w-full py-1 ${file.status === "新增" ? "text-green-400" : file.status === "删除" ? "text-red-400" : "text-blue-400"}`} title={file.path} onClick={() => void run(() => openRevisionFile(file.path), false, "正在读取历史差异")}><span className="truncate">{name}</span><span className="shrink-0">{file.status}</span></button>} />
                 </> : <>
@@ -512,7 +512,7 @@ function RepositoryPanel({ root }: { root: string }) {
                     onDoubleClick={scrollHistoryToTop}
                     onClick={event => { if (event.detail === 0) scrollHistoryToTop(); }}
                 >
-                    提交历史（点击浏览文件）
+                    提交历史
                 </button>
                 <input type="search" aria-label="搜索提交说明" placeholder="搜索提交说明…" title="按提交说明筛选已加载的历史，支持加载更多" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} className="mb-2 w-full shrink-0 bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
                 <div ref={historyListRef} onScroll={event => setHistoryScrolled(event.currentTarget.scrollTop > 0)} className="min-h-0 flex-1 overflow-auto">

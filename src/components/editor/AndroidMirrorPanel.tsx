@@ -1114,13 +1114,11 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         />
       </div>}
       {!dimensions.width && <div role="status" className="max-w-sm p-4 text-center text-xs leading-6 text-gray-400">
-        <Smartphone size={40} className="mx-auto mb-3 opacity-40" />
-        {status === "stopping" ? "正在断开连接…" : status === "connecting" ? "正在连接设备…" : connected ? "等待手机画面…" : "连接 Android 手机，开启 USB 调试并在手机上允许此电脑。刷新设备列表后选择设备并连接。"}
-        {status === "idle" && discoveredDevices && !devices.length && <p className="mt-2 text-amber-400">ADB 未发现设备。请重新插拔 USB 数据线，确认已开启 USB 调试并解锁手机；若出现授权弹窗，请选择允许。设备列表会自动更新，也可点击刷新尝试恢复连接。</p>}
-        {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="mt-2 text-amber-400">请在手机上允许此电脑进行 USB 调试，授权后设备列表会自动更新。</p>}
-        {status === "idle" && devices.some(device => device.status === "offline") && <p className="mt-2 text-amber-400">设备处于离线状态，请点击刷新恢复连接；若仍离线，请重新插拔数据线。</p>}
-        {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="mt-2 text-amber-400">无法读取 Android 版本。设备列表会自动更新，也可点击刷新重试。</p>}
-        <p className="mt-2 text-gray-500">需要 scrcpy 5.0.0 或更高版本。画面支持点击、拖拽和基础键盘输入。手机需要运行 Android 13 或更高版本。</p>
+        {status === "stopping" ? "正在断开连接…" : status === "connecting" ? "正在连接设备…" : connected ? "等待手机画面…" : null}
+        {status === "idle" && discoveredDevices && !devices.length && <p className="text-amber-400">ADB 未发现设备</p>}
+        {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="text-amber-400">请在手机上允许 USB 调试</p>}
+        {status === "idle" && devices.some(device => device.status === "offline") && <p className="text-amber-400">设备离线，请刷新设备</p>}
+        {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="text-amber-400">无法读取 Android 版本，请刷新设备</p>}
       </div>}
     </div>
     {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} onClose={() => setFilesOpen(false)} /></div>}

@@ -108,10 +108,7 @@ export function AndroidConnectionSettings() {
           <button type="button" className={`${buttonClass} shrink-0`} disabled={mirrorOpen || loading} onClick={() => void refreshDevices(true)}>刷新设备</button>
         </div>
         {!mirrorOpen && deviceError && <p role="alert" className="text-red-400">{deviceError}</p>}
-        <p className="text-xs text-gray-400">通过 ADB 连接手机，需要 Android 13 或更高版本。</p>
-        <p className="text-xs text-gray-400">{mirrorOpen
-          ? "安卓连接页面已打开，请在该页面选择或刷新设备。"
-          : "可在工作台的「安卓连接」页面选中通过 USB 连接的手机，点击「切换到 Wi-Fi」。"}</p>
+        {mirrorOpen && <p className="text-xs text-gray-400">请在已打开的安卓连接页面选择或刷新设备。</p>}
       </div>
       <section className="space-y-5 border-t border-ide-panel-border pt-4" aria-labelledby="android-alert-heading">
       <h3 id="android-alert-heading" className="font-semibold">终端提醒</h3>
