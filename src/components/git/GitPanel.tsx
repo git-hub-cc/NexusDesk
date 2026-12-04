@@ -521,7 +521,16 @@ function RepositoryPanel({ root }: { root: string }) {
                     {c.isHead && c.pushed && hasRemote && <ContextMenu.Item disabled={operationsPending} className="ide-menu-item" onSelect={() => void undoPushedCommit(c)}><Undo2 size={14} />撤销并推送</ContextMenu.Item>}
                     {c.isHead && c.recoveryPatch && <ContextMenu.Item disabled={operationsPending || !hasRemote} className="ide-menu-item" onSelect={() => void restorePushedCommit(c)}><RotateCcw size={14} />恢复撤销内容</ContextMenu.Item>}
                 </ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>)}
-                {log.length === limit && limit < 2000 && <button disabled={operationsPending} onClick={() => setLimit(n => n + 100)}>加载更多</button>}
+                {log.length === limit && limit < 2000 && <div className="flex justify-center py-2">
+                    <button
+                      type="button"
+                      disabled={operationsPending}
+                      onClick={() => setLimit(n => n + 100)}
+                      className="rounded border border-blue-500/40 bg-blue-500/10 px-4 py-1.5 text-blue-400 enabled:hover:bg-blue-500/20 enabled:hover:text-blue-300 focus-visible:outline focus-visible:outline-blue-400 disabled:opacity-40"
+                    >
+                      加载更多
+                    </button>
+                </div>}
                 </div>
             </div>
         </div>

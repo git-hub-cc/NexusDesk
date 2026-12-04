@@ -47,7 +47,7 @@ export const RelationalView: React.FC = () => {
   const group = (title: string, items: FileLink[]) => (
     <div className="mb-4">
       <div className="text-gray-300 mb-1">{title} ({items.length})</div>
-      {items.map(([target, anchor]) => <button key={JSON.stringify([target, anchor])} title={target + (anchor ? "#" + anchor : "")} onClick={() => void nav(target)} className="block w-full pl-4 text-left text-gray-400 hover:text-white truncate">{target.split(/[\\/]/).pop()} {anchor && "#" + anchor}</button>)}
+      {items.map(([target, anchor]) => <button key={JSON.stringify([target, anchor])} title={target + (anchor ? "#" + anchor : "")} onClick={() => void nav(target)} className="block w-full truncate pl-4 text-left text-blue-400 hover:text-blue-300 hover:underline">{target.split(/[\\/]/).pop()} {anchor && "#" + anchor}</button>)}
     </div>
   );
   return <div className="group/panel flex h-full w-full min-h-0 flex-col bg-ide-panel-bg">

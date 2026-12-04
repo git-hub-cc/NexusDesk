@@ -371,7 +371,7 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
 
       <div className="flex shrink-0 items-center gap-1 ml-2 border-l border-ide-panel-border pl-2">
         <button disabled={!ready || busy} onClick={() => setScale(s => zoomScale(s, -1))} title="缩小"><ZoomOut size={14} /></button>
-        <button type="button" disabled={!ready || busy} className="text-xs text-gray-400 min-w-[7ch] shrink-0 whitespace-nowrap tabular-nums justify-center" title="双击恢复 100%" aria-label={`缩放比例 ${Math.round(scale * 100)}%，双击恢复 100%`} onDoubleClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
+        <button type="button" disabled={!ready || busy} className="min-w-[7ch] shrink-0 justify-center whitespace-nowrap text-xs text-blue-400 tabular-nums enabled:hover:text-blue-300 disabled:text-gray-400" title="双击恢复 100%" aria-label={`缩放比例 ${Math.round(scale * 100)}%，双击恢复 100%`} onDoubleClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
         <button disabled={!ready || busy} onClick={() => setScale(s => zoomScale(s, 1))} title="放大"><ZoomIn size={14} /></button>
       </div>
 
