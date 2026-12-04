@@ -9,12 +9,13 @@ const STORE_URL = "https://chromewebstore.google.com/?hl=zh-CN";
 const EDGE_STORE_URL = "https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home";
 interface ExtensionInfo { id: string; name: string; enabled: boolean; removable: boolean; options_url: string | null; popup_url: string | null }
 
-export function BrowserExtensions({ getLabel, onOpenUrl, onInstalled, disabled = false, ready = true, onOpenChange }: {
+export function BrowserExtensions({ getLabel, onOpenUrl, onInstalled, disabled = false, ready = true, failure, onOpenChange }: {
   getLabel: () => string;
   onOpenUrl: (url: string, newTab?: boolean) => Promise<void>;
   onInstalled: () => Promise<void>;
   disabled?: boolean;
   ready?: boolean;
+  failure?: { message: string; retry: () => void };
   onOpenChange?: (opened: boolean) => void;
 }) {
   const [opened, setOpened] = useState(false);
@@ -125,7 +126,10 @@ export function BrowserExtensions({ getLabel, onOpenUrl, onInstalled, disabled =
         {error && <p role="alert" className="break-all text-xs text-red-400">{error}</p>}
         <section className="border-t border-ide-panel-border pt-3" aria-label="已安装扩展">
           <div className="mb-3 flex items-center justify-between"><h3>已安装扩展</h3><button type="button" disabled={actionsDisabled || loading || !ready} onClick={() => void refresh()} className="text-xs hover:text-white disabled:opacity-50">刷新列表</button></div>
-          {loading || !ready ? <p role="status" className="text-xs text-gray-400">正在读取扩展…</p> : extensions.length === 0 ? <p className="text-xs text-gray-400">当前项目尚未安装扩展。</p> : <ul className="flex flex-col gap-2">
+          {failure ? <div className="flex items-center gap-3 text-xs text-red-400">
+            <p role="alert" className="break-words">{failure.message}</p>
+            <button type="button" className="shrink-0 underline" disabled={actionsDisabled} onClick={failure.retry}>重试</button>
+          </div> : loading || !ready ? <p role="status" className="text-xs text-gray-400">正在读取扩展…</p> : extensions.length === 0 ? <p className="text-xs text-gray-400">当前项目尚未安装扩展。</p> : <ul className="flex flex-col gap-2">
             {extensions.map(extension => <li key={extension.id} className="flex items-center gap-3 rounded border border-ide-panel-border p-3">
               <div className="min-w-0 flex-1"><p className="break-words text-white">{extension.name}</p><p className="break-all text-xs text-gray-400">{extension.id}</p><p className="text-xs text-gray-400">{extension.enabled ? "已启用" : "已停用"}</p></div>
               {(extension.options_url || extension.popup_url) ? <button type="button" disabled={actionsDisabled || loading || !extension.enabled} onClick={() => void openPage(extension, extension.options_url ? "options" : "popup")} aria-label={`${extension.options_url ? "设置" : "打开界面"} ${extension.name}`} className="flex shrink-0 items-center gap-1 rounded px-2 py-1 hover:bg-white/10 disabled:opacity-50"><Settings size={14} />{extension.options_url ? "设置" : "打开界面"}</button> : extension.removable && <span className="shrink-0 text-xs text-gray-400">无配置页</span>}

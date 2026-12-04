@@ -957,16 +957,17 @@ pub async fn browser_action(
     if matches!(action.as_str(), "suspend" | "resume") {
         return on_window_thread(window, move |window| {
             #[cfg(windows)]
-            if let Some(view) = window.get_webview(&label) {
-                if action == "suspend" {
-                    if !window
+            {
+                let view = window.get_webview(&label);
+                if action == "resume" {
+                    let view = view.ok_or("浏览器视图已关闭")?;
+                    super::browser_native::resume(&view)?;
+                } else if let Some(view) = view
+                    && !window
                         .state::<super::android_tab_audio::TabAudioState>()
                         .is_source(&label)
-                    {
-                        super::browser_native::try_suspend(&view)?;
-                    }
-                } else {
-                    super::browser_native::resume(&view)?;
+                {
+                    super::browser_native::try_suspend(&view)?;
                 }
             }
             Ok(())

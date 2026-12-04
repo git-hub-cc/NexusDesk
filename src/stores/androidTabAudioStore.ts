@@ -76,6 +76,7 @@ let audioQueue = Promise.resolve();
 
 function queueAudioChange(change: () => Promise<void>) {
   const result = audioQueue.then(change);
+  // 仅清除队列尾部的拒绝，调用方仍通过 result 收到错误。
   audioQueue = result.catch(() => {});
   return result;
 }
@@ -98,7 +99,10 @@ async function resumeComputerAudio() {
     try {
       await route.setMode("computer");
       if (route.mode === "computer") inUse.add(route.deviceKey);
-    } catch { /* 投屏面板显示路由错误。 */ }
+    } catch (error) {
+      // 投屏面板显示路由错误，继续恢复其他设备。
+      console.warn("Cannot resume Android mirror audio on computer", error);
+    }
   }
 }
 
@@ -108,13 +112,19 @@ async function suspendMirrorAudio(deviceKey: string, except?: MirrorAudioRoute) 
   }
 }
 
+function audioRestoreError(error: unknown, restoreError: unknown) {
+  console.warn("Android audio switch and rollback failed", { error, restoreError });
+  return new AggregateError([error, restoreError], "切换失败，且未能恢复原音频输出。");
+}
+
 export function toggleMirrorPhoneAudio(route: MirrorAudioRoute) {
   return queueAudioChange(async () => {
     if (!mirrorRoutes.has(route)) return;
     const playback = store.getState().playback;
     const playbackDevice = playback?.device;
     const sameDevice = (playbackDevice?.physical_serial ?? playbackDevice?.serial) === route.deviceKey;
-    const previous = [...mirrorRoutes].find(item => item.deviceKey === route.deviceKey && item.mode === "phone");
+    const previous = [...mirrorRoutes].find(item => item.deviceKey === route.deviceKey && item.mode !== "suspended");
+    const previousMode = previous?.mode;
     try {
       if (route.mode === "phone") {
         await route.setMode("computer");
@@ -124,9 +134,14 @@ export function toggleMirrorPhoneAudio(route: MirrorAudioRoute) {
         if (mirrorRoutes.has(route)) await route.setMode("phone");
       }
     } catch (error) {
-      if (previous && mirrorRoutes.has(previous)) await previous.setMode("phone").catch(() => {});
-      else if (playback && sameDevice && !store.getState().playback) {
-        await startTabPlayback(playback.tab, false, playback.device.serial);
+      try {
+        if (previous && previousMode && mirrorRoutes.has(previous)) {
+          await previous.setMode(previousMode);
+        } else if (playback && sameDevice && !store.getState().playback) {
+          await startTabPlayback(playback.tab, false, playback.device.serial);
+        }
+      } catch (restoreError) {
+        throw audioRestoreError(error, restoreError);
       }
       throw error;
     } finally {
@@ -210,7 +225,9 @@ export function registerTabAudioSource(tabId: string, label: string) {
 }
 
 export function startAndroidTabAudio(tab: Tab) {
-  return queueAudioChange(() => startTabPlayback(tab));
+  return queueAudioChange(() => startTabPlayback(tab)).catch(error => {
+    void showError(error instanceof Error ? error.message : String(error));
+  });
 }
 
 async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: string) {
@@ -219,7 +236,7 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
   let previousMirror: MirrorAudioRoute | undefined;
   const restorePrevious = async () => {
     if (!restoreOnFailure || store.getState().playback) return;
-    if (previousMirror && mirrorRoutes.has(previousMirror)) await previousMirror.setMode("phone").catch(() => {});
+    if (previousMirror && mirrorRoutes.has(previousMirror)) await previousMirror.setMode("phone");
     if (current) await startTabPlayback(current.tab, false, current.device.serial);
   };
   try {
@@ -269,11 +286,18 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
       if (event === "ended" || event.startsWith("error:")) {
         if (playback.status === "stopping") return;
         clearTabPlayback();
+        const error = event.startsWith("error:") ? new Error(event.slice(6)) : undefined;
         void queueAudioChange(async () => {
-          if (event.startsWith("error:") && !hasPlayed) await restorePrevious();
-          await resumeComputerAudio();
+          try {
+            if (error && !hasPlayed) await restorePrevious();
+          } finally {
+            await resumeComputerAudio();
+          }
+        }).then(() => {
+          if (error) void showError(error.message);
+        }).catch(restoreError => {
+          void showError(audioRestoreError(error, restoreError).message);
         });
-        if (event.startsWith("error:")) void showError(event.slice(6));
       } else if (event === "ready" && playback.status !== "stopping") {
         store.setState({ playback: { ...playback, started: true } });
       } else if (playback.status !== "stopping" && (event === "waiting" || event === "playing" || event === "unsupported")) {
@@ -307,11 +331,15 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
       });
     } catch (error) {
       if (store.getState().playback?.id === id) clearTabPlayback();
-      await restorePrevious();
       throw error;
     }
   } catch (error) {
-    void showError(error instanceof Error ? error.message : String(error));
+    try {
+      await restorePrevious();
+    } catch (restoreError) {
+      throw audioRestoreError(error, restoreError);
+    }
+    throw error;
   } finally {
     await resumeComputerAudio();
   }

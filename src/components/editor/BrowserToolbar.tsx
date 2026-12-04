@@ -10,6 +10,7 @@ interface BrowserToolbarProps {
   pageTitle?: string;
   ready: boolean;
   extensionsReady?: boolean;
+  extensionsFailure?: { message: string; retry: () => void };
   onExtensionsOpenChange?: (opened: boolean) => void;
   getLabel: () => string;
   onAddressChange: (value: string) => void;
@@ -28,7 +29,7 @@ interface BrowserToolbarProps {
 }
 
 export function BrowserToolbar({
-  address, currentUrl, pageTitle = "", ready, extensionsReady = ready, onExtensionsOpenChange, getLabel,
+  address, currentUrl, pageTitle = "", ready, extensionsReady = ready, extensionsFailure, onExtensionsOpenChange, getLabel,
   onAddressChange, onNavigate, onBack, onForward, onReload, onHome,
   onAutofill, onOpenExtensionUrl, onExtensionInstalled, onAddressFocus,
   onAddressBlur, canGoBack = ready, canGoForward = ready,
@@ -48,7 +49,7 @@ export function BrowserToolbar({
   }}>
     <BrowserPasswords onImported={onAutofill} />
     <BrowserExtensions disabled={!extensionsReady && !onExtensionsOpenChange} ready={extensionsReady} onOpenChange={onExtensionsOpenChange} getLabel={getLabel}
-      onOpenUrl={onOpenExtensionUrl} onInstalled={onExtensionInstalled} />
+      failure={extensionsFailure} onOpenUrl={onOpenExtensionUrl} onInstalled={onExtensionInstalled} />
     {/^https?:\/\//i.test(currentUrl) && <BrowserBookmarks currentUrl={currentUrl} pageTitle={pageTitle} />}
     {currentUrl && <button type="button" title="导航页" aria-label="导航页" disabled={!ready} onClick={onHome}
       className="rounded p-1.5 hover:bg-white/10 hover:text-white disabled:opacity-40">

@@ -99,6 +99,8 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
   const extensionLabel = useRef("");
   const [extensionsReady, setExtensionsReady] = useState(false);
   const [extensionsRequested, setExtensionsRequested] = useState(false);
+  const [extensionsGeneration, setExtensionsGeneration] = useState(0);
+  const [extensionsError, setExtensionsError] = useState("");
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -110,38 +112,59 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
     let created = false;
     const label = reserveBrowser("about:blank").label;
     extensionLabel.current = label;
+    const close = () => invoke("browser_action", { label, action: "close" }).catch(reason => {
+      console.warn("Browser action failed", { label, action: "close", reason });
+    });
     void (async () => {
       await invoke("create_browser", { label, url: "about:blank", suppressInitialDownloads: true });
       created = true;
-      if (isDisposed) await invoke("browser_action", { label, action: "close" });
+      if (isDisposed) await close();
       else setExtensionsReady(true);
     })().catch(reason => {
       if (!isDisposed) {
-        setError(String(reason));
-        setExtensionsRequested(false);
+        setExtensionsError(`无法打开浏览器扩展：${String(reason)}`);
       }
-      void invoke("browser_action", { label, action: "close" }).catch(() => {});
+      void close();
     });
     return () => {
       isDisposed = true;
-      if (created) void invoke("browser_action", { label, action: "close" }).catch(() => {});
+      if (created) void close();
       extensionLabel.current = "";
     };
-  }, [pane, browserRoot, extensionsRequested]);
+  }, [pane, browserRoot, extensionsRequested, extensionsGeneration]);
 
   useEffect(() => {
     if (!extensionsReady) return;
     const label = extensionLabel.current;
     if (!label) return;
     if (active) {
-      void invoke("browser_action", { label, action: "resume" }).catch(() => {});
-      return;
+      let cancelled = false;
+      void invoke("browser_action", { label, action: "resume" }).then(() => {
+        if (!cancelled && extensionLabel.current === label) setExtensionsError("");
+      }).catch(reason => {
+        if (cancelled || extensionLabel.current !== label) return;
+        setExtensionsError(`无法恢复浏览器扩展：${String(reason)}`);
+      });
+      return () => { cancelled = true; };
     }
     const timer = window.setTimeout(() => {
-      void invoke("browser_action", { label, action: "suspend" }).catch(() => {});
+      void invoke("browser_action", { label, action: "suspend" }).catch(reason => {
+        console.warn("Browser action failed", { label, action: "suspend", reason });
+      });
     }, 45_000);
     return () => window.clearTimeout(timer);
-  }, [active, extensionsReady]);
+  }, [active, extensionsReady, extensionsGeneration]);
+
+  const changeExtensionsOpen = (open: boolean) => {
+    setExtensionsError("");
+    if (!open) setExtensionsReady(false);
+    setExtensionsRequested(open);
+  };
+  const retryExtensions = () => {
+    setExtensionsReady(false);
+    setExtensionsError("");
+    setExtensionsGeneration(value => value + 1);
+  };
 
   const openUrl = (value: string, newTab = false) => {
     try {
@@ -169,7 +192,8 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
     } catch (reason) { setError(reason instanceof Error ? reason.message : "请输入有效的网址"); }
   };
   return <div className={`absolute inset-0 flex flex-col bg-ide-bg ${active ? "" : "hidden"}`}>
-    <BrowserToolbar address={address} currentUrl="" ready extensionsReady={extensionsReady} onExtensionsOpenChange={setExtensionsRequested} getLabel={() => extensionLabel.current}
+    <BrowserToolbar address={address} currentUrl="" ready extensionsReady={extensionsReady && !extensionsError} onExtensionsOpenChange={changeExtensionsOpen} getLabel={() => extensionLabel.current}
+      extensionsFailure={extensionsError ? { message: extensionsError, retry: retryExtensions } : undefined}
       onAddressChange={setAddress} onNavigate={navigateAddress} onBack={() => {}} onForward={() => {}}
       onReload={() => setRefreshKey(value => value + 1)} onHome={() => { setAddress(""); setError(""); setRefreshKey(value => value + 1); }}
       onAutofill={async () => { if (extensionLabel.current) await invoke("browser_action", { label: extensionLabel.current, action: "autofill" }); }}

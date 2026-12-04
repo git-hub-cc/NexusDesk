@@ -169,6 +169,8 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     currentChannel.onmessage(buffer);
   };
   return { render, renderSettings, workspaceState, mirrorTab, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
+    registerMirrorAudio: bindings.registerMirrorAudio,
+    toggleMirrorPhoneAudio: bindings.toggleMirrorPhoneAudio,
     setKeyboardVisible: visible => { keyboardState.visible = visible; },
     blur: () => { document.focused = false; windowListeners.get("blur")?.forEach(callback => callback()); },
     runTimeouts: async ms => {
@@ -753,6 +755,29 @@ test("failed phone speaker switch restores audio without stopping video", async 
     assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
     assert.equal((h.render(), h.audioState.mirrorAudioByPane.left).busy, false);
   } finally { h.unmount(); await tick(); }
+});
+
+test("a failed audio switch preserves the original and rollback errors", async () => {
+  const h = harness();
+  const switchError = new Error("switch failed");
+  const restoreError = new Error("restore failed");
+  const route = {
+    deviceKey: "phone",
+    mode: "phone",
+    async setMode(mode) {
+      this.mode = "suspended";
+      throw mode === "computer" ? switchError : restoreError;
+    },
+  };
+  const unregister = h.registerMirrorAudio(route);
+  try {
+    await assert.rejects(h.toggleMirrorPhoneAudio(route), error => {
+      assert.deepEqual(error.errors, [switchError, restoreError]);
+      assert.match(error.message, /未能恢复原音频输出/);
+      return true;
+    });
+    assert.equal(route.mode, "suspended");
+  } finally { unregister(); }
 });
 
 test("failed tab speaker routing restores the previous phone audio source", async () => {

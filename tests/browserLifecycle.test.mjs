@@ -38,7 +38,7 @@ test('retrying a failed view closes it before scheduling its replacement', async
 test('closing extension management during creation releases the late view', async () => {
   const normalized = source.replace(/\r\n/g, '\n');
   const start = normalized.indexOf('  useEffect(() => {\n    setExtensionsReady(false);');
-  const end = normalized.indexOf('  }, [pane, browserRoot, extensionsRequested]);', start);
+  const end = normalized.indexOf('  }, [pane, browserRoot, extensionsRequested, extensionsGeneration]);', start);
   const code = ts.transpileModule(normalized.slice(start, end) + '  }, []);', {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;

@@ -6,7 +6,6 @@
 | 文件定位 | 使用明确的相对路径或绝对路径。路径含空格、方括号、星号等特殊字符时，对支持该参数的 cmdlet 使用 `-LiteralPath`，避免通配符展开。将每个路径作为独立参数传递。多个目录可逐个列出，也可用数组展开传参，例如先设置 `$searchPaths = 'src/components/editor', 'src/components/explorer'`，再执行 `rg -n 'pattern' @searchPaths`。 | |
 | 文件编码 | 保持文件为 UTF-8，新生成的文件使用无 BOM 的 UTF-8。PowerShell 5.1 写入无 BOM 的 UTF-8 文件时，使用 `[System.IO.File]::WriteAllText($filePath, $content, (New-Object System.Text.UTF8Encoding($false)))`。 | |
 | 调用第三方命令 | 工具支持编码参数时，显式使用 UTF-8，并确保 PowerShell 按 UTF-8 解码命令输出。例如，调用 JDK 21 的 `javac` 时，用 `-encoding UTF-8` 读取源文件，用 `'-J-Dstderr.encoding=UTF-8'` 输出编译诊断。 | |
-| 获取网络资源 | 使用 `curl`，在 PowerShell 5.1 中显式调用 `curl.exe`。 | 当前环境不支持的 `v1/alpha/search` 接口。 |
 | 代码风格 | 遵循现有代码风格和对应语言的 Google Style Guide。 | |
 | 代码注释 | 使用中文，仅在确有助于理解时添加。 | |
 | 组件复用 | 当至少 3 处组件在结构、交互或状态处理上存在实质性重复时，可评估是否将重复部分提取为共享组件。 | |
