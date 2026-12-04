@@ -6,7 +6,7 @@ export function buildTreeStatuses(
 ): Record<string, TreeFileStatus> {
   const statuses: Record<string, TreeFileStatus> = {};
 
-  // 状态优先级，决定父目录显示哪个子文件的状态（数值越大优先级越高）
+  // 状态优先级，数值越大越优先显示。
   const priority: Record<TreeFileStatus, number> = {
     conflict: 7,
     deleted: 6,
@@ -20,16 +20,17 @@ export function buildTreeStatuses(
   const normalizedRoot = root.replace(/\\/g, "/");
 
   for (const entry of entries) {
-    let current = entry.path.replace(/\\/g, "/");
+    let current = entry.path.replace(/\\/g, "/").replace(/\/+$/, "");
     const status = entry.status as TreeFileStatus;
     const weight = priority[status] || 0;
 
-    // 向上冒泡状态直到根目录
+    // 忽略状态只标记当前路径，其他状态向上汇总到根目录。
     while (current.length >= normalizedRoot.length) {
       const existing = statuses[current];
       if (!existing || weight > (priority[existing] || 0)) {
         statuses[current] = status;
       }
+      if (status === "ignored") break;
       const slash = current.lastIndexOf("/");
       if (slash < 0) break;
       current = current.slice(0, slash);
