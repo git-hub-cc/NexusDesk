@@ -1,5 +1,24 @@
 use super::*;
 
+async fn send_routed(
+    runtime: &ProxyRuntime,
+    method: &axum::http::Method,
+    target: &Url,
+    uri: &axum::http::Uri,
+    headers: &HeaderMap,
+    body: bytes::Bytes,
+    routing: &crate::commands::codex_settings::ApiRouting,
+) -> Result<ForwardedResponse, String> {
+    let request = RoutedRequest {
+        method,
+        target,
+        uri,
+        headers,
+        body,
+    };
+    send_routed_traced(runtime, request, routing, None).await
+}
+
 #[tokio::test]
 async fn stopping_session_releases_listener_and_preserves_other_sessions() {
     let state = CodexProxyState::default();

@@ -567,54 +567,38 @@ struct ForwardedResponse {
     attempts: String,
 }
 
+struct RoutedRequest<'a> {
+    method: &'a axum::http::Method,
+    target: &'a Url,
+    uri: &'a axum::http::Uri,
+    headers: &'a HeaderMap,
+    body: bytes::Bytes,
+}
+
 async fn send_upstream(
     runtime: &ProxyRuntime,
-    method: &axum::http::Method,
-    target: &Url,
-    uri: &axum::http::Uri,
-    headers: &HeaderMap,
-    body: bytes::Bytes,
+    request: RoutedRequest<'_>,
     request_id: i64,
 ) -> Result<ForwardedResponse, String> {
     let routing = tauri::async_runtime::spawn_blocking(super::codex_settings::api_routing)
         .await
         .map_err(|_| "无法读取降级设置")??;
-    send_routed_traced(
-        runtime,
+    send_routed_traced(runtime, request, &routing, Some(request_id)).await
+}
+
+async fn send_routed_traced(
+    runtime: &ProxyRuntime,
+    request: RoutedRequest<'_>,
+    routing: &super::codex_settings::ApiRouting,
+    request_id: Option<i64>,
+) -> Result<ForwardedResponse, String> {
+    let RoutedRequest {
         method,
         target,
         uri,
         headers,
         body,
-        &routing,
-        Some(request_id),
-    )
-    .await
-}
-
-#[cfg(test)]
-async fn send_routed(
-    runtime: &ProxyRuntime,
-    method: &axum::http::Method,
-    target: &Url,
-    uri: &axum::http::Uri,
-    headers: &HeaderMap,
-    body: bytes::Bytes,
-    routing: &super::codex_settings::ApiRouting,
-) -> Result<ForwardedResponse, String> {
-    send_routed_traced(runtime, method, target, uri, headers, body, routing, None).await
-}
-
-async fn send_routed_traced(
-    runtime: &ProxyRuntime,
-    method: &axum::http::Method,
-    target: &Url,
-    uri: &axum::http::Uri,
-    headers: &HeaderMap,
-    body: bytes::Bytes,
-    routing: &super::codex_settings::ApiRouting,
-    request_id: Option<i64>,
-) -> Result<ForwardedResponse, String> {
+    } = request;
     let route_id = uuid::Uuid::new_v4().to_string();
     let body_hash = blake3::hash(&body).to_hex().to_string();
     let route_started = Instant::now();
@@ -873,54 +857,56 @@ async fn forward_request(
             );
         }
     };
-    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body) {
-        if let (Some(app), Some((key, message))) = (&runtime.app, user_submission(&value)) {
-            let runtime = runtime.clone();
-            let app = app.clone();
-            let _ =
-                tauri::async_runtime::spawn_blocking(move || {
-                    use tauri::Manager;
-                    let mut seen = runtime
-                        .submissions
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
-                    if seen.contains(&key) {
-                        return;
-                    }
-                    let state = app.state::<CodexProxyState>();
-                    let context = state
-                        .contexts
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .get(&runtime.session_id)
-                        .cloned();
-                    let Some((root, workspace)) = context else {
-                        return;
-                    };
-                    match append_commit_draft(&root, workspace.as_deref(), &message) {
-                        Ok(Some((root, message))) => {
-                            seen.insert(key);
-                            let _ = app.emit("codex-commit-draft", json!({
+    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&body)
+        && let (Some(app), Some((key, message))) = (&runtime.app, user_submission(&value))
+    {
+        let runtime = runtime.clone();
+        let app = app.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            use tauri::Manager;
+            let mut seen = runtime
+                .submissions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if seen.contains(&key) {
+                return;
+            }
+            let state = app.state::<CodexProxyState>();
+            let context = state
+                .contexts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&runtime.session_id)
+                .cloned();
+            let Some((root, workspace)) = context else {
+                return;
+            };
+            match append_commit_draft(&root, workspace.as_deref(), &message) {
+                Ok(Some((root, message))) => {
+                    seen.insert(key);
+                    let _ = app.emit(
+                        "codex-commit-draft",
+                        json!({
                             "sessionId": runtime.session_id, "root": root, "message": message
-                        }));
-                        }
-                        Ok(None) => {
-                            seen.insert(key);
-                        }
-                        Err(error) => {
-                            codex_diagnostics::event(
-                                "commit.write_failed",
-                                json!({"sessionId": runtime.session_id, "error": error}),
-                            );
-                            let _ = app.emit(
-                                "codex-commit-draft",
-                                json!({"sessionId": runtime.session_id, "error": error}),
-                            );
-                        }
-                    }
-                })
-                .await;
-        }
+                        }),
+                    );
+                }
+                Ok(None) => {
+                    seen.insert(key);
+                }
+                Err(error) => {
+                    codex_diagnostics::event(
+                        "commit.write_failed",
+                        json!({"sessionId": runtime.session_id, "error": error}),
+                    );
+                    let _ = app.emit(
+                        "codex-commit-draft",
+                        json!({"sessionId": runtime.session_id, "error": error}),
+                    );
+                }
+            }
+        })
+        .await;
     }
     let body = if runtime.browser_automation
         && method == axum::http::Method::POST
@@ -986,39 +972,45 @@ async fn forward_request(
         }),
     );
 
-    let forwarded =
-        match send_upstream(&runtime, &method, &target, &uri, &headers, body, request_id).await {
-            Ok(response) => response,
-            Err(error) => {
-                let elapsed = started.elapsed().as_millis() as u64;
-                let response_message = format!("502 Bad Gateway\r\n\r\n{error}");
-                push_capture(
-                    &runtime.captures,
-                    CodexProxyRequest {
-                        id: request_id,
-                        revision: 0,
-                        request_revision: 0,
-                        url: shown_url,
-                        method: method_text,
-                        status: Some(502),
-                        started_at,
-                        time_ms: elapsed,
-                        failed: true,
-                        stream_state: "error".into(),
-                        request_bytes,
-                        response_bytes: 0,
-                        request_message,
-                        response_message,
-                        truncated: request_truncated,
-                        in_flight: false,
-                        archived: false,
-                        archive_pending: false,
-                        archive_error: None,
-                    },
-                );
-                return response_error(StatusCode::BAD_GATEWAY, &error.to_string());
-            }
-        };
+    let request = RoutedRequest {
+        method: &method,
+        target: &target,
+        uri: &uri,
+        headers: &headers,
+        body,
+    };
+    let forwarded = match send_upstream(&runtime, request, request_id).await {
+        Ok(response) => response,
+        Err(error) => {
+            let elapsed = started.elapsed().as_millis() as u64;
+            let response_message = format!("502 Bad Gateway\r\n\r\n{error}");
+            push_capture(
+                &runtime.captures,
+                CodexProxyRequest {
+                    id: request_id,
+                    revision: 0,
+                    request_revision: 0,
+                    url: shown_url,
+                    method: method_text,
+                    status: Some(502),
+                    started_at,
+                    time_ms: elapsed,
+                    failed: true,
+                    stream_state: "error".into(),
+                    request_bytes,
+                    response_bytes: 0,
+                    request_message,
+                    response_message,
+                    truncated: request_truncated,
+                    in_flight: false,
+                    archived: false,
+                    archive_pending: false,
+                    archive_error: None,
+                },
+            );
+            return response_error(StatusCode::BAD_GATEWAY, &error.to_string());
+        }
+    };
 
     shown_url = safe_url(&forwarded.target);
     if !forwarded.attempts.is_empty() {

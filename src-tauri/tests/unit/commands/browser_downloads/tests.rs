@@ -259,9 +259,11 @@ async fn downloads_ranges_without_corruption_or_overwriting() {
         let result = tokio::time::timeout(
             Duration::from_secs(5),
             parallel_download(
-                &url,
-                "session=test".into(),
-                8193,
+                DownloadRequest {
+                    url: &url,
+                    cookies: "session=test".into(),
+                    total: 8193,
+                },
                 threads,
                 &destination,
                 "success",
@@ -301,9 +303,11 @@ async fn invalid_responses_never_publish_a_partial_file() {
         ));
         tokio::fs::create_dir_all(&root).await.unwrap();
         let result = parallel_download(
-            &url,
-            "session=test".into(),
-            8193,
+            DownloadRequest {
+                url: &url,
+                cookies: "session=test".into(),
+                total: 8193,
+            },
             4,
             &root.join("file.bin"),
             mode,
@@ -349,9 +353,11 @@ async fn cancellation_stops_ranges_and_removes_temporary_file() {
     let result = tokio::time::timeout(
         Duration::from_secs(5),
         parallel_download(
-            &url,
-            "session=test".into(),
-            8193,
+            DownloadRequest {
+                url: &url,
+                cookies: "session=test".into(),
+                total: 8193,
+            },
             4,
             &root.join("file.bin"),
             "cancel",

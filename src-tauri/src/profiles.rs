@@ -249,8 +249,8 @@ pub fn allocate(root: &Path, project: Option<&Path>) -> Result<ProjectProfile, S
         Some(project) => {
             let path = std::fs::canonicalize(project).map_err(|error| error.to_string())?;
             let hash = project_path_hash(&path);
-            let directory = root.join(project_profile_name(&path, &hash));
-            directory
+
+            root.join(project_profile_name(&path, &hash))
         }
         None => root.join("launcher"),
     };

@@ -638,8 +638,8 @@ fn save_rows(
             return Err("记录已变化或无法唯一定位，所有修改均已回滚。".into());
         }
     }
-    let mut sequence = -(inserts.len() as i64);
-    for row in inserts {
+    let first_sequence = -(inserts.len() as i64);
+    for (sequence, row) in (first_sequence..0).zip(inserts) {
         let mut columns = Vec::new();
         let mut values = Vec::new();
         for cell in row.cells {
@@ -673,7 +673,6 @@ fn save_rows(
         if let Some(order) = &next_order {
             order.insert(&transaction, key, row.position, sequence)?;
         }
-        sequence += 1;
     }
     if next_order.is_some()
         && let Some(previous) = previous_order
@@ -840,6 +839,7 @@ pub async fn database_tables(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn database_save(
     session: String,
     table: String,

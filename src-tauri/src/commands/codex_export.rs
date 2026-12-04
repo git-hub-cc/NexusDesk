@@ -311,15 +311,15 @@ fn render_export(mut requests: Vec<Request>, operations: Value) -> String {
         let sid = request.body["client_metadata"]["session_id"].as_str();
         let key = sid.map(|sid| json!([request.raw["url"], sid]).to_string());
         let mut found = key.as_ref().and_then(|key| explicit.get(key)).copied();
-        if found.is_none() {
-            if let Some(&parent) = responses.get(text(&request.body["previous_response_id"])) {
-                let conflict = sessions[parent].iter().any(|&i| {
-                    let old = requests[i].body["client_metadata"]["session_id"].as_str();
-                    sid.is_some() && old.is_some() && sid != old
-                });
-                if !conflict {
-                    found = Some(parent);
-                }
+        if found.is_none()
+            && let Some(&parent) = responses.get(text(&request.body["previous_response_id"]))
+        {
+            let conflict = sessions[parent].iter().any(|&i| {
+                let old = requests[i].body["client_metadata"]["session_id"].as_str();
+                sid.is_some() && old.is_some() && sid != old
+            });
+            if !conflict {
+                found = Some(parent);
             }
         }
         if found.is_none() && key.is_none() {
@@ -364,6 +364,7 @@ fn render_export(mut requests: Vec<Request>, operations: Value) -> String {
         }
     }
     let mut lines=vec!["# Codex 请求记录".into(),String::new(),format!("导出 {} 条捕获请求 · {} 个会话",requests.len(),sessions.len()),String::new(),"> 范围：当前面板保留的请求快照。按用户请求整理，重复历史仅保留一次；省略系统配置、推理和原始报文。起始上下文可能早于捕获范围，长工具结果可展开查看。".into(),String::new()];
+    let endpoint_credentials = regex::Regex::new(r"(?i)(https?://)[^/]*@").unwrap();
     for (si, session) in sessions.iter().enumerate() {
         lines.push(format!("## 会话 {}\n", si + 1));
         let mut seen: HashMap<String, usize> = HashMap::new();
@@ -445,9 +446,7 @@ fn render_export(mut requests: Vec<Request>, operations: Value) -> String {
                 }
             ));
             let endpoint = text(&r.raw["url"]).split(['?', '#']).next().unwrap_or("");
-            let endpoint = regex::Regex::new(r"(?i)(https?://)[^/]*@")
-                .unwrap()
-                .replace(endpoint, "$1");
+            let endpoint = endpoint_credentials.replace(endpoint, "$1");
             let mut diagnostic = json!({"requestId":r.raw["id"],"endpoint":endpoint,"startedAt":r.raw["startedAt"],"networkTimeMs":if r.raw["metricsUnavailable"]==true { Value::Null } else { r.raw["timeMs"].clone() },"streamState":r.raw["streamState"],"sessionId":r.body["client_metadata"]["session_id"],"responseId":r.response["id"],"previousResponseId":r.body["previous_response_id"],"callIds":r.output.iter().filter(|v| call(v)).map(|v| &v["call_id"]).collect::<Vec<_>>(),"resultCallIds":r.input.iter().filter(|v| result(v)).map(|v| &v["call_id"]).collect::<Vec<_>>(),"truncated":r.raw["truncated"]==true,"inFlight":r.raw["inFlight"]==true,"metricsUnavailable":r.raw["metricsUnavailable"]==true,"operationState":op["state"],"operationReason":op["reason"]});
             for key in [
                 "continuationRequestId",

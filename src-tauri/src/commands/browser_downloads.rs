@@ -301,12 +301,16 @@ fn valid_range(value: &str, start: u64, end: u64, total: u64) -> bool {
     value == format!("bytes {start}-{end}/{total}")
 }
 
+struct DownloadRequest<'a> {
+    url: &'a str,
+    cookies: String,
+    total: u64,
+}
+
 // 写入前验证每个响应；服务器忽略 Range 或更改资源时，
 // 绝不能将不兼容的响应拼接成文件。
 async fn parallel_download(
-    url: &str,
-    cookies: String,
-    total: u64,
+    request: DownloadRequest<'_>,
     threads: u64,
     destination: &std::path::Path,
     id: &str,
@@ -315,6 +319,11 @@ async fn parallel_download(
 ) -> Result<std::path::PathBuf, String> {
     use reqwest::header::*;
     use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+    let DownloadRequest {
+        url,
+        cookies,
+        total,
+    } = request;
     let parts = ranges(total, threads);
     let connections = parts.len();
     let client = reqwest::Client::builder()
@@ -751,7 +760,14 @@ pub fn observe(
                                 .and_then(|value| serde_json::from_str::<u64>(&value).ok())
                                 .filter(|value| (1..=16).contains(value))
                                 .unwrap_or(4);
-                            parallel_download(&url, cookies, total as u64, threads, &path, &id, report, cancel).await
+                            parallel_download(
+                                DownloadRequest { url: &url, cookies, total: total as u64 },
+                                threads,
+                                &path,
+                                &id,
+                                report,
+                                cancel,
+                            ).await
                         }
                         _ => Err("无法读取下载会话".into()),
                     };

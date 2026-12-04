@@ -1208,7 +1208,7 @@ fn refresh_brightness(serial: &str) -> Result<(), String> {
     let mut get = adb();
     get.args([
         "-s",
-        &serial,
+        serial,
         "shell",
         "settings",
         "get",
@@ -1222,7 +1222,7 @@ fn refresh_brightness(serial: &str) -> Result<(), String> {
         let mut set = adb();
         set.args([
             "-s",
-            &serial,
+            serial,
             "shell",
             "settings",
             "put",

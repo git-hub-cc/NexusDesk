@@ -566,11 +566,10 @@ pub fn mark_conflict_resolved(repo_path: &str, path: &str) -> Result<(), String>
     let repo = open(repo_path)?;
     let mut index = repo.index().map_err(|e| e.to_string())?;
     if !index.has_conflicts()
-        || repo
+        || !repo
             .status_file(Path::new(path))
             .map_err(|e| e.to_string())?
             .is_conflicted()
-            == false
     {
         return Err("所选文件当前没有待解决的冲突".into());
     }

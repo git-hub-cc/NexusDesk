@@ -104,6 +104,7 @@ pub async fn android_tab_audio_stop(window: Window, id: String) {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn android_tab_audio_start(
     window: Window,
     id: String,
@@ -132,12 +133,14 @@ pub fn android_tab_audio_start(
     windows_audio::start(
         window,
         id,
-        serial,
-        label,
-        local_source,
+        windows_audio::StartOptions {
+            serial,
+            label,
+            local_source,
+            audio_return,
+        },
         events,
         phone_audio,
-        audio_return,
     )
 }
 
@@ -170,16 +173,33 @@ mod windows_audio {
 
     const ENCODED_PACKET_BYTES: usize = (4096_usize * 4).div_ceil(3) * 4;
 
+    pub(super) struct StartOptions {
+        pub(super) serial: String,
+        pub(super) label: Option<String>,
+        pub(super) local_source: Option<String>,
+        pub(super) audio_return: Option<bool>,
+    }
+
+    struct CaptureSource<'a> {
+        window: Window,
+        label: &'a str,
+        local_source: Option<String>,
+        key: &'a str,
+    }
+
     pub(super) fn start(
         window: Window,
         id: String,
-        serial: String,
-        label: Option<String>,
-        local_source: Option<String>,
+        options: StartOptions,
         events: Channel<String>,
         phone_audio: Channel<Response>,
-        audio_return: Option<bool>,
     ) -> Result<(), String> {
+        let StartOptions {
+            serial,
+            label,
+            local_source,
+            audio_return,
+        } = options;
         let key = format!("nexusTabAudio_{}", uuid::Uuid::new_v4().simple());
         let (label, local_source) = if let Some(label) = label {
             super::super::browser_cmds::validate_label(window.label(), &label)?;
@@ -216,11 +236,13 @@ mod windows_audio {
             log::info!(target: "android_tab_audio", "session_start id={id} session={key} adb_network={wireless} audio_return={audio_return} source={}",
                 local_source.as_deref().unwrap_or("web"));
             let result = run(
-                window.clone(),
-                &label,
-                local_source,
+                CaptureSource {
+                    window: window.clone(),
+                    label: &label,
+                    local_source,
+                    key: &key,
+                },
                 serial,
-                &key,
                 &events,
                 phone_audio,
                 cancelled,
@@ -312,17 +334,15 @@ mod windows_audio {
     }
 
     async fn run(
-        window: Window,
-        label: &str,
-        local_source: Option<String>,
+        source: CaptureSource<'_>,
         serial: String,
-        key: &str,
         events: &Channel<String>,
         phone_audio: Channel<Response>,
         mut cancelled: oneshot::Receiver<()>,
         music: watch::Receiver<MusicUpdate>,
         audio_return: bool,
     ) -> Result<(), String> {
+        let key = source.key;
         let mut route = if audio_return {
             let route_serial = serial.clone();
             let stopped = Arc::new(AtomicBool::new(false));
@@ -369,17 +389,7 @@ mod windows_audio {
         };
         let result = match opened {
             Ok(Some((mut child, stdout))) => {
-                let stream = stream(
-                    window,
-                    label,
-                    local_source,
-                    key,
-                    events,
-                    &mut child,
-                    stdout,
-                    music,
-                    &serial,
-                );
+                let stream = stream(source, events, &mut child, stdout, music, &serial);
                 let result = tokio::select! {
                     _ = &mut cancelled => Ok(()),
                     _ = &mut route_ended => {
@@ -416,16 +426,19 @@ mod windows_audio {
     }
 
     async fn stream(
-        window: Window,
-        label: &str,
-        local_source: Option<String>,
-        key: &str,
+        source: CaptureSource<'_>,
         events: &Channel<String>,
         player: &mut Child,
         stdout: BufReader<tokio::process::ChildStdout>,
         mut music: watch::Receiver<MusicUpdate>,
         serial: &str,
     ) -> Result<(), String> {
+        let CaptureSource {
+            window,
+            label,
+            local_source,
+            key,
+        } = source;
         let view = window.get_webview(label).ok_or("网页标签页已关闭。")?;
         let mut stdin = player.stdin.take().ok_or("无法写入安卓播放器。")?;
         let (packets, mut audio) = mpsc::channel(4);
@@ -759,19 +772,18 @@ mod windows_audio {
                                 return Ok(());
                             };
                             match message.kind.as_str() {
-                                "pcm" => {
+                                "pcm"
                                     if message.pcm.len() == ENCODED_PACKET_BYTES
                                         && message.pcm.bytes().all(|byte| {
                                             byte.is_ascii_alphanumeric()
                                                 || matches!(byte, b'+' | b'/' | b'=')
                                         })
-                                    {
+                                    => {
                                         // Windows 上的 adb shell 可能把 PCM 中的 Ctrl+Z 当成文件结束。
                                         let mut bytes = message.pcm.into_bytes();
                                         bytes.push(b'\n');
                                         let _ = packets.try_send(bytes);
                                     }
-                                }
                                 "playing" | "waiting" | "unsupported" => {
                                     if let Some(muted) = original_mute {
                                         let audio = core.cast::<ICoreWebView2_8>()?;

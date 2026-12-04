@@ -199,7 +199,7 @@ async fn run_completion(
     let response = request.send().await.map_err(|_| {
         emit_error(
             &app,
-            &request_id,
+            request_id,
             "连接 Codex API 失败，请检查请求地址和网络".into(),
         )
     })?;
@@ -212,12 +212,12 @@ async fn run_completion(
         } else {
             format!("API 请求失败（HTTP {status}）：{detail}")
         };
-        return Err(emit_error(&app, &request_id, message));
+        return Err(emit_error(&app, request_id, message));
     }
     let mut buffer = String::new();
     let mut response_stream = response.bytes_stream();
     while let Some(chunk) = response_stream.next().await {
-        let chunk = chunk.map_err(|_| emit_error(&app, &request_id, "读取 API 响应失败".into()))?;
+        let chunk = chunk.map_err(|_| emit_error(&app, request_id, "读取 API 响应失败".into()))?;
         buffer.push_str(&String::from_utf8_lossy(&chunk));
         while let Some(index) = buffer.find('\n') {
             let line = buffer[..index].trim_end_matches('\r').to_owned();
@@ -231,7 +231,7 @@ async fn run_completion(
             let payload = match serde_json::from_str::<serde_json::Value>(data) {
                 Ok(payload) => payload,
                 Err(_) if data.starts_with('{') => {
-                    return Err(emit_error(&app, &request_id, "API 流式响应格式无效".into()));
+                    return Err(emit_error(&app, request_id, "API 流式响应格式无效".into()));
                 }
                 Err(_) => continue,
             };
@@ -252,7 +252,7 @@ async fn run_completion(
                 }
             }
             Err(_) if data.starts_with('{') => {
-                return Err(emit_error(&app, &request_id, "API 流式响应格式无效".into()));
+                return Err(emit_error(&app, request_id, "API 流式响应格式无效".into()));
             }
             Err(_) => {}
         }

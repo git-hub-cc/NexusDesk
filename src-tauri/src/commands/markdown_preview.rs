@@ -102,25 +102,24 @@ fn render(markdown: &str) -> String {
             continue;
         }
 
-        if let Some(image) = patterns().codex_image.captures(line) {
-            if let Some(end) = lines[index + 1..]
+        if let Some(image) = patterns().codex_image.captures(line)
+            && let Some(end) = lines[index + 1..]
                 .iter()
                 .position(|candidate| candidate.trim().eq_ignore_ascii_case("</image>"))
-            {
-                let source = &image[2];
-                if is_windows_absolute_path(source) || safe_url(source, true).is_some() {
-                    flush_paragraph(&mut output, &mut paragraph);
-                    flush_list(&mut output, &mut list);
-                    flush_quote(&mut output, &mut quote);
-                    flush_table(&mut output, &mut table);
-                    output.push(format!(
-                        "<p><img src=\"{}\" alt=\"{}\"></p>",
-                        escape_html(source),
-                        escape_html(&image[1])
-                    ));
-                    skip_image_until = index + end + 2;
-                    continue;
-                }
+        {
+            let source = &image[2];
+            if is_windows_absolute_path(source) || safe_url(source, true).is_some() {
+                flush_paragraph(&mut output, &mut paragraph);
+                flush_list(&mut output, &mut list);
+                flush_quote(&mut output, &mut quote);
+                flush_table(&mut output, &mut table);
+                output.push(format!(
+                    "<p><img src=\"{}\" alt=\"{}\"></p>",
+                    escape_html(source),
+                    escape_html(&image[1])
+                ));
+                skip_image_until = index + end + 2;
+                continue;
             }
         }
 

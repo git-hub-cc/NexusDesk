@@ -123,14 +123,14 @@ pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>
         }
         links.push((resolve_link_path(path, &raw, true), anchor));
     }
+    // URL 协议和协议相对地址不是项目文件关系。
+    static SCHEME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let scheme = SCHEME.get_or_init(|| regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").unwrap());
     for event in pulldown_cmark::Parser::new(content) {
         let pulldown_cmark::Event::Start(pulldown_cmark::Tag::Link { dest_url, .. }) = event else {
             continue;
         };
         let destination = dest_url.trim();
-        // URL 协议和协议相对地址不是项目文件关系。
-        static SCHEME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-        let scheme = SCHEME.get_or_init(|| regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").unwrap());
         if destination.starts_with("//") || scheme.is_match(destination) {
             continue;
         }

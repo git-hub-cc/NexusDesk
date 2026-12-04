@@ -37,7 +37,7 @@ struct Journal {
 enum Job {
     Event(Value),
     Capture(
-        CodexProxyRequest,
+        Box<CodexProxyRequest>,
         Arc<String>,
         &'static str,
         Option<Box<dyn FnOnce(bool) + Send>>,
@@ -94,7 +94,7 @@ fn open_journal() -> Result<Journal, String> {
                     Job::Event(value) => append_json(&mut events, &value),
                     Job::Capture(record, request_message, kind, saved, reservation) => {
                         let result =
-                            write_capture(&root, &mut events, record, &request_message, kind);
+                            write_capture(&root, &mut events, *record, &request_message, kind);
                         drop(reservation);
                         if let Some(saved) = saved {
                             saved(result.is_ok());
@@ -166,7 +166,7 @@ pub(super) fn capture(
         return false;
     }
     enqueue(Job::Capture(
-        record.clone(),
+        Box::new(record.clone()),
         request_message,
         kind,
         saved,
@@ -252,21 +252,20 @@ fn response_summary(message: &str) -> Value {
         if matches!(
             item["type"].as_str(),
             Some("function_call" | "custom_tool_call")
-        ) {
-            if let Some(id) = item["call_id"].as_str() {
-                let arguments = item["arguments"]
-                    .as_str()
-                    .or(item["input"].as_str())
-                    .unwrap_or("");
-                calls.insert(
-                    id.to_owned(),
-                    json!({
-                        "callId": id, "name": item["name"],
-                        "argumentBytes": arguments.len(),
-                        "argumentHash": blake3::hash(arguments.as_bytes()).to_hex().to_string(),
-                    }),
-                );
-            }
+        ) && let Some(id) = item["call_id"].as_str()
+        {
+            let arguments = item["arguments"]
+                .as_str()
+                .or(item["input"].as_str())
+                .unwrap_or("");
+            calls.insert(
+                id.to_owned(),
+                json!({
+                    "callId": id, "name": item["name"],
+                    "argumentBytes": arguments.len(),
+                    "argumentHash": blake3::hash(arguments.as_bytes()).to_hex().to_string(),
+                }),
+            );
         }
     };
     let normalized = body.replace("\r\n", "\n").replace('\r', "\n");
