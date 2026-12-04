@@ -39,7 +39,7 @@ function fixture({ exists = false, failInit = false } = {}) {
     refreshStatus: async () => { calls.push('status'); state.files = ['note.md']; },
     flushPendingWrites: async () => {},
   };
-  for (const name of ['IsRepository', 'Files', 'Log', 'HasRemote', 'BehindCount', 'Error', 'Busy', 'Notice', 'Operation', 'Stage']) {
+  for (const name of ['IsRepository', 'Files', 'Log', 'HistoryScrolled', 'HasRemote', 'BehindCount', 'Error', 'Busy', 'Notice', 'Operation', 'Stage']) {
     values[`set${name}`] = value => { state[name[0].toLowerCase() + name.slice(1)] = value; };
   }
   const actions = new Function(...Object.keys(values), `${compiled}\nreturn { refresh, initializeRepository };`)(...Object.values(values));
@@ -48,7 +48,9 @@ function fixture({ exists = false, failInit = false } = {}) {
 
 test('uninitialized workspace shows initialization without loading repository data', async () => {
   const f = fixture();
+  f.state.historyScrolled = true;
   await f.refresh();
+  assert.equal(f.state.historyScrolled, false);
   assert.deepEqual(f.calls, ['check']);
   assert.equal(f.state.isRepository, false);
   assert.equal(f.state.error, '');
