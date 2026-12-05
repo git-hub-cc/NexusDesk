@@ -357,7 +357,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
   if (status !== "ready") {
     return <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-sm">
       {status === "opening" ? <span role="status">正在打开数据库…</span>
-        : <><div role="alert" className="text-red-400">{error}</div><button className={toolbarButton} onClick={() => {
+        : <><div role="alert" className="text-ide-status-red">{error}</div><button className={toolbarButton} onClick={() => {
           setStatus("opening");
           void open();
         }}>重试</button></>}
@@ -397,7 +397,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
     <section aria-label="表数据" className="flex min-w-0 flex-1 flex-col">
       <header className="workspace-toolbar flex shrink-0 items-center gap-2 border-b border-ide-panel-border px-3 py-1">
         <span title={table ?? undefined} className="min-w-0 flex-1 truncate font-medium">{sqlView ? "SQL 会话" : table}</span>
-        {!sqlView && data && !data.columns.some(column => column.editable) && <span className="shrink-0 text-gray-400">只读</span>}
+        {!sqlView && data && !data.columns.some(column => column.editable) && <span className="shrink-0 text-ide-text-secondary">只读</span>}
         <button className={toolbarButton} disabled={busy} aria-pressed={sqlView} onClick={openSql}>SQL 会话</button>
         <button className={toolbarButton} title="保存 (Ctrl+S)" disabled={busy || !dirty || stale} onClick={() => void save()}><Save size={13} />保存</button>
         <button className={toolbarButton} disabled={busy} onClick={refresh}><RefreshCw size={13} />刷新</button>
@@ -412,14 +412,14 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
             }
           }} />
         <div className="flex items-center justify-between gap-2">
-          <span className="text-gray-400">{readOnly ? "数据库为只读" : "执行后直接写入数据库"}</span>
+          <span className="text-ide-text-secondary">{readOnly ? "数据库为只读" : "执行后直接写入数据库"}</span>
           <button className={toolbarButton} disabled={busy || !sql.trim()} onClick={() => void executeSql()}>
             {busy ? "执行中…" : "执行 SQL"}
           </button>
         </div>
       </div>}
-      {sqlView && queryError && <div role="alert" className="px-3 py-2 text-red-400">{queryError}</div>}
-      {(error || stale) && <div role="alert" className="shrink-0 border-b border-ide-panel-border px-3 py-2 text-amber-300">
+      {sqlView && queryError && <div role="alert" className="px-3 py-2 text-ide-status-red">{queryError}</div>}
+      {(error || stale) && <div role="alert" className="shrink-0 border-b border-ide-panel-border px-3 py-2 text-ide-status-yellow">
         {error || "数据库内容已发生变化。刷新前可选择是否放弃当前修改。"}
       </div>}
       <div ref={grid} aria-busy={busy} className="min-h-0 flex-1 select-text overflow-auto">
@@ -430,7 +430,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
             <tbody>{queryResult.rows.map((row, index) => <tr key={index}>{row.map((cell, column) =>
               <td key={column} data-allow-text-selection className="max-w-xl whitespace-pre-wrap break-words border border-ide-panel-border px-2 py-1">{displayCell(cell)}</td>)}</tr>)}</tbody>
           </table>}
-          {!queryResult && <div className="p-4 text-gray-400">执行 SQL 后在此显示结果</div>}
+          {!queryResult && <div className="p-4 text-ide-text-secondary">执行 SQL 后在此显示结果</div>}
         </> : data ? <table className="table-fixed border-collapse" style={{ width: widths.reduce(
           (total, width) => total + width, rowNumberWidth + (canChangeRows ? rowActionsWidth : 0)) }}>
           <colgroup>
@@ -440,8 +440,8 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
           </colgroup>
           <thead className="sticky top-0 z-10 bg-ide-bg">
             <tr className="h-7">
-              {canChangeRows && <th scope="col" className="border border-ide-panel-border text-gray-400">操作</th>}
-              <th scope="col" className="border border-ide-panel-border text-gray-400">行号</th>
+              {canChangeRows && <th scope="col" className="border border-ide-panel-border text-ide-text-secondary">操作</th>}
+              <th scope="col" className="border border-ide-panel-border text-ide-text-secondary">行号</th>
               {data.columns.map((column, index) => <th key={column.name} scope="col"
                 className="relative border border-ide-panel-border pl-2 pr-3 text-left font-medium">
                 <div className="truncate" title={column.declaration ? `${column.name} · ${column.declaration}` : column.name}>{column.name}</div>
@@ -482,12 +482,12 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
                     <button type="button" className={rowButton}
                       aria-label="在此行上方新增一行" title="在此行上方新增一行" disabled={rowActionsDisabled}
                       onClick={() => insertRow(index, insert?.id)}><Plus size={14} /></button>
-                    <button type="button" className={`${rowButton} hover:text-red-400`}
+                    <button type="button" className={`${rowButton} hover:text-ide-status-red`}
                       aria-label="删除此行" title="删除此行" disabled={rowActionsDisabled || (!insert && !key)}
                       onClick={() => deleteRow(id, key)}><Trash2 size={14} /></button>
                   </div>
                 </td>}
-                <th scope="row" className="border border-ide-panel-border text-center font-normal tabular-nums text-gray-500">
+                <th scope="row" className="border border-ide-panel-border text-center font-normal tabular-nums text-ide-text-muted">
                   {insert ? "新增" : rowNumber}
                 </th>
                 {data.columns.map((column, index) => {
@@ -538,7 +538,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
                       onDoubleClick={start} onKeyDown={event => {
                         if (canOpen && (event.key === "Enter" || event.key === "F2")) { event.preventDefault(); start(); }
                       }}
-                      className={`min-h-6 truncate whitespace-pre leading-6 ${cell?.type === "null" || cell?.type === "binary" ? "text-gray-500" : ""}`}>
+                      className={`min-h-6 truncate whitespace-pre leading-6 ${cell?.type === "null" || cell?.type === "binary" ? "text-ide-text-muted" : ""}`}>
                       {cell && displayCell(cell)}
                     </div>}
                   </td>;
@@ -556,15 +556,15 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
             </tr>
           </tfoot>}
         </table> : null}
-        {!sqlView && !visibleRows.length && !error && <div className="p-4 text-gray-400" role={busy ? "status" : undefined}>
+        {!sqlView && !visibleRows.length && !error && <div className="p-4 text-ide-text-secondary" role={busy ? "status" : undefined}>
           {busy ? "正在读取…" : table === null ? "数据库中没有表" : "表中没有记录"}
         </div>}
       </div>
-      {sqlView && queryResult && <footer role="status" className="border-t border-ide-panel-border px-3 py-2 text-gray-400">
+      {sqlView && queryResult && <footer role="status" className="border-t border-ide-panel-border px-3 py-2 text-ide-text-secondary">
         {queryResult.columns.length ? `返回 ${queryResult.rows.length} 条${queryResult.truncated ? "（仅显示前 1000 条）" : ""}` : `执行成功，影响 ${queryResult.affected} 条记录`}
       </footer>}
       {!sqlView && data && <footer className="workspace-toolbar flex shrink-0 flex-wrap items-center gap-2 border-t border-ide-panel-border px-3 py-1.5 tabular-nums">
-        <span className="mr-auto text-gray-400">共 {data.total.toLocaleString()} 条</span>
+        <span className="mr-auto text-ide-text-secondary">共 {data.total.toLocaleString()} 条</span>
         <button className={toolbarButton} aria-label="上一页" disabled={busy || data.page <= 1} onClick={() => jump(data.page - 1)}><ChevronLeft size={14} /></button>
         <form className="flex items-center gap-1.5" onSubmit={event => { event.preventDefault(); jump(Number(pageInput)); }}>
           <input data-allow-native-focus aria-label="跳转页码" inputMode="numeric" className={`${control} w-16 text-center`}
@@ -573,7 +573,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
           <span>/ {maxPage.toLocaleString()}</span>
         </form>
         <button className={toolbarButton} aria-label="下一页" disabled={busy || data.page >= maxPage} onClick={() => jump(data.page + 1)}><ChevronRight size={14} /></button>
-        <span className="text-gray-400">每页 {data.pageSize} 条</span>
+        <span className="text-ide-text-secondary">每页 {data.pageSize} 条</span>
       </footer>}
     </section>
   </div>;

@@ -108,7 +108,7 @@ export function SftpConnectDialog({ onClose }: { onClose: () => void }) {
             }}
             className="ide-control rounded px-3 py-2" /></label>)}
         {trust && <div className="break-all rounded border border-ide-panel-border p-3 text-xs">请与服务器管理员核对 SSH 主机指纹（SHA-256 十六进制）：<p className="my-2 font-mono select-text">{trust}</p>确认后将发送密码进行认证。</div>}
-        {error && <p role="alert" className="text-red-400">{error}</p>}
+        {error && <p role="alert" className="text-ide-status-red">{error}</p>}
         {busy && <OperationProgress label={stage} />}
         <button disabled={busy} type="submit" className="self-end rounded ide-button ide-button-primary px-4 py-2">{busy ? `${stage}…` : trust ? "信任指纹并连接" : "连接"}</button>
       </form>

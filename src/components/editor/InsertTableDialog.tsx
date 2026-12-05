@@ -29,17 +29,17 @@ export function InsertTableDialog({ onClose, onInsert }: InsertTableDialogProps)
         <form onSubmit={submit} className="flex flex-col gap-4 p-4">
           <div className="flex gap-4">
             <div className="flex-1 flex flex-col gap-2">
-              <label htmlFor={`${id}-rows`} className="text-xs text-gray-300">行数</label>
+              <label htmlFor={`${id}-rows`} className="text-xs text-ide-text-primary">行数</label>
               <input id={`${id}-rows`} type="number" min={1} max={100} value={rows} onChange={e => setRows(Number(e.target.value))} className="w-full rounded border border-ide-panel-border bg-ide-bg px-3 py-2 outline-none focus:border-ide-accent" />
             </div>
             <div className="flex-1 flex flex-col gap-2">
-              <label htmlFor={`${id}-cols`} className="text-xs text-gray-300">列数</label>
+              <label htmlFor={`${id}-cols`} className="text-xs text-ide-text-primary">列数</label>
               <input id={`${id}-cols`} type="number" min={1} max={100} value={cols} onChange={e => setCols(Number(e.target.value))} className="w-full rounded border border-ide-panel-border bg-ide-bg px-3 py-2 outline-none focus:border-ide-accent" />
             </div>
           </div>
           <footer className="mt-2 flex justify-end gap-2">
             <Dialog.Close className="rounded border border-ide-panel-border px-4 py-1.5 hover:bg-white/10">取消</Dialog.Close>
-            <button type="submit" className="rounded bg-ide-accent px-4 py-1.5 text-white">确定</button>
+            <button type="submit" className="rounded bg-ide-accent px-4 py-1.5 text-ide-text-on-accent">确定</button>
           </footer>
         </form>
       </DialogShell>

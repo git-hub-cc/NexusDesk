@@ -117,18 +117,18 @@ export function NavigationSiteDialog({ site, mode, focusDescription = false, onS
                 event.target.value = "";
                 if (file) void uploadIcon(file);
               }} /></label>
-            <p className="text-xs text-gray-400">支持图片地址或上传不超过 512 KB 的图片，上传图片将随导航保存。</p>
+            <p className="text-xs text-ide-text-secondary">支持图片地址或上传不超过 512 KB 的图片，上传图片将随导航保存。</p>
           </div>
           <label className="block text-xs">描述<input ref={descriptionInput} name="desc" defaultValue={site.desc} className="mt-1 block w-full rounded border border-ide-panel-border bg-ide-tab-bg px-3 py-2 text-sm" /></label>
           <label className="flex items-center gap-2 text-xs"><input name="proxy" type="checkbox" defaultChecked={site.proxy} />需要代理</label>
         </fieldset>
-        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        {error && <p role="alert" className="text-xs text-ide-status-red">{error}</p>}
         <footer className="flex justify-end gap-2 pt-2">
           {mode === "edit" && onRemove && <button type="button" disabled={busy || uploading}
-            className="mr-auto rounded px-3 py-2 text-xs text-red-400 hover:bg-red-400/10 disabled:opacity-50"
+            className="mr-auto rounded px-3 py-2 text-xs text-ide-status-red hover:bg-red-400/10 disabled:opacity-50"
             onClick={() => { void removeBookmark(); }}>{removing ? "正在移除…" : "移除书签"}</button>}
           <button type="button" disabled={busy} className="rounded px-3 py-2 text-xs hover:bg-white/10" onClick={onClose}>取消</button>
-          <button disabled={busy || uploading} className="rounded bg-ide-accent px-3 py-2 text-xs text-white disabled:opacity-50">{uploading ? "正在读取图标…" : saving ? "正在保存…" : "保存"}</button>
+          <button disabled={busy || uploading} className="rounded bg-ide-accent px-3 py-2 text-xs text-ide-text-on-accent disabled:opacity-50">{uploading ? "正在读取图标…" : saving ? "正在保存…" : "保存"}</button>
         </footer>
       </form>
     </DialogShell>

@@ -66,11 +66,11 @@ function GitTreeRow({ node, tree, style }: NodeRendererProps<GitTreeNode>) {
         checked={checked} ref={input => { if (input) input.indeterminate = mixed; }}
         disabled={context.selection.disabled || !counts.eligible || counts.pending > 0}
         onChange={event => context.selection!.onChange(data, event.currentTarget.checked)} />}
-      <button className="flex min-w-0 flex-1 items-center gap-1 text-gray-400 text-left" aria-expanded={node.isOpen}
+      <button className="flex min-w-0 flex-1 items-center gap-1 text-ide-text-secondary text-left" aria-expanded={node.isOpen}
         title={data.root ? context.rootPath : data.path} onClick={() => node.toggle()}>
         {node.isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}<Folder size={13} className="shrink-0" />
         <span className="truncate">{data.name}</span>
-        <span className="shrink-0 text-gray-500">{data.root ? `（已暂存 ${counts.checked} / ${counts.eligible}）` : `(${counts.total})`}</span>
+        <span className="shrink-0 text-ide-text-muted">{data.root ? `（已暂存 ${counts.checked} / ${counts.eligible}）` : `(${counts.total})`}</span>
       </button>
     </div>}
   </div>;

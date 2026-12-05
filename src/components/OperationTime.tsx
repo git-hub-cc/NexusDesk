@@ -39,7 +39,7 @@ export function OperationTime({ details }: { details: OperationDetails | null })
       window.removeEventListener("resize", onResize);
     };
   }, [position]);
-  if (!details) return <span className="text-gray-400" title="本行响应中未发现工具调用">--</span>;
+  if (!details) return <span className="text-ide-text-secondary" title="本行响应中未发现工具调用">--</span>;
   const show = (element: HTMLElement) => {
     keepOpen();
     const rect = element.getBoundingClientRect();
@@ -52,7 +52,7 @@ export function OperationTime({ details }: { details: OperationDetails | null })
     <span tabIndex={0} aria-describedby={position ? id : undefined}
       onMouseEnter={event => show(event.currentTarget)} onMouseLeave={close}
       onFocus={event => show(event.currentTarget)} onBlur={close}
-      className="text-gray-400 cursor-help focus-visible:outline focus-visible:outline-ide-accent">
+      className="text-ide-text-secondary cursor-help focus-visible:outline focus-visible:outline-ide-accent">
       {operationLabel(details)}
     </span>
     {position && createPortal(<div id={id} role="tooltip"
@@ -62,22 +62,22 @@ export function OperationTime({ details }: { details: OperationDetails | null })
       }}
       onClick={event => event.stopPropagation()}
       style={position}
-      className="fixed z-[100] w-[420px] max-w-[calc(100vw-16px)] max-h-[280px] overflow-auto rounded border border-ide-panel-border bg-ide-panel-bg p-3 text-xs text-gray-300 shadow-xl whitespace-normal">
+      className="fixed z-modal-overlay w-[420px] max-w-[calc(100vw-16px)] max-h-[280px] overflow-auto rounded border border-ide-panel-border bg-ide-panel-bg p-3 text-xs text-ide-text-primary shadow-popover whitespace-normal">
       <div className="font-semibold">工具续接间隔：{operationLabel(details)} · {details.calls.length} 项操作</div>
-      {details.reason && <p className="mt-1 text-gray-400">{details.reason}</p>}
-      <p className="mt-1 text-gray-500">命令来自本行响应。耗时为本行响应结束至首个匹配的工具结果续接请求开始的间隔，包含执行、调度和等待，不代表每条命令的独立执行时间。</p>
+      {details.reason && <p className="mt-1 text-ide-text-secondary">{details.reason}</p>}
+      <p className="mt-1 text-ide-text-muted">命令来自本行响应。耗时为本行响应结束至首个匹配的工具结果续接请求开始的间隔，包含执行、调度和等待，不代表每条命令的独立执行时间。</p>
       <ol className="mt-2 space-y-2">
         {details.calls.map((call, index) => <li key={call.id}>
-          <div className="text-blue-300">{index + 1}. {call.name}</div>
+          <div className="text-ide-link">{index + 1}. {call.name}</div>
           <div className="mt-1 flex items-start gap-2">
             <button type="button" title="复制命令" aria-label={`复制第 ${index + 1} 条命令`}
               onClick={() => void copyCommand(call.id, call.command)}
-              className="shrink-0 rounded p-1 text-gray-400 hover:text-white focus-visible:outline focus-visible:outline-ide-accent">
+              className="shrink-0 rounded p-1 text-ide-text-secondary hover:text-ide-text-on-accent focus-visible:outline focus-visible:outline-ide-accent">
               {copyResult?.id === call.id && copyResult.success ? <Check size={13} /> : <Copy size={13} />}
             </button>
             <pre className="min-w-0 whitespace-pre-wrap break-all font-mono">{call.command.length > 1200 ? `${call.command.slice(0, 1200)}…\n（完整参数请查看本行请求的响应详情）` : call.command}</pre>
           </div>
-          {copyResult?.id === call.id && <div role="status" className="mt-1 text-gray-400">{copyResult.success ? "已复制命令" : "复制失败，请重试"}</div>}
+          {copyResult?.id === call.id && <div role="status" className="mt-1 text-ide-text-secondary">{copyResult.success ? "已复制命令" : "复制失败，请重试"}</div>}
         </li>)}
       </ol>
     </div>, document.body)}

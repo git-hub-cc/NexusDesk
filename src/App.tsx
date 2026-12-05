@@ -151,12 +151,12 @@ function App() {
         <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center border-2 border-ide-accent bg-ide-bg/80">
           <div className="rounded border border-ide-accent bg-ide-bg px-8 py-6 text-center" role="status">
             <div className="text-lg">松开以打开文件或目录</div>
-            <div className="mt-2 text-sm text-gray-400">文件将在编辑器中打开，目录将作为项目打开</div>
+            <div className="mt-2 text-sm text-ide-text-secondary">文件将在编辑器中打开，目录将作为项目打开</div>
           </div>
         </div>
       )}
       {error && (
-        <div role="alert" className="fixed bottom-4 right-4 z-50 max-w-lg rounded border border-red-500 bg-ide-bg p-4 text-sm shadow-lg">
+        <div role="alert" className="fixed bottom-4 right-4 z-50 max-w-lg rounded border border-red-500 bg-ide-bg p-4 text-sm shadow-popover">
           <div className="mb-2 flex items-center justify-between gap-4">
             <span>打开失败</span>
             <button onClick={dismissError} aria-label="关闭错误提示">关闭</button>

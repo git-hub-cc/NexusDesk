@@ -370,7 +370,7 @@ export function ChatEditor({ active }: { active: boolean }) {
 
   const modelLabel = requestOverrides.model || settings?.model || "使用 Codex 设置中的模型";
 
-  return <div className={`chat-page absolute inset-0 flex bg-ide-bg text-gray-200 ${active ? "" : "hidden"}`}>
+  return <div className={`chat-page absolute inset-0 flex bg-ide-bg text-ide-text-primary ${active ? "" : "hidden"}`}>
     <aside className="chat-history" aria-label="保存的对话">
       <div className="chat-history-heading workspace-toolbar"><strong>历史记录</strong></div>
       <div className="chat-history-list">{history.map(item => <div className={`chat-history-row ${activeHistoryId === item.id ? "is-active" : ""}`} key={item.id}><button type="button" className="chat-history-item" disabled={busy || readingImages} title={item.title} onClick={() => { setAttachments([]); setMessages(item.messages); setActiveHistoryId(item.id); setError(""); setNotice(""); }}><span>{item.title}</span><small>{new Date(item.savedAt).toLocaleString()}</small></button><button type="button" className="chat-icon-button chat-history-rename" title="重命名对话" aria-label={`重命名对话：${item.title}`} onClick={() => openRenameDialog(item)}><Pencil size={13} /></button><button type="button" className="chat-icon-button chat-history-delete" title="删除对话" aria-label={`删除对话：${item.title}`} disabled={busy || readingImages} onClick={() => void deleteConversation(item)}><Trash2 size={13} /></button></div>)}{!history.length && <p className="chat-history-empty">保存或创建分支后，对话会显示在这里。</p>}</div>

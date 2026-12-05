@@ -11,9 +11,9 @@ import { NetworkMessage } from "./NetworkMessage";
 
 const pretty = (value: unknown) => JSON.stringify(value, null, 2) ?? "";
 const buttonClass =
-  "rounded px-2 py-1 text-gray-400 transition-colors hover:bg-ide-tab-hover hover:text-white aria-pressed:bg-[#244a80] aria-pressed:text-white aria-pressed:font-medium focus-visible:outline focus-visible:outline-ide-accent";
+  "rounded px-2 py-1 text-ide-text-secondary transition-colors hover:bg-ide-tab-hover hover:text-ide-text-on-accent aria-pressed:bg-[#244a80] aria-pressed:text-ide-text-on-accent aria-pressed:font-medium focus-visible:outline focus-visible:outline-ide-accent";
 const inputClass =
-  "min-w-0 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 text-xs text-gray-200 outline-none focus:border-ide-accent";
+  "min-w-0 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 text-xs text-ide-text-primary outline-none focus:border-ide-accent";
 const messageLabels: Record<string, string> = {
   developer: "开发者", system: "系统", user: "用户", assistant: "助手",
   tool: "工具", message: "消息", reasoning: "推理", function_call: "工具调用",
@@ -28,7 +28,7 @@ function TextContent({ text }: { text: string }) {
   const long = text.length > 1600;
   return (
     <>
-      <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-gray-200">
+      <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-ide-text-primary">
         {long && !expanded ? `${text.slice(0, 1600)}…` : text}
       </pre>
       {long && (
@@ -97,24 +97,24 @@ function ItemCards({
           className="rounded border border-ide-panel-border overflow-hidden"
         >
           <div className="flex items-center gap-2 border-b border-ide-panel-border bg-ide-panel-bg px-3 py-2">
-            <span className="text-gray-500">#{index + 1}</span>
+            <span className="text-ide-text-muted">#{index + 1}</span>
             <strong
               className={
                 item.role === "user"
-                  ? "text-blue-300"
+                  ? "text-ide-link"
                   : item.role === "assistant"
-                    ? "text-green-300"
-                    : "text-amber-300"
+                    ? "text-ide-status-green"
+                    : "text-ide-status-yellow"
               }
             >
               {messageLabel(item.role)}
             </strong>
-            <span className="text-gray-500">{messageLabel(item.type)}</span>
+            <span className="text-ide-text-muted">{messageLabel(item.type)}</span>
           </div>
           <div className="p-3">
             <TextContent text={item.text || pretty(item.value)} />
             {item.text && (
-              <details className="mt-2 text-gray-500">
+              <details className="mt-2 text-ide-text-muted">
                 <summary className="cursor-pointer">完整消息字段</summary>
                 <TextContent text={pretty(item.value)} />
               </details>
@@ -122,7 +122,7 @@ function ItemCards({
           </div>
         </article>
       ))}
-      {!visible.length && <p className="p-3 text-gray-500">没有匹配的消息</p>}
+      {!visible.length && <p className="p-3 text-ide-text-muted">没有匹配的消息</p>}
     </div>
   );
 }
@@ -134,8 +134,8 @@ function Fields({ entries }: { entries: [string, unknown][] }) {
         .filter(([, value]) => value !== undefined && value !== null)
         .map(([name, value]) => (
           <div className="contents" key={name}>
-            <dt className="text-gray-500">{name}</dt>
-            <dd className="break-all text-gray-200">
+            <dt className="text-ide-text-muted">{name}</dt>
+            <dd className="break-all text-ide-text-primary">
               {typeof value === "object" ? pretty(value) : String(value)}
             </dd>
           </div>
@@ -270,7 +270,7 @@ function MessagePane({
         >
           {view === "headers" ? (
             <>
-              <pre className="mb-4 whitespace-pre-wrap break-all text-blue-300">
+              <pre className="mb-4 whitespace-pre-wrap break-all text-ide-link">
                 {parsed.startLine}
               </pre>
               <div className="space-y-2">
@@ -279,10 +279,10 @@ function MessagePane({
                     key={index}
                     className="grid grid-cols-[minmax(90px,30%)_minmax(0,1fr)] gap-3 border-b border-ide-panel-border pb-2"
                   >
-                    <span className="break-all text-blue-300">
+                    <span className="break-all text-ide-link">
                       {header.name}
                     </span>
-                    <span className="whitespace-pre-wrap break-all text-gray-200">
+                    <span className="whitespace-pre-wrap break-all text-ide-text-primary">
                       {header.value}
                     </span>
                   </div>
@@ -291,7 +291,7 @@ function MessagePane({
             </>
           ) : view === "body" ? (
             <div className="space-y-2">
-              <p className="text-gray-500">
+              <p className="text-ide-text-muted">
                 匹配 {events.length} / {parsed.events.length}{" "}
                 个事件；点击展开数据
               </p>
@@ -300,12 +300,12 @@ function MessagePane({
                   key={event.index}
                   className="rounded border border-ide-panel-border p-2"
                 >
-                  <summary className="cursor-pointer break-all text-blue-300">
+                  <summary className="cursor-pointer break-all text-ide-link">
                     #{event.index + 1} · {event.type}
                     {event.value.sequence_number !== undefined &&
                       ` · 序号 ${event.value.sequence_number}`}
                     {event.incomplete && (
-                      <span className="text-amber-400"> · 帧尚未结束</span>
+                      <span className="text-ide-status-yellow"> · 帧尚未结束</span>
                     )}
                   </summary>
                   <div className="mt-2">
@@ -329,14 +329,14 @@ function MessagePane({
                 </button>
               )}
               {!events.length && (
-                <p className="text-gray-500">没有匹配的事件</p>
+                <p className="text-ide-text-muted">没有匹配的事件</p>
               )}
             </div>
           ) : items.length ? (
             <ItemCards items={items} filter={filter} sticky />
           ) : (
             <>
-              <p className="mb-3 text-gray-500">
+              <p className="mb-3 text-ide-text-muted">
                 {parsed.isStream
                   ? "暂未收到可阅读的输出，可切换到流式事件查看详情。"
                   : "正文预览"}
@@ -466,7 +466,7 @@ export function NetworkInspector({
           {!!(
             response.response.error || response.response.incomplete_details
           ) && (
-            <section className="border border-amber-500/40 rounded p-3 text-amber-300">
+            <section className="border border-amber-500/40 rounded p-3 text-ide-status-yellow">
               <h3 className="mb-2 text-xs">异常信息</h3>
               <TextContent
                 text={pretty(
@@ -490,7 +490,7 @@ export function NetworkInspector({
             {output.length ? (
               <ItemCards items={output} />
             ) : (
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-ide-text-muted">
                 {item.inFlight
                   ? "正在等待输出…"
                   : "没有可提取的消息，请在响应中查看正文或事件。"}
@@ -519,7 +519,7 @@ export function NetworkInspector({
               />
             </section>
           )}
-          <details className="text-xs text-gray-500">
+          <details className="text-xs text-ide-text-muted">
             <summary className="cursor-pointer">请求参数</summary>
             <div className="mt-3">
               <Fields

@@ -830,8 +830,8 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       <div data-terminal-drop-target data-session-id={session.id} style={{ display: active ? "flex" : "none", background: "#2b2d30" }} className="terminal-pane relative h-full w-full min-h-0 flex-col p-2">
         {draggingFiles && <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-ide-accent bg-ide-bg/80" role="status">松开后将文件完整路径插入终端</div>}
         <div ref={host} onKeyDown={event => event.stopPropagation()} className="terminal-host min-h-0 flex-1 w-full overflow-hidden" />
-        {matches.length > 0 && <div className="absolute inset-x-0 top-0 z-10 flex max-h-[calc(100%-3rem)] flex-col border-b border-white/10 shadow-lg" style={{ backgroundColor: `rgba(43, 45, 48, ${1 - historyTransparency / 100})`, textShadow: "0 1px 2px #000" }} aria-label="命令历史候选">
-          <div className="mb-1 flex shrink-0 justify-between text-[10px] text-gray-300"><span>命令历史 · 单击回填，双击执行</span><span>{matches.length} 条</span></div>
+        {matches.length > 0 && <div className="absolute inset-x-0 top-0 z-10 flex max-h-[calc(100%-3rem)] flex-col border-b border-white/10 shadow-popover" style={{ backgroundColor: `rgba(43, 45, 48, ${1 - historyTransparency / 100})`, textShadow: "0 1px 2px #000" }} aria-label="命令历史候选">
+          <div className="mb-1 flex shrink-0 justify-between text-ui-2xs text-ide-text-primary"><span>命令历史 · 单击回填，双击执行</span><span>{matches.length} 条</span></div>
           <div className="min-h-0 max-h-36 overflow-y-auto">
             {matches.map(match => <div key={match.command} className="group flex min-w-0 items-center rounded hover:bg-white/10 focus-within:bg-white/10">
               <button type="button" title={match.command}
@@ -848,10 +848,10 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
                   clearTimeout(historyClickTimer.current);
                   fillHistory.current(match.command, true);
                 }}
-                className="min-w-0 flex-1 truncate rounded px-2 py-0.5 text-left font-mono text-xs text-gray-300 focus:outline-none">
+                className="min-w-0 flex-1 truncate rounded px-2 py-0.5 text-left font-mono text-xs text-ide-text-primary focus:outline-none">
                 {Array.from(match.command).map((char, index, chars) => {
                   const offset = chars.slice(0, index).join('').length;
-                  return match.indices.includes(offset) ? <mark key={index} className="bg-transparent text-amber-300">{char}</mark> : char;
+                  return match.indices.includes(offset) ? <mark key={index} className="bg-transparent text-ide-status-yellow">{char}</mark> : char;
                 })}
               </button>
               <button type="button" title="删除命令历史" aria-label={`删除命令历史：${match.command}`}
@@ -863,14 +863,14 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
                     setHistoryError('');
                   }).catch(error => setHistoryError(String(error)));
                 }}
-                className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-400 opacity-0 hover:bg-red-500/20 hover:text-red-300 focus:opacity-100 focus:outline-none group-hover:opacity-100">
+                className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-ide-text-secondary opacity-0 hover:bg-red-500/20 hover:text-ide-status-red focus:opacity-100 focus:outline-none group-hover:opacity-100">
                 <Trash2 size={12} />
               </button>
             </div>)}
           </div>
         </div>}
-        {commitCaptureNotice && <div role="status" className="shrink-0 text-xs text-amber-400">{commitCaptureNotice}</div>}
-        {historyError && <div role="status" className="shrink-0 text-xs text-amber-400" title={historyError}>命令历史读取或保存失败</div>}
+        {commitCaptureNotice && <div role="status" className="shrink-0 text-xs text-ide-status-yellow">{commitCaptureNotice}</div>}
+        {historyError && <div role="status" className="shrink-0 text-xs text-ide-status-yellow" title={historyError}>命令历史读取或保存失败</div>}
       </div>
     </>
   );

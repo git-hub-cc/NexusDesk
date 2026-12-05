@@ -148,7 +148,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
           data-tauri-drag-region
           className={`drag-region flex h-9 items-center border-r border-ide-panel-border bg-ide-panel-bg select-none ${expanded ? "min-w-0 flex-1 px-2" : "w-11 shrink-0 justify-center"}`}
       >
-        <div data-tauri-drag-region className={`drag-region flex min-w-0 w-full items-center text-sm text-gray-300 ${expanded ? "justify-start" : "justify-center"}`}>
+        <div data-tauri-drag-region className={`drag-region flex min-w-0 w-full items-center text-sm text-ide-text-primary ${expanded ? "justify-start" : "justify-center"}`}>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild onBeforeOpen={refreshRecentProjects}>
               <button type="button" aria-label={`项目：${projectName}`} title={projectName} className={`no-drag-region ${expanded ? "project-name-button" : "project-badge"}`}>
@@ -168,9 +168,9 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
                 <DropdownMenu.Item className="ide-menu-item" disabled={!!snapshotCommit} onSelect={() => setCloneProjectOpen(true)}>克隆 Git 项目...</DropdownMenu.Item>
                 <DropdownMenu.Item className="ide-menu-item" disabled={!!snapshotCommit || !rootPath} onSelect={() => void closeProject().catch(error => showError(String(error)))}>关闭项目</DropdownMenu.Item>
                 <DropdownMenu.Separator className="h-px my-1 bg-ide-panel-border" />
-                <div className="px-2 py-1 text-xs text-gray-500">最近打开的项目</div>
+                <div className="px-2 py-1 text-xs text-ide-text-muted">最近打开的项目</div>
                 <section className="native-menu-scroll" aria-label="最近打开的项目">
-                {recentProjects.length === 0 && <div className="px-2 py-1 text-xs text-gray-400">暂无记录</div>}
+                {recentProjects.length === 0 && <div className="px-2 py-1 text-xs text-ide-text-secondary">暂无记录</div>}
                 {recentProjects.map(path => {
                   const isCurrent = path === rootPath;
                   return (
@@ -184,10 +184,10 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
                       >
                         <div className="flex min-w-0 w-full items-center justify-between gap-2">
                           <span className="min-w-0 flex-1 truncate">{path.startsWith("sftp://") ? `SFTP ${settingsStorage.getItem(`sftp-label:${new URL(path).hostname}`) || new URL(path).hostname}` : path.split(/[/\\]/).pop()}</span>
-                          {missingProjects[path] && <X size={14} className="shrink-0 text-red-400" aria-label="目录不存在" />}
-                          {isCurrent && <Check size={14} className="text-blue-400 shrink-0" />}
+                          {missingProjects[path] && <X size={14} className="shrink-0 text-ide-status-red" aria-label="目录不存在" />}
+                          {isCurrent && <Check size={14} className="text-ide-link shrink-0" />}
                         </div>
-                        <span className="block w-full min-w-0 truncate text-xs text-gray-500">{path}</span>
+                        <span className="recent-project-path block w-full min-w-0 truncate text-xs text-ide-text-secondary">{path}</span>
                       </DropdownMenu.Item>
                       <button
                         type="button"
@@ -217,8 +217,8 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
             </header>
             <div className="p-4 text-sm">
               <p>你想在哪个窗口打开项目？</p>
-              <p className="text-xs text-gray-400 mt-1 break-all">{selectedProject}</p>
-              {windowError && <p role="alert" className="mt-2 text-sm text-red-400 break-all">新窗口打开失败：{windowError}</p>}
+              <p className="text-xs text-ide-text-secondary mt-1 break-all">{selectedProject}</p>
+              {windowError && <p role="alert" className="mt-2 text-sm text-ide-status-red break-all">新窗口打开失败：{windowError}</p>}
             </div>
             <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-4 py-3">
               <Dialog.Close className="ide-button ide-button-secondary rounded px-4 py-1.5 text-sm">取消</Dialog.Close>

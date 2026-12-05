@@ -9,6 +9,8 @@ import { useLayoutStore } from "@/stores/layoutStore";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isSnapshot } from "@/utils/snapshot";
 
+const activityBarButtonClass = "activity-bar-button relative flex size-8 items-center justify-center rounded-md text-ide-text-secondary transition-colors duration-150 hover:bg-ide-tab-hover hover:text-ide-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ide-text-secondary aria-pressed:bg-ide-selection aria-pressed:text-ide-fg aria-expanded:bg-ide-selection aria-expanded:text-ide-fg no-drag-region";
+
 export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: boolean; onLeaveSettings: () => void }) {
   const [speechOpen, setSpeechOpen] = useState(false);
   const speechOpenRef = useRef(false);
@@ -109,7 +111,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
   ] as const;
 
   return (
-    <aside aria-label="工具窗口" className="activity-bar no-drag-region">
+    <aside aria-label="工具窗口" className="flex w-11 shrink-0 flex-col items-center gap-2 border-r border-ide-panel-border bg-ide-panel-bg py-1.5 select-none no-drag-region">
       <div className="flex flex-col gap-1">
         {panels.map(({ label, icon: Icon, visible, toggle }) => (
           <button
@@ -118,7 +120,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
             aria-label={label}
             aria-pressed={visible}
             disabled={isSnapshot && label !== "左侧面板"}
-            className={`activity-bar-button no-drag-region ${isSnapshot && label !== "左侧面板" ? "snapshot-disabled" : ""}`}
+            className={activityBarButtonClass}
             title={`${visible ? "隐藏" : "显示"}${label}`}
             onClick={() => { toggle(); onLeaveSettings(); }}
           >
@@ -129,7 +131,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
 
       <div className="mt-auto flex flex-col gap-1">
         {bottomPanelModes.map(({ mode, label, icon: Icon }) => (
-          <button key={mode} type="button" disabled={isSnapshot} className={`activity-bar-button no-drag-region ${isSnapshot ? "snapshot-disabled" : ""}`}
+          <button key={mode} type="button" disabled={isSnapshot} className={activityBarButtonClass}
             aria-label={label} title={label} aria-pressed={bottomPanelVisible && bottomPanelWidth === mode}
             onClick={() => {
               const layout = useLayoutStore.getState();
@@ -148,7 +150,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
         ))}
         <button
           type="button"
-          className={`activity-bar-button no-drag-region ${isSnapshot ? "snapshot-disabled" : ""}`}
+          className={activityBarButtonClass}
           aria-label="截图"
           disabled={isSnapshot}
           title="截图（Alt+A）"
@@ -158,7 +160,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
         </button>
         <button
           type="button"
-          className={`activity-bar-button no-drag-region ${isSnapshot ? "snapshot-disabled" : ""}`}
+          className={activityBarButtonClass}
           aria-label="语音转文字"
           disabled={isSnapshot}
           aria-pressed={speechOpen}
@@ -168,7 +170,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
           <Mic size={20} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <Dialog.Trigger asChild>
-          <button type="button" disabled={isSnapshot} className={`activity-bar-button no-drag-region ${isSnapshot ? "snapshot-disabled" : ""}`} aria-label="设置" title="设置" aria-pressed={settingsOpen}>
+          <button type="button" disabled={isSnapshot} className={activityBarButtonClass} aria-label="设置" title="设置" aria-pressed={settingsOpen}>
             <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </Dialog.Trigger>

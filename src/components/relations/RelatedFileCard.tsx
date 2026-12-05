@@ -28,7 +28,7 @@ export function RelatedFileCard({ path, root, label, anchor, pane, onError }: {
     <FileIcon name={filename} />
     <span className="min-w-0">
       <span className="block truncate text-xs leading-4 text-gray-100">{label || filename}</span>
-      <span className="block truncate text-[11px] leading-4 text-gray-400">{relative + suffix}</span>
+      <span className="block truncate text-ui-xs leading-4 text-ide-text-secondary">{relative + suffix}</span>
     </span>
   </button>;
 }

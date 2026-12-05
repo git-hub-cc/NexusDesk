@@ -69,15 +69,15 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
       <span className="truncate">{title}</span>
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-1">
-          <span className="text-gray-400">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span>
-          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jumpToDiff(-1)} className="p-1 hover:bg-white/10 rounded text-gray-400 hover:text-white" title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异"><ChevronUp size={14} /></button>
-          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jumpToDiff(1)} className="p-1 hover:bg-white/10 rounded text-gray-400 hover:text-white" title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异"><ChevronDown size={14} /></button>
+          <span className="text-ide-text-secondary">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span>
+          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jumpToDiff(-1)} className="p-1 hover:bg-white/10 rounded text-ide-text-secondary hover:text-ide-text-on-accent" title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异"><ChevronUp size={14} /></button>
+          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jumpToDiff(1)} className="p-1 hover:bg-white/10 rounded text-ide-text-secondary hover:text-ide-text-on-accent" title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异"><ChevronDown size={14} /></button>
         </div>
-        <span className="shrink-0 text-gray-400">只读 · 左右同步滚动</span>
+        <span className="shrink-0 text-ide-text-secondary">只读 · 左右同步滚动</span>
       </div>
     </div>
     <div className="git-diff-headings"><span>{labels?.[0] ?? (staged ? "HEAD · 提交前" : "暂存区 · 修改前")}</span><span>{labels?.[1] ?? (staged ? "暂存区 · 即将提交" : "工作区 · 修改后")}</span></div>
-    {error ? <div role="alert" className="p-4 text-red-400">{error}</div> : loading ? <div role="status" className="p-4">正在加载差异…</div> : !rows.length ? <div className="p-4 text-sm text-gray-400">{binary ? "二进制文件已更改，无法显示文本对比。" : patch ? "文件属性已更改，无文本差异。" : "没有文本差异。"}</div> :
+    {error ? <div role="alert" className="p-4 text-ide-status-red">{error}</div> : loading ? <div role="status" className="p-4">正在加载差异…</div> : !rows.length ? <div className="p-4 text-sm text-ide-text-secondary">{binary ? "二进制文件已更改，无法显示文本对比。" : patch ? "文件属性已更改，无文本差异。" : "没有文本差异。"}</div> :
       <div className="git-diff-panes">
         {(["left", "right"] as const).map(side => <div key={side} className="git-diff-side"><div ref={side === "left" ? left : right} className="git-diff-pane outline-none" data-allow-text-selection tabIndex={0} aria-label={side === "left" ? "原始内容" : "更改后内容"} onScroll={e => {
           const top = e.currentTarget.scrollTop;
@@ -93,7 +93,7 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
                 <span className="git-diff-number">{cell?.number}</span>
                 <span className="git-diff-marker">{cell?.changed ? side === "left" ? "−" : "+" : ""}</span>
                 <code>{cell?.text ?? " "}</code>
-                {cell?.noNewline && <span className="text-gray-500" title="文件末尾无换行"> ⏎̸</span>}
+                {cell?.noNewline && <span className="text-ide-text-muted" title="文件末尾无换行"> ⏎̸</span>}
               </div>;
           })}</div>
         </div><DiffOverview selected={selected} onSelect={selectChange} marks={changes.map(change => ({ top: (offsets[change.start] ?? 0) / Math.max(1, getLeftOffset(rows.length)), height: (getLeftOffset(change.end + 1) - (offsets[change.start] ?? 0)) / Math.max(1, getLeftOffset(rows.length)), kind: change.kind }))} /></div>)}

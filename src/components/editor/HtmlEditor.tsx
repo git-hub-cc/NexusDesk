@@ -49,7 +49,7 @@ export function HtmlEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
     <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="HTML 显示模式">
       <EditorModeButtons mode={mode === "text" ? "source" : "preview"}
         onChange={mode => setMode(mode === "source" ? "text" : "deploy")} split={false} />
-      {mode === "deploy" && <label className="flex min-w-0 items-center gap-2 text-xs text-gray-400">根目录
+      {mode === "deploy" && <label className="flex min-w-0 items-center gap-2 text-xs text-ide-text-secondary">根目录
         <select aria-label="部署根目录" value={root} title={root}
           className="min-w-0 max-w-80 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent"
           onChange={event => setRoot(event.target.value)}>
@@ -66,10 +66,10 @@ export function HtmlEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
       <div className={`absolute inset-0 ${mode === "text" ? "" : "hidden"}`}>
         <CodeMirrorEditor pane={pane} tabId={tab.id} navigationEnabled={active && mode === "text"} />
       </div>
-      {mode === "deploy" && (error ? <div role="alert" className="p-4 text-sm text-red-400">{error}</div>
+      {mode === "deploy" && (error ? <div role="alert" className="p-4 text-sm text-ide-status-red">{error}</div>
         : url ? <iframe title={`HTML 部署：${tab.title}`} className="absolute inset-0 h-full w-full border-0 bg-white"
           sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads" src={url} />
-        : <div role="status" className="p-4 text-sm text-gray-400">正在部署…</div>)}
+        : <div role="status" className="p-4 text-sm text-ide-text-secondary">正在部署…</div>)}
     </div>
   </div>;
 }

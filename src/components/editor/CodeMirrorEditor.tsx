@@ -956,7 +956,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
 
   return (
     <>
-    {assetError && <div role="alert" className="absolute bottom-2 left-2 right-2 z-30 bg-ide-panel-bg p-2 text-xs text-red-400" onClick={() => setAssetError("")}>{assetError}（点击关闭）</div>}
+    {assetError && <div role="alert" className="absolute bottom-2 left-2 right-2 z-30 bg-ide-panel-bg p-2 text-xs text-ide-status-red" onClick={() => setAssetError("")}>{assetError}（点击关闭）</div>}
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild disabled={isSnapshot || (!isMarkdown && !isHttp)}>
         <div
@@ -970,49 +970,49 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
           {isMarkdown && !isSnapshot && (
             <>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("## ", "", "标题")}>
-                <Heading2 size={14} className="text-gray-400" /> 二级标题
+                <Heading2 size={14} className="text-ide-text-secondary" /> 二级标题
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("**", "**", "加粗文本")}>
-                <Bold size={14} className="text-gray-400" /> 粗体
+                <Bold size={14} className="text-ide-text-secondary" /> 粗体
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("*", "*", "斜体文本")}>
-                <Italic size={14} className="text-gray-400" /> 斜体
+                <Italic size={14} className="text-ide-text-secondary" /> 斜体
               </ContextMenu.Item>
               <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("```\n", "\n```", "代码块")}>
-                <Code size={14} className="text-gray-400" /> 代码块
+                <Code size={14} className="text-ide-text-secondary" /> 代码块
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("> ", "", "引用内容")}>
-                <Quote size={14} className="text-gray-400" /> 引用块
+                <Quote size={14} className="text-ide-text-secondary" /> 引用块
               </ContextMenu.Item>
               <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("[", "](url)", "链接文本")}>
-                <LinkIcon size={14} className="text-gray-400" /> 链接
+                <LinkIcon size={14} className="text-ide-text-secondary" /> 链接
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("![", "](url)", "图片描述")}>
-                <ImageIcon size={14} className="text-gray-400" /> 图片
+                <ImageIcon size={14} className="text-ide-text-secondary" /> 图片
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("[", "](url)", "视频描述")}>
-                <VideoIcon size={14} className="text-gray-400" /> 视频
+                <VideoIcon size={14} className="text-ide-text-secondary" /> 视频
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => setTableDialogOpen(true)}>
-                <TableIcon size={14} className="text-gray-400" /> 表格...
+                <TableIcon size={14} className="text-ide-text-secondary" /> 表格...
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("\n---\n", "", "")}>
-                <Minus size={14} className="text-gray-400" /> 水平分割线
+                <Minus size={14} className="text-ide-text-secondary" /> 水平分割线
               </ContextMenu.Item>
             </>
           )}
           {isHttp && !isSnapshot && (
             <>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertHttpTemplate("GET")}>
-                <Globe size={14} className="text-gray-400" /> GET 请求模板
+                <Globe size={14} className="text-ide-text-secondary" /> GET 请求模板
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertHttpTemplate("POST")}>
-                <Send size={14} className="text-gray-400" /> POST 请求模板
+                <Send size={14} className="text-ide-text-secondary" /> POST 请求模板
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertHttpTemplate("IMAGE_EDIT")}>
-                <Send size={14} className="text-gray-400" /> POST 请求模板-图片
+                <Send size={14} className="text-ide-text-secondary" /> POST 请求模板-图片
               </ContextMenu.Item>
             </>
           )}
@@ -1020,8 +1020,8 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
       </ContextMenu.Portal>
     </ContextMenu.Root>
     {linkReady && (
-      <div className="absolute top-2 right-4 z-20 flex items-center gap-2 rounded border border-blue-500/60 bg-ide-panel-bg px-3 py-2 text-xs shadow-lg">
-        <button type="button" onPointerDown={startLinkDrag} className="cursor-crosshair touch-none text-blue-400" aria-label={editingLink ? "拖拽重新设置双链目标" : "拖拽到文件或标题生成双链"}>
+      <div className="absolute top-2 right-4 z-20 flex items-center gap-2 rounded border border-blue-500/60 bg-ide-panel-bg px-3 py-2 text-xs shadow-popover">
+        <button type="button" onPointerDown={startLinkDrag} className="cursor-crosshair touch-none text-ide-link" aria-label={editingLink ? "拖拽重新设置双链目标" : "拖拽到文件或标题生成双链"}>
           {dragging ? "松手链接到目标文件或标题" : editingLink ? "⤳ 拖拽重新建立链接" : "⤳ 拖拽到文件或标题生成双链"}
         </button>
         <button type="button" onClick={() => { cancelDrag.current?.(); setLinkReady(false); }} aria-label="取消双链生成">×</button>

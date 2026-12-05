@@ -22,10 +22,10 @@ export function setFileTreeDragImage(
 
   // 浏览器在 dragstart 结束时截取预览，下一帧再移除临时节点。
   flushSync(() => root.render(
-    <div className="w-60 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-[var(--ide-control-border)] bg-ide-panel-bg text-[13px] text-[var(--ide-control-fg)] shadow-lg shadow-black/50">
+    <div className="w-60 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-ide-control-border bg-ide-panel-bg text-ui-base text-ide-control-fg shadow-popover">
       <div className="flex items-center justify-between border-b border-ide-panel-border bg-ide-tab-active-bg px-3 py-1.5 text-xs font-medium">
         <span>拖拽项目</span>
-        <span className="rounded-full bg-ide-selection px-2 py-0.5 tabular-nums text-white">{selection.length}</span>
+        <span className="rounded-full bg-ide-selection px-2 py-0.5 tabular-nums text-ide-text-on-accent">{selection.length}</span>
       </div>
       <ul className="space-y-0.5 p-1.5">
         {visibleEntries.map(entry => (

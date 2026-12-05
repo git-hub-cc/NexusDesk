@@ -192,12 +192,12 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
     } catch (reason) { setMessage(String(reason)); setError(true); }
     finally { importInFlight.current = false; setImporting(false); }
   };
-  return <div className={`music-page video-library absolute inset-0 bg-ide-bg text-gray-200 ${active ? "" : "hidden"}`}>
+  return <div className={`music-page video-library absolute inset-0 bg-ide-bg text-ide-text-primary ${active ? "" : "hidden"}`}>
     <div className={`video-library-layout ${expanded ? "is-expanded" : ""}`}>
       <aside className="video-list-panel">
         <div className="video-search-row">
           <form className="music-search-form ide-control-shell" onSubmit={event => event.preventDefault()}>
-            <Search size={15} className="shrink-0 text-gray-500" />
+            <Search size={15} className="shrink-0 text-ide-text-muted" />
             <input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索视频文件名" aria-label="搜索视频" />
           </form>
         </div>
@@ -263,8 +263,8 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
     </div>
     <Dialog.Root open={!!confirmVideo} onOpenChange={open => { if (!open) setConfirmVideo(null); }}>
       <DialogShell purpose="confirmation">
-        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-base">删除本地视频</Dialog.Title><Dialog.Close aria-label="取消" className="rounded p-1 text-gray-400 hover:bg-white/10"><X size={16} /></Dialog.Close></header>
-        <div className="px-5 py-4"><Dialog.Description className="text-xs leading-6 text-gray-400">将删除本地视频“{confirmVideo?.name}”及其封面文件，此操作无法撤销。</Dialog.Description></div>
+        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-base">删除本地视频</Dialog.Title><Dialog.Close aria-label="取消" className="rounded p-1 text-ide-text-secondary hover:bg-white/10"><X size={16} /></Dialog.Close></header>
+        <div className="px-5 py-4"><Dialog.Description className="text-xs leading-6 text-ide-text-secondary">将删除本地视频“{confirmVideo?.name}”及其封面文件，此操作无法撤销。</Dialog.Description></div>
         <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const video = confirmVideo; setConfirmVideo(null); if (video) void deleteVideo(video); }}>删除</button></footer>
       </DialogShell>
     </Dialog.Root>

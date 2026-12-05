@@ -68,14 +68,14 @@ export function CreateNameDialog({ title, description, label, onClose, onCreate,
           <Dialog.Close disabled={busy} aria-label="取消新建" className="rounded p-1 hover:bg-white/10 disabled:opacity-40"><X size={16} /></Dialog.Close>
         </header>
         <form onSubmit={event => void submit(event)} className="flex flex-col gap-3 p-4" aria-busy={busy}>
-          <Dialog.Description className="break-all text-xs text-gray-400">{description}</Dialog.Description>
+          <Dialog.Description className="break-all text-xs text-ide-text-secondary">{description}</Dialog.Description>
           <label htmlFor={id} className="text-xs">{label}</label>
           <input ref={input} id={id} value={name} disabled={busy} autoComplete="off" spellCheck={false}
             aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined}
             onChange={event => { setName(event.target.value); setError(""); }}
             onKeyDown={event => { if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault(); }}
             className="w-full ide-control rounded px-3 py-2" />
-          {error && <p id={`${id}-error`} role="alert" className="break-words text-xs text-red-400">{error}</p>}
+          {error && <p id={`${id}-error`} role="alert" className="break-words text-xs text-ide-status-red">{error}</p>}
           <footer className="mt-2 flex justify-end gap-2">
             <Dialog.Close disabled={busy} className="ide-button ide-button-secondary rounded px-4 py-1.5">取消</Dialog.Close>
             <button type="submit" disabled={busy || !name.trim()} className="rounded ide-button ide-button-primary px-4 py-1.5">{busy ? "正在处理…" : "确定"}</button>

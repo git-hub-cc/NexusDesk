@@ -15,7 +15,7 @@ import { isWithinPath, normalizePath } from "@/utils/paths";
 import { isRemotePath } from "@/utils/remote";
 import { isSnapshot } from "@/utils/snapshot";
 
-const toolClass = "pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded text-gray-400 hover:bg-white/10 hover:text-white active:bg-white/15";
+const toolClass = "pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded text-ide-text-secondary hover:bg-white/10 hover:text-ide-text-on-accent active:bg-white/15";
 const emptyHiddenFiles: HiddenLogicalFiles = [];
 
 function getFilePath(tab: Tab | undefined) {
@@ -91,7 +91,7 @@ export const Sidebar: React.FC = () => {
             <div className="sidebar-toolbar workspace-toolbar no-drag-region flex items-center px-1.5 border-b border-ide-panel-border bg-ide-panel-bg text-xs overflow-hidden">
                 <button
                     title="物理" aria-label="物理"
-                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm shrink-0 transition-colors ${sidebarMode === "physical" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm shrink-0 transition-colors ${sidebarMode === "physical" ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary hover:text-ide-text-on-accent hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("physical")}
                     onDragEnter={event => handleModeDragEnter(event, "physical")}
                     onDragOver={(e) => e.preventDefault()}
@@ -102,7 +102,7 @@ export const Sidebar: React.FC = () => {
                 <button
                     title="逻辑" aria-label="逻辑"
                     disabled={isSnapshot}
-                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "logical" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "logical" ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary hover:text-ide-text-on-accent hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("logical")}
                     onDragEnter={event => handleModeDragEnter(event, "logical")}
                     onDragOver={(e) => e.preventDefault()}
@@ -113,7 +113,7 @@ export const Sidebar: React.FC = () => {
                 <button
                     title="图谱" aria-label="图谱"
                     disabled={remote || isSnapshot}
-                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "graph" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "graph" ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary hover:text-ide-text-on-accent hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("graph")}
                     onDragEnter={event => handleModeDragEnter(event, "graph")}
                     onDragOver={event => event.preventDefault()}

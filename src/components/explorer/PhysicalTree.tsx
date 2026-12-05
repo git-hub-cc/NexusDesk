@@ -584,7 +584,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
     };
 
     if (!rootPath) {
-        return <div className="explorer-tree h-full p-4 text-xs text-gray-500 text-center">未打开项目。<br/>请点击“打开项目...”选择目录。</div>;
+        return <div className="explorer-tree h-full p-4 text-xs text-ide-text-muted text-center">未打开项目。<br/>请点击“打开项目...”选择目录。</div>;
     }
 
     const status = (path: string) => treeStatusFor(path, treeStatuses);
@@ -613,7 +613,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     if (creatingFromMenu.current) { event.preventDefault(); creatingFromMenu.current = false; }
                 }}>
                 {isSnapshot ? <>
-                    <ContextMenu.Item className="ide-menu-item" onSelect={() => void copy(path, false)}>复制 <span className="ml-auto text-gray-500">Ctrl+C</span></ContextMenu.Item>
+                    <ContextMenu.Item className="ide-menu-item" onSelect={() => void copy(path, false)}>复制 <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>
                     <ContextMenu.Item className="ide-menu-item" onSelect={() => {
                         void (directory ? openPath(path) : revealItemInDir(path)).catch(error => setError(String(error)));
                     }}>打开所在位置</ContextMenu.Item>
@@ -646,12 +646,12 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 <ContextMenu.Item className="ide-menu-item" onSelect={() => void loadDirectory(directory ? path : parent(path), false, true)}>刷新目录</ContextMenu.Item>
                 {remote && path === rootPath && <ContextMenu.Item className="ide-menu-item" onSelect={() => void useWorkspaceStore.getState().setProject(remoteUri(remotePath(path).id, "/"))}>浏览服务器根目录</ContextMenu.Item>}
                 <ContextMenu.Separator className="h-px my-1 bg-ide-panel-border" />
-                <ContextMenu.Item disabled={multiple || !canOperatePath(path)} className="ide-menu-item" onSelect={() => beginRename(path)}>重命名... <span className="ml-auto text-gray-500">F2</span></ContextMenu.Item>
-                <ContextMenu.Item disabled={!canOperatePath(path)} className="ide-menu-item" onSelect={() => void copy(path, false)}>{remote ? "复制远程路径" : "复制"} <span className="ml-auto text-gray-500">Ctrl+C</span></ContextMenu.Item>
-                <ContextMenu.Item disabled={remote || !canOperatePath(path)} className="ide-menu-item" onSelect={() => void copy(path, true)}>剪切 <span className="ml-auto text-gray-500">Ctrl+X</span></ContextMenu.Item>
-                <ContextMenu.Item className="ide-menu-item" onSelect={() => void paste(directory ? path : parent(path))}>粘贴 <span className="ml-auto text-gray-500">Ctrl+V</span></ContextMenu.Item>
-                <ContextMenu.Item disabled={!canOperatePath(path)} className="ide-menu-item" onSelect={() => { creatingFromMenu.current = true; void remove(path); }}>删除... <span className="ml-auto text-gray-500">Delete</span></ContextMenu.Item>
-                {multiple && <ContextMenu.Item disabled={!comparable} className="ide-menu-item" onSelect={compareSelection}>比较文件 <span className="ml-auto text-gray-500">Ctrl+D</span></ContextMenu.Item>}
+                <ContextMenu.Item disabled={multiple || !canOperatePath(path)} className="ide-menu-item" onSelect={() => beginRename(path)}>重命名... <span className="ml-auto text-ide-text-muted">F2</span></ContextMenu.Item>
+                <ContextMenu.Item disabled={!canOperatePath(path)} className="ide-menu-item" onSelect={() => void copy(path, false)}>{remote ? "复制远程路径" : "复制"} <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>
+                <ContextMenu.Item disabled={remote || !canOperatePath(path)} className="ide-menu-item" onSelect={() => void copy(path, true)}>剪切 <span className="ml-auto text-ide-text-muted">Ctrl+X</span></ContextMenu.Item>
+                <ContextMenu.Item className="ide-menu-item" onSelect={() => void paste(directory ? path : parent(path))}>粘贴 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>
+                <ContextMenu.Item disabled={!canOperatePath(path)} className="ide-menu-item" onSelect={() => { creatingFromMenu.current = true; void remove(path); }}>删除... <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>
+                {multiple && <ContextMenu.Item disabled={!comparable} className="ide-menu-item" onSelect={compareSelection}>比较文件 <span className="ml-auto text-ide-text-muted">Ctrl+D</span></ContextMenu.Item>}
                 {!directory && <>
                     <ContextMenu.Item className="ide-menu-item" disabled={remote || multiple} onSelect={() => setHistoryPath(path)}>本地历史...</ContextMenu.Item>
                     <ContextMenu.Item className="ide-menu-item" disabled={remote || multiple} onSelect={() => setGitHistoryPath(path)}>Git 历史...</ContextMenu.Item>
@@ -753,20 +753,20 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 <Dialog.Root open onOpenChange={open => { if (!open) conflictState.reject(); }}>
                     <DialogShell purpose="confirmation">
                         <header className="flex items-center gap-3 px-5 pt-5">
-                            <span className="delete-confirm-icon"><AlertTriangle size={20} className="text-amber-400" /></span>
+                            <span className="delete-confirm-icon"><AlertTriangle size={20} className="text-ide-status-yellow" /></span>
                             <Dialog.Title className="flex-1 font-medium text-base">
                                 {conflictState.type === "DIR" ? "目录已存在" : "文件已存在"}
                             </Dialog.Title>
-                            <Dialog.Close className="rounded p-1 text-gray-400 hover:bg-white/10"><X size={16} /></Dialog.Close>
+                            <Dialog.Close className="rounded p-1 text-ide-text-secondary hover:bg-white/10"><X size={16} /></Dialog.Close>
                         </header>
                         <div className="px-5 py-4">
-                            <Dialog.Description className="text-xs leading-6 text-gray-400">
+                            <Dialog.Description className="text-xs leading-6 text-ide-text-secondary">
                                 目标位置已存在同名{conflictState.type === "DIR" ? "目录" : "文件"}：
                             </Dialog.Description>
                             <p className="mt-2 break-all text-sm font-mono bg-ide-panel-bg p-2 rounded border border-ide-panel-border">
                                 {conflictState.path}
                             </p>
-                            <p className="mt-3 text-xs text-gray-400">
+                            <p className="mt-3 text-xs text-ide-text-secondary">
                                 {conflictState.type === "DIR"
                                     ? "是否合并这两个目录的内容？"
                                     : "是否覆盖此文件？"}
@@ -775,13 +775,13 @@ export const PhysicalTree: React.FC = React.memo(() => {
                         <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3">
                             <Dialog.Close className="rounded border border-ide-panel-border px-4 py-1.5 hover:bg-white/10 text-sm">取消</Dialog.Close>
                             {conflictState.type === "DIR" ? (
-                                <button className="rounded bg-ide-accent px-4 py-1.5 text-white text-sm" onClick={() => conflictState.resolve({ ...conflictState.opts, mergeFolders: true })}>合并目录</button>
+                                <button className="rounded bg-ide-accent px-4 py-1.5 text-ide-text-on-accent text-sm" onClick={() => conflictState.resolve({ ...conflictState.opts, mergeFolders: true })}>合并目录</button>
                             ) : (
                                 <>
                                     <button className="rounded border border-ide-panel-border px-4 py-1.5 hover:bg-white/10 text-sm" onClick={() => conflictState.resolve({ ...conflictState.opts, skipPaths: [...(conflictState.opts.skipPaths || []), conflictState.path] })}>跳过</button>
                                     <button className="rounded border border-ide-panel-border px-4 py-1.5 hover:bg-white/10 text-sm" onClick={() => conflictState.resolve({ ...conflictState.opts, skipAll: true })}>全部跳过</button>
-                                    <button className="rounded bg-ide-accent px-4 py-1.5 text-white text-sm" onClick={() => conflictState.resolve({ ...conflictState.opts, overwritePaths: [...(conflictState.opts.overwritePaths || []), conflictState.path] })}>覆盖</button>
-                                    <button className="rounded bg-ide-accent px-4 py-1.5 text-white text-sm" onClick={() => conflictState.resolve({ ...conflictState.opts, overwriteAll: true })}>全部覆盖</button>
+                                    <button className="rounded bg-ide-accent px-4 py-1.5 text-ide-text-on-accent text-sm" onClick={() => conflictState.resolve({ ...conflictState.opts, overwritePaths: [...(conflictState.opts.overwritePaths || []), conflictState.path] })}>覆盖</button>
+                                    <button className="rounded bg-ide-accent px-4 py-1.5 text-ide-text-on-accent text-sm" onClick={() => conflictState.resolve({ ...conflictState.opts, overwriteAll: true })}>全部覆盖</button>
                                 </>
                             )}
                         </footer>
@@ -789,20 +789,20 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 </Dialog.Root>
             )}
 
-            {convertingPath && <div className="flex items-center gap-2 p-2 text-xs text-gray-400" role="status"><span className="flex-1 truncate">正在转换：{convertingPath.split(/[\\/]/).pop()}</span><button type="button" className="rounded p-1 text-gray-300 hover:bg-white/10" title="取消转码" aria-label="取消转码" onClick={() => void cancelConvertMkvToMp4()}><Square size={13} fill="currentColor" /></button></div>}
-            {ocrProgress && <div className="flex items-center gap-2 p-2 text-xs text-gray-400" role="status"><span className="flex-1 truncate">{ocrProgress}</span><button type="button" className="rounded p-1 text-gray-300 hover:bg-white/10" title="取消识别" aria-label="取消识别" onClick={() => { ocrController.current?.abort(); setOcrProgress("正在取消识别..."); }}><Square size={13} fill="currentColor" /></button></div>}
-            {error && <div role="alert" className="p-2 text-xs text-red-400 break-words">{error}</div>}
-            {locateNotice && <div className="flex items-start gap-2 border-b border-ide-panel-border p-2 text-xs text-gray-300">
+            {convertingPath && <div className="flex items-center gap-2 p-2 text-xs text-ide-text-secondary" role="status"><span className="flex-1 truncate">正在转换：{convertingPath.split(/[\\/]/).pop()}</span><button type="button" className="rounded p-1 text-ide-text-primary hover:bg-white/10" title="取消转码" aria-label="取消转码" onClick={() => void cancelConvertMkvToMp4()}><Square size={13} fill="currentColor" /></button></div>}
+            {ocrProgress && <div className="flex items-center gap-2 p-2 text-xs text-ide-text-secondary" role="status"><span className="flex-1 truncate">{ocrProgress}</span><button type="button" className="rounded p-1 text-ide-text-primary hover:bg-white/10" title="取消识别" aria-label="取消识别" onClick={() => { ocrController.current?.abort(); setOcrProgress("正在取消识别..."); }}><Square size={13} fill="currentColor" /></button></div>}
+            {error && <div role="alert" className="p-2 text-xs text-ide-status-red break-words">{error}</div>}
+            {locateNotice && <div className="flex items-start gap-2 border-b border-ide-panel-border p-2 text-xs text-ide-text-primary">
                 <div className="min-w-0 flex-1">
                     <div role="status" className="break-words">{locateNotice.message}</div>
-                    <button type="button" className="mt-1 inline-flex items-center gap-1 text-sky-300 hover:text-white"
+                    <button type="button" className="mt-1 inline-flex items-center gap-1 text-sky-300 hover:text-ide-text-on-accent"
                         title={locateNotice.path} onClick={() => {
                             void invoke("write_text_clipboard", { text: locateNotice.path })
                                 .then(() => setLocateNotice(current => current === locateNotice ? { ...current, message: "已复制路径。" } : current))
                                 .catch(error => setError(String(error)));
                         }}><Copy size={12} />复制路径</button>
                 </div>
-                <button type="button" aria-label="关闭定位提示" className="hover:text-white"
+                <button type="button" aria-label="关闭定位提示" className="hover:text-ide-text-on-accent"
                     onClick={() => setLocateNotice(null)}><X size={14} /></button>
             </div>}
             <div ref={containerRef} className="relative flex-1 w-full p-1 overflow-hidden">
@@ -813,7 +813,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                                 <div
                                     style={style}
                                     className={`flex items-center gap-1 px-1 text-sm cursor-default rounded-sm ${
-                                        !node.isLeaf && fileDrop.target === node.data.id ? fileDropHighlight : node.isSelected ? "bg-ide-selection text-white" : "hover:bg-ide-tree-hover"
+                                        !node.isLeaf && fileDrop.target === node.data.id ? fileDropHighlight : node.isSelected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"
                                     }`}
                                     tabIndex={-1}
                                     data-tree-path={node.data.id}
@@ -871,7 +871,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                         </PhysicalNodeContext.Provider>
                     )
                 ) : (
-                    <div className="p-4 text-xs text-gray-500 text-center">目录为空</div>
+                    <div className="p-4 text-xs text-ide-text-muted text-center">目录为空</div>
                 )}
             </div>
         </div>

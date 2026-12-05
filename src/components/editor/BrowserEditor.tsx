@@ -200,7 +200,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
       onOpenExtensionUrl={async (url, newTab) => { openUrl(url, newTab); }}
       onExtensionInstalled={async () => { if (extensionLabel.current) await invoke("browser_action", { label: extensionLabel.current, action: "reload" }); }}
       canGoBack={false} canGoForward={false} />
-    {error && <div role="status" className="border-b border-ide-panel-border px-3 py-2 text-xs text-red-400">{error}</div>}
+    {error && <div role="status" className="border-b border-ide-panel-border px-3 py-2 text-xs text-ide-status-red">{error}</div>}
     <div className="min-h-0 flex-1"><NavigationHome key={refreshKey} onNavigate={openUrl} /></div>
   </div>;
 }
@@ -604,8 +604,8 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         onAddressFocus={() => { editingRef.current = true; }} onAddressBlur={() => { editingRef.current = false; }}
         canGoBack={ready && (nativeHistory.back || retainedIndex.current > 0)}
         canGoForward={ready && (!!tab.browser?.homeHistory || nativeHistory.forward || retainedIndex.current < retainedViews.current.length - 1)} />}
-    {error && (isHome ? <div role="status" className="border-b border-ide-panel-border px-3 py-2 text-xs text-red-400">{error}</div>
-      : <div data-browser-error role="status" className="px-3 py-2 text-xs text-red-400 border-b border-ide-panel-border">{error} <button type="button" className="ml-2 underline" onClick={() => void action("reload")}>重新加载</button> <button type="button" className="ml-2 underline" onClick={() => {
+    {error && (isHome ? <div role="status" className="border-b border-ide-panel-border px-3 py-2 text-xs text-ide-status-red">{error}</div>
+      : <div data-browser-error role="status" className="px-3 py-2 text-xs text-ide-status-red border-b border-ide-panel-border">{error} <button type="button" className="ml-2 underline" onClick={() => void action("reload")}>重新加载</button> <button type="button" className="ml-2 underline" onClick={() => {
       try {
         const url = new URL(address);
         if (["https:", "http:"].includes(url.protocol)) void openUrl(url.href).catch(reason => setError(String(reason)));
@@ -614,7 +614,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     <div className={isHome ? "hidden" : ""}><BrowserDownloads labels={retainedViews.current} /></div>
     {isHome && <div className="min-h-0 flex-1"><NavigationHome key={refreshKey} onNavigate={openNavigationUrl} /></div>}
     <div ref={host} className={`min-h-0 flex-1 ${isHome ? "hidden" : ""}`}>
-      {!ready && !error && <div className="p-4 text-sm text-gray-500">正在打开网页…</div>}
+      {!ready && !error && <div className="p-4 text-sm text-ide-text-muted">正在打开网页…</div>}
     </div>
   </div>;
 }

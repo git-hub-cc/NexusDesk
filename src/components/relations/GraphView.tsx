@@ -56,7 +56,7 @@ function TreeNode({ node, onLocate, location, counts }: { node: TreeGraphNode; o
   return <div>
     <div data-graph-node={node.name} data-graph-node-line={node.id + 1} className={`flex items-center hover:bg-ide-tree-hover rounded-sm ${selected ? "text-ide-accent" : ""}`}>
       {node.children.length ? <button type="button" className="p-1 shrink-0" aria-label={`${expanded ? "折叠" : "展开"} ${node.name}`} aria-expanded={expanded} onClick={event => { if (event.detail < 2) setExpanded(value => !value); }}><ChevronRight size={12} className={expanded ? "rotate-90" : ""} /></button> : <span className="w-5 shrink-0" />}
-      <button ref={target} type="button" data-graph-row className="text-left truncate py-0.5 min-w-0 flex-1 flex items-center gap-1" title={`${node.name} · 单击展开，双击定位`} aria-expanded={node.children.length ? expanded : undefined} onClick={event => { if (event.detail < 2) setExpanded(value => !value); }} onDoubleClick={() => onLocate(node.id + 1)}><span className="truncate">{node.name}</span>{(counts.get(node.name) ?? 0) > 1 && <span className="shrink-0 text-[10px] text-amber-300">×{counts.get(node.name)}</span>}</button>
+      <button ref={target} type="button" data-graph-row className="text-left truncate py-0.5 min-w-0 flex-1 flex items-center gap-1" title={`${node.name} · 单击展开，双击定位`} aria-expanded={node.children.length ? expanded : undefined} onClick={event => { if (event.detail < 2) setExpanded(value => !value); }} onDoubleClick={() => onLocate(node.id + 1)}><span className="truncate">{node.name}</span>{(counts.get(node.name) ?? 0) > 1 && <span className="shrink-0 text-ui-2xs text-ide-status-yellow">×{counts.get(node.name)}</span>}</button>
     </div>
     {expanded && <div className="ml-2 pl-2 border-l border-ide-panel-border">{node.children.map(child => <TreeNode key={child.id} node={child} onLocate={onLocate} location={location} counts={counts} />)}</div>}
   </div>;
@@ -99,7 +99,7 @@ function TreeFile({ path, root, missing, counts, selected, searchMatch, location
     } catch (cause) { setError("打开文件失败：" + String(cause)); }
   };
   return <div className="ml-4" data-graph-file={path}>
-    <div className={`flex items-center rounded-sm ${selected ? "bg-ide-selection text-white" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-amber-400/60" : ""} ${missing ? "text-gray-500 opacity-60" : ""}`}>
+    <div className={`flex items-center rounded-sm ${selected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-amber-400/60" : ""} ${missing ? "text-ide-text-muted opacity-60" : ""}`}>
       <button disabled={missing} type="button" aria-label={`${expanded ? "折叠" : "展开"} ${filename(path)}`} aria-expanded={expanded} className="p-1" onClick={() => setExpanded(!expanded)}><ChevronRight size={14} className={expanded ? "rotate-90" : ""} /></button>
       <button ref={searchRef} type="button" data-graph-row aria-pressed={selected} title={missing ? `${path}\n文件已不存在，可取消关联` : path} aria-expanded={expanded && !missing} className="flex items-center gap-1 min-w-0 flex-1 text-left py-1"
         draggable={!missing} onDragStart={onDragStart}
@@ -114,9 +114,9 @@ function TreeFile({ path, root, missing, counts, selected, searchMatch, location
       </button>
     </div>
     {expanded && !missing && <div className="ml-3 border-l border-ide-panel-border pl-2">
-      {error ? <p role="alert" className="text-red-400 break-words">{error}</p> : nodes === null ? <p className="text-gray-500 p-1">正在加载…</p> : nodes.length ? nodes.map(node => <TreeNode key={node.id} node={node} onLocate={line => void open(line)} location={location} counts={counts} />) : <p className="text-gray-500 p-1">暂无图谱节点。</p>}
+      {error ? <p role="alert" className="text-ide-status-red break-words">{error}</p> : nodes === null ? <p className="text-ide-text-muted p-1">正在加载…</p> : nodes.length ? nodes.map(node => <TreeNode key={node.id} node={node} onLocate={line => void open(line)} location={location} counts={counts} />) : <p className="text-ide-text-muted p-1">暂无图谱节点。</p>}
     </div>}
-    {!missing && !expanded && error && <p role="alert" className="text-red-400 break-words">{error}</p>}
+    {!missing && !expanded && error && <p role="alert" className="text-ide-status-red break-words">{error}</p>}
   </div>;
 }
 
@@ -543,8 +543,8 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
           selectionAnchor.current = null;
           containerRef.current?.focus({ preventScroll: true });
         }}>
-        {(error || loadError) && <p role="alert" className="text-red-400 break-words px-2 py-1">{error || loadError}</p>}
-        {!root || !categories.length ? <p className="p-4 text-gray-500 text-center">暂无图谱分类。</p> : filteredCategories.map(category => {
+        {(error || loadError) && <p role="alert" className="text-ide-status-red break-words px-2 py-1">{error || loadError}</p>}
+        {!root || !categories.length ? <p className="p-4 text-ide-text-muted text-center">暂无图谱分类。</p> : filteredCategories.map(category => {
           const expanded = isCategoryExpanded(category.name);
           const selected = selectedFolder === category.name;
           const searchMatch = !!speedSearch.searchBox && searchSelected === categoryId(category.name);
@@ -556,7 +556,7 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
               ref={element => registerSearchTarget(categoryId(category.name), element)}
               type="button"
               data-graph-row
-              className={`flex h-6 w-full items-center gap-1 px-1 text-left text-sm cursor-default rounded-sm ${fileDrop.target === category.name ? fileDropHighlight : selected ? "bg-ide-selection text-white" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-amber-400/60" : ""}`}
+              className={`flex h-6 w-full items-center gap-1 px-1 text-left text-sm cursor-default rounded-sm ${fileDrop.target === category.name ? fileDropHighlight : selected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-amber-400/60" : ""}`}
               aria-expanded={expanded}
               aria-pressed={selected}
               onClick={() => {
@@ -592,13 +592,13 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
             })}
           </div>;
         })}
-        {!!categories.length && !filteredCategories.length && <p className="p-4 text-gray-500 text-center">无匹配目录或文件。</p>}
+        {!!categories.length && !filteredCategories.length && <p className="p-4 text-ide-text-muted text-center">无匹配目录或文件。</p>}
         </div>
       </div>
     </ContextMenu.Trigger>
     <ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-xs" collisionPadding={8} aria-label="图谱分类操作" onCloseAutoFocus={event => { if (dialogFromMenu.current) { event.preventDefault(); dialogFromMenu.current = false; } }}>
       {!contextFile && !contextNode && <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; setCreating(true); }}>新建分类...</ContextMenu.Item>}
-      {!contextFile && !contextNode && <ContextMenu.Item className="ide-menu-item" disabled={!renameHistory.canUndo} onSelect={() => { dialogFromMenu.current = true; void replayRename(); }}>撤销重命名 <span className="ml-auto text-gray-500">Ctrl+Z</span></ContextMenu.Item>}
+      {!contextFile && !contextNode && <ContextMenu.Item className="ide-menu-item" disabled={!renameHistory.canUndo} onSelect={() => { dialogFromMenu.current = true; void replayRename(); }}>撤销重命名 <span className="ml-auto text-ide-text-muted">Ctrl+Z</span></ContextMenu.Item>}
       {menuFile && <>
         <ContextMenu.Item disabled={!canCopy(menuFile)} className="ide-menu-item" onSelect={() => { void revealItemInDir(menuFile.path).catch(cause => setError(String(cause))); }}>打开文件所在目录</ContextMenu.Item>
         {root && isWithinPath(menuFile.path, root) && <ContextMenu.Item disabled={!canCopy(menuFile)} className="ide-menu-item" onSelect={() => {
@@ -607,12 +607,12 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
           state.setSidebarMode("physical");
           state.triggerLocate(menuFile.path);
         }}>定位到物理分区</ContextMenu.Item>}
-        <ContextMenu.Item disabled={!operationEntries(menuFile).some(canCopy)} className="ide-menu-item" onSelect={() => void copyFiles(operationEntries(menuFile))}>复制 <span className="ml-auto text-gray-500">Ctrl+C</span></ContextMenu.Item>
+        <ContextMenu.Item disabled={!operationEntries(menuFile).some(canCopy)} className="ide-menu-item" onSelect={() => void copyFiles(operationEntries(menuFile))}>复制 <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>
         <ContextMenu.Item disabled={operationEntries(menuFile).length !== 1 || !canCopy(menuFile)} className="ide-menu-item" onSelect={() => {
           dialogFromMenu.current = true;
           beginFileRename(menuFile);
-        }}>重命名... <span className="ml-auto text-gray-500">F2</span></ContextMenu.Item>
-        <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; void remove(null, operationEntries(menuFile)); }}>取消关联... <span className="ml-auto text-gray-500">Delete</span></ContextMenu.Item>
+        }}>重命名... <span className="ml-auto text-ide-text-muted">F2</span></ContextMenu.Item>
+        <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; void remove(null, operationEntries(menuFile)); }}>取消关联... <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>
       </>}
       {menuCategory && !menuFile && !contextNode && <>
         <ContextMenu.Item className="ide-menu-item" disabled={!root} onSelect={() => {
@@ -621,12 +621,12 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
           void openCategoryTerminal(root, menuCategory.name, "graph").catch(cause => setError(String(cause)));
         }}>打开所在目录（终端）</ContextMenu.Item>
         <ContextMenu.Separator className="h-px my-1 bg-ide-panel-border" />
-        <ContextMenu.Item className="ide-menu-item" onSelect={() => void pasteLinks(menuCategory)}>粘贴为关联 <span className="ml-auto text-gray-500">Ctrl+V</span></ContextMenu.Item>
-        <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; beginRename(menuCategory); }}>重命名... <span className="ml-auto text-gray-500">F2</span></ContextMenu.Item>
-        <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; void remove(menuCategory); }}>删除... <span className="ml-auto text-gray-500">Delete</span></ContextMenu.Item>
+        <ContextMenu.Item className="ide-menu-item" onSelect={() => void pasteLinks(menuCategory)}>粘贴为关联 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>
+        <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; beginRename(menuCategory); }}>重命名... <span className="ml-auto text-ide-text-muted">F2</span></ContextMenu.Item>
+        <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; void remove(menuCategory); }}>删除... <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>
       </>}
       {contextNode && (nodeCounts.get(contextNode) ?? 0) > 1 && <ContextMenu.Item className="ide-menu-item" onSelect={() => openReverseTree(contextNode)}>查看反向生成树</ContextMenu.Item>}
-      {contextNode && contextNodePath && <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; void deleteNode(contextNode, contextNodePath); }}>删除节点及子节点 <span className="ml-auto text-gray-500">Delete</span></ContextMenu.Item>}
+      {contextNode && contextNodePath && <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; void deleteNode(contextNode, contextNodePath); }}>删除节点及子节点 <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>}
     </ContextMenu.Content></ContextMenu.Portal>
     {confirmationDialog}
     {root && renameFile && <RenameFileDialog key={renameFile} root={root} path={renameFile} history={renameHistory} busy={busy}

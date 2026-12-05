@@ -193,7 +193,7 @@ export function VideoTabPreview({ tab, active }: { tab: Tab; active: boolean }) 
   if (!visited.current) return null;
   return <div className="absolute inset-0 flex flex-col bg-ide-bg outline-none select-none"
     style={{ visibility: active ? "visible" : "hidden", opacity: active ? 1 : 0, pointerEvents: active ? "auto" : "none" }} aria-hidden={!active} inert={!active}>
-    <div className="workspace-toolbar markdown-toolbar flex justify-between px-4 border-b border-ide-panel-border text-xs text-gray-400">
+    <div className="workspace-toolbar markdown-toolbar flex justify-between px-4 border-b border-ide-panel-border text-xs text-ide-text-secondary">
       <span className="truncate">{tab.path}</span>
       <span>视频预览 · 支持硬件加速解码</span>
     </div>
@@ -379,8 +379,8 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
   if (tab?.mergeConflict) return <MergeConflictEditor key={tab.id} tab={tab} />;
   if (tab?.diff !== undefined) return <GitComparison key={`${tab.id}:${tab.diffEntry?.token ?? 0}`} tab={tab} pane={pane} onChange={handleDiffChange} />;
   if (tab?.revision) return <div className="absolute inset-0 flex flex-col bg-ide-bg select-text">
-    <div className="workspace-toolbar flex items-center px-2 text-xs border-b border-ide-panel-border text-blue-400">{tab.path} · {tab.revision.slice(0, 8)} · 历史快照（只读）</div>
-    <div className="flex-1 overflow-auto"><pre className="text-xs py-2 min-w-max">{(tab.content ?? "").split("\n").map((line, i) => <div key={i} className="flex leading-5"><span className="w-14 shrink-0 text-right pr-3 text-gray-500 select-none">{i + 1}</span><code className="pr-4">{line || " "}</code></div>)}</pre></div>
+    <div className="workspace-toolbar flex items-center px-2 text-xs border-b border-ide-panel-border text-ide-link">{tab.path} · {tab.revision.slice(0, 8)} · 历史快照（只读）</div>
+    <div className="flex-1 overflow-auto"><pre className="text-xs py-2 min-w-max">{(tab.content ?? "").split("\n").map((line, i) => <div key={i} className="flex leading-5"><span className="w-14 shrink-0 text-right pr-3 text-ide-text-muted select-none">{i + 1}</span><code className="pr-4">{line || " "}</code></div>)}</pre></div>
   </div>;
   if (tab && /\.html?$/i.test(tab.path)) return <HtmlEditor key={tab.id} tab={tab} pane={pane} active={active} />;
   if (tab && /\.svg$/i.test(tab.path)) return <SvgEditor key={tab.id} tab={tab} pane={pane} active={active} />;

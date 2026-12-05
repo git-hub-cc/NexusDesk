@@ -16,9 +16,9 @@ const size = (value: number) => value < 1024 ? `${value} B` : value < 1024 * 102
 
 const statusColor = (item: NetworkRequest) => {
   if (item.inFlight) return "text-ide-accent";
-  if (item.status === null) return "text-gray-400";
-  if (item.status >= 400) return "text-red-400";
-  return "text-green-400";
+  if (item.status === null) return "text-ide-text-secondary";
+  if (item.status >= 400) return "text-ide-status-red";
+  return "text-ide-status-green";
 };
 
 const streamLabel = (item: NetworkRequest) => ({
@@ -26,7 +26,7 @@ const streamLabel = (item: NetworkRequest) => ({
 }[item.streamState ?? (item.inFlight ? "receiving" : item.failed ? "error" : "completed")]);
 
 const streamColor = (item: NetworkRequest) => item.streamState === "closed" || item.streamState === "unconfirmed"
-  ? "text-amber-400" : item.failed ? "text-red-400" : item.inFlight ? "text-ide-accent" : "text-green-400";
+  ? "text-ide-status-yellow" : item.failed ? "text-ide-status-red" : item.inFlight ? "text-ide-accent" : "text-ide-status-green";
 
 export const NetworkMonitor: React.FC = () => {
   const [{ items, operations }, setCapture] = useState<CaptureState>({ items: [], operations: {} });
@@ -184,21 +184,21 @@ export const NetworkMonitor: React.FC = () => {
   }, [items, operations]);
   return <div className="group/panel flex flex-col h-full w-full bg-ide-panel-bg">
     <div className="flex items-center gap-1 pl-6 pr-2 py-1 border-b border-ide-panel-border text-xs font-semibold">
-      请求记录 <span className="text-gray-500 font-normal">({items.length})</span>
-      <button type="button" title="导出当前记录为 Markdown，按用户请求整理并去除重复历史" aria-label="导出请求" disabled={!items.length || exporting || exportingLogs} onClick={() => void exportRequests()} className="ml-auto flex items-center gap-1 p-1 text-gray-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exporting ? "导出中…" : "导出请求"}</span></button>
-      <button type="button" title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP" aria-label="导出日志" disabled={!isTauri() || exporting || exportingLogs} onClick={() => void exportLogs()} className="flex items-center gap-1 p-1 text-gray-400 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exportingLogs ? "汇总中…" : "导出日志"}</span></button>
-      <button type="button" title="清空面板记录，保留已落盘的诊断日志" onClick={clearRequests} className="p-1 text-gray-400 hover:text-white"><Trash2 size={13} /></button>
+      请求记录 <span className="text-ide-text-muted font-normal">({items.length})</span>
+      <button type="button" title="导出当前记录为 Markdown，按用户请求整理并去除重复历史" aria-label="导出请求" disabled={!items.length || exporting || exportingLogs} onClick={() => void exportRequests()} className="ml-auto flex items-center gap-1 p-1 text-ide-text-secondary hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exporting ? "导出中…" : "导出请求"}</span></button>
+      <button type="button" title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP" aria-label="导出日志" disabled={!isTauri() || exporting || exportingLogs} onClick={() => void exportLogs()} className="flex items-center gap-1 p-1 text-ide-text-secondary hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exportingLogs ? "汇总中…" : "导出日志"}</span></button>
+      <button type="button" title="清空面板记录，保留已落盘的诊断日志" onClick={clearRequests} className="p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={13} /></button>
     </div>
-    {exportStatus && <div role="status" className="px-2 py-1 text-xs text-gray-400 break-all">{exportStatus}</div>}
-    <div className="flex-1 min-h-0 overflow-auto text-[11px]">
-      <div className="grid min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 px-2 py-2 text-gray-500 sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>网络耗时</span><span title="本行响应结束至工具结果续接请求开始的间隔，包含执行、调度和等待；新用户输入不计入">工具续接间隔</span><span>请求</span><span>响应</span></div>
+    {exportStatus && <div role="status" className="px-2 py-1 text-xs text-ide-text-secondary break-all">{exportStatus}</div>}
+    <div className="flex-1 min-h-0 overflow-auto text-ui-xs">
+      <div className="grid min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 px-2 py-2 text-ide-text-muted sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>网络耗时</span><span title="本行响应结束至工具结果续接请求开始的间隔，包含执行、调度和等待；新用户输入不计入">工具续接间隔</span><span>请求</span><span>响应</span></div>
       {items.map((item) => {
         const operation = operations[item.id] ?? null;
         return <button type="button" key={item.id} onClick={() => { setSelectedId(item.id); setCopyStatus(""); }} aria-label={`查看请求详情 ${item.method} ${item.url}`} className={`grid w-full text-left min-w-[640px] whitespace-nowrap grid-cols-[42px_minmax(100px,1fr)_42px_90px_80px_80px_72px_72px] gap-1 items-center px-2 py-2 border-0 transition-colors hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent ${selectedId === item.id ? "bg-ide-selection" : ""}`}>
-        <span className="text-blue-300">{item.method}</span><span className="truncate text-gray-300" title={item.url}>{item.url}</span><span className={statusColor(item)}>{item.status ?? (item.inFlight ? "…" : "ERR")}</span><span className={streamColor(item)}>{streamLabel(item)}</span><span className="text-gray-400">{item.metricsUnavailable ? "--" : `${item.timeMs}ms`}</span><OperationTime details={operation} /><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.requestBytes)}</span><span className="text-gray-500">{item.metricsUnavailable ? "--" : size(item.responseBytes)}</span>
+        <span className="text-ide-link">{item.method}</span><span className="truncate text-ide-text-primary" title={item.url}>{item.url}</span><span className={statusColor(item)}>{item.status ?? (item.inFlight ? "…" : "ERR")}</span><span className={streamColor(item)}>{streamLabel(item)}</span><span className="text-ide-text-secondary">{item.metricsUnavailable ? "--" : `${item.timeMs}ms`}</span><OperationTime details={operation} /><span className="text-ide-text-muted">{item.metricsUnavailable ? "--" : size(item.requestBytes)}</span><span className="text-ide-text-muted">{item.metricsUnavailable ? "--" : size(item.responseBytes)}</span>
       </button>;
       })}
-      {!items.length && <div className="space-y-1 p-4 text-center text-gray-500">
+      {!items.length && <div className="space-y-1 p-4 text-center text-ide-text-muted">
         <p>暂无 Codex 请求</p>
         <p>在本机 Codex 终端发送消息，请求和响应会自动显示在这里。</p>
       </div>}
@@ -207,22 +207,22 @@ export const NetworkMonitor: React.FC = () => {
       <DialogShell purpose="detail" data-allow-text-selection className="network-detail-dialog gap-3 p-4 select-text" aria-describedby="network-detail-description">
         <div className="flex items-center justify-between gap-2 shrink-0">
           <Dialog.Title className="text-sm font-semibold">请求详情</Dialog.Title>
-          {selected && <button type="button" data-allow-keyboard-focus tabIndex={0} onClick={() => void copyMessage("链接", selected.url)} className="ml-auto flex select-none items-center gap-1 rounded px-2 py-1 text-xs text-gray-400 hover:bg-ide-tab-hover hover:text-white">
+          {selected && <button type="button" data-allow-keyboard-focus tabIndex={0} onClick={() => void copyMessage("链接", selected.url)} className="ml-auto flex select-none items-center gap-1 rounded px-2 py-1 text-xs text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent">
             <Copy size={13} aria-hidden="true" />复制链接
           </button>}
-          <Dialog.Close aria-label="关闭请求详情" className="p-1 text-gray-400 hover:text-white"><X size={16} /></Dialog.Close>
+          <Dialog.Close aria-label="关闭请求详情" className="p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><X size={16} /></Dialog.Close>
         </div>
-        <Dialog.Description id="network-detail-description" className="text-xs text-gray-400 shrink-0">
-          {selected && <span className="block break-all text-gray-200">{selected.source === "codex" ? "Codex · " : ""}{selected.method} {selected.url} · {selected.status ?? "ERR"} · {streamLabel(selected)} · {selected.metricsUnavailable ? "网络耗时未记录" : `${selected.timeMs} ms`}</span>}
+        <Dialog.Description id="network-detail-description" className="text-xs text-ide-text-secondary shrink-0">
+          {selected && <span className="block break-all text-ide-text-primary">{selected.source === "codex" ? "Codex · " : ""}{selected.method} {selected.url} · {selected.status ?? "ERR"} · {streamLabel(selected)} · {selected.metricsUnavailable ? "网络耗时未记录" : `${selected.timeMs} ms`}</span>}
           来源：Codex 捕获会话。显示请求正文与响应流，认证头已脱敏；正文中的加密字段保留原值。
-          {selected?.truncated && <span className="block text-amber-400">正文超过 16 MiB，面板显示已截断；转发内容不受影响。</span>}
+          {selected?.truncated && <span className="block text-ide-status-yellow">正文超过 16 MiB，面板显示已截断；转发内容不受影响。</span>}
           {selected?.inFlight && <span className="block text-ide-accent">正在接收响应，报文持续更新…</span>}
         </Dialog.Description>
-        {selected?.archived && !selectedDetail && <div className="text-xs text-gray-400">正在从磁盘读取详情…</div>}
-        {selectedDetail?.error && <div role="status" className="text-xs text-gray-400">{selectedDetail.error}</div>}
-        {selected?.archiveError && <div role="status" className="text-xs text-gray-400">{selected.archiveError}</div>}
+        {selected?.archived && !selectedDetail && <div className="text-xs text-ide-text-secondary">正在从磁盘读取详情…</div>}
+        {selectedDetail?.error && <div role="status" className="text-xs text-ide-text-secondary">{selectedDetail.error}</div>}
+        {selected?.archiveError && <div role="status" className="text-xs text-ide-text-secondary">{selected.archiveError}</div>}
         {selected && !selected.archiveError && (!selected.archived || selectedDetail?.item) && <NetworkInspector key={selected.id} item={selectedDetail?.item ?? selected} copy={(label, text) => void copyMessage(label, text)} />}
-        <div role="status" className="text-xs text-gray-400 shrink-0 min-h-4">{copyStatus}</div>
+        <div role="status" className="text-xs text-ide-text-secondary shrink-0 min-h-4">{copyStatus}</div>
       </DialogShell>
     </Dialog.Root>
   </div>;

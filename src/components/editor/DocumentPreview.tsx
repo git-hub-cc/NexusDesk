@@ -43,8 +43,8 @@ function PdfPage({ resource, page, width, zoom, visible }: {
   const display = pdfPreviewPageSize(size, width, zoom);
   return <div className="relative mx-auto bg-white shadow-lg" style={{ width: display.width, height: display.height }} aria-label={`第 ${page} 页`}>
     {visible && <>
-      {error && <p role="alert" className="absolute inset-x-4 top-4 text-red-600 text-sm">{error}</p>}
-      {rendering && <p role="status" className="absolute inset-x-4 top-4 text-gray-500 text-sm">正在渲染第 {page} 页…</p>}
+      {error && <p role="alert" className="absolute inset-x-4 top-4 text-ide-status-red text-sm">{error}</p>}
+      {rendering && <p role="status" className="absolute inset-x-4 top-4 text-ide-text-muted text-sm">正在渲染第 {page} 页…</p>}
       <canvas ref={canvas} className={`block ${error || rendering ? "invisible" : ""}`} />
     </>}
   </div>;
@@ -156,20 +156,20 @@ function SpreadsheetPreview({ workbook, root, path }: { workbook: WorkBook; root
       <input aria-label="搜索表格" placeholder="搜索当前工作表" className="bg-ide-bg border border-ide-panel-border rounded px-2 py-1 min-w-0" value={query} onChange={event => { setQuery(event.target.value); resetScroll(); }} />
       <span className="shrink-0">{rows.length} 行</span>
     </div>
-    {data.truncated && <p className="px-3 py-2 text-yellow-400">仅预览前 100,000 行、256 列，完整内容请使用本地应用打开。</p>}
+    {data.truncated && <p className="px-3 py-2 text-ide-status-yellow">仅预览前 100,000 行、256 列，完整内容请使用本地应用打开。</p>}
     <div ref={container} className="flex-1 min-h-0 overflow-auto select-text" onScroll={event => setScrollTop(event.currentTarget.scrollTop)}>
       <table className="border-collapse table-fixed" style={{ width: 64 + data.columns * 160 }}>
         <thead className="sticky top-0 bg-ide-bg z-10"><tr className="h-7"><th className="w-16 border border-ide-panel-border">行号</th>{Array.from({ length: data.columns }, (_, column) => <th key={column} className="w-40 border border-ide-panel-border">{utils?.encode_col(column)}</th>)}</tr></thead>
         <tbody>
           {start > 0 && <tr style={{ height: start * 28 }} aria-hidden="true"><td colSpan={data.columns + 1} /></tr>}
           {rows.slice(start, end).map(row => <tr key={row.index} className="h-7 hover:bg-white/5">
-            <td className="border border-ide-panel-border text-center text-gray-500">{row.index + 1}</td>
+            <td className="border border-ide-panel-border text-center text-ide-text-muted">{row.index + 1}</td>
             {Array.from({ length: data.columns }, (_, column) => <td key={column} className="border border-ide-panel-border px-2"><div className="truncate max-w-[143px]" title={String(row.cells[column] ?? "")}>{row.cells[column] ?? ""}</div></td>)}
           </tr>)}
           {end < rows.length && <tr style={{ height: (rows.length - end) * 28 }} aria-hidden="true"><td colSpan={data.columns + 1} /></tr>}
         </tbody>
       </table>
-      {!rows.length && <p className="p-4 text-gray-500">{query ? "没有匹配的内容" : "工作表为空"}</p>}
+      {!rows.length && <p className="p-4 text-ide-text-muted">{query ? "没有匹配的内容" : "工作表为空"}</p>}
     </div>
   </div>;
 }
@@ -228,11 +228,11 @@ export function DocumentPreview({ path, active }: { path: string; active: boolea
   return <div className="h-full flex flex-col bg-ide-bg text-ide-fg">
     <div className="workspace-toolbar flex items-center gap-3 px-3 py-2 border-b border-ide-panel-border text-xs">
       <span className="flex-1">文档预览 · 只读</span>
-      <button className="flex items-center gap-1 hover:text-white" onClick={() => setAttempt(value => value + 1)}><RotateCw size={14} />重新加载</button>
-      <button className="flex items-center gap-1 hover:text-white" disabled={!local} onClick={() => { void openPath(path).catch(reason => setError(String(reason))); }}><ExternalLink size={14} />本地打开</button>
+      <button className="flex items-center gap-1 hover:text-ide-text-on-accent" onClick={() => setAttempt(value => value + 1)}><RotateCw size={14} />重新加载</button>
+      <button className="flex items-center gap-1 hover:text-ide-text-on-accent" disabled={!local} onClick={() => { void openPath(path).catch(reason => setError(String(reason))); }}><ExternalLink size={14} />本地打开</button>
     </div>
-    {error ? <div role="alert" className="p-6 text-sm"><p className="text-red-400 whitespace-pre-wrap">{error}</p><button className="mt-4 px-3 py-1 border border-ide-panel-border rounded" onClick={() => setAttempt(value => value + 1)}>重试</button></div>
-      : status ? <div role="status" className="p-6 text-sm text-gray-400">{status}</div>
+    {error ? <div role="alert" className="p-6 text-sm"><p className="text-ide-status-red whitespace-pre-wrap">{error}</p><button className="mt-4 px-3 py-1 border border-ide-panel-border rounded" onClick={() => setAttempt(value => value + 1)}>重试</button></div>
+      : status ? <div role="status" className="p-6 text-sm text-ide-text-secondary">{status}</div>
         : <div className="flex-1 min-h-0">{pdf && !pdf.signal.aborted ? <PdfPreview key={`${path}:${attempt}`} resource={pdf} active={active} root={root} path={path} /> : workbook ? <SpreadsheetPreview key={`${path}:${attempt}`} workbook={workbook} root={root} path={path} /> : null}</div>}
   </div>;
 }

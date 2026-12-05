@@ -371,21 +371,21 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
 
       <div className="flex shrink-0 items-center gap-1 ml-2 border-l border-ide-panel-border pl-2">
         <button disabled={!ready || busy} onClick={() => setScale(s => zoomScale(s, -1))} title="缩小"><ZoomOut size={14} /></button>
-        <button type="button" disabled={!ready || busy} className="min-w-[7ch] shrink-0 justify-center whitespace-nowrap text-xs text-blue-400 tabular-nums enabled:hover:text-blue-300 disabled:text-gray-400" title="双击恢复 100%" aria-label={`缩放比例 ${Math.round(scale * 100)}%，双击恢复 100%`} onDoubleClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
+        <button type="button" disabled={!ready || busy} className="min-w-[7ch] shrink-0 justify-center whitespace-nowrap text-xs text-ide-link tabular-nums enabled:hover:text-ide-link disabled:text-ide-text-secondary" title="双击恢复 100%" aria-label={`缩放比例 ${Math.round(scale * 100)}%，双击恢复 100%`} onDoubleClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
         <button disabled={!ready || busy} onClick={() => setScale(s => zoomScale(s, 1))} title="放大"><ZoomIn size={14} /></button>
       </div>
 
-      <span className="text-xs text-gray-400 ml-auto">{size} · {tool === "move" ? "拖动以平移图片" : tool === "mark" && markShape === "curve" ? curveDraftActive ? "再按住直线拖动弯曲，松开完成" : "先拖动画出直线，再拖动直线调整弯曲" : tool === "mark" ? `拖动绘制${markShapes.find(shape => shape.id === markShape)?.label ?? "标记"}` : "拖动选择区域"}</span>
+      <span className="text-xs text-ide-text-secondary ml-auto">{size} · {tool === "move" ? "拖动以平移图片" : tool === "mark" && markShape === "curve" ? curveDraftActive ? "再按住直线拖动弯曲，松开完成" : "先拖动画出直线，再拖动直线调整弯曲" : tool === "mark" ? `拖动绘制${markShapes.find(shape => shape.id === markShape)?.label ?? "标记"}` : "拖动选择区域"}</span>
     </div>
     {tool === "mark" && <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-1 image-mark-toolbar" role="toolbar" aria-label="标记方式">
       {markShapes.map(({ id, label, icon: Icon }) => <button key={id} type="button" disabled={!ready || busy} aria-pressed={markShape === id} title={label} onClick={() => { if (id !== markShape) clearCurveDraft(); setMarkShape(id); }}><Icon size={14} />{label}</button>)}
     </div>}
-    {error && <div role="alert" className="p-2 text-red-400 text-xs">{error}</div>}
+    {error && <div role="alert" className="p-2 text-ide-status-red text-xs">{error}</div>}
 
     {/* 使用深色背景，并利用 flex 完美居中 Canvas */}
     <div ref={containerRef} className="flex-1 min-h-0 min-w-0 overflow-auto bg-[#1e1f22]" onPointerDown={event => event.currentTarget.parentElement?.focus()}>
       <div className="min-h-full min-w-full w-max flex items-center justify-center p-8">
-        {!ready && !error && <div role="status" className="text-sm text-gray-400">图片加载中…</div>}
+        {!ready && !error && <div role="status" className="text-sm text-ide-text-secondary">图片加载中…</div>}
         <div className="relative shrink-0" style={{ display: ready ? "block" : "none" }}>
         {showVector && <img src={vectorUrl} alt="SVG 矢量预览" draggable={false}
           className="absolute inset-0 max-w-none pointer-events-none shadow-2xl"

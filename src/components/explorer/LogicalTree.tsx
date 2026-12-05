@@ -254,7 +254,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
         <ContextMenu.Content className="ide-menu w-52 text-xs" collisionPadding={8} aria-label="逻辑分类操作"
           onCloseAutoFocus={event => { if (dialogFromMenu.current) { event.preventDefault(); dialogFromMenu.current = false; } }}>
           {!filePath && <ContextMenu.Item className="ide-menu-item" disabled={!rootPath} onSelect={() => { dialogFromMenu.current = true; setIsCreating(true); }}>新建分类...</ContextMenu.Item>}
-          {!filePath && <ContextMenu.Item className="ide-menu-item" disabled={!renameHistory.canUndo} onSelect={() => { dialogFromMenu.current = true; replayRename(); }}>撤销重命名 <span className="ml-auto text-gray-500">Ctrl+Z</span></ContextMenu.Item>}
+          {!filePath && <ContextMenu.Item className="ide-menu-item" disabled={!renameHistory.canUndo} onSelect={() => { dialogFromMenu.current = true; replayRename(); }}>撤销重命名 <span className="ml-auto text-ide-text-muted">Ctrl+Z</span></ContextMenu.Item>}
           {filePath && <ContextMenu.Item className="ide-menu-item" disabled={missing || isRemotePath(filePath)} onSelect={() => void run(async () => {
             if (directory) await openPath(filePath);
             else await revealItemInDir(filePath);
@@ -265,30 +265,30 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
           }}>定位当前文件（物理分区）</ContextMenu.Item>}
           {filePath && <ContextMenu.Item className="ide-menu-item" disabled={missing || isRemotePath(filePath)} onSelect={() => void run(async () => {
             await flushPendingWrites(); await fsApi.writeFileClipboard([filePath], false);
-          })}>复制 <span className="ml-auto text-gray-500">Ctrl+C</span></ContextMenu.Item>}
+          })}>复制 <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>}
           {filePath && !directory && <ContextMenu.Item className="ide-menu-item" disabled={!canRenameFile(filePath, missing)} onSelect={() => {
             dialogFromMenu.current = true;
             beginFileRename(filePath);
-          }}>重命名... <span className="ml-auto text-gray-500">F2</span></ContextMenu.Item>}
+          }}>重命名... <span className="ml-auto text-ide-text-muted">F2</span></ContextMenu.Item>}
           {filePath && name !== null && <ContextMenu.Item className="ide-menu-item" onSelect={() => void run(async () => {
             dialogFromMenu.current = true;
             if (!await confirmDelete({ title: "取消关联", description: `仅移除该项在“${name}”中的关联，物理分区的文件及内容会保留。`, paths: [filePath], confirmLabel: "取消关联" })) return;
             await fsApi.removeLogicalFile(filePath, name);
             setHiddenFiles(await fsApi.getHiddenLogicalFiles());
             await fetchLogicalTree();
-          })}>取消关联 <span className="ml-auto text-gray-500">Delete</span></ContextMenu.Item>}
+          })}>取消关联 <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>}
           {name !== null && !filePath && <>
             <ContextMenu.Item className="ide-menu-item" disabled={!rootPath || isRemotePath(rootPath)} onSelect={() => void run(async () => {
               if (!rootPath) return;
               await openCategoryTerminal(rootPath, name, "logical");
             })}>打开所在目录（终端）</ContextMenu.Item>
             <ContextMenu.Separator className="h-px my-1 bg-ide-panel-border" />
-            <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; beginRename(name); }}>重命名... <span className="ml-auto text-gray-500">F2</span></ContextMenu.Item>
+            <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; beginRename(name); }}>重命名... <span className="ml-auto text-ide-text-muted">F2</span></ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void run(async () => {
               dialogFromMenu.current = true;
               if (!await confirmDelete({ title: "删除逻辑分类", description: "仅移除分类及文件关联，磁盘中的实际文件会保留。", paths: [name] })) return;
               await deleteCategory(name);
-            })}>删除... <span className="ml-auto text-gray-500">Delete</span></ContextMenu.Item>
+            })}>删除... <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>
           </>}
         </ContextMenu.Content>
       </ContextMenu.Portal>
@@ -307,7 +307,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
     }} onKeyDownCapture={speedSearch.onKeyDownCapture}
       className="explorer-tree flex flex-col h-full">
       {confirmationDialog}
-      {error && <p role="alert" className="px-2 py-1 text-xs text-red-400">{error}</p>}
+      {error && <p role="alert" className="px-2 py-1 text-xs text-ide-status-red">{error}</p>}
       {rootPath && renameFile && <RenameFileDialog key={`${rootPath}:${renameFile}`} root={rootPath} path={renameFile}
         history={renameHistory} busy={busy} onClose={() => setRenameFile(null)}
         onIndexPending={() => setError("文件已重命名，正在重试索引更新")} />}
@@ -392,7 +392,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
                 tabIndex={-1}
                 onKeyDown={openContextMenuFromKeyboard}
                 onContextMenu={() => node.select()}
-                className={`flex items-center gap-1 px-1 text-sm cursor-default rounded-sm ${node.data.missing ? "text-gray-500 opacity-60" : ""} ${isCategory && fileDrop.target === node.data.name ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
+                className={`flex items-center gap-1 px-1 text-sm cursor-default rounded-sm ${node.data.missing ? "text-ide-text-muted opacity-60" : ""} ${isCategory && fileDrop.target === node.data.name ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
                 onClick={event => selectTreeNode(event, node)}
                 onDoubleClick={event => activateTreeFile(event, node)}
                 draggable={canDrag(node)}
@@ -409,7 +409,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
                 {showLinkBadge ? (
                   <span className="relative inline-flex h-[18px] w-[18px] shrink-0 items-start" aria-hidden="true">
                     {getIcon(node)}
-                    <LinkIcon size={10} strokeWidth={2.5} className={`absolute bottom-0 right-0 ${node.data.missing ? "text-gray-500" : "text-ide-accent"}`} />
+                    <LinkIcon size={10} strokeWidth={2.5} className={`absolute bottom-0 right-0 ${node.data.missing ? "text-ide-text-muted" : "text-ide-accent"}`} />
                   </span>
                 ) : getIcon(node)}<span className="truncate ml-1">{speedSearch.highlight(node.data.name)}</span>
               </div>
@@ -445,7 +445,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
           </Tree>
           </LogicalNodeContext.Provider>
         ) : (
-          <div className="p-4 text-xs text-gray-500 text-center">暂无逻辑分类。</div>
+          <div className="p-4 text-xs text-ide-text-muted text-center">暂无逻辑分类。</div>
         )}
       </div>
     </div>

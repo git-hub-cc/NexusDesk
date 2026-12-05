@@ -174,11 +174,11 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
       event.preventDefault(); event.stopPropagation(); jump(event.shiftKey ? -1 : 1);
     }
   }}>
-    <div className="workspace-toolbar git-diff-toolbar"><span className="truncate">{title}</span><div className="flex shrink-0 items-center gap-3"><span className="text-gray-400">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jump(-1)} title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异">↑</button><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jump(1)} title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异">↓</button><span>左侧只读 · 右侧可编辑</span></div></div>
+    <div className="workspace-toolbar git-diff-toolbar"><span className="truncate">{title}</span><div className="flex shrink-0 items-center gap-3"><span className="text-ide-text-secondary">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jump(-1)} title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异">↑</button><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jump(1)} title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异">↓</button><span>左侧只读 · 右侧可编辑</span></div></div>
     <div className="git-diff-headings"><span>{labels?.[0] ?? "暂存区 · 修改前"}</span><span>{labels?.[1] ?? "工作区 · 修改后"}</span></div>
-    {ready && !saveError && saveStatus && <div role="status" className="shrink-0 px-3 py-1 text-xs text-gray-400">{saveStatus}</div>}
-    {saveError && <div role="alert" className="shrink-0 px-3 py-1 text-xs text-red-400">自动保存失败：{saveError}</div>}
-    {error && <div role="alert" className="p-2 text-sm text-red-400">{error}</div>}
+    {ready && !saveError && saveStatus && <div role="status" className="shrink-0 px-3 py-1 text-xs text-ide-text-secondary">{saveStatus}</div>}
+    {saveError && <div role="alert" className="shrink-0 px-3 py-1 text-xs text-ide-status-red">自动保存失败：{saveError}</div>}
+    {error && <div role="alert" className="p-2 text-sm text-ide-status-red">{error}</div>}
     {!ready && !error && <div className="p-2 text-sm">正在加载…</div>}
     <div className="git-diff-panes">{hosts.map((ref, i) => <div key={i} className="git-diff-side">
       <div ref={ref} className="min-w-0 h-full flex-1" />

@@ -54,11 +54,11 @@ function JsonNode({ value, path, depth, name, comma, expansion, toggle }: {
     // 仅将嵌入的对象和数组转换为节点，普通字符串保持原样。
     if (parsed?.value !== null && typeof parsed?.value === "object") value = parsed.value;
   }
-  const prefix = name === undefined ? null : <><span className="text-blue-300">{JSON.stringify(name)}</span>: </>;
+  const prefix = name === undefined ? null : <><span className="text-ide-link">{JSON.stringify(name)}</span>: </>;
   const suffix = comma ? "," : "";
   const style = { paddingLeft: depth * 16 };
   if (value === null || typeof value !== "object") return <div style={style} className="pl-4 whitespace-pre-wrap break-all">
-    <span className="inline-block w-4" />{prefix}<span className={typeof value === "string" ? "text-green-300" : "text-amber-300"}>{JSON.stringify(value)}</span>{suffix}
+    <span className="inline-block w-4" />{prefix}<span className={typeof value === "string" ? "text-ide-status-green" : "text-ide-status-yellow"}>{JSON.stringify(value)}</span>{suffix}
   </div>;
 
   const array = Array.isArray(value);
@@ -72,7 +72,7 @@ function JsonNode({ value, path, depth, name, comma, expansion, toggle }: {
       <button type="button" aria-expanded={open} aria-label={`${open ? "折叠" : "展开"} ${name ?? (depth === 0 ? "根节点" : "数组项")}（${entries.length} 项）`}
         onClick={() => toggle(path, !open)} className="text-left rounded hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent">
         {open ? <ChevronDown size={14} className="inline-block w-4" /> : <ChevronRight size={14} className="inline-block w-4" />}
-        {prefix}{start}{!open && <><span className="text-gray-500"> … {entries.length} 项 </span>{end}{suffix}</>}
+        {prefix}{start}{!open && <><span className="text-ide-text-muted"> … {entries.length} 项 </span>{end}{suffix}</>}
       </button>
     </div>
     {open && <>
@@ -90,16 +90,16 @@ export function NetworkMessage({ message, label, formatJson = false }: { message
   const toggle = (path: string, open: boolean) => setExpansion(current => ({ ...current, overrides: new Map(current.overrides).set(path, open) }));
   return <>
     {json && <div className="flex flex-wrap items-center gap-3 px-3 py-1 border-b border-ide-panel-border text-xs shrink-0">
-      <button type="button" aria-pressed={view === "json"} onClick={() => setView("json")} className={view === "json" ? "text-ide-accent" : "text-gray-400"}>JSON 格式化</button>
-      <button type="button" aria-pressed={view === "raw"} onClick={() => setView("raw")} className={view === "raw" ? "text-ide-accent" : "text-gray-400"}>原始报文</button>
+      <button type="button" aria-pressed={view === "json"} onClick={() => setView("json")} className={view === "json" ? "text-ide-accent" : "text-ide-text-secondary"}>JSON 格式化</button>
+      <button type="button" aria-pressed={view === "raw"} onClick={() => setView("raw")} className={view === "raw" ? "text-ide-accent" : "text-ide-text-secondary"}>原始报文</button>
       {view === "json" && <>
-        <button type="button" onClick={() => setExpansion({ mode: "all", overrides: new Map() })} className="text-gray-400 hover:text-white">展开全部</button>
-        <button type="button" onClick={() => setExpansion({ mode: "none", overrides: new Map() })} className="text-gray-400 hover:text-white">折叠全部</button>
+        <button type="button" onClick={() => setExpansion({ mode: "all", overrides: new Map() })} className="text-ide-text-secondary hover:text-ide-text-on-accent">展开全部</button>
+        <button type="button" onClick={() => setExpansion({ mode: "none", overrides: new Map() })} className="text-ide-text-secondary hover:text-ide-text-on-accent">折叠全部</button>
       </>}
     </div>}
-    {json && view === "json" ? <div tabIndex={0} data-allow-text-selection aria-label={`${label} JSON 格式化`} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-gray-200 select-text bg-ide-bg">
+    {json && view === "json" ? <div tabIndex={0} data-allow-text-selection aria-label={`${label} JSON 格式化`} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-ide-text-primary select-text bg-ide-bg">
       <pre className="whitespace-pre-wrap break-all">{json.headers}</pre>
       <JsonNode value={json.value} path="" depth={0} comma={false} expansion={expansion} toggle={toggle} />
-    </div> : <pre tabIndex={0} data-allow-text-selection aria-label={label} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-gray-200 whitespace-pre-wrap break-all select-text bg-ide-bg">{message}</pre>}
+    </div> : <pre tabIndex={0} data-allow-text-selection aria-label={label} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-ide-text-primary whitespace-pre-wrap break-all select-text bg-ide-bg">{message}</pre>}
   </>;
 }

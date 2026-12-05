@@ -47,9 +47,9 @@ function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode
       node.select(); node.toggle();
     }}><ChevronRight size={13} className={node.isOpen ? "rotate-90" : ""} /></button> : <span className="w-[13px] shrink-0" />}<FileIcon name={node.data.name} directory={node.data.is_dir} open={node.isOpen} /><span className="truncate">{node.data.name}</span>
   </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-48 text-xs">
-    <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => copy(selectedEntries())}>复制 <span className="ml-auto text-gray-500">Ctrl+C</span></ContextMenu.Item>
-    <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => paste(directory)}>粘贴 <span className="ml-auto text-gray-500">Ctrl+V</span></ContextMenu.Item>
-    <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => remove(selectedEntries())}>删除 <span className="ml-auto text-gray-500">Delete</span></ContextMenu.Item>
+    <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => copy(selectedEntries())}>复制 <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>
+    <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => paste(directory)}>粘贴 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>
+    <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => remove(selectedEntries())}>删除 <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>
   </ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>;
 }
 
@@ -200,13 +200,13 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
       <button type="submit" disabled={disabled}>打开</button><button type="button" title="刷新目录" aria-label="刷新目录" disabled={disabled} onClick={() => void browse(path)}><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
       <button type="button" title="新建文件夹" aria-label="新建文件夹" disabled={disabled} onClick={() => { setCreatingFolder(true); setError(""); }}><FolderPlus size={14} /></button>
     </form>
-    {error && <div role="alert" className="break-words p-2 text-red-400">{error}</div>}
+    {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}
     <div ref={container} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null); }} onKeyDown={event => { if (disabled) return; if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
       {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget, copy, remove, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>
         {AndroidFileNode}
       </Tree></FileTreeContext.Provider>}
-      {!loading && directories[path]?.length === 0 && <p className="p-2 text-gray-500">此目录为空</p>}
+      {!loading && directories[path]?.length === 0 && <p className="p-2 text-ide-text-muted">此目录为空</p>}
     </div>
-    <div role="status" className="break-words border-t border-ide-panel-border p-2 text-gray-400">{busy || (loading ? "正在读取目录…" : message || "拖入手机文件夹可移动；拖到本地可下载；列表按名称排序")}</div>
+    <div role="status" className="break-words border-t border-ide-panel-border p-2 text-ide-text-secondary">{busy || (loading ? "正在读取目录…" : message || "拖入手机文件夹可移动；拖到本地可下载；列表按名称排序")}</div>
   </aside>;
 }

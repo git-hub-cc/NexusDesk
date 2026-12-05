@@ -955,13 +955,13 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
       <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => setFilesOpen(!filesOpen)}><FolderOpen size={14} /><span>文件管理</span></button>
     </div>
-    {fullscreen && <button aria-label="退出投屏全屏" title="退出全屏（Esc）" className="absolute right-4 top-4 z-10 rounded bg-black/60 p-2 text-white opacity-40 hover:opacity-100 focus:opacity-100" onClick={toggleFullscreen}><Minimize size={20} /></button>}
-    {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded bg-black/60 px-3 py-2 text-xs text-white">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
-    {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-xs text-red-400">{error}</div>}
-    {status === "idle" && deviceError && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-xs text-red-400">{deviceError}</div>}
+    {fullscreen && <button aria-label="退出投屏全屏" title="退出全屏（Esc）" className="absolute right-4 top-4 z-10 rounded bg-black/60 p-2 text-ide-text-on-accent opacity-40 hover:opacity-100 focus:opacity-100" onClick={toggleFullscreen}><Minimize size={20} /></button>}
+    {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded bg-black/60 px-3 py-2 text-xs text-ide-text-on-accent">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
+    {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-xs text-ide-status-red">{error}</div>}
+    {status === "idle" && deviceError && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-xs text-ide-status-red">{deviceError}</div>}
     <div className="flex min-h-0 min-w-0 flex-1">
     <div ref={mirrorStage} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden" style={{ containerType: "size" }}>
-      {connected && <div className="pointer-events-none absolute left-2 top-2 z-10 select-none rounded bg-black/60 px-2 py-1 font-mono text-xs tabular-nums text-white" title="每秒实际绘制的投屏帧数">
+      {connected && <div className="pointer-events-none absolute left-2 top-2 z-10 select-none rounded bg-black/60 px-2 py-1 font-mono text-xs tabular-nums text-ide-text-on-accent" title="每秒实际绘制的投屏帧数">
         {fps} FPS
       </div>}
       <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制" title="方向键滑动，空格单击，连按两次双击"
@@ -1019,7 +1019,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
           }
         }} />
       {connected && imeOpen && <div
-          className={`absolute z-20 flex -translate-x-1/2 items-center rounded border border-ide-panel-border bg-ide-bg p-1 text-xs text-white shadow-lg ${imeText.length ? "" : "pointer-events-none opacity-0"}`}
+          className={`absolute z-20 flex -translate-x-1/2 items-center rounded border border-ide-panel-border bg-ide-bg p-1 text-xs text-ide-text-on-accent shadow-popover ${imeText.length ? "" : "pointer-events-none opacity-0"}`}
           style={{
             left: `${imePosition.x}%`,
             top: `calc(${imePosition.y}% + 12px)`,
@@ -1113,17 +1113,17 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
           }}
         />
       </div>}
-      {!dimensions.width && <div role="status" className="max-w-sm p-4 text-center text-xs leading-6 text-gray-400">
+      {!dimensions.width && <div role="status" className="max-w-sm p-4 text-center text-xs leading-6 text-ide-text-secondary">
         {status === "stopping" ? "正在断开连接…" : status === "connecting" ? "正在连接设备…" : connected ? "等待手机画面…" : null}
-        {status === "idle" && discoveredDevices && !devices.length && <p className="text-amber-400">ADB 未发现设备</p>}
-        {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="text-amber-400">请在手机上允许 USB 调试</p>}
-        {status === "idle" && devices.some(device => device.status === "offline") && <p className="text-amber-400">设备离线，请刷新设备</p>}
-        {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="text-amber-400">无法读取 Android 版本，请刷新设备</p>}
+        {status === "idle" && discoveredDevices && !devices.length && <p className="text-ide-status-yellow">ADB 未发现设备</p>}
+        {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="text-ide-status-yellow">请在手机上允许 USB 调试</p>}
+        {status === "idle" && devices.some(device => device.status === "offline") && <p className="text-ide-status-yellow">设备离线，请刷新设备</p>}
+        {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="text-ide-status-yellow">无法读取 Android 版本，请刷新设备</p>}
       </div>}
     </div>
     {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} onClose={() => setFilesOpen(false)} /></div>}
     </div>
-    <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-[11px] text-gray-500`} role="status">
+    <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-ui-xs text-ide-text-muted`} role="status">
       {connected ? `${serial} · ${dimensions.width} × ${dimensions.height} · 自适应` : status === "stopping" ? "正在断开连接" : status === "connecting" ? "正在启动 scrcpy" : "未连接"}
       {tabAudio && (tabAudio.device.physical_serial ?? tabAudio.device.serial) === connection.current?.audioRoute?.deviceKey
         ? <span title="其他应用仍可能按 Android 的音频路由在手机上播放">{` · ${tabAudio.started ? "手机外发音源" : "正在切换手机外发音源"}「${tabAudio.tab.title}」`}</span>

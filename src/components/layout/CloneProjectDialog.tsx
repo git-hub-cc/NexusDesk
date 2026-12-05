@@ -196,9 +196,9 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
             <button type="button" disabled={busy || loading || !token.trim()} onClick={() => setRefresh(value => value + 1)}
               className="ide-button ide-button-secondary rounded px-3 py-2">刷新</button>
           </div>
-          <p className="text-xs text-gray-400">Token 按平台保存在本机，需有读取仓库的权限。留空可直接通过链接克隆；克隆成功后也会保存到该项目的 Git 设置。</p>
+          <p className="text-xs text-ide-text-secondary">Token 按平台保存在本机，需有读取仓库的权限。留空可直接通过链接克隆；克隆成功后也会保存到该项目的 Git 设置。</p>
           {loading && <OperationProgress label="正在获取我的项目" />}
-          {listError && <p role="alert" className="text-xs text-red-400">{listError}</p>}
+          {listError && <p role="alert" className="text-xs text-ide-status-red">{listError}</p>}
           {loaded && <section className="flex flex-col gap-2" aria-label="我的项目">
             <label htmlFor={`${id}-filter`} className="text-xs">我的项目（{repositories.length}）</label>
             <input id={`${id}-filter`} value={filter} disabled={busy} placeholder="搜索项目" onChange={event => setFilter(event.target.value)}
@@ -208,9 +208,9 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
                 aria-pressed={url === repository.cloneUrl}
                 onClick={() => { updateUrl(repository.cloneUrl); setName(nameFromUrl(repository.cloneUrl)); }}
                 className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-white/10 disabled:opacity-40 ${url === repository.cloneUrl ? "bg-white/10 text-ide-accent" : ""}`}>
-                <span className="min-w-0 break-all">{repository.fullName}</span><span className="shrink-0 text-gray-400">{repository.private ? "私有" : "公开"}</span>
+                <span className="min-w-0 break-all">{repository.fullName}</span><span className="shrink-0 text-ide-text-secondary">{repository.private ? "私有" : "公开"}</span>
               </button>)}
-              {!visibleRepositories.length && <p className="p-3 text-xs text-gray-400">{repositories.length ? "没有匹配的项目" : "该 Token 下没有可访问的个人项目"}</p>}
+              {!visibleRepositories.length && <p className="p-3 text-xs text-ide-text-secondary">{repositories.length ? "没有匹配的项目" : "该 Token 下没有可访问的个人项目"}</p>}
             </div>
           </section>}
           <label htmlFor={`${id}-url`} className="text-xs">Git 仓库链接</label>
@@ -230,9 +230,9 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
               className="min-w-0 flex-1 ide-control rounded px-3 py-2" />
             <button type="button" disabled={busy} onClick={() => void browse()} className="shrink-0 ide-button ide-button-secondary rounded px-3 py-2">浏览...</button>
           </div>
-          {targetPath && <p className="break-all text-xs text-gray-400">克隆到：{targetPath}</p>}
+          {targetPath && <p className="break-all text-xs text-ide-text-secondary">克隆到：{targetPath}</p>}
           {busy && <OperationProgress label={stage} />}
-          {error && <p role="alert" className="break-words text-xs text-red-400">{error}</p>}
+          {error && <p role="alert" className="break-words text-xs text-ide-status-red">{error}</p>}
           <footer className="mt-2 flex justify-end gap-2">
             {busy ? <button type="button" disabled={!canCancel || canceling} onClick={() => void cancelClone()} className="ide-button ide-button-secondary rounded px-4 py-1.5">{canceling ? "正在取消…" : "取消克隆"}</button> : <Dialog.Close className="ide-button ide-button-secondary rounded px-4 py-1.5">取消</Dialog.Close>}
             <button type="submit" disabled={busy || !url.trim() || !targetPath} className="rounded ide-button ide-button-primary px-4 py-1.5">{busy ? `${stage}…` : "克隆"}</button>

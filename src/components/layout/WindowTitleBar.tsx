@@ -16,7 +16,6 @@ export function WindowTitleBar() {
   const [phoneConnected, setPhoneConnected] = useState(false);
   const mirroring = useAndroidTabAudioStore(state => state.mirrorSessionCount > 0);
   const leftSidebarVisible = useLayoutStore(state => state.leftSidebarVisible);
-  const leftSidebarWidth = useLayoutStore(state => state.leftSidebarWidth);
   const appWindow = getCurrentWindow();
 
   useEffect(() => {
@@ -45,11 +44,11 @@ export function WindowTitleBar() {
 
   return (
     <header className="window-title-bar flex h-9 shrink-0 items-center border-b border-ide-panel-border bg-ide-tab-bg select-none">
-      <div className="flex h-full shrink-0 items-center" style={{ width: `var(--editor-tabs-left, ${leftSidebarVisible ? `calc(44px + max(260px, ${leftSidebarWidth}vw - ${44 * leftSidebarWidth / 100}px))` : "44px"})` }}>
+      <div className="flex h-full shrink-0 items-center" style={{ width: "var(--editor-tabs-left)" }}>
         <TitleBar expanded={leftSidebarVisible} />
       </div>
       <div className="flex min-w-0 flex-1">
-        <div className="flex min-w-0" style={isSplitMode ? { width: "var(--editor-tabs-left-width, 50%)", flexShrink: 0 } : { flex: 1 }}>
+        <div className="flex min-w-0" style={isSplitMode ? { width: "var(--editor-tabs-left-width)", flexShrink: 0 } : { flex: 1 }}>
           <div className="min-w-0 flex-1"><EditorTabs pane="left" phoneConnected={phoneConnected} /></div>
         </div>
         {isSplitMode && <div className="min-w-0 flex-1 border-l border-ide-panel-border"><EditorTabs pane="right" phoneConnected={phoneConnected} /></div>}

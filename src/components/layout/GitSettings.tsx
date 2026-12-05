@@ -33,12 +33,12 @@ export function GitSettings() {
 
   return <SettingsPage title="版本控制" description="配置当前项目的 Git 远程地址和访问凭据。" onKeyDown={event => event.stopPropagation()}>
         <fieldset disabled={!root || loadedRoot !== root} className="flex flex-col gap-4 text-sm">
-          {!root && <p className="text-amber-400">请先打开一个项目。</p>}
+          {!root && <p className="text-ide-status-yellow">请先打开一个项目。</p>}
           <label className="grid gap-1">当前项目远程地址<input className={inputClass} value={remote} onChange={event => setRemote(event.target.value)} placeholder="https://... 或 git@..." spellCheck={false} /></label>
           <label className="grid gap-1">访问 Token<input className={inputClass} type="password" value={token} onChange={event => setToken(event.target.value)} placeholder="留空保留已保存 Token" autoComplete="new-password" /></label>
-          <p className="text-xs text-gray-400">远程地址保存在项目 Git 配置；Token 保存在本机应用配置，不会写入远程地址。</p>
-          {(error || saveError) && <p role="alert" className="text-red-400 break-all">{error || saveError}</p>}
-          {root && <p className="text-xs text-gray-400" role="status">{busy ? "正在保存…" : "修改会自动保存并生效"}</p>}
+          <p className="text-xs text-ide-text-secondary">远程地址保存在项目 Git 配置；Token 保存在本机应用配置，不会写入远程地址。</p>
+          {(error || saveError) && <p role="alert" className="text-ide-status-red break-all">{error || saveError}</p>}
+          {root && <p className="text-xs text-ide-text-secondary" role="status">{busy ? "正在保存…" : "修改会自动保存并生效"}</p>}
         </fieldset>
       </SettingsPage>;
 }
