@@ -271,7 +271,7 @@ mod reference_tests {
     }
 
     #[test]
-    fn references_include_directories_and_leave_source_unchanged() {
+    fn directory_references_load_all_descendants_and_refresh_without_changing_source() {
         let root = std::env::temp_dir().join(format!(
             "nexusdesk-reference-{}",
             std::time::SystemTime::now()
@@ -279,8 +279,8 @@ mod reference_tests {
                 .unwrap()
                 .as_nanos()
         ));
-        std::fs::create_dir_all(root.join("folder")).unwrap();
-        let file = root.join("folder/note.txt");
+        std::fs::create_dir_all(root.join("folder/topics/deep")).unwrap();
+        let file = root.join("folder/topics/deep/note.txt");
         std::fs::write(&file, "same file").unwrap();
         let conn = super::init_db(Some(root.to_str().unwrap())).unwrap();
         conn.execute(
@@ -292,7 +292,24 @@ mod reference_tests {
         let directory = &tree[0].children.as_ref().unwrap()[0];
         assert!(!directory.is_leaf);
         let entries = directory.children.as_ref().unwrap();
-        assert_eq!(std::path::PathBuf::from(&entries[0].id), file);
+        let nested = entries[0].children.as_ref().unwrap()[0]
+            .children
+            .as_ref()
+            .unwrap();
+        assert_eq!(std::path::PathBuf::from(&nested[0].id), file);
+        let added = root.join("folder/topics/deep/added.txt");
+        std::fs::write(&added, "new file").unwrap();
+        let refreshed = super::get_logical_tree(&conn).unwrap();
+        let refreshed_directory = &refreshed[0].children.as_ref().unwrap()[0];
+        let refreshed_nested = refreshed_directory.children.as_ref().unwrap()[0]
+            .children
+            .as_ref()
+            .unwrap()[0]
+            .children
+            .as_ref()
+            .unwrap();
+        assert_eq!(refreshed_nested.len(), 2);
+        assert_eq!(std::path::PathBuf::from(&refreshed_nested[0].id), added);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "same file");
         drop(conn);
         std::fs::remove_dir_all(root).unwrap();

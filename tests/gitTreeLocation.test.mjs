@@ -8,6 +8,14 @@ const root = "C:\\Repo\\Docs";
 const guide = { id: `${root}\\Guide`, isLeaf: false };
 const file = { id: `${guide.id}\\Intro.md`, isLeaf: true };
 
+test("files omitted from directory listings cannot be located, including links and their descendants", async () => {
+  const read = async path => path === root ? [guide] : [];
+  const result = await findGitTreeLocation(root, `${guide.id}/Link.md`, read, current);
+  assert.equal(result.kind, "missing");
+  const linkedDirectory = await findGitTreeLocation(root, `${root}/Linked/Intro.md`, read, current);
+  assert.equal(linkedDirectory.kind, "missing");
+});
+
 test("Git paths resolve to the actual physical tree IDs, even in a project subdirectory", async () => {
   const reads = [];
   const read = async path => {

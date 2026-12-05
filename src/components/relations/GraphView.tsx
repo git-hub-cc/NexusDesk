@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type DragEvent, type MouseEvent as ReactMo
 import * as ContextMenu from "@/utils/nativeMenu";
 import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { useGraphData, queryReverseTree } from "@/hooks/useGraphData";
+import { queryReverseTree, type useGraphData } from "@/hooks/useGraphData";
 import { FileOperationHistory } from "@/utils/fileOperationHistory";
 import { isWithinPath, pathKey, samePath } from "@/utils/paths";
 import { findWorkspaceFile, openWorkspaceFile } from "@/utils/workspaceFile";
 import { fsApi, type GraphCategory } from "@/utils/api";
+import { findGraphFile, isMissingGraphFile as isMissing } from "@/utils/graphData";
 import { changeTreeNode, parseTreeGraph, type TreeGraphNode } from "@/utils/treeGraph";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
 import { flushEditorContent, flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
@@ -21,7 +22,6 @@ import { currentFileDrag, fileDragKind, fileDropHighlight, graphDragEntries, rea
 const filename = (path: string) => path.split(/[\\/]/).pop() || path;
 const isTreeFile = (path: string) => /\.tree$/i.test(path);
 const fileId = (category: string, path: string) => JSON.stringify([category, pathKey(path)]);
-const isMissing = (category: GraphCategory, path: string) => category.missingFiles.some(file => samePath(file, path));
 
 type GraphFileEntry = { category: string; path: string };
 
@@ -120,12 +120,12 @@ function TreeFile({ path, root, missing, counts, selected, searchMatch, location
   </div>;
 }
 
-export function GraphView({ active = true }: { active?: boolean }) {
+export function GraphView({ active, data }: { active: boolean; data: ReturnType<typeof useGraphData> }) {
   const root = useWorkspaceStore(state => state.rootPath);
   const graphLocation = useWorkspaceStore(state => state.graphLocation);
   const locateSignal = useWorkspaceStore(state => state.locateSignal);
   const partitionSearchPaths = useWorkspaceStore(state => state.partitionSearchPaths);
-  const { categories, counts: nodeCounts, error: loadError, refresh } = useGraphData(active, true);
+  const { categories, counts: nodeCounts, error: loadError, refresh } = data;
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const fileDrop = useFileDropTarget();
@@ -247,17 +247,21 @@ export function GraphView({ active = true }: { active?: boolean }) {
       handledLocateSignal.current = locateSignal;
       return;
     }
+    const state = useWorkspaceStore.getState();
     const location = graphLocation !== handledGraphLocation.current ? graphLocation : null;
     if (!location && handledLocateSignal.current === locateSignal) return;
     if (!categories.length) return;
-    const state = useWorkspaceStore.getState();
+    if (!location && state.locateSidebarMode && state.locateSidebarMode !== "graph") {
+      handledLocateSignal.current = locateSignal;
+      return;
+    }
     const tabs = state.focusedPane === "left" ? state.leftTabs : state.rightTabs;
     const activeId = state.focusedPane === "left" ? state.activeLeftTabId : state.activeRightTabId;
     const path = location?.path ?? state.locatePath ?? tabs.find(tab => tab.id === activeId)?.path;
     handledLocateSignal.current = locateSignal;
     handledGraphLocation.current = graphLocation;
     if (!path) return;
-    const matching = categories.filter(item => item.files.some(file => samePath(file, path) && !isMissing(item, file)));
+    const matching = categories.filter(item => findGraphFile(item, path));
     const category = matching.find(item => fileId(item.name, path) === selectionAnchor.current) ?? matching[0];
     if (!category) return;
     const id = fileId(category.name, path);

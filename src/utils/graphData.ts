@@ -1,4 +1,13 @@
 import type { GraphCategory } from "./api";
+import { samePath } from "./paths";
+
+export function isMissingGraphFile(category: GraphCategory, path: string) {
+  return category.missingFiles.some(file => samePath(file, path));
+}
+
+export function findGraphFile(category: GraphCategory, path: string) {
+  return category.files.find(file => samePath(file, path) && !isMissingGraphFile(category, file));
+}
 
 export interface GraphData {
   root: string | null;

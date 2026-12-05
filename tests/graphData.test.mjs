@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { moduleUrl } from "./helpers/loadSource.mjs";
-const { createGraphDataResource } = await import(moduleUrl("utils/graphData.ts"));
+import { moduleUrl, pathsUrl } from "./helpers/loadSource.mjs";
+const { createGraphDataResource, findGraphFile } = await import(moduleUrl("utils/graphData.ts", { "./paths": pathsUrl }));
+
+test("graph location matches external files and skips missing entries", () => {
+  const path = "C:/External/Guide.tree";
+  const category = { files: [path], missingFiles: [] };
+  assert.equal(findGraphFile(category, "c:\\external\\guide.tree"), path);
+  assert.equal(findGraphFile({ ...category, missingFiles: [path] }, path), undefined);
+});
 
 test("graph consumers share backend queries and expose partial errors", async () => {
   let queries = 0;

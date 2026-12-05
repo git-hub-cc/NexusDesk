@@ -19,13 +19,12 @@ export function useTreeOpenState(
   // 仅设置初始可见性不会加载懒加载目录的子节点。
   // 每加载一层，此副作用便可访问下一层已保存的节点。
   useEffect(() => {
-    if (!rootPath) return;
-    const visit = (nodes: FileTreeEntry[], category?: string) => {
+    if (!rootPath || mode !== "physical") return;
+    const visit = (nodes: FileTreeEntry[]) => {
       for (const node of nodes) {
-        const id = category ? `${category}:${node.id}` : node.id;
-        if (!openState[id] || node.missing || !node.children) continue;
-        if (mode === "physical" || category) void loadDirectory(node.id, mode === "logical");
-        visit(node.children, mode === "logical" ? category ?? node.id : undefined);
+        if (!openState[node.id] || node.missing || !node.children) continue;
+        void loadDirectory(node.id);
+        visit(node.children);
       }
     };
     visit(data);

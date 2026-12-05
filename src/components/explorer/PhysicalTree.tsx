@@ -148,7 +148,8 @@ export const PhysicalTree: React.FC = React.memo(() => {
     }, [rootPath, setSearchScopePath]);
 
     useEffect(() => {
-        const { focusedPane, activeLeftTabId, activeRightTabId, leftTabs, rightTabs, locateGitFile, locatePath } = useWorkspaceStore.getState();
+        const { focusedPane, activeLeftTabId, activeRightTabId, leftTabs, rightTabs, locateGitFile, locatePath, locateSidebarMode } = useWorkspaceStore.getState();
+        if (locateSidebarMode && locateSidebarMode !== "physical") return;
         setLocateNotice(null);
         if (locateSignal === 0 || !rootPath) return;
         let cancelled = false;
@@ -175,14 +176,14 @@ export const PhysicalTree: React.FC = React.memo(() => {
             attempt(10);
         };
         const cleanup = () => { cancelled = true; window.clearTimeout(timer); };
+        if (locateSidebarMode === "physical" || locateGitFile) resetSpeedSearch();
         if (locateGitFile) {
-            resetSpeedSearch();
             const report = (message: string) => {
                 if (isCurrent()) setLocateNotice({ message, path: locateGitFile.path });
             };
             void (async () => {
                 try {
-                    const path = await gitApi.worktreeFilePath(locateGitFile.root, locateGitFile.path);
+                    const path = locatePath ?? await gitApi.worktreeFilePath(locateGitFile.root, locateGitFile.path);
                     if (!isCurrent()) return;
                     const result = await findGitTreeLocation(rootPath, path, dir => loadDirectory(dir, false, true), isCurrent);
                     if (result.kind === "file") {

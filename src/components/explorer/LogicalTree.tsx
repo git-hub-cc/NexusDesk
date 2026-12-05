@@ -1,5 +1,5 @@
 import type { TreeApi, NodeApi } from "react-arborist";
-import type { FileTreeEntry } from "@/utils/fileTree";
+import { findLogicalFile, isVisibleLogicalEntry, type FileTreeEntry, type HiddenLogicalFiles } from "@/utils/fileTree";
 import { displayPath, isWithinPath, pathKey } from "@/utils/paths";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
 import { canPreview, canReadAsText } from "@/utils/assets";
@@ -32,7 +32,10 @@ function LogicalTreeNode(props: NodeRendererProps<FileTreeEntry>) {
 
 const getIcon = (node: NodeApi<FileTreeEntry>) => node.data.missing ? <File size={14} className="shrink-0" aria-hidden="true" /> : <FileIcon name={node.data.name} directory={!node.isLeaf} open={node.isOpen} />;
 
-export const LogicalTree: React.FC = React.memo(() => {
+export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHiddenFiles }: {
+  hiddenFiles: HiddenLogicalFiles;
+  setHiddenFiles: (files: HiddenLogicalFiles) => void;
+}) {
   const [measureContainer, { width, height }] = useElementSize<HTMLDivElement>();
   const containerRef = useRef<HTMLDivElement>(null);
   const attachContainer = useCallback((element: HTMLDivElement | null) => {
@@ -49,7 +52,6 @@ export const LogicalTree: React.FC = React.memo(() => {
   const [rename, setRename] = useState<string | null>(null);
   const [renameFile, setRenameFile] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [hiddenFiles, setHiddenFiles] = useState<[string, string][]>([]);
   const dialogFromMenu = useRef(false);
   const busy = useRef(false);
   const renameHistory = useRef(new FileOperationHistory()).current;
@@ -57,6 +59,8 @@ export const LogicalTree: React.FC = React.memo(() => {
   const fileDrop = useFileDropTarget();
   const rootPath = useWorkspaceStore(state => state.rootPath);
   const speedSearch = useTreeSpeedSearch(treeRef, rootPath);
+  const resetSpeedSearch = speedSearch.reset;
+  const handledLocate = useRef<number | null>(null);
   const treeOpenState = useTreeOpenState(treeRef, rootPath, "logical", logicalTreeData);
   const { confirmDelete, confirmationDialog } = useDeleteConfirmation(rootPath);
   
@@ -67,58 +71,45 @@ export const LogicalTree: React.FC = React.memo(() => {
   
   useEffect(() => {
     let active = true;
-    if (!rootPath) { setHiddenFiles([]); return; }
+    if (!rootPath) return;
     void fsApi.getHiddenLogicalFiles().then(files => { if (active) setHiddenFiles(files); }).catch(cause => { if (active) setError(String(cause)); });
     return () => { active = false; };
-  }, [rootPath, logicalTreeData]);
+  }, [rootPath, logicalTreeData, setHiddenFiles]);
 
   useEffect(() => {
     fetchLogicalTree();
   }, [fetchLogicalTree]);
 
   useEffect(() => {
-    if (locateSignal === 0 || !rootPath || !logicalTreeData) return;
-    const { focusedPane, activeLeftTabId, activeRightTabId, leftTabs, rightTabs } = useWorkspaceStore.getState();
+    if (locateSignal === 0 || !rootPath) {
+      handledLocate.current = null;
+      return;
+    }
+    const { focusedPane, activeLeftTabId, activeRightTabId, leftTabs, rightTabs, locateSidebarMode, locatePath } = useWorkspaceStore.getState();
+    if (locateSidebarMode && locateSidebarMode !== "logical") return;
+    if (locateSidebarMode === "logical" && handledLocate.current === locateSignal) return;
     const activeTabId = focusedPane === "left" ? activeLeftTabId : activeRightTabId;
     const tabs = focusedPane === "left" ? leftTabs : rightTabs;
     const activeTab = tabs.find(t => t.id === activeTabId);
-    if (!activeTab || !activeTab.path) return;
-
-    const targetPath = activeTab.path;
-
-    const normalize = pathKey;
-    for (const category of logicalTreeData) {
-        let targetId: string | null = null;
-        const ancestors: string[] = [];
-        const searchNode = (nodes: FileTreeEntry[], parents: string[]): boolean => {
-            for (const node of nodes) {
-                const id = `${category.id}:${node.id}`;
-                if (normalize(node.id) === normalize(targetPath)) {
-                    targetId = id;
-                    ancestors.push(...parents);
-                    return true;
-                }
-                if (isWithinPath(targetPath, node.id) && node.children?.length && searchNode(node.children, [...parents, id])) return true;
-            }
-            return false;
-        };
-        if (category.children && searchNode(category.children, [category.id])) {
-            for (const id of ancestors) treeRef.current?.open(id);
-            const trySelect = (retries = 20) => {
-                if (retries <= 0) return;
-                setTimeout(() => {
-                    const node = treeRef.current?.get(targetId!);
-                    if (node) {
-                        treeRef.current?.select(targetId!);
-                        treeRef.current?.scrollTo(targetId!);
-                    } else trySelect(retries - 1);
-                }, 50);
-            };
-            trySelect();
-            break;
-        }
-    }
-  }, [locateSignal, logicalTreeData, rootPath]);
+    const targetPath = locateSidebarMode === "logical" ? locatePath : activeTab?.path;
+    if (!targetPath) return;
+    const targetId = findLogicalFile(logicalTreeData, targetPath, hiddenFiles);
+    if (!targetId) return;
+    if (locateSidebarMode === "logical") resetSpeedSearch();
+    let timer: ReturnType<typeof setTimeout>;
+    const trySelect = (remaining: number) => {
+      const tree = treeRef.current;
+      tree?.openParents(targetId);
+      if (tree?.get(targetId)) {
+        if (locateSidebarMode === "logical") handledLocate.current = locateSignal;
+        tree.select(targetId);
+      } else if (remaining > 0) {
+        timer = setTimeout(() => trySelect(remaining - 1), 50);
+      }
+    };
+    trySelect(20);
+    return () => clearTimeout(timer);
+  }, [locateSignal, logicalTreeData, hiddenFiles, resetSpeedSearch, rootPath]);
 
   const handleNodeClick = async (node: NodeApi<FileTreeEntry>) => {
     if (node.data.missing) return;
@@ -436,7 +427,7 @@ export const LogicalTree: React.FC = React.memo(() => {
             onActivate={handleNodeClick}
             idAccessor="treeId"
             data={logicalTreeData.map(category => {
-              const visible = (entry: FileTreeEntry) => !hiddenFiles.some(([path, name]) => name === category.name && path === entry.id);
+              const visible = (entry: FileTreeEntry) => isVisibleLogicalEntry(entry, category, hiddenFiles);
               const decorate = (entry: FileTreeEntry): FileTreeEntry => ({ ...entry, treeId: `${category.id}:${entry.id}`, children: entry.children?.filter(visible).map(decorate) });
               return { ...category, treeId: category.id, children: category.children?.filter(visible).map(decorate) };
             })}

@@ -414,10 +414,11 @@ interface WorkspaceState {
   locateSignal: number;
   locatePath: string | null;
   locateGitFile: { root: string; path: string } | null;
+  locateSidebarMode: SidebarMode | null;
   editorJump: { path: string; line: number; pane: PaneType; from?: number; to?: number } | null;
   graphLocation: { path: string; line: number; pane: PaneType } | null;
   locateGraph: (path: string, line: number, pane: PaneType) => void;
-  triggerLocate: (path?: string, gitFile?: { root: string; path: string }) => void;
+  triggerLocate: (path?: string, gitFile?: { root: string; path: string }, mode?: SidebarMode) => void;
 
   navHistory: Array<{ path: string; pos: number }>;
   navIndex: number;
@@ -733,10 +734,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       locateSignal: 0,
       locatePath: null,
       locateGitFile: null,
+      locateSidebarMode: null,
       editorJump: null,
       graphLocation: null,
-      locateGraph: (path, line, pane) => set(state => ({ graphLocation: { path, line, pane }, editorJump: { path, line, pane }, focusedPane: pane, locatePath: null, locateGitFile: null, locateSignal: state.locateSignal + 1 })),
-      triggerLocate: (path, gitFile) => set(state => ({ locatePath: path ?? null, locateGitFile: gitFile ?? null, locateSignal: state.locateSignal + 1 })),
+      locateGraph: (path, line, pane) => set(state => ({ graphLocation: { path, line, pane }, editorJump: { path, line, pane }, focusedPane: pane, locatePath: null, locateGitFile: null, locateSidebarMode: null, locateSignal: state.locateSignal + 1 })),
+      triggerLocate: (path, gitFile, mode) => set(state => ({ locatePath: path ?? null, locateGitFile: gitFile ?? null, locateSidebarMode: mode ?? null, locateSignal: state.locateSignal + 1 })),
 
       navHistory: [],
       navIndex: -1,
@@ -847,7 +849,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           leftTabs: [], rightTabs: [], activeLeftTabId: null, activeRightTabId: null,
           focusedPane: "left", isSplitMode: false, navHistory: [], navIndex: -1,
           editorJump: null, graphLocation: null,
-          locateSignal: 0, locatePath: null, locateGitFile: null,
+          locateSignal: 0, locatePath: null, locateGitFile: null, locateSidebarMode: null,
         });
         useLayoutStore.setState({ leftSidebarVisible: false, rightSidebarVisible: false, bottomPanelVisible: false });
         if (isTauri()) await tauriInvoke("close_project_instance");
@@ -897,7 +899,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               tabs = resolveTabTitles(state.leftTabs, state.rightTabs, path);
             }
             return { ...tabs, projectPinnedTabs, projectSessions, pinnedTabsRestored: switching ? false : state.pinnedTabsRestored, rootPath: path, searchScopePath: null, partitionSearchPaths: null, remoteLabel: isRemotePath(path) ? (settingsStorage.getItem(`sftp-label:${remotePath(path).id}`) || remotePath(path).id) : null, sidebarMode: "physical", fileTreeData: treeData, treeStatuses: {}, logicalTreeData: [], recentProjects: newRecent,
-              ...(switching && { locateSignal: 0, locatePath: null, locateGitFile: null }) };
+              ...(switching && { locateSignal: 0, locatePath: null, locateGitFile: null, locateSidebarMode: null }) };
           });
 
           const savedLayout = restoreProjectLayout(path);
