@@ -150,9 +150,6 @@ const fileIcon = (name: string) =>
         <span class="am-resolution">
           1440px <WorkspaceIcon name="ChevronDown" size={9} />
         </span>
-        <span class="am-quality">
-          自动直连 <WorkspaceIcon name="ChevronDown" size={9} />
-        </span>
         <span class="am-disconnect">断开</span>
         <div class="am-device-actions">
           <WorkspaceIcon name="ArrowLeft" size={12} />
@@ -477,8 +474,7 @@ const fileIcon = (name: string) =>
   .am-wifi-label {
     color: #70a9ff;
   }
-  .am-resolution,
-  .am-quality {
+  .am-resolution {
     display: flex;
     align-items: center;
     gap: 3px;
@@ -857,7 +853,6 @@ const fileIcon = (name: string) =>
     .am-device-name {
       max-width: 42%;
     }
-    .am-quality,
     .am-wifi-label,
     .am-resolution,
     .am-disconnect {

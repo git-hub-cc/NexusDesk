@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
-        Arc, Mutex, Weak,
+        Arc, LazyLock, Mutex, Weak,
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread,
@@ -992,13 +992,18 @@ impl MirrorState {
     }
 }
 
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub struct Device {
     serial: String,
     status: String,
     model: String,
     physical_serial: Option<String>,
+    #[serde(skip)]
+    transport_id: Option<u64>,
 }
+
+static DEVICE_PROPERTIES: LazyLock<Mutex<HashMap<String, (Instant, Device)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn parse_devices(output: &str) -> Vec<Device> {
     output
@@ -1023,9 +1028,13 @@ fn parse_devices(output: &str) -> Vec<Device> {
                 return None;
             }
             let model = fields
+                .clone()
                 .find_map(|s| s.strip_prefix("model:"))
                 .unwrap_or(serial)
                 .replace('_', " ");
+            let transport_id = fields
+                .find_map(|s| s.strip_prefix("transport_id:"))
+                .and_then(|s| s.parse().ok());
             Some(Device {
                 serial: serial.into(),
                 status: if status == "no" {
@@ -1036,6 +1045,7 @@ fn parse_devices(output: &str) -> Vec<Device> {
                 .into(),
                 model,
                 physical_serial: None,
+                transport_id,
             })
         })
         .collect()
@@ -1044,13 +1054,29 @@ fn parse_devices(output: &str) -> Vec<Device> {
 #[tauri::command]
 pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let recover = recover.unwrap_or(false);
+        if recover {
+            DEVICE_PROPERTIES
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .clear();
+        }
         let list = || {
             let mut command = adb();
             command.args(["devices", "-l"]);
             output(command).map(|text| parse_devices(&text))
         };
-        let mut devices = list()?;
-        if recover.unwrap_or(false)
+        let mut devices = match list() {
+            Ok(devices) => devices,
+            Err(error) => {
+                DEVICE_PROPERTIES
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner())
+                    .clear();
+                return Err(error);
+            }
+        };
+        if recover
             && (devices.is_empty() || devices.iter().any(|device| device.status == "offline"))
         {
             // 恢复失效的传输连接，同时避免重启共享 ADB 服务
@@ -1066,33 +1092,85 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
                 }
             }
         }
-        thread::scope(|scope| {
+        // ADB 服务重启后可能复用传输 ID，限制设备属性的缓存时间。
+        let cached_properties = {
+            let mut cache = DEVICE_PROPERTIES
+                .lock()
+                .unwrap_or_else(|err| err.into_inner());
+            cache.retain(|serial, (checked_at, cached)| {
+                checked_at.elapsed() < Duration::from_secs(300)
+                    && devices.iter().any(|device| {
+                        device.status == "device"
+                            && &device.serial == serial
+                            && device.transport_id.is_some()
+                            && device.transport_id == cached.transport_id
+                    })
+            });
+            devices
+                .iter()
+                .filter_map(|device| {
+                    device.transport_id.and_then(|_| {
+                        cache
+                            .get(&device.serial)
+                            .map(|(_, cached)| (device.serial.clone(), cached.clone()))
+                    })
+                })
+                .collect::<HashMap<_, _>>()
+        };
+        let checked = thread::scope(|scope| {
+            let mut queries = Vec::new();
             for device in devices
                 .iter_mut()
                 .filter(|device| device.status == "device")
             {
-                scope.spawn(move || {
+                if let Some(cached) = cached_properties.get(&device.serial) {
+                    device.status.clone_from(&cached.status);
+                    device.physical_serial.clone_from(&cached.physical_serial);
+                    continue;
+                }
+                queries.push(scope.spawn(move || {
                     device.status = match android_sdk(&device.serial) {
                         Ok(sdk) if sdk >= MIN_ANDROID_SDK => "device",
                         Ok(_) => "unsupported",
                         Err(_) => "version_unknown",
                     }
                     .into();
-                    if device.status != "device" {
-                        return;
+                    if device.status == "version_unknown" {
+                        return None;
                     }
-                    let mut command = adb();
-                    command.args(["-s", &device.serial, "shell", "getprop", "ro.serialno"]);
-                    device.physical_serial = output_with_timeout(command, Duration::from_secs(2))
-                        .ok()
-                        .filter(|serial| {
+                    if device.status == "device" {
+                        let mut command = adb();
+                        command.args(["-s", &device.serial, "shell", "getprop", "ro.serialno"]);
+                        let serial = match output_with_timeout(command, Duration::from_secs(2)) {
+                            Ok(serial) => serial,
+                            Err(_) => return None,
+                        };
+                        let physical_serial = Some(serial).filter(|serial| {
                             !serial.is_empty()
                                 && !serial.eq_ignore_ascii_case("unknown")
                                 && !serial.chars().any(char::is_whitespace)
                         });
-                });
+                        if physical_serial.is_none() {
+                            return None;
+                        }
+                        device.physical_serial = physical_serial;
+                    }
+                    device.transport_id.map(|_| device.clone())
+                }));
             }
+            queries
+                .into_iter()
+                .filter_map(|query| query.join().ok().flatten())
+                .collect::<Vec<_>>()
         });
+        {
+            let mut cache = DEVICE_PROPERTIES
+                .lock()
+                .unwrap_or_else(|err| err.into_inner());
+            for device in checked {
+                cache.insert(device.serial.clone(), (Instant::now(), device));
+            }
+        }
         Ok(devices)
     })
     .await

@@ -56,9 +56,6 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const serial = useAndroidTabAudioStore(state => state.deviceSerial);
   const deviceReady = devices.some(device => device.serial === serial && device.status === "device");
   const [maxSize, setMaxSize] = useGlobalPreference<number>("nexusdesk.android.maxSize", value => value === 720 || value === 1440 ? value : 1080);
-  const [videoTransport, setVideoTransport] = useGlobalPreference<"auto" | "ipc">(
-    "nexusdesk.android.videoTransport", value => value === "ipc" ? "ipc" : "auto",
-  );
   const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "stopping">("idle");
   const [error, setError] = useState("");
   const [deviceError, setDeviceError] = useState("");
@@ -199,10 +196,11 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
 
   const effectActions = useRef<{ disconnect: typeof disconnect; cancelGesture: typeof cancelGesture; releasePointer: typeof releasePointer; setMirrorFullscreen: typeof setMirrorFullscreen; send: typeof send } | null>(null);
   const refresh = async (recover = false, preferredSerial?: string) => {
-    if (useAndroidTabAudioStore.getState().mirrorSessionCount > 0 || (refreshPending.current && !preferredSerial)) return;
+    const { mirrorSessionCount, devices } = useAndroidTabAudioStore.getState();
+    if (mirrorSessionCount > 0 || (refreshPending.current && !recover && !preferredSerial)) return;
     refreshPending.current = true;
     const request = ++refreshRequest.current;
-    setRefreshing(true);
+    if (recover || preferredSerial || devices === null) setRefreshing(true);
     try {
       const list = await invoke<Device[]>("mirror_devices", { recover });
       if (!mounted.current || refreshRequest.current !== request || useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
@@ -474,7 +472,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       console.info("[android-mirror] connect ignored", { serialSelected: Boolean(serial), connectionActive: Boolean(connection.current), stopping: Boolean(stopping.current) });
       return;
     }
-    console.info("[android-mirror] connect requested", { serial, maxSize, videoTransport });
+    console.info("[android-mirror] connect requested", { serial, maxSize });
     if (!("VideoDecoder" in window)) {
       const reason = "当前 WebView 不支持 WebCodecs，请更新 WebView2 Runtime。";
       console.error("[android-mirror] connect unavailable", reason);
@@ -664,7 +662,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         if (mounted.current && connection.current === current) setError(`同步手机剪贴板失败：${String(reason)}`);
       });
     };
-    const videoEndpoint = worker && videoTransport === "auto" ? new Channel<string>() : undefined;
+    const videoEndpoint = worker ? new Channel<string>() : undefined;
     if (videoEndpoint) {
       videoEndpoint.onmessage = url => {
         if (!current.ended && connection.current === current) worker?.postMessage({ type: "socket", id, url });
@@ -937,10 +935,6 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       {serial && !serial.includes(":") && <button type="button" disabled={status !== "idle" || wifiBusy || !deviceReady} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
       <select aria-label="投屏最长边像素" title="最长边像素，断开后可调整" className="rounded bg-ide-bg p-1 text-xs" value={maxSize} disabled={status !== "idle"} onChange={e => setMaxSize(Number(e.target.value))}>
         {[720, 1080, 1440].map(size => <option key={size} value={size}>{size}px</option>)}
-      </select>
-      <select aria-label="投屏视频传输" title="视频传输方式，断开后可调整" className="rounded bg-ide-bg p-1 text-xs" value={videoTransport} disabled={status !== "idle"} onChange={e => setVideoTransport(e.target.value === "ipc" ? "ipc" : "auto")}>
-        <option value="auto">自动直连</option>
-        <option value="ipc">兼容模式</option>
       </select>
       <button disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
         {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
