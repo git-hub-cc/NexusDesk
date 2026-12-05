@@ -597,14 +597,19 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
         <button type="button" className={`music-nav-item ${tab === "local" ? "is-active" : ""}`} onClick={() => setTab("local")}><ListMusic size={15} /><span>本地音乐</span><span className="music-count">{localTracks.length}</span></button>
         <div className="music-section-label pl-2 mt-5 flex items-center justify-between">歌单 <button type="button" title="新建歌单" aria-label="新建歌单" className="px-2 py-1 ml-auto shrink-0 hover:bg-white/10 rounded-sm flex items-center justify-center" onClick={() => setPlaylistDialogOpen(true)}><Plus size={14} /></button></div>
         {playlists.map(playlist => <ContextMenu.Root key={playlist.id}><ContextMenu.Trigger asChild><button type="button" className={`music-nav-item ${tab === `playlist:${playlist.id}` ? "is-active" : ""}`} onClick={() => { setTab(`playlist:${playlist.id}`); setQuery(""); }}><ListMusic size={15} /><span className="truncate">{playlist.name}</span><span className="music-count">{playlist.trackIds.length}</span></button></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content data-panel-menu className="music-context-menu"><ContextMenu.Item className="music-context-item is-danger" onSelect={() => setConfirmDialog({ kind: "playlist", playlist })}><Trash2 size={14} />删除歌单</ContextMenu.Item></ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>)}
-        <div className="music-storage"><span className="music-storage-dot" />保存位置<p>~/.nexus/music</p></div>
       </aside>
 
       <section className="music-results flex min-h-0 min-w-0 flex-1 flex-col">
         {tab !== "online" && <div className="music-list-heading flex items-center justify-between border-b border-ide-panel-border px-5">
           <div><h2>{selectedPlaylist?.name ?? "本地曲库"}</h2><p>{selectedPlaylist ? `${playlistTracks.length} 首歌曲` : localSearchTerm ? `找到 ${filteredLocalTracks.length} 首歌曲，共 ${localTracks.length} 首本地歌曲` : `${localTracks.length} 首本地歌曲`}</p></div>
         </div>}
-        <div className={`music-track-header ${tab === "local" ? "has-local-actions" : ""}`}><span>#</span><span>歌曲</span><span className="music-album-col">专辑</span><span>时长</span><span /></div>
+        <div className={`music-track-header ${tab === "local" ? "has-local-actions" : ""}`}>
+          <span>#</span>
+          <span>歌曲</span>
+          <span className="music-album-col">专辑</span>
+          <span>时长</span>
+          <span>操作</span>
+        </div>
         {error && <div role="alert" className="music-message is-error">{error}</div>}
         {notice && <div role="status" className="music-message">{notice}</div>}
         <div ref={trackListRef} tabIndex={0} aria-label="歌曲列表（上下键选择，回车播放或暂停）" className="music-track-list min-h-0 flex-1 overflow-y-auto" onScroll={event => {
@@ -617,9 +622,12 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
             const index = trackWindow.start + offset;
             const isCurrent = current?.id === track.id;
             const isLocal = tab === "local";
-            const missing = tab.startsWith("playlist:") && !downloadedIds.has(track.id);
+            const isDownloaded = downloadedIds.has(track.id);
+            const isDownloading = downloading.has(track.id);
+            const downloadLabel = isDownloaded ? "已下载" : isDownloading ? "正在下载" : "下载歌曲";
+            const missing = tab.startsWith("playlist:") && !isDownloaded;
             return <div key={`${track.id}-${index}`} className="media-virtual-row" style={{ height: 60, transform: `translateY(${index * 60}px)` }}><ContextMenu.Root>
-            <ContextMenu.Trigger asChild><div className={`music-track-row ${isLocal ? "has-local-actions" : ""} ${isCurrent ? "is-current" : ""} ${selectedTrack?.id === track.id ? "is-selected" : ""} ${missing ? "is-missing" : ""}`} onClick={event => {
+            <ContextMenu.Trigger asChild><div className={`music-track-row ${isLocal ? "has-local-actions" : ""} ${isCurrent ? "is-current" : ""} ${isCurrent && playing ? "is-playing" : ""} ${selectedTrack?.id === track.id ? "is-selected" : ""} ${missing ? "is-missing" : ""}`} onClick={event => {
               if (missing || (event.target as Element).closest(".music-row-action")) return;
               setSelection({ tab, id: track.id });
               trackListRef.current?.focus({ preventScroll: true });
@@ -630,7 +638,18 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
               <div className="music-track-main"><span className="music-row-cover">{track.coverPath ? <img src={convertFileSrc(track.coverPath)} alt="" /> : <Music2 size={14} />}</span><span className="music-row-copy"><strong><MusicSearchButton term={track.title} kind="歌曲" onSearch={searchByKeyword} /></strong><span>{missing ? "本地文件已删除" : <MusicSearchButton term={track.artist} kind="歌手" onSearch={searchByKeyword} />}</span></span></div>
               <MusicSearchButton className="music-track-album music-album-col" term={track.album} kind="专辑" onSearch={searchByKeyword} />
               <span className="music-track-duration">{track.duration ? formatTime(track.duration / 1000) : "--:--"}</span>
-              {isLocal ? <div className="music-row-actions"><button type="button" title="打开所在目录并选中音频文件" aria-label={`打开 ${track.title} 所在目录并选中音频文件`} className="music-row-action" disabled={!track.path} onClick={() => { if (track.path) void revealItemInDir(track.path).catch(reason => setError(String(reason))); }}><FolderOpen size={14} /></button><button type="button" title="删除歌曲" aria-label="删除歌曲" className="music-row-action" onClick={() => setConfirmDialog({ kind: "track", track })}><Trash2 size={14} /></button></div> : tab.startsWith("playlist:") ? <span className="music-local-mark">{missing ? "已删除" : "本地"}</span> : <button type="button" title={downloadedIds.has(track.id) ? "已下载" : "下载歌曲"} aria-label={downloadedIds.has(track.id) ? "已下载" : "下载歌曲"} className={`music-row-action ${downloadedIds.has(track.id) ? "is-done" : ""}`} disabled={downloading.has(track.id) || downloadedIds.has(track.id)} onClick={() => void download(track)}>{downloadedIds.has(track.id) ? <CircleCheck size={15} /> : downloading.has(track.id) ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />}</button>}
+              {isLocal ? <div className="music-row-actions"><button type="button" title="打开所在目录并选中音频文件" aria-label={`打开 ${track.title} 所在目录并选中音频文件`} className="music-row-action" disabled={!track.path} onClick={() => { if (track.path) void revealItemInDir(track.path).catch(reason => setError(String(reason))); }}><FolderOpen size={14} /></button><button type="button" title="删除歌曲" aria-label="删除歌曲" className="music-row-action" onClick={() => setConfirmDialog({ kind: "track", track })}><Trash2 size={14} /></button></div> : tab.startsWith("playlist:") ? <span className="music-local-mark">{missing ? "已删除" : "本地"}</span> : (
+                <button
+                  type="button"
+                  title={downloadLabel}
+                  aria-label={downloadLabel}
+                  className={`music-row-action ${isDownloaded ? "is-done" : isDownloading ? "is-downloading" : ""}`}
+                  disabled={isDownloading || isDownloaded}
+                  onClick={() => void download(track)}
+                >
+                  {isDownloaded ? <CircleCheck size={15} /> : isDownloading ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />}
+                </button>
+              )}
             </div></ContextMenu.Trigger>
             {(selectedPlaylist || (downloadedIds.has(track.id) && playlists.length > 0)) && <ContextMenu.Portal><ContextMenu.Content data-panel-menu className="music-context-menu" sideOffset={4}>
               {downloadedIds.has(track.id) && playlists.length > 0 && <><div className="music-context-label">加入歌单</div>{playlists.map(playlist => <ContextMenu.Item key={playlist.id} className="music-context-item" disabled={playlist.trackIds.includes(track.id)} onSelect={() => void addToPlaylist(track, playlist)}>{playlist.name}{playlist.trackIds.includes(track.id) ? "（已添加）" : ""}</ContextMenu.Item>)}{selectedPlaylist && <ContextMenu.Separator className="music-context-separator" />}</>}

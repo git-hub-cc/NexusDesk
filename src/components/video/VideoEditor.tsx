@@ -249,9 +249,6 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
             {downloadProgress?.received != null && <small>当前轨道已下载 {size(downloadProgress.received)}{downloadProgress.total != null ? ` / ${downloadProgress.estimated ? "预计 " : ""}${size(downloadProgress.total)}` : " · 大小未知"}</small>}
             {downloadProgress?.detail && <small>{downloadProgress.detail}</small>}
           </div>}
-          <div className="music-storage" title={destination || undefined}>
-            <span className="music-storage-dot" />保存位置<p>~/.nexus/video</p>
-          </div>
         </footer>
       </aside>
       <section className="video-view-panel" ref={playerRef} aria-label="视频播放器">
