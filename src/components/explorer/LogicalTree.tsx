@@ -392,7 +392,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
                 tabIndex={-1}
                 onKeyDown={openContextMenuFromKeyboard}
                 onContextMenu={() => node.select()}
-                className={`flex items-center gap-1 px-1 text-sm cursor-default rounded-sm ${node.data.missing ? "text-ide-text-muted opacity-60" : ""} ${isCategory && fileDrop.target === node.data.name ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
+                className={`flex h-full items-center gap-1 px-1 text-sm cursor-default rounded-sm ${node.data.missing ? "text-ide-text-muted opacity-60" : ""} ${isCategory && fileDrop.target === node.data.name ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
                 onClick={event => selectTreeNode(event, node)}
                 onDoubleClick={event => activateTreeFile(event, node)}
                 draggable={canDrag(node)}

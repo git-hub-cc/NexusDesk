@@ -812,7 +812,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                         <PhysicalNodeContext.Provider value={({ node, style }) => withContextMenu(node.data.id, !node.isLeaf,
                                 <div
                                     style={style}
-                                    className={`flex items-center gap-1 px-1 text-sm cursor-default rounded-sm ${
+                                    className={`flex h-full items-center gap-1 px-1 text-sm cursor-default rounded-sm ${
                                         !node.isLeaf && fileDrop.target === node.data.id ? fileDropHighlight : node.isSelected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"
                                     }`}
                                     tabIndex={-1}
