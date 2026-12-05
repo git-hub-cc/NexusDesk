@@ -73,7 +73,7 @@ export function terminalBufferUrlLinks(buffer: IBuffer, lineNumber: number, cols
 }
 
 export function terminalUrlLinks(text: string) {
-  return Array.from(text.matchAll(/https?:\/\/[^\s<>"'`]+/gi), match => {
+  return Array.from(text.matchAll(/https?:\/\/[^\s<>"'`。，、；：！？（）【】《》〈〉「」『』“”‘’…]+/gi), match => {
     const url = match[0].replace(/[),.;!?\]}]+$/, '');
     return { start: match.index!, length: url.length, url };
   });

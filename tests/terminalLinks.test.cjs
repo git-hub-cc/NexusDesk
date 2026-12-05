@@ -205,6 +205,37 @@ test('keeps web URLs separate from Windows drive paths', () => {
   assert.equal(terminalFileLinks('prefixC:/work/app.ts').length, 0);
 });
 
+test('stops terminal URLs at Chinese punctuation before adjacent text', () => {
+  const home = 'https://www.baidu.com/';
+  const search = 'https://example.com:443/中文?q=a%2Cb&sort=asc#结果';
+  for (const separator of ['。', '，', '、', '；', '：', '！', '？', '）', '」', '》']) {
+    const text = `输出 ${home}${separator}如果有回调，就能在${search}。查看结果`;
+    const links = context.exports.terminalUrlLinks(text);
+    assert.equal(links.length, 2, separator);
+    for (const [index, url] of [home, search].entries()) {
+      const link = links[index];
+      assert.equal(link.url, url, separator);
+      assert.equal(text.slice(link.start, link.start + link.length), url, separator);
+    }
+  }
+});
+
+test('limits the clickable range to the URL when Chinese prose wraps', () => {
+  const url = 'https://www.baidu.com/';
+  const cols = 14;
+  const buffer = wrappedBuffer(`输出 ${url}。如果有回调，就能在`, cols);
+  for (const row of [1, 2]) {
+    const links = context.exports.terminalBufferUrlLinks(buffer, row, cols);
+    assert.equal(links.length, 1);
+    assert.equal(links[0].text, url);
+    assert.equal(links[0].range.start.x, 6);
+    assert.equal(links[0].range.start.y, 1);
+    assert.equal(links[0].range.end.x, 13);
+    assert.equal(links[0].range.end.y, 2);
+  }
+  assert.equal(context.exports.terminalBufferUrlLinks(buffer, 3, cols).length, 0);
+});
+
 test('recognizes slash-prefixed Windows paths and file URIs without changing highlight text', () => {
   for (const path of ['/C:/Users/user/Desktop/ReadGap/cat.html', 'file:///C:/my%20project/cat.html']) {
     const text = `cat.html (${path})`;

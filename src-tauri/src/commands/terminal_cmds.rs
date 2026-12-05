@@ -701,6 +701,45 @@ fn direct_terminal_command(
     Ok(Some(cmd))
 }
 
+#[cfg(windows)]
+fn load_bundled_conpty() -> Result<(), String> {
+    use std::{os::windows::ffi::OsStrExt, sync::OnceLock};
+    use windows_sys::Win32::System::LibraryLoader::{
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    };
+
+    static LOADED: OnceLock<Result<(), String>> = OnceLock::new();
+    LOADED
+        .get_or_init(|| {
+            let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+            let dll = if cfg!(dev) {
+                executable.with_file_name("conpty.dll")
+            } else {
+                executable
+                    .with_file_name("runtime")
+                    .join("conpty/conpty.dll")
+            };
+            let path: Vec<u16> = dll.as_os_str().encode_wide().chain(Some(0)).collect();
+            // 预加载随应用分发的 DLL，使 portable-pty 按模块名加载时复用同一实例。
+            let module = unsafe {
+                LoadLibraryExW(
+                    path.as_ptr(),
+                    std::ptr::null_mut(),
+                    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+                )
+            };
+            if module.is_null() {
+                return Err(format!(
+                    "无法加载 ConPTY 运行库 {}：{}",
+                    dll.display(),
+                    std::io::Error::last_os_error()
+                ));
+            }
+            Ok(())
+        })
+        .clone()
+}
+
 #[tauri::command]
 #[expect(
     clippy::too_many_arguments,
@@ -758,7 +797,10 @@ pub async fn start_terminal(
         }
         let command = resolve_terminal_command(&command, cwd.as_deref())?;
         #[cfg(windows)]
-        enforce_utf8_console();
+        {
+            load_bundled_conpty()?;
+            enforce_utf8_console();
+        }
         let pair = native_pty_system()
             .openpty(PtySize {
                 rows: rows.max(1),

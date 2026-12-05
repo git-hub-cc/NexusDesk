@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "resources": {
+      "resources/conpty-runtime/conpty.dll": "runtime/conpty/conpty.dll",
+      "resources/conpty-runtime/OpenConsole.exe": "runtime/conpty/OpenConsole.exe",
+      "resources/runtime/conpty/LICENSE": "licenses/ConPTY-LICENSE.txt"
+    }
+  }
+}

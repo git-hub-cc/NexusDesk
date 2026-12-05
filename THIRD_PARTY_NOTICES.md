@@ -37,6 +37,7 @@ NexusDesk 自有代码采用 Apache License 2.0，正文见仓库根目录的 `L
 | sherpa-onnx | <https://github.com/k2-fsa/sherpa-onnx> | 本地语音推理引擎及 C API 运行库；检查实际 crate 和 DLL 的许可材料及依赖 |
 | ONNX Runtime | <https://github.com/microsoft/onnxruntime> | 本机推理运行库；检查实际 DLL 的许可证和第三方声明 |
 | DirectML | `src-tauri/resources/runtime/DirectML-LICENSE.txt` | 当前随附许可为 MIT，需随所分发 DLL 保留；不覆盖其他运行库 |
+| Microsoft ConPTY | [Windows Terminal v1.25.3131.0](https://github.com/microsoft/terminal/releases/tag/v1.25.3131.0) | Windows 安装包随附 `Microsoft.Windows.Console.ConPTY` 1.25.261109001 的 `conpty.dll` 和 `OpenConsole.exe`。MIT 许可证见 `src-tauri/resources/runtime/conpty/LICENSE`，安装路径为 `licenses/ConPTY-LICENSE.txt`。NuGet 包 SHA-256 为 `2d4f846e9b59ab85977d4d15022c696b36e5400f6320608be1c75d3d0195fee7`。 |
 
 标准打包配置保留 OCR 目录内的许可材料及 DirectML 许可，并将本项目许可证和本声明放入安装资源的 `licenses/` 目录。其他软件、模型及运行库仍需补齐其适用的授权材料；本声明不能替代这些文件。
 

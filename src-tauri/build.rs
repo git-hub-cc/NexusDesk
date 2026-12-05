@@ -1,10 +1,17 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() {
     // 图标变化时重新嵌入应用资源。
     println!("cargo:rerun-if-changed=icons");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        prepare_speech_runtime();
+        let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+        let profile_dir = out_dir
+            .ancestors()
+            .find(|path| path.file_name().is_some_and(|name| name == "build"))
+            .and_then(|path| path.parent())
+            .expect("Cargo profile directory");
+        prepare_speech_runtime(profile_dir);
+        prepare_conpty_runtime(profile_dir);
         if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
             println!("cargo:rerun-if-env-changed=NEXUSDESK_RUST_TEST_HOST");
             // Cargo 的 rustc-link-arg-tests 仅覆盖集成测试，测试宿主还需要链接库单元测试。
@@ -30,13 +37,7 @@ fn main() {
     tauri_build::build()
 }
 
-fn prepare_speech_runtime() {
-    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
-    let profile_dir = out_dir
-        .ancestors()
-        .find(|path| path.file_name().is_some_and(|name| name == "build"))
-        .and_then(|path| path.parent())
-        .expect("Cargo profile directory");
+fn prepare_speech_runtime(profile_dir: &Path) {
     let resources =
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
             .join("resources/stt-runtime");
@@ -54,14 +55,43 @@ fn prepare_speech_runtime() {
         "onnxruntime_providers_shared.dll",
     ] {
         let source = profile_dir.join(name);
-        println!("cargo:rerun-if-changed={}", source.display());
-        for destination in [resources.join(name), deps.join(name)] {
-            let content = std::fs::read(&source)
-                .unwrap_or_else(|error| panic!("read {}: {error}", source.display()));
-            if std::fs::read(&destination).ok().as_deref() != Some(content.as_slice()) {
-                std::fs::write(&destination, content)
-                    .unwrap_or_else(|error| panic!("write {}: {error}", destination.display()));
-            }
+        copy_runtime_files(&source, [resources.join(name), deps.join(name)]);
+    }
+}
+
+fn prepare_conpty_runtime(profile_dir: &Path) {
+    let architecture = std::env::var("CARGO_CFG_TARGET_ARCH").expect("CARGO_CFG_TARGET_ARCH");
+    let architecture_directory = match architecture.as_str() {
+        "x86" => "x86",
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        _ => panic!("没有适用于 {architecture} 的 Windows ConPTY 运行库"),
+    };
+    let source_directory = Path::new("resources/runtime/conpty").join(architecture_directory);
+    let resources = Path::new("resources/conpty-runtime");
+    let deps = profile_dir.join("deps");
+    std::fs::create_dir_all(resources).expect("创建 ConPTY 打包目录");
+    // 开发版加载程序旁的副本，避免 Tauri 下一次构建覆盖正在使用的 DLL。
+    for name in ["conpty.dll", "OpenConsole.exe"] {
+        copy_runtime_files(
+            &source_directory.join(name),
+            [
+                profile_dir.join(name),
+                deps.join(name),
+                resources.join(name),
+            ],
+        );
+    }
+}
+
+fn copy_runtime_files(source: &Path, destinations: impl IntoIterator<Item = PathBuf>) {
+    println!("cargo:rerun-if-changed={}", source.display());
+    let content =
+        std::fs::read(source).unwrap_or_else(|error| panic!("read {}: {error}", source.display()));
+    for destination in destinations {
+        if std::fs::read(&destination).ok().as_deref() != Some(content.as_slice()) {
+            std::fs::write(&destination, &content)
+                .unwrap_or_else(|error| panic!("write {}: {error}", destination.display()));
         }
     }
 }

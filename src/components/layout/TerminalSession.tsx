@@ -184,8 +184,28 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     }).catch(error => { if (!disposed) setHistoryError(String(error)); });
 
     if (!host.current) return;
+    const activateUrl = (event: MouseEvent, uri: string) => {
+      if (!event.ctrlKey || event.button !== 0) return;
+      event.preventDefault();
+      try {
+        const url = new URL(uri);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+        const state = useWorkspaceStore.getState();
+        const id = `browser:${crypto.randomUUID()}`;
+        state.openTab({ id, path: id, title: url.hostname, browser: { root: state.rootPath ?? '', url: url.href } });
+      } catch { /* 忽略无效网址 */ }
+    };
     // 限制长期运行 TUI 的滚动 cell 数量，避免 WebView renderer 内存持续增长。
-    const terminal = new Terminal({ allowProposedApi: true, altClickMovesCursor: false, cursorBlink: true, fontSize: 13, fontFamily: 'Consolas, "Cascadia Code", "Microsoft YaHei", "PingFang SC", "Noto Sans Mono CJK SC", monospace', theme: { background: "#2b2d30", foreground: "#d1d5db", cursor: "#a9b7c6" }, scrollback: 2000 });
+    const terminal = new Terminal({
+      allowProposedApi: true,
+      altClickMovesCursor: false,
+      cursorBlink: true,
+      fontSize: 13,
+      fontFamily: 'Consolas, "Cascadia Code", "Microsoft YaHei", "PingFang SC", "Noto Sans Mono CJK SC", monospace',
+      theme: { background: "#2b2d30", foreground: "#d1d5db", cursor: "#a9b7c6" },
+      scrollback: 2000,
+      linkHandler: { activate: activateUrl },
+    });
     // ConPTY 负责屏幕重排，增加行数时不会恢复回滚内容。
     // 否则 xterm 默认的 Unix 尺寸调整行为会与其重绘不一致。
     // 远程 PTY 必须保留服务器正常的终端行为。
@@ -429,17 +449,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
             decorations: { underline: false, pointerCursor: false },
             hover: event => { hoveredLink = terminalLink; updateLinkModifier(event); },
             leave: () => { if (hoveredLink === terminalLink) hoveredLink = undefined; },
-            activate: event => {
-              if (!event.ctrlKey || event.button !== 0) return;
-              event.preventDefault();
-              try {
-                const url = new URL(link.url);
-                if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-                const state = useWorkspaceStore.getState();
-                const id = `browser:${crypto.randomUUID()}`;
-                state.openTab({ id, path: id, title: url.hostname, browser: { root: state.rootPath ?? '', url: url.href } });
-              } catch { /* 忽略无效网址 */ }
-            },
+            activate: event => activateUrl(event, link.url),
           };
           return terminalLink;
         })));
