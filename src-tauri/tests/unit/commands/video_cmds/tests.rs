@@ -4,12 +4,12 @@ use super::*;
 fn cover_paths_keep_video_extension_and_parse_final_download_output() {
     let video = Path::new("目录 with spaces/clip.mp4");
     assert_eq!(
-        video_cover_path(video),
+        video_cover_path(video, "jpg"),
         Path::new("目录 with spaces/clip.mp4.cover.jpg")
     );
     assert_ne!(
-        video_cover_path(video),
-        video_cover_path(Path::new("目录 with spaces/clip.webm"))
+        video_cover_path(video, "jpg"),
+        video_cover_path(Path::new("目录 with spaces/clip.webm"), "jpg")
     );
     let path = "C:\\视频 with spaces\\clip.mp4";
     let output = format!(

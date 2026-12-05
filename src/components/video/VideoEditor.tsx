@@ -7,7 +7,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, Download, FolderOpen, Import, LoaderCircle, Maximize, Minimize, Search, Trash2, Video, X } from "lucide-react";
 import { DialogShell } from "@/components/DialogShell";
 import { importMedia, importSummary } from "@/utils/mediaImport";
-import { videoApi, type LocalVideo, type VideoToolStatus } from "@/utils/api";
+import { fsApi, videoApi, type LocalVideo, type VideoToolStatus } from "@/utils/api";
 import { AssetVideo } from "@/components/editor/MarkdownEditor";
 import { useVirtualList } from "@/hooks/useVirtualList";
 import { registerTabAudioSource, tabAudioAvailable } from "@/stores/androidTabAudioStore";
@@ -30,10 +30,26 @@ const downloadStageLabels = {
 };
 
 function VideoCover({ path }: { path: string | null }) {
+  const [fallback, setFallback] = useState(false);
+  const [fallbackUrl, setFallbackUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [path]);
-  return <span className="video-thumb">{path && !failed
-    ? <img src={convertFileSrc(path)} alt="" loading="lazy" onError={() => setFailed(true)} />
+  useEffect(() => {
+    if (!path || !fallback) return;
+    let disposed = false;
+    let url: string | undefined;
+    void fsApi.readBinaryFileLimited(path, 10 * 1024 * 1024).then(bytes => {
+      if (disposed) return;
+      url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)]));
+      setFallbackUrl(url);
+    }).catch(() => { if (!disposed) setFailed(true); });
+    return () => {
+      disposed = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [path, fallback]);
+  const source = path && !failed ? (fallback ? fallbackUrl : convertFileSrc(path)) : undefined;
+  return <span className="video-thumb">{source
+    ? <img src={source} alt="" loading="lazy" onError={() => fallback ? setFailed(true) : setFallback(true)} />
     : <Video size={17} />}</span>;
 }
 
@@ -187,7 +203,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
     try {
       const result = await importMedia("video");
       if (!result) return;
-      setMessage(importSummary(result)); setError(result.errors.length > 0);
+      setMessage(importSummary(result, "视频")); setError(result.errors.length > 0);
       setQuery(""); await refresh();
     } catch (reason) { setMessage(String(reason)); setError(true); }
     finally { importInFlight.current = false; setImporting(false); }
@@ -203,7 +219,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
         </div>
         <div className="music-list-heading flex shrink-0 items-center justify-between gap-2 border-b border-ide-panel-border px-5">
           <div><h2>视频</h2><p>{query ? `找到 ${filtered.length} 个视频` : `${videos.length} 个视频`}</p></div>
-          <button type="button" className="media-import-button ide-button ide-button-primary" disabled={importing || busy} onClick={() => void importFiles()} title="复制视频到 ~/.nexus/video">{importing ? <LoaderCircle size={14} className="animate-spin" /> : <Import size={14} />}<span>{importing ? "正在导入…" : "导入视频"}</span></button>
+          <button type="button" className="media-import-button ide-button ide-button-primary" disabled={importing || busy} onClick={() => void importFiles()} title="导入本地视频并自动匹配同目录内的封面">{importing ? <LoaderCircle size={14} className="animate-spin" /> : <Import size={14} />}<span>{importing ? "正在导入…" : "导入视频"}</span></button>
         </div>
         <div className="video-list" ref={listRef} tabIndex={0} aria-label="视频列表">
           <div className="media-virtual-list" style={{ height: videoWindow.totalHeight }}>
@@ -212,7 +228,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
             setSelection(video.path); setCurrent(video); setPlayRequest(request => request + 1);
           }}>
             <button type="button" aria-label={`播放 ${video.name}`} aria-current={current?.path === video.path ? "true" : undefined} aria-pressed={selectedVideo?.path === video.path} className="video-row-select">
-            <VideoCover path={video.coverPath} />
+            <VideoCover key={video.coverPath} path={video.coverPath} />
             <span className="video-list-copy"><strong title={video.name}>{video.name}</strong><small>{size(video.size)}</small></span>
             </button>
             <button type="button" title="打开所在目录并选中视频文件" aria-label={`打开 ${video.name} 所在目录并选中视频文件`} className="video-row-action video-row-reveal" onClick={() => { void revealItemInDir(video.path).catch(reason => { setMessage(String(reason)); setError(true); }); }}><FolderOpen size={14} /></button>
@@ -261,7 +277,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
     <Dialog.Root open={!!confirmVideo} onOpenChange={open => { if (!open) setConfirmVideo(null); }}>
       <DialogShell purpose="confirmation">
         <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-base">删除本地视频</Dialog.Title><Dialog.Close aria-label="取消" className="rounded p-1 text-ide-text-secondary hover:bg-white/10"><X size={16} /></Dialog.Close></header>
-        <div className="px-5 py-4"><Dialog.Description className="text-xs leading-6 text-ide-text-secondary">将删除本地视频“{confirmVideo?.name}”及其封面文件，此操作无法撤销。</Dialog.Description></div>
+        <div className="px-5 py-4"><Dialog.Description className="text-xs leading-6 text-ide-text-secondary">将删除本地视频“{confirmVideo?.name}”及配套封面文件，此操作无法撤销。</Dialog.Description></div>
         <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const video = confirmVideo; setConfirmVideo(null); if (video) void deleteVideo(video); }}>删除</button></footer>
       </DialogShell>
     </Dialog.Root>

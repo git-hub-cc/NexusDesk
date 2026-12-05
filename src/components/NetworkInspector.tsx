@@ -48,10 +48,12 @@ function TextContent({ text }: { text: string }) {
 
 function ItemCards({
   items,
+  copy,
   filter = "",
   sticky = false,
 }: {
   items: ReadableItem[];
+  copy: (label: string, text: string) => void;
   filter?: string;
   sticky?: boolean;
 }) {
@@ -110,6 +112,16 @@ function ItemCards({
               {messageLabel(item.role)}
             </strong>
             <span className="text-ide-text-muted">{messageLabel(item.type)}</span>
+            <button
+              type="button"
+              className={`${buttonClass} ml-auto shrink-0 whitespace-nowrap`}
+              aria-label={`复制第 ${index + 1} 条消息`}
+              onClick={() =>
+                copy(`第 ${index + 1} 条消息`, item.text || pretty(item.value))
+              }
+            >
+              复制消息
+            </button>
           </div>
           <div className="p-3">
             <TextContent text={item.text || pretty(item.value)} />
@@ -333,7 +345,7 @@ function MessagePane({
               )}
             </div>
           ) : items.length ? (
-            <ItemCards items={items} filter={filter} sticky />
+            <ItemCards items={items} copy={copy} filter={filter} sticky />
           ) : (
             <>
               <p className="mb-3 text-ide-text-muted">
@@ -376,7 +388,6 @@ export function NetworkInspector({
     () => readableItems(request.json.input ?? request.json.messages),
     [request],
   );
-  const output = useMemo(() => responseItems(response), [response]);
   const usage = response.usage;
   const requestMetadata = asRecord(request.json.client_metadata);
   return (
@@ -476,39 +487,9 @@ export function NetworkInspector({
               />
             </section>
           )}
-          <section className="border-t border-ide-panel-border pt-4">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-semibold">响应正文</h3>
-              <button
-                type="button"
-                className={`${buttonClass} text-xs`}
-                onClick={() => setTab("response")}
-              >
-                查看完整响应 →
-              </button>
-            </div>
-            {output.length ? (
-              <ItemCards items={output} />
-            ) : (
-              <p className="text-xs text-ide-text-muted">
-                {item.inFlight
-                  ? "正在等待输出…"
-                  : "没有可提取的消息，请在响应中查看正文或事件。"}
-              </p>
-            )}
-          </section>
           {input.length > 0 && (
             <section className="border-t border-ide-panel-border pt-4">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-xs font-semibold">最近一条用户消息</h3>
-                <button
-                  type="button"
-                  className={`${buttonClass} text-xs`}
-                  onClick={() => setTab("request")}
-                >
-                  浏览全部 {input.length} 条输入 →
-                </button>
-              </div>
+              <h3 className="mb-2 text-xs font-semibold">最近一条用户消息</h3>
               <TextContent
                 text={
                   [...input]
@@ -519,19 +500,15 @@ export function NetworkInspector({
               />
             </section>
           )}
-          <details className="text-xs text-ide-text-muted">
-            <summary className="cursor-pointer">请求参数</summary>
-            <div className="mt-3">
-              <Fields
-                entries={Object.entries(request.json).filter(
-                  ([key]) =>
-                    !["input", "messages", "tools", "instructions"].includes(
-                      key,
-                    ),
-                )}
-              />
-            </div>
-          </details>
+          <section className="border-t border-ide-panel-border pt-4">
+            <h3 className="mb-2 text-xs font-semibold">请求参数</h3>
+            <Fields
+              entries={Object.entries(request.json).filter(
+                ([key]) =>
+                  !["input", "messages", "tools", "instructions"].includes(key),
+              )}
+            />
+          </section>
         </div>
       ) : (
         <div

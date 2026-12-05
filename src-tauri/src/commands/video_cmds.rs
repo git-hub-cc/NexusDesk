@@ -1,3 +1,6 @@
+use super::media_import::{
+    VIDEO_EXTENSIONS, attached_video_covers, existing_video_cover, video_cover_path,
+};
 use crate::core::process::hidden_async_command;
 use serde::Serialize;
 use std::{
@@ -137,10 +140,9 @@ pub fn list_local_videos() -> Result<Vec<LocalVideo>, String> {
         let path = entry.path();
         if !path.is_file()
             || !path.extension().and_then(|v| v.to_str()).is_some_and(|v| {
-                matches!(
-                    v.to_ascii_lowercase().as_str(),
-                    "mp4" | "m4v" | "webm" | "mov" | "mkv" | "avi" | "ogv"
-                )
+                VIDEO_EXTENSIONS
+                    .iter()
+                    .any(|extension| v.eq_ignore_ascii_case(extension))
             })
         {
             continue;
@@ -185,28 +187,17 @@ pub async fn delete_local_video(path: String) -> Result<(), String> {
             Err(error) => return Err(error.to_string()),
         }
         std::fs::remove_file(&video).map_err(|error| error.to_string())?;
-        match std::fs::remove_file(video_cover_path(&video)) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.to_string()),
+        for cover in attached_video_covers(&video) {
+            match std::fs::remove_file(cover) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.to_string()),
+            }
         }
+        Ok(())
     })
     .await
     .map_err(|error| error.to_string())?
-}
-
-fn video_cover_path(video: &Path) -> PathBuf {
-    let mut path = video.as_os_str().to_os_string();
-    path.push(".cover.jpg");
-    PathBuf::from(path)
-}
-
-fn existing_video_cover(video: &Path) -> Option<PathBuf> {
-    let path = video_cover_path(video);
-    std::fs::metadata(&path)
-        .ok()
-        .filter(|meta| meta.is_file() && meta.len() > 0)
-        .map(|_| path)
 }
 
 fn downloaded_video_path(output: &[u8]) -> Option<PathBuf> {
@@ -235,7 +226,7 @@ async fn generate_video_cover(
         &format!("video-download-progress-{request_id}"),
         serde_json::json!({"stage": "cover", "percent": null, "detail": "正在生成封面…"}),
     );
-    let cover = video_cover_path(video);
+    let cover = video_cover_path(video, "jpg");
     let temporary = cover.with_extension(format!("{request_id}.tmp.jpg"));
     for seek in ["1", "0"] {
         let mut command = video_tool_command(ffmpeg);
