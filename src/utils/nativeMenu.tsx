@@ -7,20 +7,43 @@ const Context = createContext<{ point: { x: number; y: number; target: HTMLEleme
 function MenuRoot({ children, dropdown = false }: Props & { dropdown?: boolean }) {
   const [point, setPoint] = useState<{ x: number; y: number; target: HTMLElement } | null>(null);
   const closedAt = useRef(-Infinity);
+  const pendingContextMenu = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingContextMenu.current?.abort(), []);
   useEffect(() => {
     if (!point) return;
-    // 原生弹窗是独立窗口，点击所属 WebView 不会使其失焦；
-    // 在处理下一次交互之前关闭此菜单。
+    // 点击所属 WebView 时主动关闭菜单，避免依赖独立弹窗的失焦事件。
+    const isInsideTrigger = (event: MouseEvent) =>
+      event.target instanceof Node && point.target.contains(event.target);
     const closeFromOwner = (event: PointerEvent) => {
       if (event.button !== 0 && event.button !== 2) return;
-      if (event.target instanceof Node && point.target.contains(event.target)) return;
+      const insideTrigger = isInsideTrigger(event);
+      if (dropdown && insideTrigger) return;
       setPoint(null);
       closedAt.current = performance.now();
+      if (insideTrigger && event.button === 2) {
+        // 拦截本次右键操作产生的菜单事件，下一次按下时清除拦截。
+        closedAt.current = -Infinity;
+        pendingContextMenu.current?.abort();
+        const gesture = new AbortController();
+        pendingContextMenu.current = gesture;
+        const options = { capture: true, signal: gesture.signal };
+        const finish = () => {
+          gesture.abort();
+          pendingContextMenu.current = null;
+        };
+        document.addEventListener("pointerdown", finish, options);
+        document.addEventListener("pointercancel", finish, options);
+        document.addEventListener("contextmenu", menuEvent => {
+          if (menuEvent.button !== 2) return;
+          if (isInsideTrigger(menuEvent)) menuEvent.preventDefault();
+          finish();
+        }, options);
+      }
       void invoke("native_menu_close");
     };
     document.addEventListener("pointerdown", closeFromOwner, true);
     return () => document.removeEventListener("pointerdown", closeFromOwner, true);
-  }, [point, closedAt, setPoint]);
+  }, [point, dropdown, closedAt, setPoint]);
   return <Context.Provider value={{ point, setPoint, dropdown, closedAt }}>{children}</Context.Provider>;
 }
 export const Root = (props: Props) => <MenuRoot {...props} />;
