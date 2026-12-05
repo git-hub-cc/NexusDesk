@@ -122,7 +122,6 @@ fn cloud_merge(
             || array(value, groups).iter().any(|item| {
                 if graph {
                     !item["name"].is_string()
-                        || !(item["color"].is_null() || item["color"].is_string())
                 } else {
                     !item.is_string()
                 }
@@ -189,21 +188,12 @@ fn cloud_merge(
         }
     }
     let mut merged_groups = keyed(&remote, groups, group_key);
-    for (key, value) in &local_groups {
-        let replace = !graph
-            || !merged_groups.contains_key(key)
-            || if let Some(previous) = previous_groups.get(key) {
-                value["color"] != previous["color"]
-            } else {
-                !value["color"].as_str().unwrap_or("").is_empty()
-                    || merged_groups[key]["color"]
-                        .as_str()
-                        .unwrap_or("")
-                        .is_empty()
-            };
-        if replace {
-            merged_groups.insert(key.clone(), value.clone());
+    if graph {
+        for (key, category) in local_groups {
+            merged_groups.entry(key).or_insert(category);
         }
+    } else {
+        merged_groups.extend(local_groups);
     }
     merged_groups.retain(|key, _| !removed_groups.contains(key));
     let mut merged_items = keyed(&remote, items, item_key);
@@ -220,7 +210,18 @@ fn cloud_merge(
         !removed_items.contains(key) && (!graph || merged_groups.contains_key(&group))
     });
     let mut result = json!({});
-    result[groups] = json!(merged_groups.into_values().collect::<Vec<_>>());
+    result[groups] = Value::Array(
+        merged_groups
+            .into_values()
+            .map(|group| {
+                if graph {
+                    json!({"name": group["name"]})
+                } else {
+                    group
+                }
+            })
+            .collect(),
+    );
     result[items] = json!(merged_items.into_values().collect::<Vec<_>>());
     result[deleted_groups] = json!(removed_groups);
     result[deleted_items] = json!(removed_items);

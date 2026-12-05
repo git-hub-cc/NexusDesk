@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import * as ContextMenu from "@/utils/nativeMenu";
-import { ChevronRight, FileText, Folder } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useGraphData, queryReverseTree } from "@/hooks/useGraphData";
 import { samePath } from "@/utils/paths";
@@ -10,20 +10,12 @@ import { changeTreeNode, parseTreeGraph, type TreeGraphNode } from "@/utils/tree
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
 import { flushEditorContent, flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
 import { CreateNameDialog } from "@/components/explorer/CreateNameDialog";
+import { FileIcon } from "@/components/explorer/FileIcon";
 import { useDeleteConfirmation } from "@/components/explorer/useDeleteConfirmation";
 import { matchTreeName, useNameSpeedSearch } from "@/components/explorer/useTreeSpeedSearch";
 
 const filename = (path: string) => path.split(/[\\/]/).pop() || path;
 const dragTypes = ["application/x-nexusdesk-file", "application/x-nexusdesk-files", "application/x-nexusdesk-logical-file"];
-const categoryColors = [
-  { name: "蓝色", value: "#60a5fa" },
-  { name: "绿色", value: "#4ade80" },
-  { name: "黄色", value: "#facc15" },
-  { name: "橙色", value: "#fb923c" },
-  { name: "红色", value: "#f87171" },
-  { name: "紫色", value: "#c084fc" },
-  { name: "粉色", value: "#f472b6" },
-];
 
 function containsLine(node: TreeGraphNode, line: number): boolean {
   return node.id + 1 === line || node.children.some(child => containsLine(child, line));
@@ -222,10 +214,6 @@ export function GraphView({ active = true }: { active?: boolean }) {
     return () => window.removeEventListener("nexusdesk-graph-drop", receive);
   }, [root]);
 
-  const setCategoryColor = (name: string, color: string) => {
-    void fsApi.setGraphCategoryColor(name, color).then(() => refresh()).catch(cause => setError(String(cause)));
-  };
-
   const openReverseTree = async (name: string) => {
     try {
       const reverseTree = await queryReverseTree(name);
@@ -314,17 +302,35 @@ export function GraphView({ active = true }: { active?: boolean }) {
         {speedSearch.searchBox}
         <div className="flex-1 min-h-0 overflow-auto p-1">
         {(error || loadError) && <p role="alert" className="text-red-400 break-words px-2 py-1">{error || loadError}</p>}
-        {!root || !categories.length ? <p className="p-4 text-gray-500 text-center">暂无图谱分类。</p> : filteredCategories.map(category => <div key={category.name} data-graph-category={category.name}
-          onDragOver={event => { if (dragTypes.some(type => event.dataTransfer.types.includes(type))) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "link"; setHovered(category.name); } }}
-          onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHovered(null); }}
-          onDrop={event => drop(event, category.name)}
+        {!root || !categories.length ? <p className="p-4 text-gray-500 text-center">暂无图谱分类。</p> : filteredCategories.map(category => {
+          const expanded = !!speedSearch.filterTerm || expandedCategories.has(category.name);
+          const selected = !!speedSearch.searchBox && searchSelected === categoryId(category.name);
+          return <div key={category.name} data-graph-category={category.name}
+            onDragOver={event => { if (dragTypes.some(type => event.dataTransfer.types.includes(type))) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "link"; setHovered(category.name); } }}
+            onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHovered(null); }}
+            onDrop={event => drop(event, category.name)}
           >
-          <div className="flex items-center"><button ref={element => registerSearchTarget(categoryId(category.name), element)} type="button" className={`flex items-center gap-1 flex-1 min-w-0 text-left px-1 py-1 rounded-sm ${!!speedSearch.searchBox && searchSelected === categoryId(category.name) ? "bg-ide-selection text-white" : ""} ${hovered === category.name ? "bg-sky-500/30 ring-1 ring-inset ring-sky-400/70" : "hover:bg-ide-tree-hover"}`} aria-expanded={!!speedSearch.filterTerm || expandedCategories.has(category.name)} onClick={() => { useWorkspaceStore.getState().setPartitionSearchPaths(category.files.filter(path => !category.missingFiles.some(file => samePath(file, path)))); setExpandedCategories(previous => { const next = new Set(previous); if (next.has(category.name)) next.delete(category.name); else next.add(category.name); return next; }); }}>
-            <ChevronRight size={14} className={`shrink-0 ${!speedSearch.filterTerm && !expandedCategories.has(category.name) ? "" : "rotate-90"}`} /><Folder size={14} className="shrink-0" style={{ color: category.color ?? undefined }} /><span className="truncate">{speedSearch.highlight(category.name)}</span>
-          </button>
-          </div>
-          {(!!speedSearch.filterTerm || expandedCategories.has(category.name)) && category.files.filter(path => !speedSearch.filterTerm || matchTreeName(category.name, speedSearch.filterTerm) || matchTreeName(filename(path), speedSearch.filterTerm)).map(path => <TreeFile key={path} path={path} root={root} missing={category.missingFiles.some(file => samePath(file, path))} counts={nodeCounts} onContextNode={setContextNode} label={speedSearch.highlight(filename(path))} searchRef={element => registerSearchTarget(fileId(category.name, path), element)} selected={(!!speedSearch.searchBox && searchSelected === fileId(category.name, path)) || !!locatedPath && samePath(locatedPath, path)} />)}
-        </div>)}
+            <button
+              ref={element => registerSearchTarget(categoryId(category.name), element)}
+              type="button"
+              className={`flex h-6 w-full items-center gap-1 px-1 text-left text-sm cursor-default rounded-sm ${hovered === category.name ? "bg-sky-500/30 ring-1 ring-inset ring-sky-400/70" : selected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
+              aria-expanded={expanded}
+              onClick={() => {
+                useWorkspaceStore.getState().setPartitionSearchPaths(category.files.filter(path => !category.missingFiles.some(file => samePath(file, path))));
+                setExpandedCategories(previous => {
+                  const next = new Set(previous);
+                  if (next.has(category.name)) next.delete(category.name);
+                  else next.add(category.name);
+                  return next;
+                });
+              }}
+            >
+              <span className="w-4 shrink-0 flex justify-center" aria-hidden="true">{expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+              <FileIcon name={category.name} directory open={expanded} /><span className="truncate ml-1">{speedSearch.highlight(category.name)}</span>
+            </button>
+            {expanded && category.files.filter(path => !speedSearch.filterTerm || matchTreeName(category.name, speedSearch.filterTerm) || matchTreeName(filename(path), speedSearch.filterTerm)).map(path => <TreeFile key={path} path={path} root={root} missing={category.missingFiles.some(file => samePath(file, path))} counts={nodeCounts} onContextNode={setContextNode} label={speedSearch.highlight(filename(path))} searchRef={element => registerSearchTarget(fileId(category.name, path), element)} selected={(!!speedSearch.searchBox && searchSelected === fileId(category.name, path)) || !!locatedPath && samePath(locatedPath, path)} />)}
+          </div>;
+        })}
         {!!categories.length && !filteredCategories.length && <p className="p-4 text-gray-500 text-center">无匹配目录或文件。</p>}
         </div>
       </div>
@@ -341,23 +347,12 @@ export function GraphView({ active = true }: { active?: boolean }) {
       </>}
       {contextNode && (nodeCounts.get(contextNode) ?? 0) > 1 && <ContextMenu.Item className="ide-menu-item" onSelect={() => openReverseTree(contextNode)}>查看反向生成树</ContextMenu.Item>}
       {contextNode && contextNodePath && <ContextMenu.Item className="ide-menu-item" onSelect={() => void deleteNode(contextNode, contextNodePath)}>删除节点及子节点 <span className="ml-auto text-gray-500">Delete</span></ContextMenu.Item>}
-      {selectedCategory && !contextFile && !contextNode && <ContextMenu.Sub>
-        <ContextMenu.SubTrigger className="ide-menu-item">设置目录颜色<ChevronRight size={14} className="ml-auto" /></ContextMenu.SubTrigger>
-        <ContextMenu.Portal><ContextMenu.SubContent className="ide-menu w-40 text-xs" collisionPadding={8}>
-          {categoryColors.map(color => <ContextMenu.Item key={color.value} className="ide-menu-item" onSelect={() => setCategoryColor(selectedCategory.name, color.value)}>
-            <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: color.value }} />{color.name}{selectedCategory.color === color.value && <span className="ml-auto">✓</span>}
-          </ContextMenu.Item>)}
-          <ContextMenu.Separator className="h-px my-1 bg-ide-panel-border" />
-          <label className="ide-menu-item">自定义颜色<input type="color" aria-label={`${selectedCategory.name} 目录颜色`} className="ml-auto w-5 h-5 cursor-pointer bg-transparent" value={selectedCategory.color ?? "#60a5fa"} onChange={event => setCategoryColor(selectedCategory.name, event.target.value)} /></label>
-        </ContextMenu.SubContent></ContextMenu.Portal>
-      </ContextMenu.Sub>}
     </ContextMenu.Content></ContextMenu.Portal>
     {confirmationDialog}
-    {rename && root && <CreateNameDialog key={`${root}:${rename.name}`} title="重命名图谱分类" description="修改分类名称，保留文件关联和目录颜色。" label="分类名称" initialName={rename.name}
+    {rename && root && <CreateNameDialog key={`${root}:${rename.name}`} title="重命名图谱分类" description="修改分类名称，保留文件关联。" label="分类名称" initialName={rename.name}
       validate={name => categories.some(category => category.name !== rename.name && category.name.toLocaleLowerCase() === name.toLocaleLowerCase()) ? "该分类已存在。" : undefined}
       onCreate={async name => {
         if (name === rename.name) return;
-        if (rename.color) await fsApi.setGraphCategoryColor(name, rename.color);
         await fsApi.editGraphCategory(rename.name, name);
         setExpandedCategories(previous => { const next = new Set(previous); if (next.delete(rename.name)) next.add(name); return next; });
         await refresh();

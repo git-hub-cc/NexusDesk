@@ -113,7 +113,7 @@ async function syncGraph() {
 }
 
 function graphSnapshot(root: string, data: GraphSyncData) {
-  return JSON.stringify([root, data.workspace, data.categories.map(category => [graphCategoryKey(category), category.color ?? null]).sort(), data.files.map(graphFileKey).sort()]);
+  return JSON.stringify([root, data.workspace, data.categories.map(graphCategoryKey).sort(), data.files.map(graphFileKey).sort()]);
 }
 let lastGraphSnapshot: string | null = null;
 

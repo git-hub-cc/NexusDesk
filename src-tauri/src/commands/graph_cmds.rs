@@ -5,7 +5,6 @@ use tauri::State;
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct GraphSyncCategory {
     pub name: String,
-    pub color: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
@@ -27,37 +26,6 @@ pub struct GraphCategory {
     pub(crate) files: Vec<String>,
     #[serde(rename = "missingFiles")]
     pub(crate) missing_files: Vec<String>,
-    color: Option<String>,
-}
-
-#[tauri::command]
-pub fn set_graph_category_color(category: String, color: Option<String>) -> Result<(), String> {
-    if let Some(color) = &color
-        && (color.len() != 7
-            || !color.starts_with('#')
-            || !color[1..].bytes().all(|c| c.is_ascii_hexdigit()))
-    {
-        return Err("Invalid color".into());
-    }
-    crate::core::db::with_global_db(|conn| set_category_color(conn, &category, color.as_deref()))
-}
-
-fn set_category_color(
-    conn: &Connection,
-    category: &str,
-    color: Option<&str>,
-) -> Result<(), String> {
-    if let Some(color) = color {
-        conn.execute(
-            "INSERT INTO colors(category,color) VALUES (?1,?2) ON CONFLICT(category) DO UPDATE SET color=excluded.color",
-            params![category, color],
-        )
-        .map_err(|e| e.to_string())?;
-    } else {
-        conn.execute("DELETE FROM colors WHERE category=?1", [category])
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
 }
 
 fn schema(conn: &Connection) -> Result<(), String> {
@@ -75,13 +43,6 @@ fn validate_graph_sync_data(root: &std::path::Path, data: &GraphSyncData) -> Res
     for category in &data.categories {
         if category.name.trim().is_empty() || !names.insert(category.name.to_lowercase()) {
             return Err("云端图谱分类包含无效或重复名称".into());
-        }
-        if let Some(color) = &category.color
-            && (color.len() != 7
-                || !color.starts_with('#')
-                || !color[1..].bytes().all(|c| c.is_ascii_hexdigit()))
-        {
-            return Err("云端图谱分类颜色无效".into());
         }
     }
     for file in &data.files {
@@ -144,19 +105,10 @@ pub fn get_graph_sync_data(
 
 fn read_categories(conn: &Connection) -> Result<Vec<GraphSyncCategory>, String> {
     let mut statement = conn
-        .prepare_cached(
-            "SELECT graph_categories.name, colors.color FROM graph_categories
-             LEFT JOIN colors ON colors.category = graph_categories.name
-             ORDER BY graph_categories.name",
-        )
+        .prepare_cached("SELECT name FROM graph_categories ORDER BY name")
         .map_err(|error| error.to_string())?;
     statement
-        .query_map([], |row| {
-            Ok(GraphSyncCategory {
-                name: row.get(0)?,
-                color: row.get(1)?,
-            })
-        })
+        .query_map([], |row| Ok(GraphSyncCategory { name: row.get(0)? }))
         .map_err(|error| error.to_string())?
         .collect::<Result<_, _>>()
         .map_err(|error| error.to_string())
@@ -193,14 +145,10 @@ pub(super) fn apply_graph_sync_data(
         )
         .map_err(|e| e.to_string())?;
     }
-    for category in &data.categories {
-        set_category_color(&tx, &category.name, category.color.as_deref())?;
-    }
     tx.commit().map_err(|e| e.to_string())?;
     drop(guard);
     use tauri::Emitter;
     let _ = app.emit("nexusdesk-graph-data-changed", ());
-    let _ = app.emit("nexusdesk:graph-colors", ());
     Ok(())
 }
 
@@ -212,7 +160,7 @@ pub fn get_graph_categories(state: State<'_, AppState>) -> Result<Vec<GraphCateg
     };
     schema(conn)?;
     let mut categories = Vec::new();
-    for GraphSyncCategory { name, color } in read_categories(conn)? {
+    for GraphSyncCategory { name } in read_categories(conn)? {
         let mut files = conn
             .prepare("SELECT path FROM graph_files WHERE category=?1 ORDER BY path")
             .map_err(|e| e.to_string())?;
@@ -225,7 +173,6 @@ pub fn get_graph_categories(state: State<'_, AppState>) -> Result<Vec<GraphCateg
             name,
             files,
             missing_files: Vec::new(),
-            color,
         });
     }
     drop(guard);

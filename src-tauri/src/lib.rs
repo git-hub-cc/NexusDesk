@@ -361,7 +361,6 @@ pub fn run() {
             commands::graph_cmds::get_graph_categories,
             commands::graph_index::query_graph_index,
             commands::graph_cmds::get_graph_sync_data,
-            commands::graph_cmds::set_graph_category_color,
             commands::graph_cmds::create_graph_category,
             commands::graph_cmds::link_graph_files,
             commands::graph_cmds::edit_graph_category,

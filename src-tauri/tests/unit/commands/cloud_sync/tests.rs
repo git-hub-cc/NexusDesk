@@ -42,12 +42,15 @@ fn windows_entry_keys_and_legacy_tombstones_are_normalized() {
 }
 
 #[test]
-fn graph_preserves_remote_color_and_removes_orphaned_files() {
+fn graph_ignores_legacy_colors_and_removes_orphaned_files() {
     let baseline = json!({"categories":[{"name":"Notes","color":"red"}],"files":[]});
-    let remote = json!({"categories":[{"name":"Notes","color":"blue"}],"files":[{"category":"Missing","path":"a.md"}]});
+    let remote = json!({"categories":[{"name":"Notes","color":"blue"}],"files":[{"category":"Notes","path":"notes/map.tree"},{"category":"Missing","path":"a.md"}]});
     let result = cloud_merge("graph".into(), baseline.clone(), remote, baseline).unwrap();
-    assert_eq!(result["categories"][0]["color"], "blue");
-    assert_eq!(result["files"], json!([]));
+    assert_eq!(result["categories"], json!([{"name":"Notes"}]));
+    assert_eq!(
+        result["files"],
+        json!([{"category":"Notes","path":"notes/map.tree"}])
+    );
     assert!(
         cloud_merge(
             "logical".into(),

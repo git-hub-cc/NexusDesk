@@ -5,7 +5,6 @@ fn graph_sync_accepts_relative_tree_memberships_and_rejects_unsafe_paths() {
         workspace: crate::commands::fs_cmds::logical_workspace_id(&root),
         categories: vec![super::GraphSyncCategory {
             name: "分类".into(),
-            color: Some("#12aBef".into()),
         }],
         files: vec![super::GraphSyncFile {
             category: "分类".into(),

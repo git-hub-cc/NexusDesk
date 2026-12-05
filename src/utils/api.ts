@@ -100,9 +100,9 @@ export const videoApi = {
     convertMkvToMp4: (path: string): Promise<string> => invoke("convert_mkv_to_mp4", { path }),
     cancelMkvToMp4: (path: string): Promise<void> => invoke("cancel_mkv_to_mp4", { path }),
 };
-export interface GraphCategory { name: string; files: string[]; missingFiles: string[]; color?: string | null }
+export interface GraphCategory { name: string; files: string[]; missingFiles: string[] }
 export interface LogicalSyncData { workspace: string; folders: string[]; entries: { path: string; category: string; kind: string }[]; deletedFolders?: string[] }
-export interface GraphSyncData { workspace: string; categories: { name: string; color: string | null }[]; files: { category: string; path: string }[] }
+export interface GraphSyncData { workspace: string; categories: { name: string }[]; files: { category: string; path: string }[] }
 function notifyGraphChanged() {
     window.dispatchEvent(new Event("nexusdesk-graph-data-changed"));
     window.dispatchEvent(new Event("nexusdesk:graph-updated"));
@@ -110,7 +110,6 @@ function notifyGraphChanged() {
 export const fsApi = {
     editGraphCategory: async (name: string, newName: string | null): Promise<void> => { await invoke("edit_graph_category", { name, newName }); notifyGraphChanged(); },
     removeGraphFile: async (category: string, path: string): Promise<void> => { await invoke("remove_graph_file", { category, path }); notifyGraphChanged(); },
-    setGraphCategoryColor: async (category: string, color: string | null): Promise<void> => { await invoke("set_graph_category_color", { category, color }); notifyGraphChanged(); },
     queryGraphIndex: (root: string | null, overlays: Record<string, string>, name?: string): Promise<{ categories: GraphCategory[]; counts: Record<string, number>; reverseTree: import("./treeGraph").ReverseTreeNode | null; error: string }> => invoke("query_graph_index", { root, overlays, name: name ?? null }),
     getGraphCategories: (): Promise<GraphCategory[]> => invoke("get_graph_categories"),
     createGraphCategory: async (name: string): Promise<void> => { await invoke("create_graph_category", { name }); notifyGraphChanged(); },

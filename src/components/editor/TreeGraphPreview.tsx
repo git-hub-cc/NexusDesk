@@ -24,6 +24,7 @@ function MindMapNode({ data }: NodeProps) {
 }
 
 const nodeTypes = { mindMap: MindMapNode };
+const mindMapAccent = "#60a5fa";
 const reverseTreeChainColors = ["#60a5fa", "#f472b6", "#4ade80", "#facc15", "#fb923c", "#a78bfa", "#22d3ee", "#f87171"];
 const useTreeClipboard = create<{ content: string }>(() => ({ content: "" }));
 
@@ -61,13 +62,14 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
     }
   }, [jump, path, pane, previewOnly]);
   const root = useWorkspaceStore(state => state.rootPath);
-  const { categories, counts, error } = useGraphData();
+  const { counts, error } = useGraphData();
   const [queryError, setQueryError] = useState("");
   const [contextNode, setContextNode] = useState<string | null>(null);
   const [nodeDialog, setNodeDialog] = useState<{ node: Node; mode: "edit" | "add"; value: string } | null>(null);
   const [commentDialog, setCommentDialog] = useState<{ node: Node; value: string } | null>(null);
-  const color = categories.find(category => category.files.some(file => samePath(file, path)))?.color ?? "#60a5fa";
-  const graph = useMemo(() => reverseTree ? buildReverseTreeNetwork(reverseTree, color, counts) : buildTreeNetwork(content, path, color, counts), [content, path, color, counts, reverseTree]);
+  const graph = useMemo(() => reverseTree
+    ? buildReverseTreeNetwork(reverseTree, mindMapAccent, counts)
+    : buildTreeNetwork(content, path, mindMapAccent, counts), [content, path, counts, reverseTree]);
   const [activeChain, setActiveChain] = useState<number | "all" | null>(null);
   const displayNodes: Node[] = useMemo(() => {
     if (!reverseTree) return graph.nodes;
@@ -178,7 +180,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
       const node = nodes.find(item => item.id === id);
       if (node) { event.preventDefault(); if (onOpenSource && node.data.filePath) onOpenSource(String(node.data.filePath), Number(node.data.line)); else locate(node); }
     }} nodeTypes={nodeTypes} nodes={nodes} edges={displayEdges} onNodesChange={onNodesChange} fitView minZoom={0.05} maxZoom={3} nodesConnectable={false} colorMode="dark">
-      <Background /><Controls /><MiniMap nodeColor={color} pannable zoomable />
+      <Background /><Controls /><MiniMap nodeColor={mindMapAccent} pannable zoomable />
     </ReactFlow> : <p className="p-4 text-sm text-gray-500">暂无节点，请在源码中使用缩进编写图谱。</p>}
   </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-xs" collisionPadding={8} aria-label="图谱节点操作">
     <ContextMenu.Item className="ide-menu-item" disabled={!contextNode || (counts.get(contextName) ?? 0) < 2} onSelect={async () => {

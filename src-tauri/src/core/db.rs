@@ -120,8 +120,7 @@ pub fn init_db(
         "CREATE INDEX IF NOT EXISTS file_meta_accessed ON file_meta(last_accessed DESC);",
     )?;
     conn.execute_batch("CREATE TABLE IF NOT EXISTS global_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS terminal_history (command TEXT PRIMARY KEY, position INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS colors (category TEXT PRIMARY KEY COLLATE NOCASE, color TEXT NOT NULL);")?;
+        CREATE TABLE IF NOT EXISTS terminal_history (command TEXT PRIMARY KEY, position INTEGER NOT NULL);")?;
     if global {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS software_installations (
