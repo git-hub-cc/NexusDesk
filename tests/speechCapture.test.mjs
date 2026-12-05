@@ -15,7 +15,7 @@ const compiled = ts.transpileModule(source + "\nglobalThis.render = SpeechToText
   compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
 
-async function setup({ inputDeviceId = "" } = {}) {
+async function setup({ inputDeviceId = "", microphoneError } = {}) {
   let now = 0;
   let processor;
   let tick;
@@ -31,13 +31,14 @@ async function setup({ inputDeviceId = "" } = {}) {
   mediaDevices.enumerateDevices = async () => [];
   mediaDevices.getUserMedia = async constraints => {
     calls.push({ command: "getUserMedia", args: constraints });
+    if (constraints.audio.deviceId && microphoneError) throw microphoneError;
     const currentTrack = { readyState: "live", muted: false, stop() { this.readyState = "ended"; } };
     track = currentTrack;
     return { get active() { return currentTrack.readyState === "live"; }, getTracks: () => [currentTrack], getAudioTracks: () => [currentTrack] };
   };
   const node = () => ({ connect() {}, disconnect() {} });
   const env = {
-    React, console: { info() {}, warn() {}, error() {} },
+    React, Error, console: { info() {}, warn() {}, error() {} },
     Activity: "Activity", Pause: "Pause", Play: "Play", X: "X",
     document: { body: {} }, window: new EventTarget(), createPortal: value => value,
     Date: class extends Date { static now() { return now; } },
@@ -49,9 +50,9 @@ async function setup({ inputDeviceId = "" } = {}) {
     },
     useRef: current => ({ current }), useEffect: effect => effects.push(effect),
     isTauri: () => false,
-    readSpeechPreferences: () => ({ inputDeviceId, model: "sensevoice-small", minVolume: 0.018, minDurationSeconds: 0.5, minTextLength: 2 }),
-    speechPreferencesKey: "speech-preferences",
-    settingsStorage: { setItem: (key, value) => saved.push({ key, value: JSON.parse(value) }) },
+    readSpeechPreferences: () => ({ model: "sensevoice-small", minVolume: 0.018, minDurationSeconds: 0.5, minTextLength: 2 }),
+    readSpeechInputDevice: () => inputDeviceId,
+    saveSpeechInputDevice: deviceId => saved.push(deviceId),
     navigator: { mediaDevices },
     AudioContext: class {
       constructor() { context = this; }
@@ -111,9 +112,37 @@ test("saved microphone is used for capture and changing it persists and restarts
     const select = findSelect(env.tree);
     assert.equal(select.props.value, "previous-mic");
     select.props.onChange({ target: { value: "usb-mic" } });
-    assert.equal(env.saved[0].value.inputDeviceId, "usb-mic");
+    assert.equal(env.saved[0], "usb-mic");
     assert.equal(env.states[4], true);
     assert.equal(env.states[5], 1);
+  } finally { env.cleanup(); }
+});
+
+test("unavailable microphone falls back to a default permission request", async () => {
+  for (const name of ["NotFoundError", "OverconstrainedError"]) {
+    const env = await setup({
+      inputDeviceId: "stale-mic",
+      microphoneError: Object.assign(new Error("unavailable"), { name, constraint: "deviceId" }),
+    });
+    try {
+      const requests = env.calls.filter(call => call.command === "getUserMedia");
+      assert.equal(requests[0].args.audio.deviceId.exact, "stale-mic");
+      assert.equal(requests.at(-1).args.audio.deviceId, undefined);
+      assert.deepEqual(env.saved, [""]);
+      assert.match(env.states[2], /等待麦克风音频/);
+    } finally { env.cleanup(); }
+  }
+});
+
+test("denied microphone permission keeps the selected device and surfaces the error", async () => {
+  const env = await setup({
+    inputDeviceId: "usb-mic",
+    microphoneError: Object.assign(new Error("denied"), { name: "NotAllowedError" }),
+  });
+  try {
+    assert.equal(env.calls.filter(call => call.command === "getUserMedia").length, 1);
+    assert.deepEqual(env.saved, []);
+    assert.match(env.states[2], /无法访问麦克风/);
   } finally { env.cleanup(); }
 });
 

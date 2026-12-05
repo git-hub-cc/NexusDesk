@@ -10,7 +10,6 @@ export const speechLanguages = [
   { id: "ja", label: "日语" }, { id: "ko", label: "韩语" },
 ];
 export type SpeechPreferences = {
-  inputDeviceId: string;
   model: string;
   filterNoise: boolean;
   language: string;
@@ -19,6 +18,16 @@ export type SpeechPreferences = {
   minTextLength: number;
 };
 export const speechPreferencesKey = "nexusdesk-ui:speech-to-text";
+const speechMicrophoneKey = "nexusdesk:speech-microphone";
+
+export function readSpeechInputDevice(): string {
+  return localStorage.getItem(speechMicrophoneKey) ?? "";
+}
+
+export function saveSpeechInputDevice(deviceId: string): void {
+  if (deviceId) localStorage.setItem(speechMicrophoneKey, deviceId);
+  else localStorage.removeItem(speechMicrophoneKey);
+}
 
 const defaults = {
   minVolume: 0.018,
@@ -37,7 +46,6 @@ export function readSpeechPreferences(): SpeechPreferences {
     const parsed: unknown = JSON.parse(settingsStorage.getItem(speechPreferencesKey) || "null");
     if (isRecord(parsed)) {
       return {
-        inputDeviceId: typeof parsed.inputDeviceId === "string" ? parsed.inputDeviceId : "",
         // 旧版 Whisper 模型自动迁移，保留仍受支持的语言与过滤偏好。
         model: "sensevoice-small",
         filterNoise: parsed.filterNoise !== false,
@@ -48,5 +56,5 @@ export function readSpeechPreferences(): SpeechPreferences {
       };
     }
   } catch { /* 损坏的配置使用默认值。 */ }
-  return { inputDeviceId: "", model: "sensevoice-small", filterNoise: true, language: "", ...defaults };
+  return { model: "sensevoice-small", filterNoise: true, language: "", ...defaults };
 }

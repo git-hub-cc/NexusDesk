@@ -3,9 +3,8 @@ import { createPortal } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Activity, Pause, Play, X } from "lucide-react";
 import { acquireSpeechSession, releaseSpeechSession, SpeechBuffer, SpeechTask } from "./speechBuffer";
-import { settingsStorage } from "@/utils/globalSettings";
-import { readSpeechPreferences, speechPreferencesKey } from "@/utils/speechPreferences";
-import { listSpeechMicrophones, openSpeechMicrophone, resumeSpeechAudio, speechStartupError } from "@/utils/speechMicrophone";
+import { readSpeechInputDevice, readSpeechPreferences, saveSpeechInputDevice } from "@/utils/speechPreferences";
+import { isSpeechInputDeviceUnavailable, listSpeechMicrophones, openSpeechMicrophone, resumeSpeechAudio, speechStartupError } from "@/utils/speechMicrophone";
 
 let nextSpeechSession = 1;
 
@@ -31,7 +30,7 @@ function trimTrailingSilence(samples: Float32Array): Float32Array {
 }
 
 export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props) {
-  const [initialPreferences] = useState(readSpeechPreferences);
+  const [initialPreferences] = useState(() => ({ ...readSpeechPreferences(), inputDeviceId: readSpeechInputDevice() }));
   const [sessionId] = useState(() => `speech-${Date.now()}-${nextSpeechSession++}`);
   const [status, setStatus] = useState("正在准备识别引擎…");
   const [busy, setBusy] = useState(false);
@@ -222,7 +221,15 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
         }
         if (!alive) return;
         setStatus("正在启动麦克风…");
-        const stream = await openSpeechMicrophone(config.current.inputDeviceId);
+        const selectedDeviceId = config.current.inputDeviceId;
+        const stream = await openSpeechMicrophone(selectedDeviceId).catch(error => {
+          if (!alive || !selectedDeviceId || !isSpeechInputDeviceUnavailable(error)) throw error;
+          saveSpeechInputDevice("");
+          config.current.inputDeviceId = "";
+          setInputDeviceId("");
+          setStatus("已保存的麦克风不可用，正在启动系统默认输入设备…");
+          return openSpeechMicrophone();
+        });
         if (!alive) { stream.getTracks().forEach(track => track.stop()); return; }
         streamRef.current = stream;
         setMicrophoneLabel(stream.getAudioTracks()[0]?.label || "系统默认输入设备");
@@ -333,7 +340,7 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
           setPaused(true);
           setStartupFailed(true);
           console.error("[speech] startup-failed", error);
-          setStatus(speechStartupError(error, config.current.inputDeviceId));
+          setStatus(speechStartupError(error));
         }
       } finally {
         if (alive) { preparingRef.current = false; setPreparing(false); }
@@ -475,9 +482,8 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
       <select className="min-w-0 flex-1 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent" aria-label="输入麦克风" data-allow-native-focus value={inputDeviceId} disabled={preparing || busy || finishing || isStopping} title={microphoneLabel} onChange={event => {
         const deviceId = event.target.value;
         setInputDeviceId(deviceId);
-        const preferences = { ...readSpeechPreferences(), inputDeviceId: deviceId };
-        settingsStorage.setItem(speechPreferencesKey, JSON.stringify(preferences));
-        config.current = preferences;
+        saveSpeechInputDevice(deviceId);
+        config.current = { ...readSpeechPreferences(), inputDeviceId: deviceId };
         setPreparing(true);
         setStartAttempt(attempt => attempt + 1);
       }}>

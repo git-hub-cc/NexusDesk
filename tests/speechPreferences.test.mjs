@@ -19,7 +19,7 @@ function read(value) {
 test("migrates every Whisper model while preserving supported preferences", () => {
   for (const model of ["tiny", "base", "small", "medium", "sensevoice-small"]) {
     assert.deepEqual(read(JSON.stringify({ model, acceleration: true, language: "zh", filterNoise: false })), {
-      inputDeviceId: "", model: "sensevoice-small", language: "zh", filterNoise: false,
+      model: "sensevoice-small", language: "zh", filterNoise: false,
       minVolume: 0.018, minDurationSeconds: 0.5, minTextLength: 2,
     });
   }
@@ -35,7 +35,7 @@ test("unsupported languages migrate to automatic detection and Cantonese is supp
 test("invalid stored values safely use SenseVoice defaults", () => {
   for (const value of [null, "null", "[]", "42", "invalid JSON"]) {
     assert.deepEqual(read(value), {
-      inputDeviceId: "", model: "sensevoice-small", filterNoise: true, language: "",
+      model: "sensevoice-small", filterNoise: true, language: "",
       minVolume: 0.018, minDurationSeconds: 0.5, minTextLength: 2,
     });
   }
@@ -43,13 +43,35 @@ test("invalid stored values safely use SenseVoice defaults", () => {
 
 test("clamps recognition thresholds and preserves valid custom values", () => {
   assert.deepEqual(read(JSON.stringify({ minVolume: 0.032, minDurationSeconds: 1.2, minTextLength: 4 })), {
-    inputDeviceId: "", model: "sensevoice-small", filterNoise: true, language: "",
+    model: "sensevoice-small", filterNoise: true, language: "",
     minVolume: 0.032, minDurationSeconds: 1.2, minTextLength: 4,
   });
   assert.equal(read(JSON.stringify({ minVolume: 2 })).minVolume, 0.1);
 });
 
-test("preserves a selected microphone and rejects invalid device preferences", () => {
-  assert.equal(read(JSON.stringify({ inputDeviceId: "usb-mic" })).inputDeviceId, "usb-mic");
-  assert.equal(read(JSON.stringify({ inputDeviceId: 42 })).inputDeviceId, "");
+test("ignores legacy global microphone IDs and keeps each profile's microphone selection", () => {
+  const profile = () => {
+    const entries = new Map();
+    const context = {
+      exports: {}, isRecord,
+      settingsStorage: { getItem: () => JSON.stringify({ inputDeviceId: "legacy-mic", language: "zh" }) },
+      localStorage: {
+        getItem: key => entries.get(key),
+        setItem: (key, value) => entries.set(key, value),
+        removeItem: key => entries.delete(key),
+      },
+    };
+    vm.runInNewContext(compiled, context);
+    return context.exports;
+  };
+  const existing = profile();
+  const fresh = profile();
+  assert.equal(existing.readSpeechPreferences().language, "zh");
+  assert.equal(existing.readSpeechPreferences().inputDeviceId, undefined);
+  assert.equal(existing.readSpeechInputDevice(), "");
+  existing.saveSpeechInputDevice("usb-mic");
+  assert.equal(existing.readSpeechInputDevice(), "usb-mic");
+  assert.equal(fresh.readSpeechInputDevice(), "");
+  existing.saveSpeechInputDevice("");
+  assert.equal(existing.readSpeechInputDevice(), "");
 });
