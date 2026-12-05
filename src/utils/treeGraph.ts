@@ -131,7 +131,7 @@ function estimateLabelSize(node: TreeGraphNode, depth: number, count: number) {
   return { width: width + badgeWidth, height: Math.max(1, Math.ceil(textWidth / (width - padding))) * lineHeight + (depth === 0 ? 20 : 8), wrap: textWidth > width - padding };
 }
 
-export function layoutTreeMindMap(roots: TreeGraphNode[], counts: ReadonlyMap<string, number> = new Map(), sideForChild?: (child: TreeGraphNode, index: number) => -1 | 0 | 1): MindMapNode[] {
+export function layoutTreeMindMap(roots: TreeGraphNode[], counts: ReadonlyMap<string, number> = new Map(), sideForChild?: (child: TreeGraphNode, index: number) => -1 | 0 | 1, labels?: ReadonlyMap<number, { title: string; extraHeight: number; minWidth: number }>): MindMapNode[] {
   const result: MindMapNode[] = [];
   let forestTop = 0;
   const measurer = createLabelMeasurer();
@@ -140,7 +140,12 @@ export function layoutTreeMindMap(roots: TreeGraphNode[], counts: ReadonlyMap<st
       const sizes = new Map<number, { width: number; height: number; wrap: boolean }>();
       const weights = new Map<number, number>();
       const measure = (node: TreeGraphNode, depth: number): number => {
-        const size = measurer.measure(node, depth, counts.get(node.name) ?? 1);
+        const label = labels?.get(node.id);
+        const size = measurer.measure(label ? { ...node, name: label.title } : node, depth, counts.get(node.name) ?? 1);
+        if (label) {
+          size.height += label.extraHeight;
+          size.width = Math.max(size.width, label.minWidth);
+        }
         sizes.set(node.id, size);
         const weight = Math.max(size.height + 16, node.children.reduce((sum, child) => sum + measure(child, depth + 1), 0));
         weights.set(node.id, weight);

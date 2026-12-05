@@ -87,6 +87,35 @@ mod markdown_link_tests {
     }
 
     #[test]
+    fn tree_nodes_share_preview_links_with_the_workspace_index() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("功能树");
+        std::fs::create_dir(&folder).unwrap();
+        let source = folder.join("编辑区.TREE");
+        let target = root.path().join("EditorTabs.tsx");
+        let content = "\u{feff}编辑区\r\n\r\n      打开 [标签栏](../EditorTabs.tsx) [状态](../workspaceStore.ts#tabs) [[同级|笔记]]";
+        std::fs::write(&source, content).unwrap();
+
+        let preview = serde_json::to_value(fs::tree_file_links(&source, content)).unwrap();
+        assert_eq!(preview[0]["line"], 3);
+        assert_eq!(preview[0]["title"], "打开 标签栏 状态 笔记");
+        assert_eq!(preview[0]["files"][0]["label"], "标签栏");
+        assert_eq!(preview[0]["files"][1]["anchor"], "tabs");
+        assert_eq!(preview[0]["files"].as_array().unwrap().len(), 3);
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE file_meta(path TEXT UNIQUE, logical_type TEXT, tags TEXT, last_modified INTEGER);
+            CREATE TABLE links(source_path TEXT, target_path TEXT, anchor TEXT);").unwrap();
+        let files = fs::collect_workspace_metadata(root.path()).unwrap();
+        fs::apply_workspace_metadata(&files, &conn).unwrap();
+        assert_eq!(db::get_links(&conn, source.to_str().unwrap(), false).unwrap().len(), 3);
+        assert_eq!(
+            db::get_links(&conn, target.to_str().unwrap(), true).unwrap(),
+            vec![(source.to_string_lossy().replace('\\', "/"), String::new())]
+        );
+    }
+
+    #[test]
     fn index_refresh_adds_forward_and_backlinks_and_removes_deleted_links() {
         let root = tempfile::tempdir().unwrap();
         let source = root.path().join("README.md");

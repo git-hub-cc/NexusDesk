@@ -9,6 +9,12 @@ import { invalidateTreeFiles, readCachedTreeFile } from "./treeFileCache";
 import { resolveGDStudioPlayUrl, searchGDStudio } from "./gdMusic";
 import { getMusicChorus, type MusicChorus } from "./musicChorus";
 
+export type TreeFileLinks = {
+    line: number;
+    title: string;
+    files: { path: string; anchor: string; label: string }[];
+};
+
 export interface MoveOutcome {
     target: string;
     moved: { source: string; target: string; subtree: boolean }[];
@@ -156,6 +162,8 @@ export const fsApi = {
         return changed === true;
     },
     getFileLinks: (path: string, reverse: boolean): Promise<[string, string][]> => invoke("get_file_links", { path, reverse }),
+    parseTreeFileLinks: (path: string, content: string): Promise<TreeFileLinks[]> =>
+        isRemotePath(path) ? Promise.resolve([]) : invoke("parse_tree_file_links", { path, content }),
 
     syncProjectIndex: (path: string, paths?: string[]): Promise<boolean> => invoke("sync_project_index", { path, paths }),
 

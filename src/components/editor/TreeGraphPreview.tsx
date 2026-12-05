@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import * as ContextMenu from "@/utils/nativeMenu";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -11,14 +11,26 @@ import { useGraphData, queryReverseTree } from "@/hooks/useGraphData";
 import { samePath } from "@/utils/paths";
 import { findWorkspaceFile } from "@/utils/workspaceFile";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
+import { fsApi, type TreeFileLinks } from "@/utils/api";
+import { RelatedFileCard } from "@/components/relations/RelatedFileCard";
+
+const fileCardRowHeight = 46;
+const emptyFileLinks = new Map<number, TreeFileLinks>();
+const FileCardContext = createContext<{ pane: "left" | "right"; onError: (message: string) => void } | null>(null);
 
 function MindMapNode({ data }: NodeProps) {
+  const root = useWorkspaceStore(state => state.rootPath);
+  const fileCardContext = useContext(FileCardContext);
+  const files = data.files as TreeFileLinks["files"] | undefined;
   const comment = data.comment ? <span className="ml-1 text-[11px] text-amber-300" title={String(data.comment)}>*</span> : null;
   return <>
     <Handle type="target" position={data.side === -1 ? Position.Right : Position.Left} style={{ opacity: 0, pointerEvents: "none" }} />
     <Handle id="left" type="source" position={Position.Left} style={{ opacity: 0, pointerEvents: "none" }} />
     <Handle id="right" type="source" position={Position.Right} style={{ opacity: 0, pointerEvents: "none" }} />
-    <div className="mind-map-label"><span className="mind-map-name" style={{ whiteSpace: data.wrap ? "normal" : "nowrap" }}>{String(data.label)}</span>{Number(data.count) > 1 && <span className="mind-map-count">×{String(data.count)}</span>}</div>
+    <div className="mind-map-label" style={files?.length ? { height: "auto" } : undefined}><span className="mind-map-name" style={{ whiteSpace: data.wrap ? "normal" : "nowrap" }}>{String(data.title ?? data.label)}</span>{Number(data.count) > 1 && <span className="mind-map-count">×{String(data.count)}</span>}</div>
+    {fileCardContext && !!files?.length && <div className="flex flex-col gap-1 px-1 pb-1">
+      {files.map((file, index) => <RelatedFileCard key={index} {...file} root={root} {...fileCardContext} />)}
+    </div>}
     {comment}
   </>;
 }
@@ -29,13 +41,16 @@ const reverseTreeChainColors = ["#60a5fa", "#f472b6", "#4ade80", "#facc15", "#fb
 const useTreeClipboard = create<{ content: string }>(() => ({ content: "" }));
 
 // 带文件标识的 ID 保留源码位置，并区分重复标签。
-export function buildTreeNetwork(content: string, path: string, color: string, counts = new Map<string, number>()) {
+export function buildTreeNetwork(content: string, path: string, color: string, counts = new Map<string, number>(), fileLinks = emptyFileLinks) {
   const nodes: Node[] = [];
   const edges: Edge[] = [];
-  layoutTreeMindMap(parseTreeGraph(content), counts).forEach(({ node, x, y, width, height, depth, side, parent, wrap }) => {
+  const labels = new Map(Array.from(fileLinks, ([line, { title, files }]) =>
+    [line - 1, { title, minWidth: 176, extraHeight: files.length * fileCardRowHeight }] as const));
+  layoutTreeMindMap(parseTreeGraph(content), counts, undefined, labels).forEach(({ node, x, y, width, height, depth, side, parent, wrap }) => {
     const id = `${path}#${node.id + 1}`;
+    const links = fileLinks.get(node.id + 1);
     nodes.push({ id, type: "mindMap", position: { x, y },
-      data: { label: node.name, comment: node.comment, count: counts.get(node.name) ?? 1, filePath: path, line: node.id + 1, side, depth, wrap },
+      data: { label: node.name, title: links?.title, files: links?.files, comment: node.comment, count: counts.get(node.name) ?? 1, filePath: path, line: node.id + 1, side, depth, wrap },
       className: `mind-map-node ${depth === 0 ? "mind-map-root" : depth === 1 ? "mind-map-branch" : node.children.length ? "mind-map-topic" : "mind-map-leaf"}`,
       style: { width, height, "--mind-map-accent": color } as React.CSSProperties });
     if (parent !== undefined) {
@@ -64,12 +79,29 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
   const root = useWorkspaceStore(state => state.rootPath);
   const { counts, error } = useGraphData();
   const [queryError, setQueryError] = useState("");
+  const [openError, setOpenError] = useState("");
+  const [parsedLinks, setParsedLinks] = useState<{
+    path: string; content: string; links: Map<number, TreeFileLinks>; error?: string;
+  } | null>(null);
+  const shouldParseLinks = !reverseTree && content.includes("[");
+  useEffect(() => {
+    setOpenError("");
+    if (!shouldParseLinks) return;
+    let live = true;
+    fsApi.parseTreeFileLinks(path, content).then(
+      links => { if (live) setParsedLinks({ path, content, links: new Map(links.map(link => [link.line, link])) }); },
+      error => { if (live) setParsedLinks({ path, content, links: emptyFileLinks, error: String(error) }); },
+    );
+    return () => { live = false; };
+  }, [path, content, shouldParseLinks]);
+  const currentLinks = parsedLinks?.path === path && parsedLinks.content === content ? parsedLinks : null;
+  const fileLinks = currentLinks?.links ?? emptyFileLinks;
   const [contextNode, setContextNode] = useState<string | null>(null);
   const [nodeDialog, setNodeDialog] = useState<{ node: Node; mode: "edit" | "add"; value: string } | null>(null);
   const [commentDialog, setCommentDialog] = useState<{ node: Node; value: string } | null>(null);
   const graph = useMemo(() => reverseTree
     ? buildReverseTreeNetwork(reverseTree, mindMapAccent, counts)
-    : buildTreeNetwork(content, path, mindMapAccent, counts), [content, path, counts, reverseTree]);
+    : buildTreeNetwork(content, path, mindMapAccent, counts, fileLinks), [content, path, counts, reverseTree, fileLinks]);
   const [activeChain, setActiveChain] = useState<number | "all" | null>(null);
   const displayNodes: Node[] = useMemo(() => {
     if (!reverseTree) return graph.nodes;
@@ -160,9 +192,10 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
     setContextNode(node?.id ?? null);
     if (!node && (!clipboard || reverseTree)) event.preventDefault();
   }}><div ref={containerRef} className="h-full min-h-0 relative" aria-label="Tree 网状图预览">
-    {(error || queryError) && <p role="alert" className="absolute top-2 left-2 z-10 text-xs text-red-400">读取图谱数据失败：{error}</p>}
+    {(openError || currentLinks?.error || error || queryError) && <p role="alert" className="absolute top-2 left-2 z-10 text-xs text-red-400">{openError || (currentLinks?.error ? "读取关联文件失败：" + currentLinks.error : "读取图谱数据失败：" + (queryError || error))}</p>}
     {reverseTree && <div className="absolute left-3 top-3 z-10 flex flex-col gap-1 rounded bg-black/50 px-2 py-1 text-[11px] text-gray-300" aria-label="反向树图例"><span className="flex items-center gap-1"><ArrowLeft size={12} className="text-gray-400" />左侧 · 祖先路径</span><span className="flex items-center gap-1"><ArrowRight size={12} className="text-gray-400" />右侧 · 子树节点</span></div>}
-    {nodes.length ? <ReactFlow key={path} onInit={setFlow}
+    {shouldParseLinks && parsedLinks?.path !== path ? <p className="p-4 text-sm text-gray-500">正在读取节点关联…</p>
+      : nodes.length ? <FileCardContext.Provider value={{ pane, onError: setOpenError }}><ReactFlow key={path} onInit={setFlow}
       onMove={event => {
         if (!event || !flow || previewOnly || !onScrollLine) return;
         const bounds = containerRef.current?.getBoundingClientRect();
@@ -176,12 +209,13 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
       }}
       onNodeClick={reverseTree ? (_event, node) => setActiveChain(node.data.chainId == null ? "all" : Number(node.data.chainId)) : undefined} onNodeDoubleClick={(_, node) => onOpenSource && node.data.filePath ? onOpenSource(String(node.data.filePath), Number(node.data.line)) : locate(node)} onPaneClick={reverseTree ? () => setActiveChain(null) : undefined} zoomOnDoubleClick={false} onKeyDown={event => {
       if (event.key !== "Enter" && event.key !== " ") return;
+      if ((event.target as HTMLElement).closest("button")) return;
       const id = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const node = nodes.find(item => item.id === id);
       if (node) { event.preventDefault(); if (onOpenSource && node.data.filePath) onOpenSource(String(node.data.filePath), Number(node.data.line)); else locate(node); }
     }} nodeTypes={nodeTypes} nodes={nodes} edges={displayEdges} onNodesChange={onNodesChange} fitView minZoom={0.05} maxZoom={3} nodesConnectable={false} colorMode="dark">
       <Background /><Controls /><MiniMap nodeColor={mindMapAccent} pannable zoomable />
-    </ReactFlow> : <p className="p-4 text-sm text-gray-500">暂无节点，请在源码中使用缩进编写图谱。</p>}
+    </ReactFlow></FileCardContext.Provider> : <p className="p-4 text-sm text-gray-500">暂无节点，请在源码中使用缩进编写图谱。</p>}
   </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-xs" collisionPadding={8} aria-label="图谱节点操作">
     <ContextMenu.Item className="ide-menu-item" disabled={!contextNode || (counts.get(contextName) ?? 0) < 2} onSelect={async () => {
       if (!contextNode) return;

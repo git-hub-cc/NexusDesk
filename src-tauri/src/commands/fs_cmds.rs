@@ -413,10 +413,11 @@ fn write_file_checked(
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|t| t.as_millis() as i64)
         .unwrap_or_else(crate::core::local_history::now);
-    let markdown = path.to_lowercase().ends_with(".md");
+    let source = std::path::Path::new(path);
+    let markdown = fs::is_markdown_document(source);
     let logical_type = markdown.then(|| fs::markdown_type(content)).flatten();
     let logical_changed = !existed || (markdown && fs::markdown_type(&old) != logical_type);
-    let links = fs::collect_links(std::path::Path::new(path), content)?;
+    let links = fs::collect_links(source, content)?;
     // 大文件写入临时文件时不占用项目数据库锁。
     let prepared = if content_changed {
         Some(crate::core::text_file::prepare_write(
@@ -454,7 +455,7 @@ fn write_file_checked(
     if let Some(conn) = guard.as_ref() {
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         db::replace_links(&tx, path, &links).map_err(|e| e.to_string())?;
-        if markdown {
+        if fs::is_link_document(source) {
             db::upsert_file_meta(&tx, path, logical_type.as_deref(), None, modified)
                 .map_err(|e| e.to_string())?;
         }
@@ -471,12 +472,7 @@ pub async fn get_file_links(
     state: State<'_, AppState>,
 ) -> Result<Vec<(String, String)>, String> {
     let source = std::path::Path::new(&path);
-    if !reverse
-        && source.is_absolute()
-        && source
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
-    {
+    if !reverse && source.is_absolute() && fs::is_link_document(source) {
         // 直接读取当前文档，支持被 Git 忽略或刚由外部程序更新的文件。
         return tauri::async_runtime::spawn_blocking(move || {
             let source = std::path::Path::new(&path);
@@ -497,6 +493,18 @@ pub async fn get_file_links(
         .as_ref()
         .map(|c| db::get_links(c, &path, reverse).map_err(|e| e.to_string()))
         .unwrap_or(Ok(Vec::new()))
+}
+
+#[tauri::command]
+pub async fn parse_tree_file_links(
+    path: String,
+    content: String,
+) -> Result<Vec<fs::TreeFileLinks>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fs::tree_file_links(std::path::Path::new(&path), &content)
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

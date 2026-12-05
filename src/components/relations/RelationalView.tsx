@@ -1,5 +1,5 @@
-import { openWorkspaceFile } from "@/utils/workspaceFile";
 import { PanelMinimizeButton } from "@/components/layout/PanelMinimizeButton";
+import { RelatedFileCard } from "./RelatedFileCard";
 import React, { useEffect, useState } from "react";
 import { Link, Activity, ChevronDown, ChevronRight } from "lucide-react";
 import { fsApi } from "@/utils/api";
@@ -16,6 +16,7 @@ export const RelationalView: React.FC = () => {
     return tabs.find(tab => tab.id === id)?.path;
   });
   const root = useWorkspaceStore(state => state.rootPath);
+  const pane = useWorkspaceStore(state => state.focusedPane);
   const indexRevision = useWorkspaceStore(state => state.indexRevision);
   const [relations, setRelations] = useState<Relations | null>(null);
   const [navigationError, setNavigationError] = useState("");
@@ -38,16 +39,13 @@ export const RelationalView: React.FC = () => {
 
   // 将结果限定在发起请求的文件和项目范围内。
   const current = relations?.path === path && relations?.root === root ? relations : null;
-  const nav = async (target: string) => {
-    setNavigationError("");
-    try {
-      await openWorkspaceFile(target);
-    } catch (error) { setNavigationError("打开关联文件失败：" + String(error)); }
-  };
   const group = (title: string, items: FileLink[]) => (
     <div className="mb-4">
       <div className="text-gray-300 mb-1">{title} ({items.length})</div>
-      {items.map(([target, anchor]) => <button key={JSON.stringify([target, anchor])} title={target + (anchor ? "#" + anchor : "")} onClick={() => void nav(target)} className="block w-full truncate pl-4 text-left text-blue-400 hover:text-blue-300 hover:underline">{target.split(/[\\/]/).pop()} {anchor && "#" + anchor}</button>)}
+      <div className="flex flex-col gap-1">
+        {items.map(([target, anchor]) => <RelatedFileCard key={JSON.stringify([target, anchor])}
+          path={target} anchor={anchor} root={root} pane={pane} onError={setNavigationError} />)}
+      </div>
     </div>
   );
   return <div className="group/panel flex h-full w-full min-h-0 flex-col bg-ide-panel-bg">

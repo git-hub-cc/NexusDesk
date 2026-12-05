@@ -104,18 +104,103 @@ pub fn read_markdown_file<P: AsRef<Path>>(path: P) -> Result<String, String> {
 }
 
 pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>, String> {
+    if is_tree_document(path) {
+        return Ok(tree_file_links(path, content)
+            .into_iter()
+            .flat_map(|node| node.files.into_iter().map(|file| (file.path, file.anchor)))
+            .collect());
+    }
+    Ok(parse_file_links(path, content)
+        .into_iter()
+        .map(|(_, file)| (file.path, file.anchor))
+        .collect())
+}
+
+pub fn is_markdown_document(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+}
+
+fn is_tree_document(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tree"))
+}
+
+pub fn is_link_document(path: &Path) -> bool {
+    is_markdown_document(path) || is_tree_document(path)
+}
+
+#[derive(serde::Serialize)]
+pub struct FileLink {
+    path: String,
+    anchor: String,
+    label: String,
+}
+
+#[derive(serde::Serialize)]
+pub struct TreeFileLinks {
+    line: usize,
+    title: String,
+    files: Vec<FileLink>,
+}
+
+pub fn tree_file_links(path: &Path, content: &str) -> Vec<TreeFileLinks> {
+    content
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .enumerate()
+        .filter_map(|(i, raw)| {
+            // 树的缩进表示层级。每行独立解析，保留节点源码行号。
+            let raw = raw.trim();
+            if !raw.contains('[') {
+                return None;
+            }
+            let mut links = parse_file_links(path, raw);
+            links.sort_by_key(|(range, _)| range.start);
+            if links.is_empty() {
+                return None;
+            }
+            let mut title = String::new();
+            let mut end = 0;
+            let mut files = Vec::new();
+            for (range, mut file) in links {
+                if range.start < end {
+                    continue;
+                }
+                title.push_str(&raw[end..range.start]);
+                title.push_str(&file.label);
+                end = range.end;
+                file.path = file.path.replace('\\', "/");
+                files.push(file);
+            }
+            title.push_str(&raw[end..]);
+            let title = title
+                .split_once("//")
+                .map_or(title.as_str(), |(name, _)| name)
+                .trim()
+                .into();
+            Some(TreeFileLinks {
+                line: i + 1,
+                title,
+                files,
+            })
+        })
+        .collect()
+}
+
+fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, FileLink)> {
     use pulldown_cmark::{Event, Parser, Tag};
 
     static LINKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = LINKS.get_or_init(|| {
-        regex::Regex::new(r"\[\[([^\]|#]*)(?:#([^\]|]+))?(?:\|[^\]]*)?\]\]").unwrap()
+        regex::Regex::new(r"\[\[([^\]|#]*)(?:#([^\]|]+))?(?:\|([^\]]*))?\]\]").unwrap()
     });
     let mut markdown_links = Vec::new();
     let mut code_ranges = Vec::new();
     for (event, range) in Parser::new(content).into_offset_iter() {
         match event {
             Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => code_ranges.push(range),
-            Event::Start(Tag::Link { dest_url, .. }) => markdown_links.push(dest_url),
+            Event::Start(Tag::Link { dest_url, .. }) => markdown_links.push((range, dest_url)),
             _ => {}
         }
     }
@@ -146,12 +231,20 @@ pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>
         if raw.is_empty() && anchor.is_empty() {
             continue;
         }
-        links.push((resolve_link_path(path, &raw, true), anchor));
+        let label = decode(cap.get(3).map_or(cap[1].trim(), |value| value.as_str()));
+        links.push((
+            matched,
+            FileLink {
+                path: resolve_link_path(path, &raw, true),
+                anchor,
+                label,
+            },
+        ));
     }
     // URL 协议和协议相对地址不是项目文件关系。
     static SCHEME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let scheme = SCHEME.get_or_init(|| regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").unwrap());
-    for dest_url in markdown_links {
+    for (range, dest_url) in markdown_links {
         let destination = dest_url.trim();
         if destination.starts_with("//") || scheme.is_match(destination) {
             continue;
@@ -164,9 +257,22 @@ pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>
         let raw = percent_encoding::percent_decode_str(raw).decode_utf8_lossy();
         let anchor = percent_encoding::percent_decode_str(anchor).decode_utf8_lossy();
         // Markdown 链接使用完整文件名，不能给 LICENSE 等无扩展名文件补 .md。
-        links.push((resolve_link_path(path, &raw, false), anchor.into_owned()));
+        let label = content[range.clone()]
+            .strip_prefix('[')
+            .and_then(|source| source.split_once("]("))
+            .map_or(raw.as_ref(), |(label, _)| label)
+            .trim()
+            .to_owned();
+        links.push((
+            range,
+            FileLink {
+                path: resolve_link_path(path, &raw, false),
+                anchor: anchor.into_owned(),
+                label,
+            },
+        ));
     }
-    Ok(links)
+    links
 }
 
 fn resolve_link_path(path: &Path, raw: &str, infer_markdown: bool) -> String {
@@ -475,11 +581,7 @@ fn collect_directory_metadata_in(
             continue;
         }
         let path = entry.path();
-        if path
-            .extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
-        {
+        if is_link_document(path) {
             let revision = index_revision(&path.to_string_lossy());
             if let Ok(content) = fs::read_to_string(path) {
                 let metadata = fs::metadata(path).map_err(|e| e.to_string())?;
@@ -492,7 +594,9 @@ fn collect_directory_metadata_in(
                 files.push(IndexedFile {
                     revision,
                     path: path.to_string_lossy().into_owned(),
-                    logical_type: markdown_type(&content),
+                    logical_type: is_markdown_document(path)
+                        .then(|| markdown_type(&content))
+                        .flatten(),
                     modified,
                     links: collect_links(path, &content)?,
                 });

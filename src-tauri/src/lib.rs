@@ -428,6 +428,7 @@ pub fn run() {
             commands::fs_cmds::list_local_history,
             commands::fs_cmds::local_history_content,
             commands::fs_cmds::get_file_links,
+            commands::fs_cmds::parse_tree_file_links,
             commands::fs_cmds::read_directory,
             commands::fs_cmds::sync_project_index,
             commands::fs_cmds::get_logical_tree,
