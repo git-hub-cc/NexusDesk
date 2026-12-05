@@ -144,6 +144,8 @@ function textTabHarness() {
     },
     useShallow: selector => selector, useDroppable: () => ({}),
     useWorkspaceStore: selector => selector(state),
+    useMediaPlaybackRequest: selector => selector(null),
+    isAudio: path => path.endsWith(".mp3"),
     isImage: path => /\.(png|svg)$/.test(path), isVideo: path => path.endsWith(".mp4"),
     isPreviewDocument: path => /\.(pdf|docx?|pptx?|xlsx?)$/i.test(path),
     isDatabase: path => /\.(db|sqlite|sqlite3)$/i.test(path),

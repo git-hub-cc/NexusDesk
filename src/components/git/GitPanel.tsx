@@ -115,12 +115,7 @@ function RepositoryPanel({ root }: { root: string }) {
     useLayoutEffect(() => {
         if (revision || !focusCommitMessageOnReturn.current) return;
         focusCommitMessageOnReturn.current = false;
-        const textarea = textareaRef.current;
-        if (!textarea) return;
-        textarea.focus({ preventScroll: true });
-        const end = textarea.value.length;
-        textarea.setSelectionRange(end, end);
-        textarea.scrollTop = textarea.scrollHeight;
+        textareaRef.current?.focus({ preventScroll: true });
     }, [revision]);
 
     useEffect(() => {
@@ -505,8 +500,9 @@ function RepositoryPanel({ root }: { root: string }) {
             {renderSeparator(0, "调整文件预览与提交说明宽度")}
             <div className="box-border min-w-[13rem] shrink-0 p-2 flex flex-col gap-2" style={{ width: `${messageWidth}%` }}>
                 {revision ? (
-                    <textarea key="history" aria-label="历史提交说明" value={revision.message} readOnly
-                        className="ide-content-surface flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border select-text p-2" />
+                    <div role="group" aria-label="历史提交说明" className="flex-1 min-h-12 overflow-auto bg-ide-bg border border-ide-panel-border">
+                        <p data-allow-text-selection className="min-h-full cursor-text select-text whitespace-pre-wrap break-words p-2">{revision.message}</p>
+                    </div>
                 ) : (
                     <textarea ref={textareaRef} aria-label="提交说明" value={message} onChange={e => { if (!e.currentTarget.readOnly) changeMessage(e.target.value); }} onKeyDown={navigateMessageHistory} onPointerDown={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} onFocus={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} title="↑/↓ 切换历史提交说明（首行/末行）" readOnly={busy} placeholder="提交说明…" className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
                 )}

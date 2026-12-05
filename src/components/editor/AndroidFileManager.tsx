@@ -6,10 +6,10 @@ import { FileIcon } from "@/components/explorer/FileIcon";
 import { CreateNameDialog, validateEntryName } from "@/components/explorer/CreateNameDialog";
 import { activateTreeFile, selectTreeNode } from "@/components/explorer/treeInteraction";
 import { useDeleteConfirmation } from "@/components/explorer/useDeleteConfirmation";
-import { isImage, isVideo } from "@/utils/assets";
+import { isAudio, isImage, isVideo } from "@/utils/assets";
 import { useElementSize } from "@/hooks/useElementSize";
-import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { flushPendingWrites } from "@/stores/workspaceStore";
+import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
+import { openWorkspaceFile } from "@/utils/workspaceFile";
 import * as ContextMenu from "@/utils/nativeMenu";
 import { ANDROID_FILE_TYPE, copyAndroidFiles, localDropPaths, parseAndroidFiles, pasteToAndroid, topLevelPaths, uploadLocalFiles } from "@/utils/androidTransfer";
 
@@ -24,6 +24,7 @@ type FileTreeActions = {
 };
 const FileTreeContext = createContext<FileTreeActions>(null!);
 const parentDirectory = (path: string) => path.replace(/\/[^/]+\/?$/, "") || "/";
+const renamedSummary = (names: string[]) => names.length ? `，超长文件名已缩短为 ${names.join("、")}` : "";
 
 // 选中状态变化时保持行挂载，确保两次点击到达同一元素。
 function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode>) {
@@ -119,8 +120,8 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
   const paste = (directory = targetDirectory) => run(async () => {
     await flushPendingWrites();
     try {
-      const count = await pasteToAndroid(serial, directory);
-      if (alive.current) setMessage(`已传输 ${count} 个项目`);
+      const { count, renamed } = await pasteToAndroid(serial, directory);
+      if (alive.current) setMessage(`已传输 ${count} 个项目${renamedSummary(renamed)}`);
     } finally { await refreshDirectory(directory); }
   });
   const remove = (entries = selection) => { if (entries.length) void run(async () => {
@@ -174,13 +175,39 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
       const paths = localDropPaths(event.dataTransfer);
       if (!paths.length) return;
       await flushPendingWrites();
-      try { await uploadLocalFiles(serial, paths, directory); if (alive.current) setMessage(`已上传 ${paths.length} 个项目`); }
+      try {
+        const { count, renamed } = await uploadLocalFiles(serial, paths, directory);
+        if (alive.current) setMessage(`已上传 ${count} 个项目${renamedSummary(renamed)}`);
+      }
       finally { await refreshDirectory(directory); }
     });
   };
   const preview = (entry: Entry) => run(async () => {
-    if (isVideo(entry.path)) {
-      setError("不支持视频加载");
+    if (isAudio(entry.path) || isVideo(entry.path)) {
+      const { rootPath, focusedPane } = useWorkspaceStore.getState();
+      const request = generation.current;
+      const requestId = crypto.randomUUID();
+      setBusy(`正在复制 ${entry.name} 到本地缓存…`);
+      const cached = await invoke<string>("mirror_cache_media", { serial, path: entry.path, requestId });
+      const isCurrent = () => alive.current && generation.current === request && useWorkspaceStore.getState().rootPath === rootPath;
+      let opened = false;
+      try {
+        opened = await openWorkspaceFile(cached, { title: entry.name, pane: focusedPane, playMedia: true, readOnly: true, isCurrent });
+        if (opened && isCurrent()) setMessage(`已在编辑区预览 ${entry.name}`);
+      } finally {
+        const release = () => void invoke("mirror_release_media", { requestId }).catch(console.error);
+        if (opened) {
+          const releaseIfClosed = ({ leftTabs, rightTabs }: ReturnType<typeof useWorkspaceStore.getState>) => {
+            if (leftTabs.some(tab => tab.path === cached) || rightTabs.some(tab => tab.path === cached)) return;
+            stop();
+            release();
+          };
+          const stop = useWorkspaceStore.subscribe(releaseIfClosed);
+          releaseIfClosed(useWorkspaceStore.getState());
+        } else {
+          release();
+        }
+      }
       return;
     }
     const content = await invoke<string>(isImage(entry.path) && !/\.svg$/i.test(entry.path) ? "mirror_read_image" : "mirror_read_file", { serial, path: entry.path });

@@ -5,9 +5,10 @@ use crate::core::process::hidden_command;
 mod video_socket;
 use std::{
     collections::HashMap,
+    fs::{self, File, OpenOptions, TryLockError},
     io::{self, BufRead, BufReader, Read, Write},
     net::{Shutdown, TcpStream},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
         Arc, LazyLock, Mutex, Weak,
@@ -16,7 +17,10 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::ipc::{Channel, JavaScriptChannelId, Response};
+use tauri::{
+    Manager,
+    ipc::{Channel, JavaScriptChannelId, Response},
+};
 use video_socket::VideoSocket;
 
 fn validate_version(version: &str) -> Result<(), String> {
@@ -481,7 +485,7 @@ pub async fn mirror_push_file(
     serial: String,
     local_path: String,
     remote_dir: String,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         require_supported_android(&serial)?;
         remote_path(&remote_dir)?;
@@ -491,9 +495,20 @@ pub async fn mirror_push_file(
             return Err("请选择本地文件或目录".into());
         }
         let name = local.file_name().ok_or("无法上传根目录")?.to_string_lossy();
-        let destination = format!("{}/{}", remote_dir.trim_end_matches('/'), name);
+        let directory = shell_quote(&remote_dir);
+        let mut query = adb();
+        let script = format!("[ -d {directory} ] || {{ echo '目标目录不存在' >&2; exit 1; }}; stat -f -c %l -- {directory}");
+        query.args(["-s", &serial, "shell", &script]);
+        let name_limit = output(query)?
+            .parse::<usize>()
+            .map_err(|_| "无法获取手机目标目录的文件名长度上限")?;
+        let renamed = (name.len() > name_limit)
+            .then(|| shorten_upload_name(&name, name_limit, local.is_file()))
+            .transpose()?;
+        let target_name = renamed.as_deref().unwrap_or(&name);
+        let destination = format!("{}/{target_name}", remote_dir.trim_end_matches('/'));
         let mut check = adb();
-        let script = format!("[ -d {dir} ] || {{ echo '目标目录不存在' >&2; exit 1; }}; if [ -e {dst} ] || [ -L {dst} ]; then echo '手机目录中已有同名项目，请重命名后重试' >&2; exit 1; fi", dir = shell_quote(&remote_dir), dst = shell_quote(&destination));
+        let script = format!("if [ -e {dst} ] || [ -L {dst} ]; then echo '手机目录中已有同名项目，请重命名后重试' >&2; exit 1; fi", dst = shell_quote(&destination));
         check.args(["-s", &serial, "shell", &script]);
         output(check)?;
         let mut command = adb();
@@ -501,10 +516,31 @@ pub async fn mirror_push_file(
             .args(["-s", &serial, "push"])
             .arg(local)
             .arg(destination);
-        output_with_timeout(command, Duration::from_secs(1800)).map(|_| ())
+        output_with_timeout(command, Duration::from_secs(1800))?;
+        Ok(renamed)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn shorten_upload_name(
+    name: &str,
+    limit: usize,
+    preserve_extension: bool,
+) -> Result<String, String> {
+    let hash = blake3::hash(name.as_bytes()).to_hex();
+    let suffix = &hash.as_str()[..12];
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if preserve_extension && !stem.is_empty() => {
+            (stem, &name[name.len() - extension.len() - 1..])
+        }
+        _ => (name, ""),
+    };
+    let available = limit
+        .checked_sub(1 + suffix.len() + extension.len())
+        .ok_or("手机目录的文件名长度上限过小，请缩短文件名后重试")?;
+    let prefix = &stem[..stem.floor_char_boundary(available)];
+    Ok(format!("{prefix}-{suffix}{extension}"))
 }
 
 #[tauri::command]
@@ -558,6 +594,207 @@ pub async fn mirror_download_file(
             .arg(&downloaded);
         output_with_timeout(command, Duration::from_secs(1800))?;
         crate::core::fs::transfer_entry(&downloaded, directory, true, &Default::default())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[derive(Default)]
+pub struct MediaCacheLeases(Arc<Mutex<HashMap<(String, String), File>>>);
+
+impl MediaCacheLeases {
+    pub fn close_window(&self, label: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|(owner, _), _| owner != label);
+    }
+}
+
+fn open_cache_lock(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+}
+
+fn reserve_media_cache(cache: &Path, current: &Path, size: u64, limit: u64) -> Result<(), String> {
+    let mut total = size;
+    let mut candidates = Vec::new();
+    for entry in fs::read_dir(cache).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.len() != 64
+            || !name.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !entry
+                .file_type()
+                .map_err(|error| error.to_string())?
+                .is_dir()
+        {
+            continue;
+        }
+        let directory = entry.path();
+        let mut bytes = 0_u64;
+        for item in fs::read_dir(&directory).map_err(|error| error.to_string())? {
+            let item = item.map_err(|error| error.to_string())?;
+            if item
+                .file_type()
+                .map_err(|error| error.to_string())?
+                .is_file()
+            {
+                bytes =
+                    bytes.saturating_add(item.metadata().map_err(|error| error.to_string())?.len());
+            }
+        }
+        total = total.saturating_add(bytes);
+        if directory != current {
+            let modified = fs::metadata(directory.join(".lease"))
+                .or_else(|_| entry.metadata())
+                .and_then(|metadata| metadata.modified())
+                .unwrap_or(UNIX_EPOCH);
+            candidates.push((modified, directory, bytes));
+        }
+    }
+    candidates.sort_unstable();
+    for (_, directory, bytes) in candidates {
+        if total <= limit {
+            break;
+        }
+        let lock = open_cache_lock(&directory.join(".lease")).map_err(|error| error.to_string())?;
+        match lock.try_lock() {
+            Ok(()) => {
+                // 全局锁阻止其他实例在删除目录期间取得该条目的锁。
+                drop(lock);
+                if fs::remove_dir_all(&directory).is_ok() {
+                    total -= bytes;
+                }
+            }
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(error)) => return Err(error.to_string()),
+        }
+    }
+    if total > limit {
+        return Err("安卓音视频预览缓存空间不足，请关闭部分预览后重试".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn mirror_release_media(
+    window: tauri::Window,
+    leases: tauri::State<'_, MediaCacheLeases>,
+    request_id: String,
+) {
+    leases
+        .0
+        .lock()
+        .unwrap()
+        .remove(&(window.label().to_owned(), request_id));
+}
+
+#[tauri::command]
+pub async fn mirror_cache_media(
+    window: tauri::Window,
+    leases: tauri::State<'_, MediaCacheLeases>,
+    request_id: String,
+    serial: String,
+    path: String,
+) -> Result<PathBuf, String> {
+    const MAX_MEDIA_SIZE: u64 = 100 * 1024 * 1024;
+    const MAX_CACHE_SIZE: u64 = 512 * 1024 * 1024;
+    let cache = window
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?
+        .join("android-media");
+    let leases = leases.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
+        remote_path(&path)?;
+        let name = path.rsplit('/').next().unwrap_or_default();
+        let extension = name
+            .rsplit_once('.')
+            .map(|(_, extension)| extension.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(
+            extension.as_str(),
+            "mp3" | "wav" | "flac" | "m4a" | "aac" | "oga" | "opus"
+                | "mp4" | "m4v" | "webm" | "ogg" | "mov" | "mkv" | "avi" | "ogv"
+        ) {
+            return Err("仅支持音频和视频文件预览".into());
+        }
+        let source = shell_quote(&path);
+        let script = format!(
+            "[ -f {source} ] || {{ echo '不是普通文件' >&2; exit 1; }}; stat -L -c %s:%y -- {source}"
+        );
+        let stat = || {
+            let mut command = adb();
+            command.args(["-s", &serial, "shell", &script]);
+            output(command)
+        };
+        let metadata = stat()?;
+        let (size, _) = metadata.split_once(':').ok_or("无法获取手机文件大小")?;
+        let size: u64 = size.parse().map_err(|_| "无法获取手机文件大小")?;
+        if size > MAX_MEDIA_SIZE {
+            return Err("音视频预览仅支持 100 MiB 以内的文件".into());
+        }
+
+        let mut hash = blake3::Hasher::new();
+        hash.update(serial.as_bytes());
+        hash.update(b"\0");
+        hash.update(path.as_bytes());
+        hash.update(b"\0");
+        hash.update(metadata.as_bytes());
+        let directory = cache.join(hash.finalize().to_hex().as_str());
+        let stem = name.rsplit_once('.').map_or("", |(stem, _)| stem);
+        let device_name = stem.split('.').next().unwrap_or_default().trim_end();
+        let device_name = device_name.to_ascii_uppercase();
+        let reserved_name = matches!(device_name.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (device_name.starts_with("COM") || device_name.starts_with("LPT"))
+                && matches!(device_name.chars().nth(3), Some('0'..='9' | '¹' | '²' | '³'))
+                && device_name.chars().count() == 4;
+        let local_name = if reserved_name {
+            format!("_{name}")
+        } else {
+            name.to_owned()
+        };
+        let local_name = local_name.replace(
+            |character: char| character.is_control() || "\\:<>\"|?*%".contains(character),
+            "_",
+        );
+        let cached = directory.join(local_name);
+        fs::create_dir_all(&cache).map_err(|error| error.to_string())?;
+        let cache_lock = open_cache_lock(&cache.join(".lock")).map_err(|error| error.to_string())?;
+        cache_lock.lock().map_err(|error| error.to_string())?;
+        let hit = fs::metadata(&cached).is_ok_and(|entry| entry.is_file() && entry.len() == size);
+        reserve_media_cache(&cache, &directory, if hit { 0 } else { size }, MAX_CACHE_SIZE)?;
+
+        if !hit {
+            fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+            let temporary = tempfile::NamedTempFile::new_in(&directory)
+                .map_err(|error| error.to_string())?
+                .into_temp_path();
+            let mut command = adb();
+            command.args(["-s", &serial, "pull", &path]).arg(&temporary);
+            output_with_timeout(command, Duration::from_secs(180))?;
+            let copied_size = fs::metadata(&temporary).map_err(|error| error.to_string())?.len();
+            if copied_size != size || stat()? != metadata {
+                return Err("复制期间手机文件发生变化，请重新打开".into());
+            }
+            temporary.persist(&cached).map_err(|error| error.to_string())?;
+        }
+        let lease = open_cache_lock(&directory.join(".lease")).map_err(|error| error.to_string())?;
+        lease.lock_shared().map_err(|error| error.to_string())?;
+        lease.set_modified(SystemTime::now()).map_err(|error| error.to_string())?;
+        let mut leases = leases.lock().unwrap();
+        if window.get_webview_window(window.label()).is_none() {
+            return Err("预览窗口已关闭".into());
+        }
+        leases.insert((window.label().to_owned(), request_id), lease);
+        Ok(cached)
     })
     .await
     .map_err(|error| error.to_string())?

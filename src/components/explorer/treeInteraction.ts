@@ -15,7 +15,7 @@ export function selectTreeNode<T extends object>(event: MouseEvent, node: NodeAp
   }
 }
 
-export function activateTreeFile<T extends object>(event: MouseEvent, node: NodeApi<T>) {
+export function activateTreeFile<T extends object>(event: MouseEvent, node: NodeApi<T>, open = () => node.activate()) {
   event.stopPropagation();
-  if (node.isLeaf && !("missing" in node.data && node.data.missing)) node.activate();
+  if (node.isLeaf && !("missing" in node.data && node.data.missing)) open();
 }

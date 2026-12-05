@@ -16,3 +16,6 @@ export const pathDeclarations = readFileSync(new URL("../../src/utils/paths.ts",
 export const assetsUrl = moduleUrl("utils/assets.ts", {
   "@tauri-apps/api/core": "data:text/javascript,export const convertFileSrc = path => path;",
 });
+export const mediaPlaybackRequestUrl = moduleUrl("stores/mediaPlaybackRequest.ts", {
+  zustand: import.meta.resolve("zustand"),
+});

@@ -191,6 +191,7 @@ pub fn run() {
                 | tauri_plugin_window_state::StateFlags::MAXIMIZED)
             .build())
         .manage(commands::android_mirror::MirrorState::default())
+        .manage(commands::android_mirror::MediaCacheLeases::default())
         .manage(commands::android_tab_audio::TabAudioState::default())
         .manage(commands::capture_cmds::CaptureState::default())
         .manage(commands::codex_proxy::CodexProxyState::default())
@@ -204,6 +205,7 @@ pub fn run() {
                 let app = window.app_handle();
                 app.state::<commands::android_tab_audio::TabAudioState>().close_window(window.label());
                 app.state::<commands::android_mirror::MirrorState>().close_window(window.label());
+                app.state::<commands::android_mirror::MediaCacheLeases>().close_window(window.label());
                 app.state::<commands::terminal_output::TerminalOutputState>().close_window(window.label());
                 app.state::<commands::terminal_cmds::TerminalState>().close_window(window.label());
                 app.state::<commands::database_cmds::DatabaseState>().close_window(window.label());
@@ -254,6 +256,8 @@ pub fn run() {
             commands::android_mirror::mirror_list_files,
             commands::android_mirror::mirror_push_file,
             commands::android_mirror::mirror_download_file,
+            commands::android_mirror::mirror_cache_media,
+            commands::android_mirror::mirror_release_media,
             commands::android_mirror::mirror_read_file,
             commands::android_mirror::mirror_read_image,
             commands::android_mirror::mirror_delete_files,

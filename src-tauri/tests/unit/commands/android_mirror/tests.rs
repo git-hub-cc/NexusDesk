@@ -2,6 +2,38 @@ use super::*;
 use std::{io::Cursor, net::TcpListener};
 
 #[test]
+fn media_cache_evicts_old_entries_and_protects_open_previews() {
+    let cache = tempfile::tempdir().unwrap();
+    let entry = |name: &str, age: u64| {
+        let directory = cache.path().join(name.repeat(64));
+        fs::create_dir(&directory).unwrap();
+        fs::write(directory.join("file.mp3"), [0; 4]).unwrap();
+        open_cache_lock(&directory.join(".lease"))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(age))
+            .unwrap();
+        directory
+    };
+    let active = entry("a", 1_700_000_000);
+    let old = entry("b", 1_700_000_100);
+    let recent = entry("c", 1_700_000_200);
+    let current = cache.path().join("d".repeat(64));
+    let lease = open_cache_lock(&active.join(".lease")).unwrap();
+    lease.lock_shared().unwrap();
+
+    reserve_media_cache(cache.path(), &current, 4, 12).unwrap();
+    assert!(active.exists());
+    assert!(!old.exists());
+    assert!(recent.exists());
+
+    assert!(reserve_media_cache(cache.path(), &recent, 4, 8).is_err());
+    drop(lease);
+    reserve_media_cache(cache.path(), &recent, 4, 8).unwrap();
+    assert!(!active.exists());
+    assert!(recent.exists());
+}
+
+#[test]
 fn clipboard_text_is_received_after_write_acknowledgements() {
     let mut stream = &b"\x01\x00\x00\x00\x00\x00\x00\x00\x01\
                         \x00\x00\x00\x00\x03one\

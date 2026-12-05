@@ -63,8 +63,12 @@ export function hasAndroidMirrorTab(state: Pick<WorkspaceState, "leftTabs" | "ri
   return [...state.leftTabs, ...state.rightTabs].some(tab => tab.browser?.url === MIRROR_HOME);
 }
 
+function isAndroidMediaCacheTab(tab: Tab) {
+  return tab.readOnly && /[/\\]android-media[/\\][0-9a-f]{64}[/\\][^/\\]+$/i.test(tab.path);
+}
+
 function persistedPinnedTabs(tabs: Tab[]): Tab[] {
-  return tabs.filter(tab => tab.isPinned).map(tab => {
+  return tabs.filter(tab => tab.isPinned && !isAndroidMediaCacheTab(tab)).map(tab => {
     const { content, isDirty, saveError, diskVersion, reloadToken, suppressInitialDownloads, ...metadata } = tab;
     // 虚拟视图需要保留快照，普通文件在启动时重新读取。
     return tab.reverseTree || tab.revision || tab.diff !== undefined ? { ...metadata, content } : metadata;
@@ -84,7 +88,7 @@ type ProjectSession = {
 };
 function sessionsByProject(state: WorkspaceState) {
   if (!state.rootPath || !state.pinnedTabsRestored) return state.projectSessions;
-  const metadata = (tabs: Tab[]) => tabs.map(tab => {
+  const metadata = (tabs: Tab[]) => tabs.filter(tab => !isAndroidMediaCacheTab(tab)).map(tab => {
     const { content, isDirty, saveError, diskVersion, reloadToken, suppressInitialDownloads, ...rest } = tab;
     return tab.reverseTree || tab.revision || tab.diff !== undefined ? { ...rest, content } : rest;
   });
@@ -686,7 +690,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (isSnapshot || !root || get().pinnedTabsRestored) return;
         const session = get().projectSessions[savedPathKey(root)];
         const saved = session ?? get().projectPinnedTabs[normalizePath(root)] ?? { left: [], right: [] };
-        const restore = async (tabs: Tab[]) => (await Promise.all(tabs.map(async tab => {
+        const restore = async (tabs: Tab[]) => (await Promise.all(tabs.filter(tab => !isAndroidMediaCacheTab(tab)).map(async tab => {
           try {
             const snapshot = tab.browser || tab.reverseTree || tab.revision || tab.diff !== undefined || tab.path === MUSIC_HOME || tab.path === VIDEO_HOME
               ? { content: tab.content, version: undefined } : await fsApi.readFileSnapshot(tab.path);

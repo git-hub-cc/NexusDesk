@@ -1,4 +1,5 @@
 import { File, FileCode, FileJson, FileText, Image, FileArchive, FileAudio, FileVideo, Settings, Folder, FolderOpen, FileType, FolderCode, FolderCog, FolderGit2, FolderClosed, FolderCheck, FileSpreadsheet, Database, Braces, FileTerminal, Globe } from "lucide-react";
+import { isAudio } from "@/utils/assets";
 
 export function FileIcon({ name, directory = false, open = false }: { name: string; directory?: boolean; open?: boolean }) {
   if (directory) {
@@ -31,7 +32,7 @@ export function FileIcon({ name, directory = false, open = false }: { name: stri
     : ["md", "mdx", "txt"].includes(ext) ? [FileText, "#91b8d9"]
     : ["png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "bmp"].includes(ext) ? [Image, "#b79ad8"]
     : ["zip", "tar", "gz", "7z", "rar"].includes(ext) ? [FileArchive, "#c8aa79"]
-    : ["mp3", "wav", "ogg", "flac"].includes(ext) ? [FileAudio, "#b79ad8"]
+    : isAudio(name) || ext === "ogg" ? [FileAudio, "#b79ad8"]
     : ["mp4", "webm", "mov"].includes(ext) ? [FileVideo, "#b79ad8"]
     : ["toml", "yaml", "yml", "ini", "xml", "lock"].includes(ext) ? [Settings, "#a8a29e"]
     : ["ttf", "woff", "woff2", "otf"].includes(ext) ? [FileType, "#a8a29e"]

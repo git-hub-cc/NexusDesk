@@ -45,10 +45,14 @@ export async function downloadAndroidFiles(data: AndroidFiles, directory: string
 }
 
 export async function uploadLocalFiles(serial: string, paths: string[], remoteDir: string) {
-  for (const localPath of topLevelPaths(paths, true)) {
+  const files = topLevelPaths(paths, true);
+  const renamed: string[] = [];
+  for (const localPath of files) {
     if (isRemotePath(localPath)) throw new Error("请从本地文件树上传文件");
-    await invoke("mirror_push_file", { serial, localPath, remoteDir });
+    const name = await invoke<string | null>("mirror_push_file", { serial, localPath, remoteDir });
+    if (name !== null) renamed.push(name);
   }
+  return { count: files.length, renamed };
 }
 
 export function localDropPaths(data: DataTransfer): string[] {
@@ -64,10 +68,10 @@ export function localDropPaths(data: DataTransfer): string[] {
 
 export async function pasteToAndroid(serial: string, remoteDir: string) {
   const local = await fsApi.readFileClipboard();
-  if (local.paths.length) { await uploadLocalFiles(serial, local.paths, remoteDir); return local.paths.length; }
+  if (local.paths.length) return uploadLocalFiles(serial, local.paths, remoteDir);
   const android = await readAndroidClipboard();
   if (!android) throw new Error("请先在文件树中复制文件或目录");
   if (android.serial !== serial) throw new Error("暂不支持在不同安卓设备间粘贴，请先下载到本地");
   for (const sourcePath of android.paths) await invoke("mirror_copy_file", { serial, sourcePath, remoteDir });
-  return android.paths.length;
+  return { count: android.paths.length, renamed: [] };
 }

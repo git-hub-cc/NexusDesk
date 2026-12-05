@@ -388,6 +388,7 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .markdown-toolbar button:hover { background: var(--ide-selection-inactive); }
 .markdown-toolbar button[aria-pressed="true"] { background: var(--ide-accent); color: white; }
 .markdown-toolbar button:focus-visible { outline: 2px solid var(--ide-accent); outline-offset: 2px; }
+.android-connection-toolbar button[aria-pressed="true"] { background: var(--ide-selection-inactive); color: inherit; }
 .image-mark-toolbar { justify-content: flex-start; }
 .markdown-preview {
   max-width: 900px;

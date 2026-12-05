@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { create } from "zustand";
-import { moduleUrl, pathsUrl, assetsUrl } from "./helpers/loadSource.mjs";
+import { moduleUrl, pathsUrl, assetsUrl, mediaPlaybackRequestUrl } from "./helpers/loadSource.mjs";
 
 const opened = [];
 let read = async () => "disk";
@@ -15,6 +15,7 @@ const { openWorkspaceFile: open } = await import(moduleUrl("utils/workspaceFile.
   "./api": runtime, "./assets": assetsUrl, "./paths": pathsUrl,
   "./remote": moduleUrl("utils/remote.ts", { "@tauri-apps/api/core": "data:text/javascript,export const invoke = () => {};" }),
   "@/stores/workspaceStore": runtime,
+  "@/stores/mediaPlaybackRequest": mediaPlaybackRequestUrl,
 }));
 
 function reset() {

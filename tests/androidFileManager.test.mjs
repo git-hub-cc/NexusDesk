@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { assetsUrl } from "./helpers/loadSource.mjs";
 
-const { isImage, isVideo } = await import(assetsUrl);
+const { isAudio, isImage, isVideo } = await import(assetsUrl);
 
 const compile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8")
   .replace(/^import .*;\r?$/gm, "").replace(/^export /gm, ""), {
@@ -23,7 +23,10 @@ function harness({ confirmed = true, failDelete = false, failMove = false } = {}
     parseAndroidFiles: text => { try { return JSON.parse(text); } catch { return null; } },
     flushPendingWrites: async () => {},
     localDropPaths: data => JSON.parse(data.getData("application/x-nexusdesk-files") || "[]"),
-    uploadLocalFiles: async (serial, paths, remoteDir) => calls.push({ command: "upload", args: { serial, paths, remoteDir } }),
+    uploadLocalFiles: async (serial, paths, remoteDir) => {
+      calls.push({ command: "upload", args: { serial, paths, remoteDir } });
+      return { count: paths.length, renamed: [] };
+    },
     React, createContext: () => ({ Provider: "provider" }), useEffect() {}, useCallback: callback => callback,
     useState: initial => {
       const i = si++; if (!(i in states)) states[i] = initial;
@@ -34,7 +37,7 @@ function harness({ confirmed = true, failDelete = false, failMove = false } = {}
     useDeleteConfirmation: () => ({ confirmDelete: async request => { confirmations.push(request); return confirmed; }, confirmationDialog: null }),
     useWorkspaceStore: { getState: () => ({ openTab: tab => tabs.push(tab) }) },
     CreateNameDialog: "create-name-dialog", validateEntryName: () => undefined,
-    isImage, isVideo,
+    isAudio, isImage, isVideo,
     topLevelPaths: paths => paths.filter(path => !paths.some(parent => parent !== path && path.startsWith(parent + "/"))),
     invoke: async (command, args) => {
       calls.push({ command, args });

@@ -2,15 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { mediaPlaybackRequestUrl } from "./helpers/loadSource.mjs";
+
+const { playRequestedMedia, useMediaPlaybackRequest } = await import(mediaPlaybackRequestUrl);
 
 test("video progress survives StrictMode setup, tab switches and interrupted restoration", async () => {
   let setup;
+  let requestedPlaybackEffect;
   let playbackEffect;
   let visibilityEffect;
   const activeRef = { current: true };
   const host = { child: null, replaceChildren(child) { this.child = child; }, querySelector() { return this.child; } };
   const players = [];
   class Media extends EventTarget {
+    get isConnected() { return host.child === this; }
     readyState = 0;
     duration = 120;
     currentTime = 0;
@@ -33,7 +38,12 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
   globalThis.__videoTest = {
     useRef: initial => initial === null ? { current: host } : activeRef, useState: () => [false, () => {}],
     useEffect: fn => { playbackEffect = visibilityEffect; visibilityEffect = fn; },
-    useMemo: fn => fn(), useLayoutEffect: fn => { setup = fn; },
+    useMemo: fn => fn(),
+    useLayoutEffect: (fn, dependencies) => {
+      if (dependencies.length === 3) setup = fn;
+      else requestedPlaybackEffect = fn;
+    },
+    playRequestedMedia,
     resolveAsset: (_note, source) => source, convertFileSrc: path => `asset:${path}`,
     Plyr: Player, document: { createElement: () => new Media() },
     HTMLMediaElement: { HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2 },
@@ -105,6 +115,13 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
   visibilityEffect();
   assert.equal(host.child.playCalls, 2, "hidden pages do not start playback");
   assert.equal(host.child.paused, true);
+  const request = { tabId: "b", pane: "left" };
+  useMediaPlaybackRequest.setState(request, true);
+  AssetVideo({ source: "b.mp4", note: "b.mp4", playbackRequest: request });
+  requestedPlaybackEffect();
+  await Promise.resolve();
+  assert.equal(host.child.playCalls, 3, "a double-click playback request resumes the preview");
+  assert.equal(useMediaPlaybackRequest.getState(), null);
   cleanup();
   delete globalThis.__videoTest;
   delete globalThis.React;

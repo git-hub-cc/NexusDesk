@@ -3,11 +3,13 @@ import { useShallow } from "zustand/react/shallow";
 import { useDroppable } from "@dnd-kit/core";
 import { BrowserEditor } from "./BrowserEditor";
 import { MarkdownEditor, VideoTabPreview } from "./MarkdownEditor";
+import { AudioTabPreview } from "./AudioTabPreview";
+import { useMediaPlaybackRequest } from "@/stores/mediaPlaybackRequest";
 import { ImageEditor } from "./ImageEditor";
 import { HttpEditor } from "./HttpEditor";
 import { DocumentPreview } from "./DocumentPreview";
 import { DatabaseEditor } from "./DatabaseEditor";
-import { isDatabase, isImage, isVideo, isPreviewDocument } from "@/utils/assets";
+import { isAudio, isDatabase, isImage, isVideo, isPreviewDocument } from "@/utils/assets";
 import { MIRROR_HOME, isFileConflict, resolveFileConflict, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { confirmAction, showError } from "@/utils/dialogs";
 
@@ -68,11 +70,14 @@ export const EditorGroupPanel: React.FC<EditorGroupPanelProps> = ({ groupId }) =
   const pane = groupId === "right" ? "right" : "left";
   const setFocusedPane = useWorkspaceStore(state => state.setFocusedPane);
   const activeTabId = useWorkspaceStore(state => pane === "left" ? state.activeLeftTabId : state.activeRightTabId);
+  const playbackRequest = useMediaPlaybackRequest(request =>
+    request?.pane === pane && request.tabId === activeTabId ? request : undefined);
   const videoTabs = useWorkspaceStore(useShallow(state => (pane === "left" ? state.leftTabs : state.rightTabs).filter(tab => isVideo(tab.path) && tab.diff === undefined && !tab.revision)));
+  const audioTabs = useWorkspaceStore(useShallow(state => (pane === "left" ? state.leftTabs : state.rightTabs).filter(tab => !tab.browser && isAudio(tab.path) && tab.diff === undefined && !tab.revision)));
   const imageTabs = useWorkspaceStore(useShallow(state => (pane === "left" ? state.leftTabs : state.rightTabs).filter(tab => isImage(tab.path) && !/\.svg$/i.test(tab.path) && tab.diff === undefined && !tab.revision)));
   const browserTabs = useWorkspaceStore(useShallow(state => (pane === "left" ? state.leftTabs : state.rightTabs).filter(tab => tab.browser)));
   const textTabs = useWorkspaceStore(useShallow(state => (pane === "left" ? state.leftTabs : state.rightTabs).filter(tab =>
-    !tab.browser && (tab.diff !== undefined || tab.revision || (!isVideo(tab.path) && (!isImage(tab.path) || /\.svg$/i.test(tab.path)))))));
+    !tab.browser && (tab.diff !== undefined || tab.revision || (!isVideo(tab.path) && !isAudio(tab.path) && (!isImage(tab.path) || /\.svg$/i.test(tab.path)))))));
 
   // 设置该区域为可放置区域 (Droppable)
   const { setNodeRef, isOver } = useDroppable({
@@ -89,7 +94,10 @@ export const EditorGroupPanel: React.FC<EditorGroupPanelProps> = ({ groupId }) =
     >
       <div className="flex-1 overflow-hidden relative" data-editor-mirror-host={pane}>
         {browserTabs.filter(tab => tab.browser?.url !== MIRROR_HOME).map(tab => <BrowserEditor key={tab.id} tab={tab} pane={pane} active={tab.id === activeTabId} />)}
-        {videoTabs.map(tab => <VideoTabPreview key={tab.id} tab={tab} active={tab.id === activeTabId} />)}
+        {videoTabs.map(tab => <VideoTabPreview key={tab.id} tab={tab} active={tab.id === activeTabId}
+          playbackRequest={tab.id === activeTabId ? playbackRequest : undefined} />)}
+        {audioTabs.map(tab => <AudioTabPreview key={tab.id} tab={tab} active={tab.id === activeTabId}
+          playbackRequest={tab.id === activeTabId ? playbackRequest : undefined} />)}
         {imageTabs.map(tab => <div key={tab.id} className={`absolute inset-0 ${tab.id === activeTabId ? "" : "hidden"}`}>
           <ImageEditor path={tab.path} sourceUrl={tab.path.startsWith("android://") ? tab.content : undefined} />
         </div>)}

@@ -111,7 +111,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
     return () => clearTimeout(timer);
   }, [locateSignal, logicalTreeData, hiddenFiles, resetSpeedSearch, rootPath]);
 
-  const handleNodeClick = async (node: NodeApi<FileTreeEntry>) => {
+  const handleNodeClick = async (node: NodeApi<FileTreeEntry>, playMedia = false) => {
     if (node.data.missing) return;
     if (!node.isLeaf) {
       node.toggle();
@@ -124,7 +124,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
         if (!path.startsWith("android://") && !canReadAsText(path) && !canPreview(path) && !isRemotePath(path)) {
           await openPath(path);
         } else {
-          await openWorkspaceFile(path, { title: node.data.name });
+          await openWorkspaceFile(path, { title: node.data.name, playMedia });
         }
       } catch (error) {
         setError(`打开文件失败：${String(error)}`);
@@ -394,7 +394,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
                 onContextMenu={() => node.select()}
                 className={`flex h-full items-center gap-1 px-1 text-sm cursor-default rounded-sm ${node.data.missing ? "text-ide-text-muted opacity-60" : ""} ${isCategory && fileDrop.target === node.data.name ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
                 onClick={event => selectTreeNode(event, node)}
-                onDoubleClick={event => activateTreeFile(event, node)}
+                onDoubleClick={event => activateTreeFile(event, node, () => void handleNodeClick(node, true))}
                 draggable={canDrag(node)}
                 data-link-file={node.isLeaf && !node.data.missing ? node.data.id : undefined}
                 data-link-directory={!node.isLeaf && !node.data.missing ? node.id : undefined}
@@ -424,7 +424,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
               const directories = nodes.filter(node => !node.isLeaf && !node.data.missing);
               useWorkspaceStore.getState().setPartitionSearchPaths(directories.length ? directories.flatMap(node => node.data.id.startsWith("logical_") ? (node.data.children ?? []).filter((entry: FileTreeEntry) => !entry.missing).map((entry: FileTreeEntry) => entry.id) : [node.data.id]) : null);
             }}
-            onActivate={handleNodeClick}
+            onActivate={node => void handleNodeClick(node)}
             idAccessor="treeId"
             data={logicalTreeData.map(category => {
               const visible = (entry: FileTreeEntry) => isVisibleLogicalEntry(entry, category, hiddenFiles);

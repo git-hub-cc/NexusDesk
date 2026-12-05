@@ -464,7 +464,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         }
     });
 
-    const handleNodeClick = async (node: NodeApi<FileTreeEntry>) => {
+    const handleNodeClick = async (node: NodeApi<FileTreeEntry>, playMedia = false) => {
         setSelectedPath(node.data.id);
         setSelectedDir(node.isLeaf ? parent(node.data.id) : node.data.id);
         if (!node.isLeaf) {
@@ -478,7 +478,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 if (!path.startsWith("android://") && !canReadAsText(path) && !canPreview(path) && !isRemotePath(path)) {
                     await openPath(path);
                 } else {
-                    await openWorkspaceFile(path, { title: node.data.name });
+                    await openWorkspaceFile(path, { title: node.data.name, playMedia });
                 }
             } catch (error) {
                 setError(`打开文件失败：${String(error)}`);
@@ -829,7 +829,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                                         setSelectedPath(node.data.id);
                                         setSelectedDir(node.isLeaf ? parent(node.data.id) : node.data.id);
                                     }}
-                                    onDoubleClick={event => activateTreeFile(event, node)}
+                                    onDoubleClick={event => activateTreeFile(event, node, () => void handleNodeClick(node, true))}
                                     draggable
                                     onDragStart={(e) => handleDragStart(e, node)}
                                     onDragOver={(e) => handleDragOver(e, node)}

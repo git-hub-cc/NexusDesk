@@ -3,9 +3,10 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 const fileExtensions = {
   image: new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "bmp", "avif"]),
   video: new Set(["mp4", "m4v", "webm", "ogg", "mov", "mkv", "avi", "ogv"]),
+  audio: new Set(["mp3", "wav", "flac", "m4a", "aac", "oga", "opus"]),
   document: new Set(["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx"]),
   database: new Set(["db", "sqlite", "sqlite3"]),
-  binary: new Set(["mp3", "wav", "flac", "zip", "7z", "rar", "exe", "dll", "iso", "img", "bin", "dat", "class", "wasm"]),
+  binary: new Set(["zip", "7z", "rar", "exe", "dll", "iso", "img", "bin", "dat", "class", "wasm"]),
 };
 
 function extension(path: string): string {
@@ -18,6 +19,10 @@ export function isImage(path: string) {
 
 export function isVideo(path: string) {
   return fileExtensions.video.has(extension(path));
+}
+
+export function isAudio(path: string) {
+  return fileExtensions.audio.has(extension(path));
 }
 
 export function isPreviewDocument(path: string) {
@@ -33,7 +38,7 @@ export function isTextFile(path: string) {
 }
 
 export function isBinaryAsset(path: string) {
-  return fileExtensions.binary.has(extension(path)) || isVideo(path) || isPreviewDocument(path) || isDatabase(path);
+  return fileExtensions.binary.has(extension(path)) || isVideo(path) || isAudio(path) || isPreviewDocument(path) || isDatabase(path);
 }
 
 export function canReadAsText(path: string) {
@@ -41,7 +46,7 @@ export function canReadAsText(path: string) {
 }
 
 export function canPreview(path: string) {
-  return isImage(path) || isVideo(path) || isPreviewDocument(path) || isDatabase(path);
+  return isImage(path) || isVideo(path) || isAudio(path) || isPreviewDocument(path) || isDatabase(path);
 }
 
 export function canCompareAsText(path: string) {

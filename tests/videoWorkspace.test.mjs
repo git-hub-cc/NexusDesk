@@ -50,6 +50,8 @@ test("workspace preserves media and browser component identity when opening and 
     useDroppable: () => ({}), useSensor() {}, useSensors() {},
     useLayoutStore: () => ({}), useWorkspaceStore: selector => selector ? selector(state) : state,
     useShallow: selector => selector,
+    useMediaPlaybackRequest: selector => selector(null),
+    isAudio: path => path.endsWith(".mp3"),
     isVideo: path => path.endsWith(".mp4"),
     isImage: () => false,
     Dialog: Object.fromEntries(["Root", "Portal", "Overlay", "Content", "Title", "Close", "Description"].map(name => [name, `Dialog.${name}`])),

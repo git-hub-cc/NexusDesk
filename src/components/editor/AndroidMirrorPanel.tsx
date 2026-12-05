@@ -923,7 +923,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       if (e.repeat) return;
       startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
     }}>
-    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-1" style={{ justifyContent: "flex-start", display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
+    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar android-connection-toolbar gap-1" style={{ justifyContent: "flex-start", display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
       <Smartphone size={15} />
       <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded bg-ide-bg p-1 text-xs" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
         <option value="">{refreshing ? "正在查找设备…" : discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>

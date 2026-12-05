@@ -21,6 +21,7 @@ import { openWorkspaceFile } from "@/utils/workspaceFile";
 import { fsApi } from "@/utils/api";
 import Plyr from "plyr";
 import "plyr/dist/plyr.css";
+import { playRequestedMedia, type MediaPlaybackRequest } from "@/stores/mediaPlaybackRequest";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 // 将进度保留在组件外部，因为切换标签页会卸载播放器。
@@ -60,7 +61,7 @@ const videoProgress = new Map<string, number>();
     }} title="双击编辑图片" />;
 } */
 
-export function AssetVideo({ source, note, alt, poster, fit = false, active = true, playRequest = 0, tabAudioSource }: { source: string; note: string; alt?: string; poster?: string; fit?: boolean; active?: boolean; playRequest?: number; tabAudioSource?: string }) {
+export function AssetVideo({ source, note, alt, poster, fit = false, active = true, playRequest = 0, playbackRequest, tabAudioSource }: { source: string; note: string; alt?: string; poster?: string; fit?: boolean; active?: boolean; playRequest?: number; playbackRequest?: MediaPlaybackRequest; tabAudioSource?: string }) {
   const playerHostRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -170,6 +171,10 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
     void video?.play().catch(() => {});
   }, [asset.url, playRequest]);
 
+  useLayoutEffect(() => {
+    if (active) playRequestedMedia(playerHostRef.current?.querySelector("video"), playbackRequest);
+  }, [active, playbackRequest]);
+
   useEffect(() => {
     const video = playerHostRef.current?.querySelector("video");
     if (!active && video && document.pictureInPictureElement !== video) video.pause();
@@ -186,7 +191,7 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
   );
 }
 
-export function VideoTabPreview({ tab, active }: { tab: Tab; active: boolean }) {
+export function VideoTabPreview({ tab, active, playbackRequest }: { tab: Tab; active: boolean; playbackRequest?: MediaPlaybackRequest }) {
   // 首次访问时才加载，随后保留媒体直到标签页关闭。
   const visited = useRef(false);
   if (active) visited.current = true;
@@ -198,7 +203,7 @@ export function VideoTabPreview({ tab, active }: { tab: Tab; active: boolean }) 
       <span>视频预览 · 支持硬件加速解码</span>
     </div>
     <div className="relative flex-1 min-h-0 min-w-0 bg-[#1e1f22] overflow-hidden">
-      <AssetVideo source={tab.path} note={tab.path} alt={tab.title} fit active={active} />
+      <AssetVideo source={tab.path} note={tab.path} alt={tab.title} fit active={active} playbackRequest={playbackRequest} />
     </div>
   </div>;
 }
