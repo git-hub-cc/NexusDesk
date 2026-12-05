@@ -114,6 +114,32 @@ fn read_categories(conn: &Connection) -> Result<Vec<GraphSyncCategory>, String> 
         .map_err(|error| error.to_string())
 }
 
+fn read_category_files(conn: &Connection, category: &str) -> Result<Vec<String>, String> {
+    let mut statement = conn
+        .prepare_cached("SELECT path FROM graph_files WHERE category=?1 ORDER BY path")
+        .map_err(|e| e.to_string())?;
+    statement
+        .query_map([category], |row| row.get(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())
+}
+
+pub(super) fn category_sources(conn: &Connection, category: &str) -> Result<Vec<String>, String> {
+    schema(conn)?;
+    let exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM graph_categories WHERE name=?1)",
+            [category],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !exists {
+        return Err("图谱分类不存在".into());
+    }
+    read_category_files(conn, category)
+}
+
 pub(super) fn apply_graph_sync_data(
     root: String,
     data: GraphSyncData,
@@ -161,17 +187,9 @@ pub fn get_graph_categories(state: State<'_, AppState>) -> Result<Vec<GraphCateg
     schema(conn)?;
     let mut categories = Vec::new();
     for GraphSyncCategory { name } in read_categories(conn)? {
-        let mut files = conn
-            .prepare("SELECT path FROM graph_files WHERE category=?1 ORDER BY path")
-            .map_err(|e| e.to_string())?;
-        let files = files
-            .query_map([&name], |row| row.get(0))
-            .map_err(|e| e.to_string())?
-            .collect::<Result<Vec<String>, _>>()
-            .map_err(|e| e.to_string())?;
         categories.push(GraphCategory {
+            files: read_category_files(conn, &name)?,
             name,
-            files,
             missing_files: Vec::new(),
         });
     }

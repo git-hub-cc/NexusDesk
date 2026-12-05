@@ -13,6 +13,7 @@ import { flushEditorContent, flushPendingWrites, useWorkspaceStore } from "@/sto
 import { CreateNameDialog } from "@/components/explorer/CreateNameDialog";
 import { RenameFileDialog } from "@/components/explorer/RenameFileDialog";
 import { FileIcon } from "@/components/explorer/FileIcon";
+import { openCategoryTerminal } from "@/components/explorer/categoryTerminal";
 import { useDeleteConfirmation } from "@/components/explorer/useDeleteConfirmation";
 import { matchTreeName, useNameSpeedSearch } from "@/components/explorer/useTreeSpeedSearch";
 import { currentFileDrag, fileDragKind, fileDropHighlight, graphDragEntries, readFileDrag, startFileDrag, useFileDropTarget } from "@/components/explorer/fileDrag";
@@ -20,6 +21,7 @@ import { currentFileDrag, fileDragKind, fileDropHighlight, graphDragEntries, rea
 const filename = (path: string) => path.split(/[\\/]/).pop() || path;
 const isTreeFile = (path: string) => /\.tree$/i.test(path);
 const fileId = (category: string, path: string) => JSON.stringify([category, pathKey(path)]);
+const isMissing = (category: GraphCategory, path: string) => category.missingFiles.some(file => samePath(file, path));
 
 type GraphFileEntry = { category: string; path: string };
 
@@ -122,6 +124,7 @@ export function GraphView({ active = true }: { active?: boolean }) {
   const root = useWorkspaceStore(state => state.rootPath);
   const graphLocation = useWorkspaceStore(state => state.graphLocation);
   const locateSignal = useWorkspaceStore(state => state.locateSignal);
+  const partitionSearchPaths = useWorkspaceStore(state => state.partitionSearchPaths);
   const { categories, counts: nodeCounts, error: loadError, refresh } = useGraphData(active, true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -137,6 +140,15 @@ export function GraphView({ active = true }: { active?: boolean }) {
   const [contextNodePath, setContextNodePath] = useState<{ path: string; line: number } | null>(null);
   const [locatedFile, setLocatedFile] = useState<{ id: string; location: NonNullable<typeof graphLocation> } | null>(null);
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
+  const selectedCategory = categories.find(category => category.name === selectedFolder);
+  useEffect(() => {
+    const state = useWorkspaceStore.getState();
+    if (!active || state.sidebarMode !== "graph") return;
+    const paths = selectedCategory?.files.filter(path => !isMissing(selectedCategory, path)) ?? null;
+    if (paths === partitionSearchPaths || (paths && partitionSearchPaths?.length === paths.length
+      && paths.every((path, index) => path === partitionSearchPaths[index]))) return;
+    state.setPartitionSearchPaths(paths);
+  }, [active, selectedCategory, partitionSearchPaths]);
   const [rename, setRename] = useState<GraphCategory | null>(null);
   const [renameFile, setRenameFile] = useState<string | null>(null);
   const { confirmDelete, confirmationDialog } = useDeleteConfirmation(root);
@@ -186,7 +198,6 @@ export function GraphView({ active = true }: { active?: boolean }) {
   const isCategoryExpanded = (name: string) => !!speedSearch.filterTerm || expandedCategories.has(name);
   const visibleFiles = (category: GraphCategory) => category.files.filter(path =>
     !speedSearch.filterTerm || matchTreeName(category.name, speedSearch.filterTerm) || matchTreeName(filename(path), speedSearch.filterTerm));
-  const isMissing = (category: GraphCategory, path: string) => category.missingFiles.some(file => samePath(file, path));
   const canCopy = ({ category, path }: GraphFileEntry) => {
     const group = categories.find(item => item.name === category);
     return group && !isMissing(group, path);
@@ -482,7 +493,7 @@ export function GraphView({ active = true }: { active?: boolean }) {
         if (event.defaultPrevented) return;
         const node = target.closest<HTMLElement>("[data-graph-node-line]");
         const file = node ? null : target.closest<HTMLElement>("[data-graph-file]")?.dataset.graphFile;
-        const category = categories.find(item => item.name === selectedFolder);
+        const category = selectedCategory;
         if (event.altKey || event.shiftKey) return;
         if (event.ctrlKey || event.metaKey) {
           const key = event.key.toLowerCase();
@@ -521,7 +532,13 @@ export function GraphView({ active = true }: { active?: boolean }) {
         onDragLeave={fileDrop.leave}
         onDrop={event => { event.preventDefault(); event.stopPropagation(); if (root) setError("请将 .tree 文件拖入图谱分类，不能放在根目录。"); }}>
         {speedSearch.searchBox}
-        <div className="flex-1 min-h-0 overflow-auto p-1">
+        <div className="flex-1 min-h-0 overflow-auto p-1 cursor-default" onClick={event => {
+          if ((event.target as Element).closest("button, [data-graph-file]")) return;
+          setSelectedFiles(new Set());
+          setSelectedFolder(null);
+          selectionAnchor.current = null;
+          containerRef.current?.focus({ preventScroll: true });
+        }}>
         {(error || loadError) && <p role="alert" className="text-red-400 break-words px-2 py-1">{error || loadError}</p>}
         {!root || !categories.length ? <p className="p-4 text-gray-500 text-center">暂无图谱分类。</p> : filteredCategories.map(category => {
           const expanded = isCategoryExpanded(category.name);
@@ -540,7 +557,6 @@ export function GraphView({ active = true }: { active?: boolean }) {
               aria-pressed={selected}
               onClick={() => {
                 selectFolder(category.name);
-                useWorkspaceStore.getState().setPartitionSearchPaths(category.files.filter(path => !category.missingFiles.some(file => samePath(file, path))));
                 setExpandedCategories(previous => {
                   const next = new Set(previous);
                   if (next.has(category.name)) next.delete(category.name);
@@ -595,6 +611,11 @@ export function GraphView({ active = true }: { active?: boolean }) {
         <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; void remove(null, operationEntries(menuFile)); }}>取消关联... <span className="ml-auto text-gray-500">Delete</span></ContextMenu.Item>
       </>}
       {menuCategory && !menuFile && !contextNode && <>
+        <ContextMenu.Item className="ide-menu-item" disabled={!root} onSelect={() => {
+          if (!root) return;
+          setError("");
+          void openCategoryTerminal(root, menuCategory.name, "graph").catch(cause => setError(String(cause)));
+        }}>打开所在目录（终端）</ContextMenu.Item>
         <ContextMenu.Separator className="h-px my-1 bg-ide-panel-border" />
         <ContextMenu.Item className="ide-menu-item" onSelect={() => void pasteLinks(menuCategory)}>粘贴为关联 <span className="ml-auto text-gray-500">Ctrl+V</span></ContextMenu.Item>
         <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; beginRename(menuCategory); }}>重命名... <span className="ml-auto text-gray-500">F2</span></ContextMenu.Item>

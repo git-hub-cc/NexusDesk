@@ -22,8 +22,7 @@ import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { fsApi } from "@/utils/api";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { isRemotePath } from "@/utils/remote";
-import { useTerminalStore } from "@/stores/terminalStore";
-import { useLayoutStore } from "@/stores/layoutStore";
+import { openCategoryTerminal } from "./categoryTerminal";
 import { FileOperationHistory } from "@/utils/fileOperationHistory";
 
 const LogicalNodeContext = React.createContext<((props: NodeRendererProps<FileTreeEntry>) => React.ReactElement) | null>(null);
@@ -290,11 +289,7 @@ export const LogicalTree: React.FC = React.memo(() => {
           {name !== null && !filePath && <>
             <ContextMenu.Item className="ide-menu-item" disabled={!rootPath || isRemotePath(rootPath)} onSelect={() => void run(async () => {
               if (!rootPath) return;
-              const cwd = await fsApi.prepareLogicalSandbox(rootPath, name);
-              const { profiles, createSession } = useTerminalStore.getState();
-              const profile = profiles.find(profile => profile.id === "shell") || { id: "shell", name: "终端", command: "" };
-              if (!await createSession(profile, cwd)) throw new Error(useTerminalStore.getState().launchError);
-              useLayoutStore.getState().openBottomPanel("terminal");
+              await openCategoryTerminal(rootPath, name, "logical");
             })}>打开所在目录（终端）</ContextMenu.Item>
             <ContextMenu.Separator className="h-px my-1 bg-ide-panel-border" />
             <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; beginRename(name); }}>重命名... <span className="ml-auto text-gray-500">F2</span></ContextMenu.Item>

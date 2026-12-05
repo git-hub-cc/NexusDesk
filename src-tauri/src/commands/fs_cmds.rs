@@ -2,7 +2,7 @@ use crate::core::db;
 use crate::core::fs::{self, FileNode};
 use crate::core::path_operations::{self, Scan, Write};
 use crate::state::AppState;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{Emitter, State};
 
 fn project_db(
@@ -11,10 +11,18 @@ fn project_db(
     db::lock_db(&state.db_conn)
 }
 
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CategoryPartition {
+    Logical,
+    Graph,
+}
+
 #[tauri::command]
-pub async fn prepare_logical_sandbox(
+pub async fn prepare_category_sandbox(
     project: String,
     category: String,
+    partition: CategoryPartition,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
     if project.starts_with("sftp:") {
@@ -24,22 +32,32 @@ pub async fn prepare_logical_sandbox(
     tauri::async_runtime::spawn_blocking(move || {
         static PREPARATIONS: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _preparation = PREPARATIONS.lock().map_err(|error| error.to_string())?;
-        let base = dirs::home_dir()
+        let mut base = dirs::home_dir()
             .ok_or("无法获取用户目录")?
             .join(".nexus/sandboxes");
-        let sources = sandbox_sources(&connection, &category)?;
+        if matches!(partition, CategoryPartition::Graph) {
+            base.push("graph");
+        }
+        let read_sources = || {
+            let guard = connection.lock().map_err(|e| e.to_string())?;
+            let conn = guard.as_ref().ok_or("数据库未初始化")?;
+            match partition {
+                CategoryPartition::Logical => logical_sandbox_sources(conn, &category),
+                CategoryPartition::Graph => super::graph_cmds::category_sources(conn, &category),
+            }
+        };
+        let sources = read_sources()?;
         let existing = sources
             .iter()
-            .filter(|path| std::path::Path::new(path).exists())
+            .filter(|path| match partition {
+                CategoryPartition::Logical => Path::new(path).exists(),
+                CategoryPartition::Graph => Path::new(path).is_file(),
+            })
             .cloned()
             .collect::<Vec<_>>();
-        let sandbox = crate::core::sandbox::prepare(
-            &base,
-            std::path::Path::new(&project),
-            &category,
-            &existing,
-        )?;
-        if sandbox_sources(&connection, &category)? != sources {
+        let sandbox =
+            crate::core::sandbox::prepare(&base, Path::new(&project), &category, &existing)?;
+        if read_sources()? != sources {
             return Err("沙箱准备期间分类成员已变更，请重试".into());
         }
         Ok(sandbox.to_string_lossy().into_owned())
@@ -48,12 +66,10 @@ pub async fn prepare_logical_sandbox(
     .map_err(|e| e.to_string())?
 }
 
-fn sandbox_sources(
-    connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
+fn logical_sandbox_sources(
+    conn: &rusqlite::Connection,
     category: &str,
 ) -> Result<Vec<String>, String> {
-    let guard = connection.lock().map_err(|e| e.to_string())?;
-    let conn = guard.as_ref().ok_or("数据库未初始化")?;
     let tree = db::read_logical_tree(conn).map_err(|e| e.to_string())?;
     let node = tree
         .iter()
