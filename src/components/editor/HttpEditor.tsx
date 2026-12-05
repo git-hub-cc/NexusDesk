@@ -322,10 +322,10 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                     )}
                     <div className="flex-1 flex flex-col min-h-0 border border-ide-panel-border rounded overflow-hidden">
                       <div className="bg-ide-panel-bg flex text-xs font-semibold text-ide-text-secondary border-b border-ide-panel-border shrink-0" role="tablist" aria-label="响应内容">
-                        <button role="tab" aria-selected={responseTab === "body"} onClick={() => setResponseTab("body")} className={`px-3 py-1.5 ${responseTab === "body" ? "text-ide-accent" : ""}`}>Response Body</button>
-                        <button role="tab" aria-selected={responseTab === "extract"} onClick={() => setResponseTab("extract")} className={`px-3 py-1.5 ${responseTab === "extract" ? "text-ide-accent" : ""}`}>流式提取</button>
-                        <button role="tab" aria-selected={responseTab === "urls"} onClick={() => setResponseTab("urls")} className={`px-3 py-1.5 ${responseTab === "urls" ? "text-ide-accent" : ""}`}>URL 提取</button>
-                        <button role="tab" aria-selected={responseTab === "base64"} onClick={() => setResponseTab("base64")} className={`px-3 py-1.5 ${responseTab === "base64" ? "text-ide-accent" : ""}`}>Base64 提取</button>
+                        <button role="tab" aria-selected={responseTab === "body"} onClick={() => setResponseTab("body")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">Response Body</button>
+                        <button role="tab" aria-selected={responseTab === "extract"} onClick={() => setResponseTab("extract")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">流式提取</button>
+                        <button role="tab" aria-selected={responseTab === "urls"} onClick={() => setResponseTab("urls")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">URL 提取</button>
+                        <button role="tab" aria-selected={responseTab === "base64"} onClick={() => setResponseTab("base64")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">Base64 提取</button>
                       </div>
                       {responseTab === "extract" && <div className="p-3 flex flex-col gap-2 border-b border-ide-panel-border">
                         <div className="flex flex-wrap items-center gap-2">

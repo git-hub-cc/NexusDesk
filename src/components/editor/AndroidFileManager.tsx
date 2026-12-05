@@ -40,7 +40,7 @@ function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode
     onContextMenu={event => { event.stopPropagation(); if (!node.isSelected) node.select(); }}
     onClick={event => { if (!disabled) selectTreeNode(event, node); }}
     onDoubleClick={event => { if (!disabled) activateTreeFile(event, node); }}
-    className={`flex h-full items-center gap-1 px-2 ${node.data.is_dir && dropTarget === directory ? "bg-sky-500/30 ring-1 ring-inset ring-sky-400/70" : node.isSelected ? "bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover"}`}>
+    className={`flex h-full items-center gap-1 px-2 ${node.isSelected ? "text-ide-text-on-accent" : ""} ${node.data.is_dir && dropTarget === directory ? "bg-sky-500/30 ring-1 ring-inset ring-sky-400/70" : node.isSelected ? "bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover"}`}>
     {node.data.is_dir ? <button aria-label={node.isOpen ? "折叠目录" : "展开目录"} aria-expanded={node.isOpen} disabled={disabled} onClick={event => {
       event.stopPropagation();
       event.currentTarget.closest<HTMLElement>('[role="tree"]')?.focus();

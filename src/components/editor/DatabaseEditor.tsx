@@ -382,14 +382,14 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
   }
 
   return <div className="flex h-full min-h-0 text-xs">
-    <aside aria-label="数据库表" className="flex w-40 max-w-[40%] shrink-0 flex-col border-r border-ide-panel-border">
+    <aside aria-label="数据库表" className="flex w-40 max-w-[40%] shrink-0 flex-col border-r border-ide-panel-border bg-ide-panel-bg">
       <div className="workspace-toolbar flex shrink-0 items-center gap-2 border-b border-ide-panel-border px-3 py-2">
         <Database size={14} />表
       </div>
       <div className="min-h-0 flex-1 overflow-auto py-1">
         {tables.map(name => <button key={name} type="button" title={name} aria-current={!sqlView && name === table ? "true" : undefined}
           disabled={busy} onClick={() => changeTable(name)}
-          className={`flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-white/5 ${!sqlView && name === table ? "bg-ide-accent/15 text-ide-accent" : ""}`}>
+          className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${!sqlView && name === table ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "hover:bg-ide-tab-hover"}`}>
           <Table2 size={13} className="shrink-0" /><span className="truncate">{name}</span>
         </button>)}
       </div>

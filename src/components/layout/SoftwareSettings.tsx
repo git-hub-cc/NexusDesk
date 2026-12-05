@@ -153,13 +153,13 @@ export function SoftwareSettings() {
   return <SettingsPage title="软件管理" description="查看已安装的软件，或通过 WinGet 搜索并安装软件。">
     <section className="space-y-4 text-sm">
       <div className="flex items-center justify-between gap-2 border-b border-ide-panel-border">
-        <div role="group" aria-label="软件管理视图" className="flex gap-4">
+        <div role="group" aria-label="软件管理视图" className="flex">
           {TABS.map(item => <button
             key={item.id}
             type="button"
             aria-pressed={tab === item.id}
             onClick={() => setTab(item.id)}
-            className={`border-b-2 px-1 pb-2 ${tab === item.id ? "border-ide-accent font-medium text-ide-fg" : "border-transparent text-ide-text-secondary hover:text-ide-fg"}`}
+            className={`min-w-28 border-b-2 px-4 py-2 ${tab === item.id ? "border-ide-accent bg-ide-tab-active-bg font-medium text-ide-text-on-accent" : "border-transparent text-ide-text-secondary hover:text-ide-fg"}`}
           >{item.label}</button>)}
         </div>
         {tab === "installed" && <button
