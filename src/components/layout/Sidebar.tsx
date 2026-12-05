@@ -1,16 +1,15 @@
 import { PanelMinimizeButton } from "./PanelMinimizeButton";
 import React from "react";
-import { Folder, Tags, LocateFixed, Network, History } from "lucide-react";
+import { Folder, Tags, LocateFixed, Network } from "lucide-react";
 import { GraphView } from "@/components/relations/GraphView";
 import { PhysicalTree } from "@/components/explorer/PhysicalTree";
 import { LogicalTree } from "@/components/explorer/LogicalTree";
 import { fileDragKind } from "@/components/explorer/fileDrag";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { isRemotePath } from "@/utils/remote";
-import { gitApi } from "@/utils/api";
 import { isSnapshot } from "@/utils/snapshot";
 
-const toolClass = "pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded text-gray-400 hover:bg-white/10 hover:text-white active:bg-white/15 disabled:opacity-50";
+const toolClass = "pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded text-gray-400 hover:bg-white/10 hover:text-white active:bg-white/15";
 
 export const Sidebar: React.FC = () => {
     const { sidebarMode, setSidebarMode, rootPath } = useWorkspaceStore();
@@ -18,19 +17,7 @@ export const Sidebar: React.FC = () => {
     const tab = useWorkspaceStore(state => state.focusedPane === "left"
         ? state.leftTabs.find(tab => tab.id === state.activeLeftTabId)
         : state.rightTabs.find(tab => tab.id === state.activeRightTabId));
-    const [openingSnapshot, setOpeningSnapshot] = React.useState(false);
-    const [snapshotError, setSnapshotError] = React.useState("");
-    const snapshotLabel = "在历史快照中查看";
     const locateLabel = tab?.diffContext ? "在当前工作区定位" : "定位当前文件";
-
-    const openSnapshot = async () => {
-        if (!tab?.diffContext || !tab.revision) return;
-        setOpeningSnapshot(true);
-        setSnapshotError("");
-        try { await gitApi.openSnapshot(tab.diffContext.root, tab.revision, tab.diffContext.path); }
-        catch (error) { setSnapshotError(`无法打开历史快照：${String(error)}`); }
-        finally { setOpeningSnapshot(false); }
-    };
 
     const handleModeDragEnter = (event: React.DragEvent, mode: typeof sidebarMode) => {
         if (mode !== "physical" && (remote || isSnapshot)) return;
@@ -110,18 +97,9 @@ export const Sidebar: React.FC = () => {
                 >
                     <LocateFixed size={14} />
                 </button>
-                {!isSnapshot && tab?.revision && tab.diffContext && <button type="button"
-                    title={snapshotLabel} aria-label={snapshotLabel} disabled={openingSnapshot}
-                    onClick={() => void openSnapshot()} className={toolClass}>
-                    <History size={14} />
-                </button>}
                 <PanelMinimizeButton panel="left" className="!ml-0 shrink-0" />
             </div>
 
-            {snapshotError && <div className="flex gap-2 p-2 text-xs text-red-400">
-                <span role="alert" className="min-w-0 flex-1 break-words">{snapshotError}</span>
-                <button type="button" aria-label="关闭提示" onClick={() => setSnapshotError("")}>×</button>
-            </div>}
             <div className="flex-1 relative overflow-hidden">
                 <div className={`absolute inset-0 ${sidebarMode === "physical" ? "block" : "hidden"}`}>
                     <PhysicalTree />

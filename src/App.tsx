@@ -46,10 +46,7 @@ function App() {
       startup.current = (async () => {
         const path = projectPath ?? (isTauri() ? await invoke<string | null>("startup_project") : null);
         if (!path || !await setProject(path)) return;
-        if (isSnapshot) {
-          const file = params.get("focusFile");
-          if (file) useWorkspaceStore.getState().triggerLocate(undefined, { root: path, path: file });
-        } else if (isTauri()) {
+        if (!isSnapshot && isTauri()) {
           const { browserUrls, files } = await invoke<{ browserUrls: string[]; files: string[] }>("startup_project_handoff");
           const state = useWorkspaceStore.getState();
           const projectRoot = state.rootPath ?? path;

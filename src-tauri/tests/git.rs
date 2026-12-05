@@ -681,15 +681,6 @@ mod tests {
                 .unwrap()
                 .join("removed.md")
         );
-        assert_eq!(
-            snapshot_file_revision(&subdirectory, &second, "removed.md").unwrap(),
-            first
-        );
-        assert_eq!(
-            snapshot_file_revision(&subdirectory, &second, "added.md").unwrap(),
-            second
-        );
-        assert!(snapshot_file_revision(&subdirectory, &second, "missing.md").is_err());
         let changes = revision_changes(f.path(), &second).unwrap();
         assert_eq!(changes.len(), 3);
         assert!(!changes.iter().any(|c| c.path == "unchanged.md"));

@@ -1307,32 +1307,6 @@ fn parent_tree<'repo>(commit: &git2::Commit<'repo>) -> Result<Option<git2::Tree<
     }
 }
 
-pub fn snapshot_file_revision(repo_path: &Path, id: &str, path: &str) -> Result<String, String> {
-    valid_path(path)?;
-    let repo = Repository::discover(repo_path).map_err(|e| e.to_string())?;
-    let id = git2::Oid::from_str(id).map_err(|e| e.to_string())?;
-    let commit = repo.find_commit(id).map_err(|e| e.to_string())?;
-    let has_file = |tree: git2::Tree<'_>| -> Result<bool, String> {
-        match tree.get_path(Path::new(path)) {
-            Ok(entry) => Ok(entry.kind() != Some(git2::ObjectType::Tree)),
-            Err(error) if error.code() == ErrorCode::NotFound => Ok(false),
-            Err(error) => Err(error.to_string()),
-        }
-    };
-    if has_file(commit.tree().map_err(|e| e.to_string())?)? {
-        return Ok(id.to_string());
-    }
-    if let Some(tree) = parent_tree(&commit)?
-        && has_file(tree)?
-    {
-        return commit
-            .parent_id(0)
-            .map(|parent| parent.to_string())
-            .map_err(|e| e.to_string());
-    }
-    Err("对比的两个版本均没有此文件".into())
-}
-
 // 合并提交与第一个父提交比较，与 Git 日志默认的差异行为一致。
 pub fn revision_changes(repo_path: &str, commit_id: &str) -> Result<Vec<RevisionChange>, String> {
     let repo = open(repo_path)?;

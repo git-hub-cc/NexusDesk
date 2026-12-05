@@ -254,7 +254,7 @@ export const gitApi = {
     saveWorktreeAndIndex: (repoPath: string, path: string, content: string, expectedVersion: string, expectedIndex: string): Promise<{ version: string; indexVersion: string; logicalChanged: boolean }> => mutateGit("save_git_worktree_and_index", { repoPath, path, content, expectedVersion, expectedIndex }),
     invalidateStatus: invalidateGitStatus,
     pathHistory: (path: string, limit = 100): Promise<{ root: string; entries: { commit: GitLogEntry; changes: GitRevisionChange[] }[] }> => invoke("get_git_path_history", { path, limit }),
-    openSnapshot: (repoPath: string, commitId: string, focusPath?: string): Promise<void> => invoke("open_git_snapshot", { repoPath, commitId, focusPath }),
+    openSnapshot: (repoPath: string, commitId: string): Promise<void> => invoke("open_git_snapshot", { repoPath, commitId }),
     worktreeFilePath: (repoPath: string, path: string): Promise<string> => invoke("get_git_worktree_file_path", { repoPath, path }),
     isInstalled: (): Promise<boolean> => invoke("is_git_installed"),
     settings: (repoPath: string): Promise<GitSettings> => invoke("get_git_settings", { repoPath }),
