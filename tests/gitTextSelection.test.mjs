@@ -59,3 +59,26 @@ test("read-only commit descriptions preserve native arrow keys without changing 
     });
   }
 });
+
+test("historical commit descriptions expose a focusable read-only textarea", () => {
+  for (const [path, value] of [
+    ["git/GitPanel.tsx", "revision.message"],
+    ["editor/GitHistoryDialog.tsx", "entry.commit.message"],
+  ]) {
+    const code = readFileSync(new URL(`../src/components/${path}`, import.meta.url), "utf8");
+    const tree = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    function findDescription(node) {
+      if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(tree) === "textarea") {
+        const attributes = new Map(node.attributes.properties.map(prop => [prop.name?.getText(tree), prop.initializer?.getText(tree)]));
+        if (attributes.get("aria-label") === '"历史提交说明"') return attributes;
+      }
+      return ts.forEachChild(node, findDescription);
+    }
+    const description = findDescription(tree);
+    assert.ok(description, path);
+    assert.equal(description.get("value"), `{${value}}`);
+    assert.equal(description.has("readOnly"), true);
+    assert.equal(description.has("disabled"), false);
+    assert.equal(description.has("tabIndex"), false);
+  }
+});

@@ -78,7 +78,11 @@ export function GitHistoryDialog({ path, onClose }: { path: string; onClose: () 
         <div className="w-56 shrink-0 min-h-0 flex flex-col border-r border-ide-panel-border">
           <input aria-label="搜索提交" placeholder="搜索提交、作者或哈希…" value={query} onChange={e => setQuery(e.target.value)} className="m-2 min-w-0 p-2 bg-ide-bg border border-ide-panel-border text-xs focus:outline-none" />
           <div className="min-h-0 flex-1 overflow-auto" aria-label="提交历史">
-            {filtered.map(({ commit }) => <button key={commit.id} aria-pressed={commit.id === selected} onClick={() => setSelected(commit.id)} className={`block w-full px-3 py-2 text-left text-xs ${commit.id === selected ? "bg-blue-500/20" : "hover:bg-white/5"}`}>
+            {filtered.map(({ commit }) => <button key={commit.id} data-allow-text-selection aria-pressed={commit.id === selected} onClick={event => {
+              const selection = window.getSelection();
+              if (event.detail !== 0 && selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return;
+              setSelected(commit.id);
+            }} className={`block w-full select-text px-3 py-2 text-left text-xs ${commit.id === selected ? "bg-blue-500/20" : "hover:bg-white/5"}`}>
               <div className="truncate" title={commit.message}>{commit.message.split("\n")[0]}</div>
               <div className="mt-1 truncate text-ide-text-secondary" title={commit.author}>{commit.author}<span className="ml-2 text-ide-text-muted">{commit.id.slice(0, 8)}</span></div>
               <div className="mt-1 text-ide-text-muted">{new Date(commit.time * 1000).toLocaleString()}</div>
@@ -90,7 +94,17 @@ export function GitHistoryDialog({ path, onClose }: { path: string; onClose: () 
         </div>
         <div className="flex flex-col flex-1 min-w-0">
           {entry && <>
-            <div tabIndex={-1} data-allow-text-selection className="p-3 text-xs border-b border-ide-panel-border max-h-32 overflow-auto whitespace-pre-wrap select-text">{entry.commit.message}<div className="mt-2 text-ide-text-secondary">{entry.commit.id}</div></div>
+            <div className="shrink-0 border-b border-ide-panel-border p-3 text-xs">
+              <textarea
+                key={entry.commit.id}
+                aria-label="历史提交说明"
+                value={entry.commit.message}
+                readOnly
+                rows={3}
+                className="block w-full resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent"
+              />
+              <div data-allow-text-selection className="mt-2 select-text text-ide-text-secondary">{entry.commit.id}</div>
+            </div>
             <div className="max-h-32 overflow-auto border-b border-ide-panel-border" aria-label="受影响文件">{entry.changes.map(change => <button key={change.path} aria-pressed={file === change.path} onClick={() => setFile(change.path)} className={`block w-full text-left px-3 py-1 text-xs ${file === change.path ? "bg-blue-500/20" : "hover:bg-white/5"}`}><span className="mr-3 text-ide-text-secondary">{change.status}</span>{change.path}</button>)}</div>
           </>}
           <div className="relative flex-1 min-h-0">

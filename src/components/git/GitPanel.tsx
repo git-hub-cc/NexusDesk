@@ -112,10 +112,19 @@ function RepositoryPanel({ root }: { root: string }) {
     const locked = useRef(false);
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
+    function focusCommitMessageEnd() {
+        const textarea = textareaRef.current;
+        if (!textarea) return;
+        const end = textarea.value.length;
+        textarea.focus({ preventScroll: true });
+        textarea.setSelectionRange(end, end);
+        textarea.scrollTop = textarea.scrollHeight;
+    }
+
     useLayoutEffect(() => {
         if (revision || !focusCommitMessageOnReturn.current) return;
         focusCommitMessageOnReturn.current = false;
-        textareaRef.current?.focus({ preventScroll: true });
+        focusCommitMessageEnd();
     }, [revision]);
 
     useEffect(() => {
@@ -416,14 +425,14 @@ function RepositoryPanel({ root }: { root: string }) {
         if (!revision && isRepository) void undoRevert();
     }}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 border-b border-ide-panel-border">
-            {revision ? (
-                <button type="button" className="cursor-pointer text-ide-link" onClick={() => {
+            <button type="button" tabIndex={0} data-allow-keyboard-focus className="cursor-pointer text-ide-link" onClick={() => {
+                if (revision) {
                     focusCommitMessageOnReturn.current = true;
                     returnToLocal();
-                }}>本地更改 ({files.length})</button>
-            ) : (
-                <span className="cursor-default text-ide-text-secondary">本地更改 ({files.length})</span>
-            )}
+                } else {
+                    focusCommitMessageEnd();
+                }
+            }}>本地更改 ({files.length})</button>
             <button
               title="刷新 Git 状态"
               disabled={operationsPending}
@@ -500,9 +509,13 @@ function RepositoryPanel({ root }: { root: string }) {
             {renderSeparator(0, "调整文件预览与提交说明宽度")}
             <div className="box-border min-w-[13rem] shrink-0 p-2 flex flex-col gap-2" style={{ width: `${messageWidth}%` }}>
                 {revision ? (
-                    <div role="group" aria-label="历史提交说明" className="flex-1 min-h-12 overflow-auto bg-ide-bg border border-ide-panel-border">
-                        <p data-allow-text-selection className="min-h-full cursor-text select-text whitespace-pre-wrap break-words p-2">{revision.message}</p>
-                    </div>
+                    <textarea
+                        key={revision.id}
+                        aria-label="历史提交说明"
+                        value={revision.message}
+                        readOnly
+                        className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent"
+                    />
                 ) : (
                     <textarea ref={textareaRef} aria-label="提交说明" value={message} onChange={e => { if (!e.currentTarget.readOnly) changeMessage(e.target.value); }} onKeyDown={navigateMessageHistory} onPointerDown={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} onFocus={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} title="↑/↓ 切换历史提交说明（首行/末行）" readOnly={busy} placeholder="提交说明…" className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
                 )}
