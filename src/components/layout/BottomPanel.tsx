@@ -191,7 +191,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     || profile.name.toLowerCase() === "codex")
     ?? { id: "codex", name: "Codex", command: "codex" };
   const launchProfiles = [terminalProfile, codexProfile, ...profiles.filter(profile => profile !== terminalProfile && profile !== codexProfile)];
-  const tabClass = (selected: boolean) => `group flex shrink-0 items-center gap-1 px-3 h-full text-ide-text-secondary ${selected ? "bg-ide-tab-active-bg text-ide-text-on-accent hover:bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`;
+  const tabClass = (selected: boolean) => `group flex shrink-0 items-center gap-1 px-3 h-full ${selected ? "bg-ide-tab-active-bg text-ide-text-on-accent hover:bg-ide-tab-active-bg" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`;
 
   if (isSnapshot) return <div className="flex flex-col h-full"><div className="flex items-center justify-between px-3 h-8 shrink-0 border-b border-ide-panel-border text-xs"><span>历史快照 · 只读（终端已禁用）</span><PanelMinimizeButton panel="bottom" /></div><div className="flex-1 min-h-0"><GitPanel /></div></div>;
 
@@ -205,16 +205,17 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           {sessions.map(session => {
           const isReview = session.name.includes("自动审核");
           const isExited = exitedSessions[session.id];
+          const isActive = activeTab === "terminal" && activeSessionId === session.id;
 
           const sessionLabel = getSessionLabel(session.cwd, session.name);
           return <ContextMenu.Root key={session.id}><SessionTab id={session.id} pinned={!!session.isPinned}><ContextMenu.Trigger asChild>
-            <div data-session-id={session.id} title={session.cwd || session.name} className={`group flex items-center shrink-0 h-full min-w-[120px] max-w-[200px] border-r border-ide-panel-border ${activeTab === "terminal" && activeSessionId === session.id ? "bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover"}`}>
-            <button className={`${tabClass(activeTab === "terminal" && activeSessionId === session.id)} min-w-0 flex-1 hover:bg-transparent ${session.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`} onClick={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>
-              {isExited ? <CircleDot size={14} className="text-ide-text-muted" /> : isReview ? <ClipboardCheck size={14} /> : <ToolIcon icon={getTerminalIcon(session)} />}
+            <div data-session-id={session.id} title={session.cwd || session.name} className={`group flex items-center shrink-0 h-full min-w-[120px] max-w-[200px] border-r border-ide-panel-border ${isActive ? "bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover"}`}>
+            <button className={`${tabClass(isActive)} min-w-0 flex-1 hover:bg-transparent ${session.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`} onClick={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>
+              {isExited ? <CircleDot size={14} className={isActive ? undefined : "text-ide-text-muted"} /> : isReview ? <ClipboardCheck size={14} /> : <ToolIcon icon={getTerminalIcon(session)} />}
               <span className="truncate">{sessionLabel}</span>
               {session.isPinned && <Pin size={12} className="shrink-0 text-ide-text-secondary rotate-45" />}
             </button>
-            <button aria-label={`关闭 ${sessionLabel} 会话`} title={`关闭 ${sessionLabel} 会话`} className={`mr-1 flex h-5 w-5 items-center justify-center rounded text-ide-text-secondary hover:bg-white/15 hover:text-ide-text-on-accent active:bg-white/20 ${activeTab === "terminal" && activeSessionId === session.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} onClick={() => {
+            <button aria-label={`关闭 ${sessionLabel} 会话`} title={`关闭 ${sessionLabel} 会话`} className={`mr-1 flex h-5 w-5 items-center justify-center rounded text-ide-text-secondary hover:bg-white/15 hover:text-ide-text-on-accent active:bg-white/20 ${isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} onClick={() => {
               removeSession(session.id);
               setExitedSessions(prev => { const next = { ...prev }; delete next[session.id]; return next; });
               if (sessions.length === 1 && gitInstalled) setBottomPanelTab("git");
