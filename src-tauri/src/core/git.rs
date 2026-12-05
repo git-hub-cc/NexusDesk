@@ -1046,6 +1046,20 @@ pub fn restore_pushed_commit(repo_path: &str, base_id: &str) -> Result<(), Strin
     Ok(())
 }
 
+fn commit_log_entry(repo: &Repository, commit: &git2::Commit<'_>) -> LogEntry {
+    LogEntry {
+        id: commit.id().to_string(),
+        parents: commit.parent_ids().map(|id| id.to_string()).collect(),
+        message: commit.message().unwrap_or("").into(),
+        author: commit.author().name().unwrap_or("").into(),
+        time: commit.time().seconds(),
+        refs: Vec::new(),
+        pushed: false,
+        recovery_patch: patch_path(repo, commit.id()).is_ok_and(|path| path.is_file()),
+        is_head: false,
+    }
+}
+
 pub fn log(repo_path: &str, limit: usize) -> Result<Vec<LogEntry>, String> {
     let repo = match Repository::discover(repo_path) {
         Ok(repo) => repo,
@@ -1081,21 +1095,14 @@ pub fn log(repo_path: &str, limit: usize) -> Result<Vec<LogEntry>, String> {
     }
     walk.take(limit.clamp(1, 2000))
         .map(|id| {
-            let c = repo
+            let commit = repo
                 .find_commit(id.map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
-            let recovery_patch = patch_path(&repo, c.id()).is_ok_and(|path| path.is_file());
-            Ok(LogEntry {
-                id: c.id().to_string(),
-                parents: c.parent_ids().map(|id| id.to_string()).collect(),
-                message: c.message().unwrap_or("").into(),
-                author: c.author().name().unwrap_or("").into(),
-                time: c.time().seconds(),
-                refs: refs.remove(&c.id().to_string()).unwrap_or_default(),
-                pushed: pushed.contains(&c.id()),
-                recovery_patch,
-                is_head: head_id == Some(c.id()),
-            })
+            let mut entry = commit_log_entry(&repo, &commit);
+            entry.refs = refs.remove(&entry.id).unwrap_or_default();
+            entry.pushed = pushed.contains(&commit.id());
+            entry.is_head = head_id == Some(commit.id());
+            Ok(entry)
         })
         .collect()
 }
@@ -1139,17 +1146,7 @@ pub fn path_history(path: &str, limit: usize) -> Result<PathHistory, String> {
             continue;
         }
         result.entries.push(PathHistoryEntry {
-            commit: LogEntry {
-                id: commit.id().to_string(),
-                parents: commit.parent_ids().map(|id| id.to_string()).collect(),
-                message: commit.message().unwrap_or("").into(),
-                author: commit.author().name().unwrap_or("").into(),
-                time: commit.time().seconds(),
-                refs: vec![],
-                pushed: false,
-                recovery_patch: patch_path(&repo, commit.id()).is_ok_and(|path| path.is_file()),
-                is_head: false,
-            },
+            commit: commit_log_entry(&repo, &commit),
             changes,
         });
         if result.entries.len() >= limit.clamp(1, 2000) {

@@ -585,6 +585,42 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
         set(next);
       };
+      const closePaneTabs = (id: string, pane: PaneType, scope: "single" | "others" | "left" | "right") =>
+        closeTabs(state => {
+          const isLeft = pane === "left";
+          const tabs = isLeft ? state.leftTabs : state.rightTabs;
+          const activeId = isLeft ? state.activeLeftTabId : state.activeRightTabId;
+          const index = tabs.findIndex(tab => tab.id === id);
+          let remaining: Tab[];
+          let nextActiveId = activeId;
+
+          if (scope === "single") {
+            remaining = tabs.filter(tab => tab.id !== id);
+            if (activeId === id && index !== -1) {
+              nextActiveId = remaining[index]?.id ?? remaining[index - 1]?.id ?? null;
+            }
+          } else {
+            if (index === -1) return state;
+            remaining = tabs.filter((tab, position) =>
+              tab.isPinned
+              || (scope === "others" && tab.id === id)
+              || (scope === "left" && position >= index)
+              || (scope === "right" && position <= index));
+            if (scope === "others" || !remaining.some(tab => tab.id === activeId)) {
+              nextActiveId = id;
+            }
+          }
+
+          return resolveSplitMode(
+            state.isSplitMode,
+            isLeft ? remaining : state.leftTabs,
+            isLeft ? state.rightTabs : remaining,
+            isLeft ? nextActiveId : state.activeLeftTabId,
+            isLeft ? state.activeRightTabId : nextActiveId,
+            state.focusedPane,
+            state.rootPath
+          );
+        });
       return ({
       rootPath: null,
       partitionSearchPaths: null,
@@ -1091,116 +1127,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         return resolveSplitMode(state.isSplitMode, left, right, activeLeft, activeRight, state.focusedPane, state.rootPath);
       }),
 
-      closeTab: (id, pane) =>
-        closeTabs((state) => {
-          const isLeft = pane === "left";
-          const tabs = isLeft ? state.leftTabs : state.rightTabs;
-          const activeId = isLeft ? state.activeLeftTabId : state.activeRightTabId;
-
-          const closedIndex = tabs.findIndex((t) => t.id === id);
-          const newTabs = tabs.filter((t) => t.id !== id);
-          let newActiveId = activeId;
-          if (activeId === id && closedIndex !== -1) {
-            newActiveId = newTabs[closedIndex]?.id ?? newTabs[closedIndex - 1]?.id ?? null;
-          }
-
-          const nextLeftTabs = isLeft ? newTabs : state.leftTabs;
-          const nextRightTabs = isLeft ? state.rightTabs : newTabs;
-          const nextActiveLeftId = isLeft ? newActiveId : state.activeLeftTabId;
-          const nextActiveRightId = isLeft ? state.activeRightTabId : newActiveId;
-
-          return resolveSplitMode(
-            state.isSplitMode,
-            nextLeftTabs,
-            nextRightTabs,
-            nextActiveLeftId,
-            nextActiveRightId,
-            state.focusedPane,
-            state.rootPath
-          );
-        }),
-
-      closeOtherTabs: (id, pane) =>
-        closeTabs((state) => {
-          const isLeft = pane === "left";
-          const tabs = isLeft ? state.leftTabs : state.rightTabs;
-          const targetTab = tabs.find((t) => t.id === id);
-          if (!targetTab) return state;
-
-          const newTabs = tabs.filter((t) => t.id === id || t.isPinned);
-          const nextLeftTabs = isLeft ? newTabs : state.leftTabs;
-          const nextRightTabs = isLeft ? state.rightTabs : newTabs;
-          const nextActiveLeftId = isLeft ? id : state.activeLeftTabId;
-          const nextActiveRightId = isLeft ? state.activeRightTabId : id;
-
-          return resolveSplitMode(
-            state.isSplitMode,
-            nextLeftTabs,
-            nextRightTabs,
-            nextActiveLeftId,
-            nextActiveRightId,
-            state.focusedPane,
-            state.rootPath
-          );
-        }),
-
-      closeLeftTabs: (id, pane) =>
-        closeTabs((state) => {
-          const isLeft = pane === "left";
-          const tabs = isLeft ? state.leftTabs : state.rightTabs;
-          const activeId = isLeft ? state.activeLeftTabId : state.activeRightTabId;
-
-          const index = tabs.findIndex((t) => t.id === id);
-          if (index === -1) return state;
-
-          const newTabs = tabs.filter((t, i) => i >= index || t.isPinned);
-          const isCurrentActiveRemoved = !newTabs.find((t) => t.id === activeId);
-          const newActiveId = isCurrentActiveRemoved ? id : activeId;
-
-          const nextLeftTabs = isLeft ? newTabs : state.leftTabs;
-          const nextRightTabs = isLeft ? state.rightTabs : newTabs;
-          const nextActiveLeftId = isLeft ? newActiveId : state.activeLeftTabId;
-          const nextActiveRightId = isLeft ? state.activeRightTabId : newActiveId;
-
-          return resolveSplitMode(
-            state.isSplitMode,
-            nextLeftTabs,
-            nextRightTabs,
-            nextActiveLeftId,
-            nextActiveRightId,
-            state.focusedPane,
-            state.rootPath
-          );
-        }),
-
-      closeRightTabs: (id, pane) =>
-        closeTabs((state) => {
-          const isLeft = pane === "left";
-          const tabs = isLeft ? state.leftTabs : state.rightTabs;
-          const activeId = isLeft ? state.activeLeftTabId : state.activeRightTabId;
-
-          const index = tabs.findIndex((t) => t.id === id);
-          if (index === -1) return state;
-
-          const newTabs = tabs.filter((t, i) => i <= index || t.isPinned);
-          const isCurrentActiveRemoved = !newTabs.find((t) => t.id === activeId);
-          const newActiveId = isCurrentActiveRemoved ? id : activeId;
-
-          const nextLeftTabs = isLeft ? newTabs : state.leftTabs;
-          const nextRightTabs = isLeft ? state.rightTabs : newTabs;
-          const nextActiveLeftId = isLeft ? newActiveId : state.activeLeftTabId;
-          const nextActiveRightId = isLeft ? state.activeRightTabId : newActiveId;
-
-          return resolveSplitMode(
-            state.isSplitMode,
-            nextLeftTabs,
-            nextRightTabs,
-            nextActiveLeftId,
-            nextActiveRightId,
-            state.focusedPane,
-            state.rootPath
-          );
-        }),
+      closeTab: (id, pane) => closePaneTabs(id, pane, "single"),
+      closeOtherTabs: (id, pane) => closePaneTabs(id, pane, "others"),
+      closeLeftTabs: (id, pane) => closePaneTabs(id, pane, "left"),
+      closeRightTabs: (id, pane) => closePaneTabs(id, pane, "right"),
 
       setActiveTab: (id, pane) =>
         setTabs((state) => {
