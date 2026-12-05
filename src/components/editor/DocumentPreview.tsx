@@ -54,7 +54,10 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
   const host = useRef<HTMLDivElement>(null);
   const pages = useRef<(HTMLDivElement | null)[]>([]);
   const scrollFrame = useRef<number | null>(null);
-  const [page, setPage] = useProjectUIState(root, `pdf.page:${pathKey(path)}`, value => Math.round(storedNumber(value, 1, 1, resource.document.numPages)));
+  const jumpScrollTop = useRef<number | null>(null);
+  const totalPages = resource.document.numPages;
+  const [page, setPage] = useProjectUIState(root, `pdf.page:${pathKey(path)}`, value => Math.round(storedNumber(value, 1, 1, totalPages)));
+  const [pageInput, setPageInput] = useState<string | null>(null);
   const [zoom, setZoom] = useProjectUIState(root, `pdf.zoom:${pathKey(path)}`, value => storedNumber(value, 1, 0.25, 4));
   const [width, setWidth] = useState(800);
   const [visible, setVisible] = useState(() => new Set([page]));
@@ -100,6 +103,8 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
     const element = pages.current[number - 1];
     if (!element || !host.current) return;
     host.current.scrollTo({ top: element.offsetTop - 24 });
+    // 文档末尾可能无法滚到目标页顶部，保留明确选中的页码，直到滚动位置变化。
+    jumpScrollTop.current = host.current.scrollTop;
     setPage(number);
   };
   const onScroll = () => {
@@ -107,20 +112,36 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
     if (scrollFrame.current !== null) return;
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = null;
-      if (host.current) setPage(pdfPageAtScrollOffset(pages.current, host.current.scrollTop + 24));
+      const scrollTop = host.current?.scrollTop;
+      if (scrollTop === undefined || scrollTop === jumpScrollTop.current) return;
+      jumpScrollTop.current = null;
+      setPage(pdfPageAtScrollOffset(pages.current, scrollTop + 24));
     });
   };
   return <div className="flex flex-col h-full min-h-0">
     <div className="workspace-toolbar flex items-center gap-3 px-3 py-2 border-b border-ide-panel-border text-xs">
       <button title="上一页" disabled={page === 1} onClick={() => scrollToPage(page - 1)}><ChevronLeft size={16} /></button>
-      <span>第 {page} / {resource.document.numPages} 页</span>
-      <button title="下一页" disabled={page === resource.document.numPages} onClick={() => scrollToPage(page + 1)}><ChevronRight size={16} /></button>
+      <form className="flex shrink-0 items-center gap-1 tabular-nums" onSubmit={event => {
+        event.preventDefault();
+        const input = pageInput?.trim() ?? "";
+        const target = Number(input);
+        if (/^\d+$/.test(input) && target >= 1 && target <= totalPages) scrollToPage(target);
+        setPageInput(null);
+      }}>
+        <span>第</span>
+        <input data-allow-native-focus aria-label="跳转页码" title="输入页码后按回车跳转" inputMode="numeric"
+          className="ide-control w-12 rounded px-1 py-0.5 text-center" value={pageInput ?? page}
+          onFocus={event => event.currentTarget.select()} onChange={event => setPageInput(event.target.value)}
+          onBlur={() => setPageInput(null)} />
+        <span>/ {totalPages} 页</span>
+      </form>
+      <button title="下一页" disabled={page === totalPages} onClick={() => scrollToPage(page + 1)}><ChevronRight size={16} /></button>
       <button title="缩小" onClick={() => setZoom(value => Math.max(0.25, value / 1.2))}><ZoomOut size={16} /></button>
       <button title="适合宽度" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
       <button title="放大" onClick={() => setZoom(value => Math.min(4, value * 1.2))}><ZoomIn size={16} /></button>
     </div>
     <div ref={host} onScroll={onScroll} className="relative flex-1 min-h-0 overflow-auto p-6">
-      {Array.from({ length: resource.document.numPages }, (_, index) => <div key={index + 1} ref={element => { pages.current[index] = element; }} data-pdf-page={index + 1} className="mb-6 last:mb-0 min-w-fit">
+      {Array.from({ length: totalPages }, (_, index) => <div key={index + 1} ref={element => { pages.current[index] = element; }} data-pdf-page={index + 1} className="mb-6 last:mb-0 min-w-fit">
         <PdfPage resource={resource} page={index + 1} width={width} zoom={zoom} visible={active && visible.has(index + 1)} />
       </div>)}
     </div>

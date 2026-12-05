@@ -132,17 +132,18 @@ test("切换标签保留同一工作簿和表格组件，重新加载才替换�
   preview.close();
 });
 
-test("PDF 首次激活恢复页码，切换标签、缩放和调整宽度保留页内位置", () => {
+test("PDF 恢复页内位置并支持输入页码跳转", () => {
   const slots = [];
   const values = new Map([["pdf.page:test.pdf", 5]]);
   let cursor = 0;
   let pending = [];
   let resize;
+  let scrollCallback;
   const scrolls = [];
   const host = {
     clientWidth: 800,
     scrollTop: 0,
-    scrollTo({ top }) { this.scrollTop = top; scrolls.push(top); },
+    scrollTo({ top }) { this.scrollTop = Math.min(top, 8500); scrolls.push(top); },
   };
   const effect = (callback, dependencies) => {
     const index = cursor++;
@@ -180,6 +181,7 @@ test("PDF 首次激活恢复页码，切换标签、缩放和调整宽度保留�
       },
     },
     "@/utils/paths": { pathKey: path => path },
+    "@/utils/pdfPreview": { pdfPageAtScrollOffset: (_pages, offset) => Math.floor((offset - 24) / 1000) + 1 },
   };
   const exports = {};
   class ResizeObserver {
@@ -191,8 +193,10 @@ test("PDF 首次激活恢复页码，切换标签、缩放和调整宽度保留�
     observe() {}
     disconnect() {}
   }
-  new Function("require", "exports", "ResizeObserver", "IntersectionObserver", compiled)(
+  const requestAnimationFrame = callback => { scrollCallback = callback; return 1; };
+  new Function("require", "exports", "ResizeObserver", "IntersectionObserver", "requestAnimationFrame", compiled)(
     name => modules[name] ?? {}, exports, ResizeObserver, IntersectionObserver,
+    requestAnimationFrame,
   );
   const resource = { document: { numPages: 10 } };
   const render = active => {
@@ -224,4 +228,21 @@ test("PDF 首次激活恢复页码，切换标签、缩放和调整宽度保留�
   render(true);
   assert.equal(host.scrollTop, 4400);
   assert.deepEqual(scrolls, [4000]);
+
+  const findInput = tree => flatten(tree).find(node => node.props?.["aria-label"] === "跳转页码");
+  for (const input of ["", "0", "11", "2.5", "1e1", "10"]) {
+    findInput(render(true)).props.onChange({ target: { value: input } });
+    const form = flatten(render(true)).find(node => node.type === "form");
+    form.props.onSubmit({ preventDefault() {} });
+    assert.equal(findInput(render(true)).props.value, input === "10" ? 10 : 5);
+  }
+  assert.deepEqual(scrolls, [4000, 9000]);
+  const scroll = flatten(render(true)).find(node => node.props?.onScroll).props.onScroll;
+  scroll();
+  scrollCallback();
+  assert.equal(findInput(render(true)).props.value, 10);
+  host.scrollTop = 7000;
+  scroll();
+  scrollCallback();
+  assert.equal(findInput(render(true)).props.value, 8);
 });
