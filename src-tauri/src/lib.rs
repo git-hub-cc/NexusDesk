@@ -364,7 +364,7 @@ pub fn run() {
             commands::graph_cmds::create_graph_category,
             commands::graph_cmds::link_graph_files,
             commands::graph_cmds::edit_graph_category,
-            commands::graph_cmds::remove_graph_file,
+            commands::graph_cmds::remove_graph_files,
             commands::git_cmds::get_git_image_diff,
             commands::git_cmds::is_git_installed,
             commands::git_cmds::clone_git_repository,

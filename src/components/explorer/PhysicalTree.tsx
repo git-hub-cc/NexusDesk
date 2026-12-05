@@ -1,4 +1,3 @@
-import { parseDroppedPaths } from "@/utils/jsonTypes";
 import type { TransferOptions } from "@/utils/api";
 import type { TreeApi, NodeApi } from "react-arborist";
 import type { FileTreeEntry } from "@/utils/fileTree";
@@ -30,14 +29,14 @@ import { useElementSize } from "@/hooks/useElementSize";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
 
 import { FileIcon } from "./FileIcon";
-import { setFileTreeDragImage } from "./FileTreeDragImage";
+import { currentFileDrag, fileDragKind, fileDropHighlight, readFileDrag, startFileDrag, useFileDropTarget } from "./fileDrag";
 import { selectTreeNode, activateTreeFile } from "./treeInteraction";
 import { useTreeSpeedSearch } from "./useTreeSpeedSearch";
 import { useTreeOpenState } from "./useTreeOpenState";
 import { registerLinkDirectoryTarget } from "@/utils/linkDirectoryTarget";
 import { treeStatusFor, statusLabels } from "@/utils/fileTreeAppearance";
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
-import { ANDROID_FILE_TYPE, downloadAndroidFiles, parseAndroidFiles, readAndroidClipboard, type AndroidFiles } from "@/utils/androidTransfer";
+import { ANDROID_FILE_TYPE, downloadAndroidFiles, parseAndroidFiles, readAndroidClipboard, topLevelPaths, type AndroidFiles } from "@/utils/androidTransfer";
 
 type PhysicalNodeRenderer = (props: NodeRendererProps<FileTreeEntry>) => React.ReactElement;
 const PhysicalNodeContext = React.createContext<PhysicalNodeRenderer | null>(null);
@@ -80,7 +79,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const [gitHistoryPath, setGitHistoryPath] = useState<string | null>(null);
     const [error, setError] = useState("");
     const [locateNotice, setLocateNotice] = useState<{ message: string; path: string } | null>(null);
-    const [dragOverPath, setDragOverPath] = useState<string | null>(null);
+    const fileDrop = useFileDropTarget();
     const [codexInstalled, setCodexInstalled] = useState(false);
     const creatingFromMenu = useRef(false);
     const createdFile = useRef<{ path: string; pane: "left" | "right" } | null>(null);
@@ -88,7 +87,6 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const speedSearch = useTreeSpeedSearch(treeRef, rootPath);
     const resetSpeedSearch = speedSearch.reset;
     const treeOpenState = useTreeOpenState(treeRef, rootPath, "physical", fileTreeData);
-    const draggedPhysicalRef = useRef<string | null>(null);
     const parent = (path: string) => path.replace(/[/\\][^/\\]+$/, "").replace(/^([A-Za-z]:)$/, "$1/");
 
     useEffect(() => {
@@ -342,7 +340,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 } else {
                     await copyFileToPhysical(sourcePath, targetDir, currentOpts);
                 }
-                break;
+                return;
             } catch (error) {
                 const msg = String(error);
                 if (msg.startsWith("CONFLICT:DIR:")) {
@@ -500,69 +498,56 @@ export const PhysicalTree: React.FC = React.memo(() => {
         }
     });
 
-    const handleDragStart = (e: React.DragEvent, node: NodeApi<FileTreeEntry>) => {
-        e.stopPropagation();
-        const isSelected = selection.some(s => s.path === node.data.id);
-        const paths = isSelected ? selection.map(s => s.path) : [node.data.id];
-
-        e.dataTransfer.setData("application/x-nexusdesk-file", node.data.id);
-        e.dataTransfer.setData("application/x-nexusdesk-files", JSON.stringify(paths));
-        e.dataTransfer.effectAllowed = "all";
-        draggedPhysicalRef.current = node.data.id;
-
-        if (paths.length > 1) setFileTreeDragImage(e.dataTransfer, selection, node.data.id);
+    const handleDragStart = (event: React.DragEvent, node: NodeApi<FileTreeEntry>) => {
+        startFileDrag(event, "physical", { path: node.data.id, file: node.isLeaf }, node.isSelected ? selection : []);
     };
 
-    const handleDragOver = (e: React.DragEvent, node?: NodeApi<FileTreeEntry>) => {
-        if (e.dataTransfer.types.includes(ANDROID_FILE_TYPE)) {
-            e.preventDefault(); e.stopPropagation();
-            e.dataTransfer.dropEffect = remote || isSnapshot ? "none" : "copy";
-            if (!remote && !isSnapshot) setDragOverPath(node ? (node.isLeaf ? parent(node.data.id) : node.data.id) : rootPath);
+    const canTransferTo = (path: string, target: string) => !isWithinPath(target, path) && !samePath(target, parent(path));
+
+    const handleDragOver = (event: React.DragEvent, node?: NodeApi<FileTreeEntry>) => {
+        const data = event.dataTransfer;
+        const target = node ? (node.isLeaf ? parent(node.data.id) : node.data.id) : rootPath;
+        if (data.types.includes(ANDROID_FILE_TYPE)) {
+            const allowed = target && !remote && !isSnapshot;
+            fileDrop.over(event, allowed ? "copy" : "none", allowed ? target : null);
             return;
         }
-        if (e.dataTransfer.types.some(type => ["Files", "application/x-nexusdesk-file", "application/x-nexusdesk-files", "application/x-nexusdesk-logical-file"].includes(type))) {
-            e.preventDefault();
-            e.stopPropagation();
 
-            const target = node ? (node.isLeaf ? parent(node.data.id) : node.data.id) : rootPath;
-            const dragged = draggedPhysicalRef.current;
-            let invalidTarget = false;
-
-            if (dragged && target && (e.dataTransfer.types.includes("application/x-nexusdesk-file") || e.dataTransfer.types.includes("application/x-nexusdesk-files"))) {
-                const d = dragged.replace(/\\/g, "/");
-                const t = target.replace(/\\/g, "/");
-                const p = parent(d).replace(/\\/g, "/");
-                if (isWithinPath(t, d) || samePath(t, p)) {
-                    invalidTarget = true;
-                    setDragOverPath(null);
-                    e.dataTransfer.dropEffect = "none";
-                }
-            }
-            if (!invalidTarget) setDragOverPath(target);
-
-            e.dataTransfer.dropEffect = e.dataTransfer.types.includes("application/x-nexusdesk-logical-file") ? "copy" : "move";
+        const kind = fileDragKind(data);
+        if (!kind && !data.types.includes("Files")) return;
+        if (!target || isSnapshot) {
+            fileDrop.over(event, "none");
+            return;
         }
+        const drag = currentFileDrag(data);
+        const entries = drag?.entries ?? [];
+        if (entries.some(entry => isWithinPath(target, entry.path))) {
+            fileDrop.over(event, "none");
+            return;
+        }
+        const allowed = !entries.length || entries.some(entry => canTransferTo(entry.path, target));
+        const action = kind === "physical" ? "move" : "copy";
+        fileDrop.over(event, allowed ? action : "none", allowed ? target : null);
     };
 
-    const handleDrop = (e: React.DragEvent, node?: NodeApi<FileTreeEntry>) => {
-        setDragOverPath(null);
-        draggedPhysicalRef.current = null;
+    const handleDrop = (event: React.DragEvent, node?: NodeApi<FileTreeEntry>) => {
+        const data = event.dataTransfer;
         const target = node ? (node.isLeaf ? parent(node.data.id) : node.data.id) : rootPath;
-        if (e.dataTransfer.types.includes(ANDROID_FILE_TYPE)) {
-            e.preventDefault(); e.stopPropagation();
+        if (data.types.includes(ANDROID_FILE_TYPE)) {
+            event.preventDefault(); event.stopPropagation();
             if (!target || remote || isSnapshot) return;
-            const android = parseAndroidFiles(e.dataTransfer.getData(ANDROID_FILE_TYPE));
+            const android = parseAndroidFiles(data.getData(ANDROID_FILE_TYPE));
             if (!android) { setError("无效的安卓文件拖拽数据"); return; }
             void receiveAndroidFiles(android, target);
             return;
         }
-        const logical = e.dataTransfer.getData("application/x-nexusdesk-logical-file");
-        const physicalFilesStr = e.dataTransfer.getData("application/x-nexusdesk-files");
-        const physical = e.dataTransfer.getData("application/x-nexusdesk-file");
-        const files = Array.from(e.dataTransfer.files);
+        const kind = fileDragKind(data);
+        const files = Array.from(data.files);
+        if (!kind && !files.length) return;
+        event.preventDefault(); event.stopPropagation();
+        if (!target || isSnapshot) return;
 
-        if (target && !logical && !physical && !physicalFilesStr && files.length) {
-            e.preventDefault(); e.stopPropagation();
+        if (!kind) {
             void runOperation(async () => {
                 try {
                     for (const file of files) await fsApi.importFile(target, file.name, Array.from(new Uint8Array(await file.arrayBuffer())));
@@ -570,27 +555,17 @@ export const PhysicalTree: React.FC = React.memo(() => {
             });
             return;
         }
-        if (!target || (!logical && !physical && !physicalFilesStr)) return;
-        e.preventDefault();
-        e.stopPropagation();
 
-        if (logical) {
-            void runOperation(() => handleTransferWithConflict("copy", logical, target));
-        } else {
-            const physicalPaths = parseDroppedPaths(physicalFilesStr) ?? (physical ? [physical] : []);
-
-            if (physicalPaths.length > 0) {
-                void runOperation(async () => {
-                    for (const p of physicalPaths) {
-                        const d = p.replace(/\\/g, "/");
-                        const t = target.replace(/\\/g, "/");
-                        const parentDir = parent(d).replace(/\\/g, "/");
-                        if (isWithinPath(t, d) || samePath(t, parentDir)) continue;
-                        await handleTransferWithConflict("move", p, target);
-                    }
-                });
+        const action = kind === "physical" ? "move" : "copy";
+        const paths = readFileDrag(data);
+        if (paths.some(path => isWithinPath(target, path))) return;
+        const transferPaths = topLevelPaths(paths, true).filter(path => canTransferTo(path, target));
+        if (transferPaths.length) void runOperation(async () => {
+            for (const path of transferPaths) {
+                if (useWorkspaceStore.getState().rootPath !== rootPath) return;
+                await handleTransferWithConflict(action, path, target);
             }
-        }
+        });
     };
 
     const handleCreate = async (name: string) => {
@@ -695,7 +670,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
             treeRef.current?.deselectAll();
             setSelectedPath(rootPath);
             setSelectedDir(rootPath);
-        }} onDragOver={e => handleDragOver(e)} onDrop={e => handleDrop(e)}
+        }} onDragOver={e => handleDragOver(e)} onDrop={e => handleDrop(e)} onDragLeave={fileDrop.leave}
             onPaste={event => {
                 if ((event.target as HTMLElement).closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return;
                 event.preventDefault(); event.stopPropagation();
@@ -837,7 +812,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                                 <div
                                     style={style}
                                     className={`flex items-center gap-1 px-1 text-sm cursor-default rounded-sm ${
-                                        !node.isLeaf && dragOverPath === node.data.id ? "bg-sky-500/30 ring-1 ring-inset ring-sky-400/70" : node.isSelected ? "bg-ide-selection text-white" : "hover:bg-ide-tree-hover"
+                                        !node.isLeaf && fileDrop.target === node.data.id ? fileDropHighlight : node.isSelected ? "bg-ide-selection text-white" : "hover:bg-ide-tree-hover"
                                     }`}
                                     tabIndex={-1}
                                     data-tree-path={node.data.id}
@@ -858,8 +833,6 @@ export const PhysicalTree: React.FC = React.memo(() => {
                                     onDragStart={(e) => handleDragStart(e, node)}
                                     onDragOver={(e) => handleDragOver(e, node)}
                                     onDrop={(e) => handleDrop(e, node)}
-                                    onDragLeave={e => { if (e.currentTarget === e.target) setDragOverPath(null); }}
-                                    onDragEnd={() => { draggedPhysicalRef.current = null; setDragOverPath(null); }}
                                 >
                   <span className="w-4 flex justify-center">
                     {!node.isLeaf && (

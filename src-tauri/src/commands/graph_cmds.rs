@@ -301,18 +301,23 @@ pub fn edit_graph_category(
 }
 
 #[tauri::command]
-pub fn remove_graph_file(
-    category: String,
-    path: String,
+pub fn remove_graph_files(
+    entries: Vec<GraphSyncFile>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let guard = state.db_conn.lock().unwrap();
     let conn = guard.as_ref().ok_or("请先打开项目")?;
     schema(conn)?;
-    conn.execute(
-        "DELETE FROM graph_files WHERE category=?1 AND path=?2",
-        params![category, path],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    {
+        let mut delete = tx
+            .prepare("DELETE FROM graph_files WHERE category=?1 AND path=?2")
+            .map_err(|e| e.to_string())?;
+        for entry in entries {
+            delete
+                .execute(params![entry.category, entry.path])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())
 }

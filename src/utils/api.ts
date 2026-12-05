@@ -109,7 +109,7 @@ function notifyGraphChanged() {
 }
 export const fsApi = {
     editGraphCategory: async (name: string, newName: string | null): Promise<void> => { await invoke("edit_graph_category", { name, newName }); notifyGraphChanged(); },
-    removeGraphFile: async (category: string, path: string): Promise<void> => { await invoke("remove_graph_file", { category, path }); notifyGraphChanged(); },
+    removeGraphFiles: async (entries: { category: string; path: string }[]): Promise<void> => { await invoke("remove_graph_files", { entries }); notifyGraphChanged(); },
     queryGraphIndex: (root: string | null, overlays: Record<string, string>, name?: string): Promise<{ categories: GraphCategory[]; counts: Record<string, number>; reverseTree: import("./treeGraph").ReverseTreeNode | null; error: string }> => invoke("query_graph_index", { root, overlays, name: name ?? null }),
     getGraphCategories: (): Promise<GraphCategory[]> => invoke("get_graph_categories"),
     createGraphCategory: async (name: string): Promise<void> => { await invoke("create_graph_category", { name }); notifyGraphChanged(); },
@@ -173,7 +173,8 @@ export const fsApi = {
     removeLogicalFile: (path: string, category: string): Promise<void> => invoke("remove_logical_file", { path, category }),
     getHiddenLogicalFiles: (): Promise<[string, string][]> => invoke("get_hidden_logical_files"),
 
-    editLogicalFolder: (name: string, newName: string | null, copy = false): Promise<void> => invoke("edit_logical_folder", { name, newName, copy }),
+    editLogicalFolder: (name: string, newName: string | null, copy = false, restoreFrontmatterIds?: number[]): Promise<number[]> =>
+        invoke("edit_logical_folder", { name, newName, copy, restoreFrontmatterIds }),
 
     createLogicalFolder: (name: string): Promise<void> => invoke("create_logical_folder", { name }),
 

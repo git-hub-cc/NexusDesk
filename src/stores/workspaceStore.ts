@@ -1,7 +1,7 @@
 import type { FileTreeEntry } from "@/utils/fileTree";
 import { isWithinPath, normalizePath, pathKey, pathName, pathTitles, samePath } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
-import { fileOperationHistory } from "@/utils/fileOperationHistory";
+import { fileOperationHistory, type FileOperationHistory } from "@/utils/fileOperationHistory";
 import { showError } from "@/utils/dialogs";
 import { confirmDatabaseChanges, databaseEditors, type DatabaseEditorActions } from "@/utils/databaseEditor";
 import { isDatabase } from "@/utils/assets";
@@ -430,9 +430,10 @@ interface WorkspaceState {
   setSidebarMode: (mode: SidebarMode) => void;
   fetchLogicalTree: () => Promise<void>;
   createLogicalFolder: (name: string) => Promise<void>;
-  moveLogicalNode: (paths: string[], newType: string) => Promise<void>;
+  moveLogicalNode: (paths: string[], newType: string, graphEntries?: { category: string; path: string }[]) => Promise<void>;
   deletePhysicalEntry: (path: string) => Promise<void>;
-  movePhysicalEntry: (sourcePath: string, targetDir: string, name?: string, opts?: TransferOptions) => Promise<boolean>;
+  movePhysicalEntry: (sourcePath: string, targetDir: string, name?: string, opts?: TransferOptions, history?: FileOperationHistory) => Promise<boolean>;
+  renamePhysicalEntry: (path: string, name: string, history: FileOperationHistory) => Promise<boolean>;
   copyFileToPhysical: (sourcePath: string, targetDir: string, opts?: TransferOptions) => Promise<void>;
   createPhysicalFile: (path: string) => Promise<void>;
   createPhysicalFolder: (path: string) => Promise<void>;
@@ -964,12 +965,18 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         await get().fetchLogicalTree();
       },
 
-      moveLogicalNode: async (paths, newType) => {
+      moveLogicalNode: async (paths, newType, graphEntries = []) => {
+        const root = get().rootPath;
         try {
           await flushPendingWrites();
           for (const path of paths) {
+            if (get().rootPath !== root) return;
             await fsApi.updateFileFrontmatter(path, newType);
+            if (get().rootPath !== root) return;
+            const sourceEntries = graphEntries.filter(entry => samePath(entry.path, path));
+            if (sourceEntries.length) await fsApi.removeGraphFiles(sourceEntries);
           }
+          if (get().rootPath !== root) return;
           await refreshOpenFiles(paths);
           get().fetchLogicalTree();
         } catch (error) {
@@ -1021,8 +1028,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         await get().fetchLogicalTree();
       },
 
-      movePhysicalEntry: async (sourcePath, targetDir, name, opts) => {
+      renamePhysicalEntry: (path, name, history) => get().movePhysicalEntry(path, parentPath(path), name, undefined, history),
+
+      movePhysicalEntry: async (sourcePath, targetDir, name, opts, history = fileOperationHistory) => {
+        const version = projectVersion;
         await flushPendingWrites();
+        if (version !== projectVersion) throw new Error("工作区已切换");
         const result = name === undefined
           ? await fsApi.moveEntry(sourcePath, targetDir, opts)
           : await fsApi.renameEntry(sourcePath, name, opts);
@@ -1031,13 +1042,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const moved = remote ? [{ source: sourcePath, target, subtree: true }] : result.moved;
         const error = remote ? null : result.error;
         if (error && !moved.length) throw error;
-        fileOperationHistory.selectProject(get().rootPath);
+        if (version !== projectVersion) return !remote && result.indexPending;
+        history.selectProject(get().rootPath);
         if (error || (opts && (opts.mergeFolders || opts.overwriteAll || opts.overwritePaths?.length || opts.skipAll || opts.skipPaths?.length))) {
-          fileOperationHistory.clear();
+          history.clear();
         } else if (moved.length && normalizePath(sourcePath) !== normalizePath(target)) {
-          fileOperationHistory.record({
-            undo: async () => { await get().movePhysicalEntry(target, parentPath(sourcePath), name === undefined ? undefined : sourcePath.split(/[/\\]/).pop()!); },
-            redo: async () => { await get().movePhysicalEntry(sourcePath, targetDir, name); },
+          history.record({
+            undo: async () => { await get().movePhysicalEntry(target, parentPath(sourcePath), name === undefined ? undefined : sourcePath.split(/[/\\]/).pop()!, undefined, history); },
+            redo: async () => { await get().movePhysicalEntry(sourcePath, targetDir, name, undefined, history); },
           });
         }
         const remap = createMovedPathMapper(moved);

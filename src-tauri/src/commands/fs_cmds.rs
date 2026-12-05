@@ -1433,15 +1433,22 @@ pub fn edit_logical_folder(
     name: String,
     new_name: Option<String>,
     copy: bool,
+    restore_frontmatter_ids: Option<Vec<i64>>,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-) -> Result<(), String> {
+) -> Result<Vec<i64>, String> {
     let guard = state.db_conn.lock().map_err(|e| e.to_string())?;
     let conn = guard.as_ref().ok_or("数据库未初始化")?;
-    edit_logical_folder_in_db(conn, &name, new_name.as_deref(), copy)?;
+    let frontmatter_ids = edit_logical_folder_in_db(
+        conn,
+        &name,
+        new_name.as_deref(),
+        copy,
+        restore_frontmatter_ids.as_deref().unwrap_or_default(),
+    )?;
     use tauri::Emitter;
     let _ = app.emit("logical-tree-updated", ());
-    Ok(())
+    Ok(frontmatter_ids)
 }
 
 fn edit_logical_folder_in_db(
@@ -1449,39 +1456,88 @@ fn edit_logical_folder_in_db(
     name: &str,
     new_name: Option<&str>,
     copy: bool,
-) -> Result<(), String> {
+    restore_frontmatter_ids: &[i64],
+) -> Result<Vec<i64>, String> {
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    let tree = db::get_logical_tree(&tx).map_err(|e| e.to_string())?;
+    let tree = db::read_logical_tree(&tx).map_err(|e| e.to_string())?;
     let source = tree
         .iter()
         .find(|node| node.name == name)
         .ok_or("分类不存在")?;
-    if let Some(target) = &new_name {
+    let mut frontmatter_ids = Vec::new();
+    if let Some(target) = new_name {
         if target.trim().is_empty()
-            || tree
-                .iter()
-                .any(|node| node.name.to_lowercase() == target.to_lowercase())
+            || tree.iter().any(|node| {
+                (copy || node.name != name) && node.name.to_lowercase() == target.to_lowercase()
+            })
         {
             return Err("分类名称为空或已存在".into());
         }
+        if !copy && target == name {
+            return Ok(Vec::new());
+        }
         db::insert_logical_folder(&tx, target).map_err(|e| e.to_string())?;
         tx.execute("INSERT OR IGNORE INTO logical_hidden(path, category) SELECT path, ?1 FROM logical_hidden WHERE category=?2", rusqlite::params![target, name]).map_err(|e| e.to_string())?;
-        for child in source.children.as_deref().unwrap_or_default() {
+        if !copy {
+            frontmatter_ids = {
+                let mut stmt = tx.prepare(
+                    "SELECT id FROM file_meta WHERE logical_type=?1 AND path NOT IN (SELECT path FROM logical_refs)",
+                ).map_err(|e| e.to_string())?;
+                stmt.query_map([name], |row| row.get(0))
+                    .map_err(|e| e.to_string())?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map_err(|e| e.to_string())?
+            };
+            // 用显式引用覆盖旧 frontmatter，防止重新索引后恢复旧分类。
             tx.execute(
-                "INSERT OR IGNORE INTO logical_copies(path, category) VALUES (?1, ?2)",
-                rusqlite::params![child.id, target],
+                "INSERT INTO logical_refs(path, category)
+                 SELECT path, ?1 FROM file_meta WHERE logical_type=?2 AND path NOT IN (SELECT path FROM logical_refs)",
+                rusqlite::params![target, name],
+            ).map_err(|e| e.to_string())?;
+            tx.execute(
+                "UPDATE logical_refs SET category=?1 WHERE category=?2",
+                rusqlite::params![target, name],
             )
             .map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT OR IGNORE INTO logical_copies(path, category)
+                 SELECT path, ?1 FROM logical_copies WHERE category=?2",
+                rusqlite::params![target, name],
+            )
+            .map_err(|e| e.to_string())?;
+            if !restore_frontmatter_ids.is_empty() {
+                let mut restore = tx
+                    .prepare(
+                        "DELETE FROM logical_refs WHERE category=?1
+                     AND path=(SELECT path FROM file_meta WHERE id=?2 AND logical_type=?1)",
+                    )
+                    .map_err(|e| e.to_string())?;
+                for id in restore_frontmatter_ids {
+                    restore
+                        .execute(rusqlite::params![target, id])
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        } else {
+            for child in source.children.as_deref().unwrap_or_default() {
+                tx.execute(
+                    "INSERT OR IGNORE INTO logical_copies(path, category) VALUES (?1, ?2)",
+                    rusqlite::params![child.id, target],
+                )
+                .map_err(|e| e.to_string())?;
+            }
         }
     }
     if !copy {
-        // 显式空覆盖值可防止已索引的 frontmatter 恢复已移除的分类。
-        tx.execute("INSERT INTO logical_refs(path, category) SELECT path, '' FROM file_meta WHERE logical_type=?1 AND path NOT IN (SELECT path FROM logical_refs)", [&name]).map_err(|e| e.to_string())?;
-        tx.execute(
-            "UPDATE logical_refs SET category='' WHERE category=?1",
-            [&name],
-        )
-        .map_err(|e| e.to_string())?;
+        if new_name.is_none() {
+            // 显式空覆盖值可防止已索引的 frontmatter 恢复已移除的分类。
+            tx.execute("INSERT INTO logical_refs(path, category) SELECT path, '' FROM file_meta WHERE logical_type=?1 AND path NOT IN (SELECT path FROM logical_refs)", [&name]).map_err(|e| e.to_string())?;
+            tx.execute(
+                "UPDATE logical_refs SET category='' WHERE category=?1",
+                [&name],
+            )
+            .map_err(|e| e.to_string())?;
+        }
         tx.execute("DELETE FROM logical_copies WHERE category=?1", [&name])
             .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM logical_hidden WHERE category=?1", [&name])
@@ -1489,7 +1545,8 @@ fn edit_logical_folder_in_db(
         tx.execute("DELETE FROM logical_folders WHERE name=?1", [&name])
             .map_err(|e| e.to_string())?;
     }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(frontmatter_ids)
 }
 
 #[derive(serde::Serialize)]

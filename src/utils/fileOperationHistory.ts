@@ -8,6 +8,8 @@ export class FileOperationHistory {
   private project: string | null = null;
   private group: Operation[] | null = null;
 
+  get canUndo() { return this.undoStack.length > 0; }
+
   selectProject(project: string | null) {
     if (this.project !== project) {
       this.project = project;

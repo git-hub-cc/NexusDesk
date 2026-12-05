@@ -3,8 +3,8 @@ const TEXT_INPUT_TYPES = new Set([
   "date", "datetime-local", "month", "week", "time",
 ]);
 
-const FILE_TREE_TAB_STOP = '.explorer-tree [role="tree"][tabindex="0"]';
-const FILE_TREE_FOCUS_TARGET = '.explorer-tree[tabindex], .explorer-tree div[tabindex]';
+const FILE_TREE_TAB_STOP = '.explorer-tree [role="tree"][tabindex="0"], [data-graph-root][tabindex="0"]';
+const FILE_TREE_FOCUS_TARGET = '.explorer-tree[tabindex], .explorer-tree div[tabindex], [data-graph-root][tabindex="0"], [data-graph-root] button[data-graph-row]';
 // 原生下拉框必须保留默认聚焦，阻止 mousedown 会导致菜单无法展开。
 const NATIVE_SELECT_TAB_STOP = "select";
 const KEYBOARD_TAB_STOP = '[data-allow-keyboard-focus][tabindex="0"]';

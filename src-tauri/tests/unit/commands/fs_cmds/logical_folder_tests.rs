@@ -67,10 +67,18 @@ fn category_operations_preserve_files_and_survive_reindexing() {
             .unwrap()
     };
     index();
-    super::edit_logical_folder_in_db(&conn, "original", Some("copy"), true).unwrap();
+    super::edit_logical_folder_in_db(&conn, "original", Some("copy"), true, &[]).unwrap();
     assert_eq!(crate::core::db::get_logical_tree(&conn).unwrap().len(), 2);
-    assert!(super::edit_logical_folder_in_db(&conn, "original", Some("COPY"), true).is_err());
-    super::edit_logical_folder_in_db(&conn, "original", Some("renamed"), false).unwrap();
+    assert!(super::edit_logical_folder_in_db(&conn, "original", Some("COPY"), true, &[]).is_err());
+    let frontmatter_path = file.to_str().unwrap();
+    conn.execute_batch(
+        "INSERT INTO logical_refs VALUES ('explicit.md', 'original'), ('hidden.md', '');
+         INSERT INTO logical_copies VALUES ('extra.md', 'original');
+         INSERT INTO logical_hidden VALUES ('hidden.md', 'original');",
+    )
+    .unwrap();
+    let undo_ids =
+        super::edit_logical_folder_in_db(&conn, "original", Some("renamed"), false, &[]).unwrap();
     index();
     let tree = crate::core::db::get_logical_tree(&conn).unwrap();
     assert_eq!(
@@ -79,12 +87,54 @@ fn category_operations_preserve_files_and_survive_reindexing() {
             .collect::<Vec<_>>(),
         vec!["copy", "renamed"]
     );
-    assert!(
-        tree.iter()
-            .all(|node| node.children.as_ref().unwrap()[0].id == file.to_str().unwrap())
+    assert!(tree.iter().all(|node| {
+        node.children
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|child| child.id == frontmatter_path)
+    }));
+    let category = |table: &str, path: &str| -> Option<String> {
+        use rusqlite::OptionalExtension;
+        conn.query_row(
+            &format!("SELECT category FROM {table} WHERE path=?1"),
+            [path],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()
+    };
+    assert_eq!(undo_ids.len(), 1);
+    assert_eq!(
+        category("logical_refs", frontmatter_path).as_deref(),
+        Some("renamed")
     );
-    super::edit_logical_folder_in_db(&conn, "renamed", None, false).unwrap();
-    super::edit_logical_folder_in_db(&conn, "copy", None, false).unwrap();
+    let redo_ids =
+        super::edit_logical_folder_in_db(&conn, "renamed", Some("original"), false, &undo_ids)
+            .unwrap();
+    assert_eq!(category("logical_refs", frontmatter_path), None);
+    for (table, path) in [
+        ("logical_refs", "explicit.md"),
+        ("logical_copies", "extra.md"),
+        ("logical_hidden", "hidden.md"),
+    ] {
+        assert_eq!(category(table, path).as_deref(), Some("original"));
+    }
+    assert_eq!(category("logical_refs", "hidden.md").as_deref(), Some(""));
+    let undo_ids_again =
+        super::edit_logical_folder_in_db(&conn, "original", Some("renamed"), false, &redo_ids)
+            .unwrap();
+    assert_eq!(undo_ids_again, undo_ids);
+    for (table, path) in [
+        ("logical_refs", frontmatter_path),
+        ("logical_refs", "explicit.md"),
+        ("logical_copies", "extra.md"),
+        ("logical_hidden", "hidden.md"),
+    ] {
+        assert_eq!(category(table, path).as_deref(), Some("renamed"));
+    }
+    super::edit_logical_folder_in_db(&conn, "renamed", None, false, &[]).unwrap();
+    super::edit_logical_folder_in_db(&conn, "copy", None, false, &[]).unwrap();
     index();
     assert!(crate::core::db::get_logical_tree(&conn).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(file).unwrap(), content);

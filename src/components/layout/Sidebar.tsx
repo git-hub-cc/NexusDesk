@@ -4,6 +4,7 @@ import { Folder, Tags, LocateFixed, Network, History } from "lucide-react";
 import { GraphView } from "@/components/relations/GraphView";
 import { PhysicalTree } from "@/components/explorer/PhysicalTree";
 import { LogicalTree } from "@/components/explorer/LogicalTree";
+import { fileDragKind } from "@/components/explorer/fileDrag";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { isRemotePath } from "@/utils/remote";
 import { gitApi } from "@/utils/api";
@@ -31,19 +32,12 @@ export const Sidebar: React.FC = () => {
         finally { setOpeningSnapshot(false); }
     };
 
-    const handleDragEnterLogical = (e: React.DragEvent) => {
-        if (remote) return;
-        e.preventDefault();
-        if (e.dataTransfer.types.includes("application/x-nexusdesk-file")) {
-            setSidebarMode("logical");
-        }
-    };
-
-    const handleDragEnterPhysical = (e: React.DragEvent) => {
-        e.preventDefault();
-        if (e.dataTransfer.types.includes("application/x-nexusdesk-logical-file")) {
-            setSidebarMode("physical");
-        }
+    const handleModeDragEnter = (event: React.DragEvent, mode: typeof sidebarMode) => {
+        if (mode !== "physical" && (remote || isSnapshot)) return;
+        const kind = fileDragKind(event.dataTransfer);
+        if (!kind || (mode === "physical" && kind !== "linked")) return;
+        event.preventDefault();
+        setSidebarMode(mode);
     };
 
     const locateCurrentFile = () => {
@@ -79,7 +73,7 @@ export const Sidebar: React.FC = () => {
                     title="物理" aria-label="物理"
                     className={`flex items-center gap-1 px-1.5 py-1 rounded-sm shrink-0 transition-colors ${sidebarMode === "physical" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("physical")}
-                    onDragEnter={handleDragEnterPhysical}
+                    onDragEnter={event => handleModeDragEnter(event, "physical")}
                     onDragOver={(e) => e.preventDefault()}
                 >
                     <Folder size={14} />
@@ -90,7 +84,7 @@ export const Sidebar: React.FC = () => {
                     disabled={isSnapshot}
                     className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "logical" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("logical")}
-                    onDragEnter={handleDragEnterLogical}
+                    onDragEnter={event => handleModeDragEnter(event, "logical")}
                     onDragOver={(e) => e.preventDefault()}
                 >
                     <Tags size={14} />
@@ -101,13 +95,7 @@ export const Sidebar: React.FC = () => {
                     disabled={remote || isSnapshot}
                     className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "graph" ? "bg-ide-selection text-white" : "text-gray-400 hover:text-white hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("graph")}
-                    onDragEnter={event => {
-                        if (remote) return;
-                        if (event.dataTransfer.types.some(type => ["application/x-nexusdesk-file", "application/x-nexusdesk-files", "application/x-nexusdesk-logical-file"].includes(type))) {
-                            event.preventDefault();
-                            setSidebarMode("graph");
-                        }
-                    }}
+                    onDragEnter={event => handleModeDragEnter(event, "graph")}
                     onDragOver={event => event.preventDefault()}
                 >
                     <Network size={14} />
