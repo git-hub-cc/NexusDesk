@@ -32,7 +32,7 @@ export function installFocusPolicy(): void {
   document.addEventListener("mousedown", event => {
     if (!(event.target instanceof Element)) return;
     const target = event.target.closest(
-      'input, textarea, select, button, a[href], area[href], summary, iframe, [tabindex], [contenteditable]',
+      'input, textarea, select, button, a[href], area[href], summary, iframe, [tabindex], [contenteditable], [data-allow-text-selection]',
     );
     if (target && !allowsFocus(target)) event.preventDefault();
   }, true);

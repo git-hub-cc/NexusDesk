@@ -1,5 +1,5 @@
 import { storedNumber, useProjectUIState } from "@/hooks/usePersistentState";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import { createLucideIcon, Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload, Download } from "lucide-react";
 import { gitApi, fsApi, type GitFileStatus, type GitLogEntry, type GitRevisionChange } from "@/utils/api";
@@ -27,6 +27,7 @@ export function GitPanel() {
 function RepositoryPanel({ root }: { root: string }) {
     const panelRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const focusCommitMessageOnReturn = useRef(false);
     const [contextMenuTargets, setContextMenuTargets] = useState<GitTreeTarget[] | null>(null);
     const [files, setFiles] = useState<GitFileStatus[]>([]);
     const [log, setLog] = useState<GitLogEntry[]>([]);
@@ -110,6 +111,17 @@ function RepositoryPanel({ root }: { root: string }) {
     const mounted = useRef(true);
     const locked = useRef(false);
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+    useLayoutEffect(() => {
+        if (revision || !focusCommitMessageOnReturn.current) return;
+        focusCommitMessageOnReturn.current = false;
+        const textarea = textareaRef.current;
+        if (!textarea) return;
+        textarea.focus({ preventScroll: true });
+        const end = textarea.value.length;
+        textarea.setSelectionRange(end, end);
+        textarea.scrollTop = textarea.scrollHeight;
+    }, [revision]);
 
     useEffect(() => {
         let alive = true;
@@ -408,18 +420,25 @@ function RepositoryPanel({ root }: { root: string }) {
         event.preventDefault(); event.stopPropagation();
         if (!revision && isRepository) void undoRevert();
     }}>
-        <div className="flex items-center gap-3 px-2 py-1 border-b border-ide-panel-border">
-            <button className={revision ? "text-ide-link" : "text-ide-text-secondary"} onClick={returnToLocal}>本地更改 ({files.length})</button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 border-b border-ide-panel-border">
+            {revision ? (
+                <button type="button" className="cursor-pointer text-ide-link" onClick={() => {
+                    focusCommitMessageOnReturn.current = true;
+                    returnToLocal();
+                }}>本地更改 ({files.length})</button>
+            ) : (
+                <span className="cursor-default text-ide-text-secondary">本地更改 ({files.length})</span>
+            )}
             <button
               title="刷新 Git 状态"
-              aria-label="刷新 Git 状态"
               disabled={operationsPending}
-              className="text-indigo-500 enabled:hover:text-indigo-400 disabled:opacity-40"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap text-indigo-500 enabled:hover:text-indigo-400 disabled:opacity-40"
               onClick={() => void run(refresh, false, "正在刷新 Git 状态")}
             >
-              <RefreshCw size={14} className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} />
+              <RefreshCw size={14} aria-hidden="true" className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} />
+              <span>刷新 Git 状态</span>
             </button>
-            <button title="检查远程更新" aria-label="检查远程更新" disabled={operationsPending || !hasRemote} className="text-cyan-600 enabled:hover:text-cyan-500 disabled:opacity-40" onClick={() => void run(async () => {
+            <button title="检查远程更新" disabled={operationsPending || !hasRemote} className="flex shrink-0 items-center gap-1 whitespace-nowrap text-cyan-600 enabled:hover:text-cyan-500 disabled:opacity-40" onClick={() => void run(async () => {
                 await gitApi.fetch(root);
                 const [, history, behind] = await Promise.all([refreshStatus(), gitApi.log(root, limit), gitApi.behindCount(root)]);
                 if (mounted.current) {
@@ -427,7 +446,10 @@ function RepositoryPanel({ root }: { root: string }) {
                     setBehindCount(behind);
                     setNotice(behind > 0 ? `发现远程更新（落后 ${behind} 个提交）` : "远程分支已是最新");
                 }
-            }, false, "正在检查远程更新")}><CloudSync size={14} aria-hidden="true" className={busy && stage === "正在检查远程更新" ? "animate-pulse" : ""} /></button>
+            }, false, "正在检查远程更新")}>
+                <CloudSync size={14} aria-hidden="true" className={busy && stage === "正在检查远程更新" ? "animate-pulse" : ""} />
+                <span>检查远程更新</span>
+            </button>
             {revision && <span className="text-ide-text-secondary truncate">历史快照 {revision.id.slice(0, 8)}</span>}
         </div>
         {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="text-ide-status-red px-2 whitespace-pre-wrap select-text">{error}</p>}
@@ -482,7 +504,12 @@ function RepositoryPanel({ root }: { root: string }) {
             </div>
             {renderSeparator(0, "调整文件预览与提交说明宽度")}
             <div className="box-border min-w-[13rem] shrink-0 p-2 flex flex-col gap-2" style={{ width: `${messageWidth}%` }}>
-                <textarea ref={textareaRef} aria-label="提交说明" value={revision?.message ?? message} onChange={e => { if (!e.currentTarget.readOnly) changeMessage(e.target.value); }} onKeyDown={navigateMessageHistory} onPointerDown={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} onFocus={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} title="↑/↓ 切换历史提交说明（首行/末行）" readOnly={busy || !!revision} placeholder={revision ? "历史预览中，返回本地后提交" : "提交说明…"} className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
+                {revision ? (
+                    <textarea key="history" aria-label="历史提交说明" value={revision.message} readOnly
+                        className="ide-content-surface flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border select-text p-2" />
+                ) : (
+                    <textarea ref={textareaRef} aria-label="提交说明" value={message} onChange={e => { if (!e.currentTarget.readOnly) changeMessage(e.target.value); }} onKeyDown={navigateMessageHistory} onPointerDown={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} onFocus={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} title="↑/↓ 切换历史提交说明（首行/末行）" readOnly={busy} placeholder="提交说明…" className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
+                )}
                 <div className="flex justify-start gap-2">
                     <button className="flex w-24 shrink-0 items-center justify-center gap-1 bg-ide-accent text-ide-text-on-accent py-1 enabled:hover:brightness-110 disabled:bg-ide-surface-raised disabled:text-ide-text-secondary disabled:opacity-100" disabled={operationsPending || !!revision || !message.trim() || !files.some(f => f.staged) || files.some(f => f.conflict)} onClick={() => void run(async () => {
                         // 保存编辑器内容后，仅重新暂存已勾选的文件。

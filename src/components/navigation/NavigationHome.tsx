@@ -135,7 +135,16 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
           </button>)}
         </div>
         <div className="flex items-center justify-between border-t border-nav-border px-3 py-3">
-          <button type="button" title={proxyMode ? "关闭代理资源显示" : "显示代理资源"} aria-label="切换代理资源显示" aria-pressed={proxyMode} onClick={toggleProxy} className={`${navIconButtonClass} ${proxyMode ? "bg-nav-accent/10 text-nav-accent" : navIconButtonIdleClass}`}><Globe size={16} /></button>
+          <button
+            type="button"
+            title={proxyMode ? "关闭代理资源显示" : "显示代理资源"}
+            aria-pressed={proxyMode}
+            onClick={toggleProxy}
+            className={`inline-flex shrink-0 items-center gap-2 rounded px-2 py-1.5 text-xs ${proxyMode ? "bg-nav-accent/10 text-nav-accent" : navIconButtonIdleClass}`}
+          >
+            <Globe size={16} aria-hidden="true" />
+            <span>显示代理资源</span>
+          </button>
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto">
