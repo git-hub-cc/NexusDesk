@@ -5,6 +5,7 @@ import path from "path";
 import process from "node:process";
 
 const host = process.env.TAURI_DEV_HOST;
+const buildTimingWarningThresholdMs = 5000;
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
@@ -15,10 +16,21 @@ export default defineConfig(({ command }) => ({
   },
   publicDir: false,
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         main: path.resolve(import.meta.dirname, "index.html"),
         nativeMenu: path.resolve(import.meta.dirname, "src/native-menu.html"),
+      },
+      onLog(level, log, defaultHandler) {
+        if (level === "warn" && log.code === "PLUGIN_TIMINGS") {
+          // Rolldown 在诊断文本中报告构建总耗时。
+          const duration = log.message.match(/\bof this (\d+(?:\.\d+)?)(ms|s) build\b/);
+          if (duration) {
+            const buildTimeMs = Number(duration[1]) * (duration[2] === "s" ? 1000 : 1);
+            if (buildTimeMs < buildTimingWarningThresholdMs) return;
+          }
+        }
+        defaultHandler(level, log);
       },
     },
     // 桌面应用将资源打包在本地。
