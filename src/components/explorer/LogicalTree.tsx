@@ -388,7 +388,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
               <div
                 style={style}
                 aria-disabled={node.data.missing || undefined}
-                title={title}
+                title={isCategory ? undefined : title}
                 tabIndex={-1}
                 onKeyDown={openContextMenuFromKeyboard}
                 onContextMenu={() => node.select()}
