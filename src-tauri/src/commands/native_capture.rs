@@ -1,6 +1,11 @@
 use super::capture_cmds::{self, CaptureState};
 use ab_glyph::FontArc;
-use std::{num::NonZeroU32, rc::Rc, sync::atomic::Ordering};
+use std::{
+    num::NonZeroU32,
+    rc::Rc,
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
 use tauri::Manager;
 use winit::{
     application::ApplicationHandler,
@@ -116,7 +121,62 @@ struct Pin {
     surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
     window: Rc<Window>,
     image: image::RgbaImage,
+    cache: PinPixels,
+    surface_size: Option<PhysicalSize<u32>>,
+    paint_frames: u64,
+    paint_rebuilds: u64,
+    paint_totals: [Duration; 3],
+    paint_max: Duration,
+    paint_reported: Instant,
     visible: bool,
+}
+
+#[derive(Default)]
+struct PinPixels {
+    size: Option<PhysicalSize<u32>>,
+    pixels: Vec<u32>,
+}
+
+impl PinPixels {
+    // 每张贴图独占缓存；图片更新时会连同窗口一起替换。
+    fn update(&mut self, image: &image::RgbaImage, size: PhysicalSize<u32>) -> bool {
+        if self.size == Some(size) {
+            return false;
+        }
+        let scaled;
+        let image = if image.dimensions() == (size.width, size.height) {
+            image
+        } else {
+            scaled = image::imageops::resize(
+                image,
+                size.width,
+                size.height,
+                image::imageops::FilterType::Triangle,
+            );
+            &scaled
+        };
+        self.pixels.clear();
+        self.pixels.extend(
+            image
+                .pixels()
+                .map(|pixel| (pixel[0] as u32) << 16 | (pixel[1] as u32) << 8 | pixel[2] as u32),
+        );
+        self.size = Some(size);
+        true
+    }
+}
+
+fn pin_size(width: u32, height: u32, area: [i64; 4], original_monitor: bool) -> PhysicalSize<u32> {
+    if original_monitor {
+        return PhysicalSize::new(width, height);
+    }
+    let scale = (area[2] as f64 / width as f64)
+        .min(area[3] as f64 / height as f64)
+        .min(1.0);
+    PhysicalSize::new(
+        (width as f64 * scale).max(1.0) as u32,
+        (height as f64 * scale).max(1.0) as u32,
+    )
 }
 
 fn read_pin_metadata(app: &tauri::AppHandle) -> Option<capture_cmds::PinMetadata> {
@@ -136,13 +196,16 @@ fn pin_position(
     let axis = |origin: i64, available: i64, size: i64, source: Option<i64>| {
         let maximum = origin + (available - size).max(0);
         let preferred = source
-            .map(|v| v + offset)
+            .map(|v| {
+                if (origin..=maximum).contains(&(v + offset)) {
+                    v + offset
+                } else if (origin..=maximum).contains(&(v - offset)) {
+                    v - offset
+                } else {
+                    v
+                }
+            })
             .unwrap_or(origin + (available - size).max(0) / 2);
-        let preferred = if preferred > maximum {
-            source.map(|v| v - offset).unwrap_or(maximum)
-        } else {
-            preferred
-        };
         preferred.clamp(origin, maximum) as i32
     };
     PhysicalPosition::new(
@@ -163,22 +226,44 @@ fn pin_position(
 
 impl Pin {
     fn paint(&mut self) -> Result<(), String> {
+        let started = Instant::now();
         let size = self.window.inner_size();
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
             return Ok(());
         };
-        self.surface.resize(w, h).map_err(|e| e.to_string())?;
-        let image = image::imageops::resize(
-            &self.image,
-            size.width,
-            size.height,
-            image::imageops::FilterType::Triangle,
-        );
-        let mut buffer = self.surface.buffer_mut().map_err(|e| e.to_string())?;
-        for (target, pixel) in buffer.iter_mut().zip(image.pixels()) {
-            *target = (pixel[0] as u32) << 16 | (pixel[1] as u32) << 8 | pixel[2] as u32;
+        if self.surface_size != Some(size) {
+            self.surface.resize(w, h).map_err(|e| e.to_string())?;
+            self.surface_size = Some(size);
         }
-        buffer.present().map_err(|e| e.to_string())
+        let rebuilt = self.cache.update(&self.image, size);
+        let prepared = Instant::now();
+        let mut buffer = self.surface.buffer_mut().map_err(|e| e.to_string())?;
+        buffer.copy_from_slice(&self.cache.pixels);
+        let copied = Instant::now();
+        buffer.present().map_err(|e| e.to_string())?;
+        let finished = Instant::now();
+        self.paint_frames += 1;
+        self.paint_rebuilds += u64::from(rebuilt);
+        self.paint_totals[0] += prepared - started;
+        self.paint_totals[1] += copied - prepared;
+        self.paint_totals[2] += finished - copied;
+        self.paint_max = self.paint_max.max(finished - started);
+        // 汇总写日志，避免每帧同步落盘影响拖动；首帧与缓存重建也单独记录。
+        if rebuilt || finished.duration_since(self.paint_reported) >= Duration::from_secs(2) {
+            log::info!(target: "capture::pin", "profile={} size={}x{} frames={} rebuilds={} prepare_avg_us={} copy_avg_us={} present_avg_us={} max_us={}",
+                if cfg!(debug_assertions) { "debug" } else { "release" },
+                size.width, size.height, self.paint_frames, self.paint_rebuilds,
+                self.paint_totals[0].as_micros() / self.paint_frames as u128,
+                self.paint_totals[1].as_micros() / self.paint_frames as u128,
+                self.paint_totals[2].as_micros() / self.paint_frames as u128,
+                self.paint_max.as_micros());
+            self.paint_frames = 0;
+            self.paint_rebuilds = 0;
+            self.paint_totals = [Duration::ZERO; 3];
+            self.paint_max = Duration::ZERO;
+            self.paint_reported = finished;
+        }
+        Ok(())
     }
 }
 struct Overlay {
@@ -596,7 +681,8 @@ impl CaptureApp {
                 m.monitor == [p.x as i64, p.y as i64, s.width as i64, s.height as i64]
             })
         });
-        let metadata = metadata.filter(|_| source_monitor.is_some());
+        let original_monitor = source_monitor.is_some();
+        let metadata = metadata.filter(|_| original_monitor);
         let monitor = source_monitor
             .or_else(|| event_loop.primary_monitor())
             .or_else(|| event_loop.available_monitors().next());
@@ -606,23 +692,17 @@ impl CaptureApp {
                 let p = monitor.position();
                 let s = monitor.size();
                 #[cfg(target_os = "windows")]
-                if let Some(area) =
-                    native::work_area(p.x + s.width as i32 / 2, p.y + s.height as i32 / 2)
+                if !original_monitor
+                    && let Some(area) =
+                        native::work_area(p.x + s.width as i32 / 2, p.y + s.height as i32 / 2)
                 {
                     return area;
                 }
                 [p.x as i64, p.y as i64, s.width as i64, s.height as i64]
             })
             .unwrap_or([0, 0, image.width() as i64, image.height() as i64]);
-        let mut width = image.width();
-        let mut height = image.height();
-        {
-            let scale = (area[2] as f64 / width as f64)
-                .min(area[3] as f64 / height as f64)
-                .min(1.0);
-            width = (width as f64 * scale).max(1.0) as u32;
-            height = (height as f64 * scale).max(1.0) as u32;
-        }
+        let PhysicalSize { width, height } =
+            pin_size(image.width(), image.height(), area, original_monitor);
         let mut attributes = Window::default_attributes()
             .with_title("贴图 · F3 隐藏 · 拖动移动 · 右键关闭")
             .with_decorations(false)
@@ -656,6 +736,13 @@ impl CaptureApp {
             surface,
             window,
             image,
+            cache: PinPixels::default(),
+            surface_size: None,
+            paint_frames: 0,
+            paint_rebuilds: 0,
+            paint_totals: [Duration::ZERO; 3],
+            paint_max: Duration::ZERO,
+            paint_reported: Instant::now(),
             visible: true,
         };
         pin.paint()?;
