@@ -12,40 +12,49 @@ import { isRemotePath } from "@/utils/remote";
 import { pdfPageAtScrollOffset, pdfPreviewPageSize, renderPdfPreviewPage, type PdfPreviewResource } from "@/utils/pdfPreview";
 import { filterSpreadsheetRows, prepareSpreadsheetPreview } from "@/utils/spreadsheetPreview";
 
-function PdfPage({ resource, page, width, zoom, visible }: {
-  resource: PdfPreviewResource; page: number; width: number; zoom: number; visible: boolean;
+function PdfPage({ resource, page, width, renderWidth, zoom, visible }: {
+  resource: PdfPreviewResource; page: number; width: number; renderWidth: number; zoom: number; visible: boolean;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const canvasHost = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 595, height: 842 });
   const [error, setError] = useState("");
   const [rendering, setRendering] = useState(true);
+  const [hasFrame, setHasFrame] = useState(false);
   useEffect(() => {
-    if (!visible) return;
+    const element = canvasHost.current;
+    if (!visible || !element) {
+      setHasFrame(false);
+      setRendering(true);
+      setError("");
+      return;
+    }
     const controller = new AbortController();
     setError("");
     setRendering(true);
-    const element = canvas.current;
-    if (!element) return () => controller.abort();
-    void renderPdfPreviewPage(resource, element, page, width, zoom, controller.signal)
+    // 在独立画布上渲染，完成后一次替换，避免清空已经显示的画面。
+    const canvas = element.ownerDocument.createElement("canvas");
+    void renderPdfPreviewPage(resource, canvas, page, renderWidth, zoom, controller.signal)
       .then(pageSize => {
-        if (pageSize && !controller.signal.aborted && !resource.signal.aborted) setSize(pageSize);
+        if (!pageSize || controller.signal.aborted || resource.signal.aborted) return;
+        canvas.style.width = canvas.style.height = "100%";
+        canvas.className = "block";
+        element.replaceChildren(canvas);
+        setSize(pageSize);
+        setHasFrame(true);
       })
       .catch(reason => {
         if (!controller.signal.aborted && !resource.signal.aborted) setError(`PDF 页面加载失败：${String(reason)}`);
       }).finally(() => {
         if (!controller.signal.aborted && !resource.signal.aborted) setRendering(false);
       });
-    return () => {
-      controller.abort();
-      element.width = element.height = 0;
-    };
-  }, [resource, page, zoom, width, visible]);
+    return () => controller.abort();
+  }, [resource, page, zoom, renderWidth, visible]);
   const display = pdfPreviewPageSize(size, width, zoom);
   return <div className="relative mx-auto bg-white shadow-lg" style={{ width: display.width, height: display.height }} aria-label={`第 ${page} 页`}>
     {visible && <>
       {error && <p role="alert" className="absolute inset-x-4 top-4 text-ide-status-red text-sm">{error}</p>}
-      {rendering && <p role="status" className="absolute inset-x-4 top-4 text-ide-text-muted text-sm">正在渲染第 {page} 页…</p>}
-      <canvas ref={canvas} className={`block ${error || rendering ? "invisible" : ""}`} />
+      {rendering && !hasFrame && <p role="status" className="absolute inset-x-4 top-4 text-ide-text-muted text-sm">正在渲染第 {page} 页…</p>}
+      <div ref={canvasHost} className="h-full w-full" />
     </>}
   </div>;
 }
@@ -60,6 +69,9 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
   const [pageInput, setPageInput] = useState<string | null>(null);
   const [zoom, setZoom] = useProjectUIState(root, `pdf.zoom:${pathKey(path)}`, value => storedNumber(value, 1, 0.25, 4));
   const [width, setWidth] = useState(800);
+  const [renderWidth, setRenderWidth] = useState(width);
+  const committedWidth = useRef(width);
+  const resizeAnchor = useRef<{ index: number; fraction: number } | null>(null);
   const [visible, setVisible] = useState(() => new Set([page]));
   const currentPage = useRef(page);
   const restored = useRef(false);
@@ -72,14 +84,45 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
       restored.current = true;
     }
   }, [active, width, zoom, resource]);
+  useLayoutEffect(() => {
+    committedWidth.current = width;
+    const anchor = resizeAnchor.current;
+    resizeAnchor.current = null;
+    if (!active || !anchor || !host.current) return;
+    const element = pages.current[anchor.index];
+    if (!element) return;
+    host.current.scrollTo({ top: element.offsetTop - 24 + anchor.fraction * element.offsetHeight });
+    jumpScrollTop.current = host.current.scrollTop;
+  }, [active, width]);
   useEffect(() => {
     if (!active) return;
     const element = host.current;
     if (!element) return;
-    const resize = new ResizeObserver(() => {
-      if (element.clientWidth > 0) setWidth(element.clientWidth);
-    });
+    let panelDragging = !!element.closest("[data-panel-dragging]");
+    const updateWidth = () => {
+      const nextWidth = element.clientWidth;
+      if (nextWidth <= 0) return;
+      if (nextWidth === committedWidth.current) {
+        resizeAnchor.current = null;
+      } else if (!resizeAnchor.current) {
+        // 以视口顶部所在页及其页内比例为锚点，避免缩放时跳到其他页。
+        const offset = element.scrollTop + 24;
+        const index = pdfPageAtScrollOffset(pages.current, offset) - 1;
+        const item = pages.current[index];
+        if (item?.offsetHeight) {
+          resizeAnchor.current = { index, fraction: (offset - item.offsetTop) / item.offsetHeight };
+        }
+      }
+      setWidth(nextWidth);
+      if (!panelDragging) setRenderWidth(nextWidth);
+    };
+    const onPanelDrag = (event: Event) => {
+      panelDragging = (event as CustomEvent<boolean>).detail;
+      if (!panelDragging) updateWidth();
+    };
+    const resize = new ResizeObserver(updateWidth);
     resize.observe(element);
+    window.addEventListener("terminal-panel-drag", onPanelDrag);
     const observer = new IntersectionObserver(entries => {
       setVisible(previous => {
         const next = new Set(previous);
@@ -95,6 +138,7 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
     return () => {
       resize.disconnect();
       observer.disconnect();
+      window.removeEventListener("terminal-panel-drag", onPanelDrag);
       if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
       scrollFrame.current = null;
     };
@@ -142,7 +186,7 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
     </div>
     <div ref={host} onScroll={onScroll} className="relative flex-1 min-h-0 overflow-auto p-6">
       {Array.from({ length: totalPages }, (_, index) => <div key={index + 1} ref={element => { pages.current[index] = element; }} data-pdf-page={index + 1} className="mb-6 last:mb-0 min-w-fit">
-        <PdfPage resource={resource} page={index + 1} width={width} zoom={zoom} visible={active && visible.has(index + 1)} />
+        <PdfPage resource={resource} page={index + 1} width={width} renderWidth={renderWidth} zoom={zoom} visible={active && visible.has(index + 1)} />
       </div>)}
     </div>
   </div>;

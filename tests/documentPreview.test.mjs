@@ -138,11 +138,13 @@ test("PDF 恢复页内位置并支持输入页码跳转", () => {
   let cursor = 0;
   let pending = [];
   let resize;
+  let panelDrag;
   let scrollCallback;
   const scrolls = [];
   const host = {
     clientWidth: 800,
     scrollTop: 0,
+    closest: () => null,
     scrollTo({ top }) { this.scrollTop = Math.min(top, 8500); scrolls.push(top); },
   };
   const effect = (callback, dependencies) => {
@@ -194,16 +196,21 @@ test("PDF 恢复页内位置并支持输入页码跳转", () => {
     disconnect() {}
   }
   const requestAnimationFrame = callback => { scrollCallback = callback; return 1; };
-  new Function("require", "exports", "ResizeObserver", "IntersectionObserver", "requestAnimationFrame", compiled)(
+  const window = { addEventListener(_type, listener) { panelDrag = listener; }, removeEventListener() {} };
+  new Function("require", "exports", "ResizeObserver", "IntersectionObserver", "requestAnimationFrame", "window", compiled)(
     name => modules[name] ?? {}, exports, ResizeObserver, IntersectionObserver,
-    requestAnimationFrame,
+    requestAnimationFrame, window,
   );
   const resource = { document: { numPages: 10 } };
   const render = active => {
     cursor = 0;
     const tree = exports.PdfPreview({ resource, active, root: "project", path: "test.pdf" });
+    const getPageWidth = node => node.props.children.props.width;
     for (const node of flatten(tree)) {
-      if (node.props?.["data-pdf-page"]) node.props.ref({ offsetTop: 24 + (node.props["data-pdf-page"] - 1) * 1000 });
+      if (node.props?.["data-pdf-page"]) {
+        const pageHeight = getPageWidth(node) === 1000 ? 1250 : 1000;
+        node.props.ref({ offsetTop: 24 + (node.props["data-pdf-page"] - 1) * pageHeight, offsetHeight: pageHeight });
+      }
       else if (node.props?.ref) node.props.ref.current = host;
     }
     const effects = pending;
@@ -223,11 +230,21 @@ test("PDF 恢复页内位置并支持输入页码跳转", () => {
   zoom.props.onClick();
   render(true);
   assert.equal(host.scrollTop, 4400);
+  const firstPage = tree => flatten(tree).find(node => node.type?.name === "PdfPage").props;
+  panelDrag({ detail: true });
   host.clientWidth = 1000;
+  resize();
+  const dragging = firstPage(render(true));
+  assert.equal(dragging.width, 1000);
+  assert.equal(dragging.renderWidth, 800);
+  assert.equal(host.scrollTop, 5500);
+  panelDrag({ detail: false });
+  assert.equal(firstPage(render(true)).renderWidth, 1000);
+  host.clientWidth = 800;
   resize();
   render(true);
   assert.equal(host.scrollTop, 4400);
-  assert.deepEqual(scrolls, [4000]);
+  assert.deepEqual(scrolls, [4000, 5500, 4400]);
 
   const findInput = tree => flatten(tree).find(node => node.props?.["aria-label"] === "跳转页码");
   for (const input of ["", "0", "11", "2.5", "1e1", "10"]) {
@@ -236,7 +253,7 @@ test("PDF 恢复页内位置并支持输入页码跳转", () => {
     form.props.onSubmit({ preventDefault() {} });
     assert.equal(findInput(render(true)).props.value, input === "10" ? 10 : 5);
   }
-  assert.deepEqual(scrolls, [4000, 9000]);
+  assert.deepEqual(scrolls, [4000, 5500, 4400, 9000]);
   const scroll = flatten(render(true)).find(node => node.props?.onScroll).props.onScroll;
   scroll();
   scrollCallback();
