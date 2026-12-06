@@ -65,6 +65,7 @@ function updateBrowserTabs(tabs: Tab[], id: string, url: string, title?: string)
       return {
         ...item,
         browser: { ...item.browser, homeHistory: {
+          ...item.browser.homeHistory,
           url,
           title: title !== undefined ? title.trim() || fallback : item.browser.homeHistory.title,
         } },
@@ -177,7 +178,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
         state.openTab({ id, path: id, title: url.hostname, browser: { root: browserRoot, url: url.href } });
       } else {
         const update = (tabs: Tab[]) => tabs.map(item => item.id === tab.id && item.browser
-          ? { ...item, title: url.hostname, browser: { ...item.browser, url: url.href, homeHistory: undefined } }
+          ? { ...item, title: url.hostname, browser: { ...item.browser, url: url.href, openedFromNavigationHome: true } }
           : item);
         useWorkspaceStore.setState(current => ({ leftTabs: update(current.leftTabs), rightTabs: update(current.rightTabs) }));
       }
@@ -226,11 +227,15 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   const syncLayout = useRef<() => void>(() => {});
   const refreshNativeHistory = useRef<() => void>(() => {});
   const [viewGeneration, setViewGeneration] = useState(0);
-  const pendingView = useRef<ReturnType<typeof reserveBrowser> | undefined>(undefined);
-  const retainedViews = useRef<string[]>([]);
-  const retainedIndex = useRef(-1);
+  const pendingView = useRef<(ReturnType<typeof reserveBrowser> & { url: string; index?: number }) | undefined>(undefined);
+  // 网页在各自的原生视图中保留站内历史，导航页作为独立条目连接这些视图。
+  const historyEntries = useRef<string[]>([]);
+  const historyIndex = useRef(-1);
+  const viewPages = useRef(new Map<string, { url: string; title: string }>());
+  const nativeStepsToHome = useRef(new Map<string, number>());
   const switching = useRef(false);
   const homeTransitioning = useRef(false);
+  const movingHistory = useRef(false);
 
   useEffect(() => {
     if (ready && !isHome) return registerTabAudioSource(tab.id, labelRef.current);
@@ -247,13 +252,16 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   }, [ready, active, isHome, viewGeneration]);
 
   useEffect(() => () => {
-    console.info("[memory] browser-editor-unmount", { tab: tab.id, retainedLabels: [...retainedViews.current] });
-    for (const label of retainedViews.current) {
+    const retainedLabels = historyEntries.current.filter(label => label !== BROWSER_HOME);
+    console.info("[memory] browser-editor-unmount", { tab: tab.id, retainedLabels });
+    for (const label of retainedLabels) {
       void invoke("browser_action", { label, action: "close" }).catch(reason => {
         console.warn("[memory] browser-close-failed", { label, reason: String(reason) });
       });
     }
-    retainedViews.current = [];
+    historyEntries.current = [];
+    viewPages.current.clear();
+    nativeStepsToHome.current.clear();
     pendingView.current = undefined;
   }, [tab.id]);
 
@@ -270,15 +278,29 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     let unlistenLoad: (() => void) | undefined;
     let unlistenFocus: (() => void) | undefined;
     let fullscreen = false;
-    const { label, warm, loaded } = pendingView.current ?? reserveBrowser(initialUrl);
+    const request = pendingView.current;
+    const urlToLoad = request?.url ?? initialUrl;
+    const { label, warm, loaded } = request ?? reserveBrowser(urlToLoad);
     const setupStarted = performance.now();
     const logStage = (stage: string, started: number, details = "") => {
       console.info("[browser]", `label=${label}`, `stage=${stage}`, `elapsed_ms=${Math.round(performance.now() - started)}`, details);
     };
     pendingView.current = undefined;
-    if (!retainedViews.current.includes(label)) {
-      retainedViews.current.push(label);
-      retainedIndex.current = retainedViews.current.length - 1;
+    if (!historyEntries.current.includes(label)) {
+      if (!request && historyEntries.current.length === 0) {
+        const savedHome = tab.browser!.homeHistory;
+        if (savedHome?.direction === "forward" || (!isHome && tab.browser!.openedFromNavigationHome)) {
+          historyEntries.current.push(BROWSER_HOME);
+        }
+        historyEntries.current.push(label);
+        if (savedHome && savedHome.direction !== "forward") historyEntries.current.push(BROWSER_HOME);
+        historyIndex.current = isHome ? historyEntries.current.indexOf(BROWSER_HOME) : historyEntries.current.indexOf(label);
+      } else {
+        const index = request?.index ?? historyEntries.current.length;
+        historyEntries.current.splice(index, 0, label);
+        historyIndex.current = index;
+      }
+      viewPages.current.set(label, { url: urlToLoad, title: isHome ? tab.browser!.homeHistory!.title : tab.title });
     }
     labelRef.current = label;
     setNativeHistory({ back: false, forward: false });
@@ -296,6 +318,8 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       refreshNativeHistory.current = updateNativeHistory;
       const updatePage = (url: string, title?: string) => {
         if (disposed) return;
+        const previousTitle = viewPages.current.get(label)?.title ?? tab.title;
+        viewPages.current.set(label, { url, title: title ?? previousTitle });
         currentUrl.current = url;
         if (!editingRef.current) setAddress(url === "about:blank" ? "" : url);
         updateNativeHistory();
@@ -335,11 +359,11 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       logStage("listeners-ready", listenersStarted);
       const nativeStarted = performance.now();
       if (warm && !loaded) {
-        await invoke("browser_action", { label, action: "navigate", url: initialUrl });
-      } else if (!warm) await invoke("create_browser", { label, url: initialUrl, suppressInitialDownloads: !!tab.suppressInitialDownloads, automation: !!tab.browser!.automation });
+        await invoke("browser_action", { label, action: "navigate", url: urlToLoad });
+      } else if (!warm) await invoke("create_browser", { label, url: urlToLoad, suppressInitialDownloads: !!tab.suppressInitialDownloads, automation: !!tab.browser!.automation });
       logStage(warm ? (loaded ? "reuse-view" : "navigate-view") : "create-view", nativeStarted, `url=${browserDiagnosticUrl(tab.browser!.url)}`);
       if (disposed) {
-        if (!retainedViews.current.includes(label)) await invoke("browser_action", { label, action: "close" });
+        if (!historyEntries.current.includes(label)) await invoke("browser_action", { label, action: "close" });
         return;
       }
       if (loaded) {
@@ -440,8 +464,6 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       console.error("[browser]", `label=${label}`, "stage=setup-failed", `elapsed_ms=${Math.round(performance.now() - setupStarted)}`, reason);
       void invoke("browser_action", { label, action: "close" }).catch(() => {});
       if (!disposed) {
-        retainedViews.current = retainedViews.current.filter(view => view !== label);
-        retainedIndex.current = retainedViews.current.length - 1;
         switching.current = false;
         setError(String(reason));
       }
@@ -458,34 +480,45 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       unlistenFocus?.();
       // 启用预加载视图时，保留此前的原生历史记录。
       // 所有保留视图均由组件卸载清理逻辑销毁。
-      if (retainedViews.current.includes(label)) {
+      if (historyEntries.current.includes(label)) {
         void hideBrowser(label, pane, "effect-cleanup").catch(() => {});
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 此处仅在视图身份变化时创建原生资源；URL、标题和下载初始值不能触发重建，导航由独立操作处理。
   }, [tab.id, browserRoot, viewGeneration, pane]);
 
-  const returnToPage = () => {
-    const history = tab.browser!.homeHistory;
-    if (!history) return;
+  const setTabPage = (url: string, title: string, homeHistory?: NonNullable<Tab["browser"]>["homeHistory"]) => {
     const update = (tabs: Tab[]) => tabs.map(item => item.id === tab.id && item.browser
-      ? { ...item, title: history.title, browser: { ...item.browser, url: history.url } }
+      ? { ...item, title, browser: { ...item.browser, url, homeHistory } }
       : item);
     useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
-    refreshNativeHistory.current();
   };
-  const showHome = async () => {
-    if (homeTransitioning.current) return;
+  const closeForwardViews = () => {
+    for (const label of historyEntries.current.splice(historyIndex.current + 1)) {
+      if (label === BROWSER_HOME) continue;
+      viewPages.current.delete(label);
+      nativeStepsToHome.current.delete(label);
+      void invoke("browser_action", { label, action: "close" }).catch(() => {});
+    }
+  };
+  const showHome = async (index?: number) => {
+    if (homeTransitioning.current || switching.current) return;
     homeTransitioning.current = true;
     try {
-      await hideBrowser(labelRef.current, pane, "navigation-home");
-      const url = currentUrl.current;
-      const update = (tabs: Tab[]) => tabs.map(item => item.id === tab.id && item.browser && item.browser.url !== BROWSER_HOME ? {
-        ...item,
-        title: "导航",
-        browser: { ...item.browser, url: BROWSER_HOME, homeHistory: { url, title: item.title } },
-      } : item);
-      useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
+      const label = labelRef.current;
+      await hideBrowser(label, pane, "navigation-home");
+      const previous = historyIndex.current;
+      if (index === undefined) {
+        closeForwardViews();
+        historyEntries.current.push(BROWSER_HOME);
+        nativeStepsToHome.current.set(label, 0);
+      }
+      historyIndex.current = index ?? previous + 1;
+      const page = viewPages.current.get(label) ?? { url: currentUrl.current, title: tab.title };
+      setTabPage(BROWSER_HOME, "导航", {
+        ...page,
+        direction: historyIndex.current < previous ? "forward" : undefined,
+      });
       setError("");
     } catch (reason) { setError(String(reason)); }
     finally {
@@ -494,61 +527,92 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     }
   };
 
+  const activate = (view: NonNullable<typeof pendingView.current>) => {
+    switching.current = true;
+    setReady(false);
+    pendingView.current = view;
+    setViewGeneration(value => value + 1);
+  };
+  const moveToHistoryEntry = async (index: number) => {
+    const label = historyEntries.current[index];
+    if (label === BROWSER_HOME) {
+      await showHome(index);
+      return;
+    }
+    const page = viewPages.current.get(label);
+    if (!page) return;
+    historyIndex.current = index;
+    if (label !== labelRef.current) activate({ label, warm: true, loaded: true, url: page.url });
+    currentUrl.current = page.url;
+    setAddress(page.url === "about:blank" ? "" : page.url);
+    setTabPage(page.url, page.title);
+  };
+
   const action = async (name: string, url?: string) => {
     try {
-      if (switching.current) return;
+      if (switching.current || homeTransitioning.current || movingHistory.current) return;
       if (name === "reload" && !ready && error) {
         setError("");
         switching.current = true;
         const oldLabel = labelRef.current;
-        const oldIndex = retainedViews.current.indexOf(oldLabel);
+        const oldIndex = historyEntries.current.indexOf(oldLabel);
         if (oldIndex !== -1) {
-          retainedViews.current.splice(oldIndex, 1);
-          retainedIndex.current = oldIndex - 1;
+          historyEntries.current.splice(oldIndex, 1);
+          historyIndex.current = oldIndex - 1;
         }
         if (oldLabel) {
           void invoke("browser_action", { label: oldLabel, action: "close" }).catch(reason => {
             console.warn("[memory] browser-close-failed", { label: oldLabel, reason: String(reason) });
           });
         }
+        const retryUrl = viewPages.current.get(oldLabel)?.url ?? currentUrl.current;
+        viewPages.current.delete(oldLabel);
+        nativeStepsToHome.current.delete(oldLabel);
+        pendingView.current = { ...reserveBrowser(retryUrl), url: retryUrl, index: Math.max(0, oldIndex) };
         setViewGeneration(value => value + 1);
         return;
       }
       setError("");
-      if (name === "forward" && tab.browser?.homeHistory) {
-        await showHome();
-        return;
-      }
-      const activate = (view: ReturnType<typeof reserveBrowser>) => {
-        switching.current = true;
-        setReady(false);
-        pendingView.current = view;
-        setViewGeneration(value => value + 1);
-      };
       if (name === "back" || name === "forward") {
         const forward = name === "forward";
-        const available = await invoke<boolean>("browser_can_go", { label: labelRef.current, forward });
-        const next = retainedIndex.current + (forward ? 1 : -1);
-        if (!available && next >= 0 && next < retainedViews.current.length) {
-          retainedIndex.current = next;
-          activate({ label: retainedViews.current[next], warm: true, loaded: true });
-          return;
+        const index = historyIndex.current + (forward ? 1 : -1);
+        const next = historyEntries.current[index];
+        const label = labelRef.current;
+        movingHistory.current = true;
+        try {
+          if (isHome) {
+            if (next) await moveToHistoryEntry(index);
+            return;
+          }
+          const hasHomeAfterPage = historyEntries.current[historyIndex.current + 1] === BROWSER_HOME;
+          const steps = nativeStepsToHome.current.get(label) ?? 0;
+          // 从网页打开导航页时，该网页原有的前进记录已被新的导航分支替代。
+          const atHomeBoundary = forward && hasHomeAfterPage && steps === 0;
+          const available = !atHomeBoundary && await invoke<boolean>("browser_can_go", { label, forward });
+          if (available) {
+            await invoke("browser_action", { label, action: name });
+            if (hasHomeAfterPage) nativeStepsToHome.current.set(label, steps + (forward ? -1 : 1));
+            refreshNativeHistory.current();
+          } else if (next) {
+            await moveToHistoryEntry(index);
+          }
+        } finally {
+          movingHistory.current = false;
         }
+        return;
       }
       if (name === "navigate" && url) {
-        const parsedUrl = new URL(url);
-        const updateNavigationState = (tabs: Tab[]) => tabs.map(item => item.id === tab.id && item.browser
-          ? {
-            ...item,
-            ...(item.browser.homeHistory || item.browser.url === BROWSER_HOME ? { title: parsedUrl.hostname } : {}),
-            browser: { ...item.browser, ...(item.browser.homeHistory || item.browser.url === BROWSER_HOME ? { url } : {}), homeHistory: undefined },
-          }
-          : item);
-        useWorkspaceStore.setState(state => ({ leftTabs: updateNavigationState(state.leftTabs), rightTabs: updateNavigationState(state.rightTabs) }));
-        // 新导航会使保留的前进链失效。
-        for (const old of retainedViews.current.splice(retainedIndex.current + 1)) {
-          void invoke("browser_action", { label: old, action: "close" }).catch(() => {});
+        closeForwardViews();
+        nativeStepsToHome.current.delete(labelRef.current);
+        if (isHome) {
+          const title = new URL(url).hostname;
+          activate({ ...reserveBrowser(url), url });
+          currentUrl.current = url;
+          setAddress(url);
+          setTabPage(url, title);
+          return;
         }
+        setTabPage(currentUrl.current, tab.title);
       }
       // 重定向失败时，原生视图可能仍停留在此前的文档。
       const retryUrl = name === "reload" && error ? address : undefined;
@@ -589,21 +653,23 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
 
   return <div className={`absolute inset-0 flex flex-col bg-ide-bg ${active ? "" : "hidden"}`}>
     {isHome ? <BrowserToolbar address={homeAddress} currentUrl="" ready extensionsReady={ready} getLabel={() => labelRef.current}
-      onAddressChange={setHomeAddress} onNavigate={navigateFromHome} onBack={returnToPage} onForward={() => {}}
+      onAddressChange={setHomeAddress} onNavigate={navigateFromHome} onBack={() => void action("back")} onForward={() => void action("forward")}
       onReload={() => setRefreshKey(value => value + 1)} onHome={() => { setHomeAddress(""); setError(""); setRefreshKey(value => value + 1); }}
       onAutofill={async () => { await action("autofill"); }} onOpenExtensionUrl={async (url, newTab) => { openNavigationUrl(url, newTab); }}
-      onExtensionInstalled={async () => { await action("reload"); }} canGoBack={ready} canGoForward={false} />
+      onExtensionInstalled={async () => { await action("reload"); }}
+      canGoBack={ready && historyIndex.current > 0}
+      canGoForward={ready && historyIndex.current < historyEntries.current.length - 1} />
       : <BrowserToolbar address={address} currentUrl={currentUrl.current} pageTitle={tab.title} ready getLabel={() => labelRef.current}
         onAddressChange={setAddress} onNavigate={navigate} onBack={() => void action("back")} onForward={() => void action("forward")}
-        onReload={() => void action("reload")} onHome={() => { void showHome(); }}
+        onReload={() => void action("reload")} onHome={() => { if (!movingHistory.current) void showHome(); }}
         onAutofill={async () => { await action("autofill"); }}
         onOpenExtensionUrl={async (url, newTab) => {
           if (newTab) openNavigationUrl(url, true);
           else await action("navigate", url);
         }} onExtensionInstalled={async () => { await action("reload"); }}
         onAddressFocus={() => { editingRef.current = true; }} onAddressBlur={() => { editingRef.current = false; }}
-        canGoBack={ready && (nativeHistory.back || retainedIndex.current > 0)}
-        canGoForward={ready && (!!tab.browser?.homeHistory || nativeHistory.forward || retainedIndex.current < retainedViews.current.length - 1)} />}
+        canGoBack={ready && (nativeHistory.back || historyIndex.current > 0)}
+        canGoForward={ready && (nativeHistory.forward || historyIndex.current < historyEntries.current.length - 1)} />}
     {error && (isHome ? <div role="status" className="border-b border-ide-panel-border px-3 py-2 text-xs text-ide-status-red">{error}</div>
       : <div data-browser-error role="status" className="px-3 py-2 text-xs text-ide-status-red border-b border-ide-panel-border">{error} <button type="button" className="ml-2 underline" onClick={() => void action("reload")}>重新加载</button> <button type="button" className="ml-2 underline" onClick={() => {
       try {
@@ -611,7 +677,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         if (["https:", "http:"].includes(url.protocol)) void openUrl(url.href).catch(reason => setError(String(reason)));
       } catch { setError("请输入有效的网页地址"); }
     }}>在系统浏览器中打开</button></div>)}
-    <div className={isHome ? "hidden" : ""}><BrowserDownloads labels={retainedViews.current} /></div>
+    <div className={isHome ? "hidden" : ""}><BrowserDownloads labels={historyEntries.current.filter(label => label !== BROWSER_HOME)} /></div>
     {isHome && <div className="min-h-0 flex-1"><NavigationHome key={refreshKey} onNavigate={openNavigationUrl} /></div>}
     <div ref={host} className={`min-h-0 flex-1 ${isHome ? "hidden" : ""}`}>
       {!ready && !error && <div className="p-4 text-sm text-ide-text-muted">正在打开网页…</div>}

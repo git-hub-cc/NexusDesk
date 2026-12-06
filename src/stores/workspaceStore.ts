@@ -39,7 +39,13 @@ export interface Tab {
   reloadToken?: number;
   markdownMode?: "source" | "preview" | "split"; // 适用于 Markdown, Tree, HTTP 文件的视图模式
   htmlRoot?: string;
-  browser?: { root: string; url: string; automation?: boolean; homeHistory?: { url: string; title: string } };
+  browser?: {
+    root: string;
+    url: string;
+    automation?: boolean;
+    openedFromNavigationHome?: boolean;
+    homeHistory?: { url: string; title: string; direction?: "forward" };
+  };
   suppressInitialDownloads?: boolean;
   isPinned?: boolean;
   isExternal?: boolean;
