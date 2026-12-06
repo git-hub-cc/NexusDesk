@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Minus, Square, X } from "lucide-react";
+import { Minimize, Minus, Square, X } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { EditorTabs } from "@/components/editor/EditorTabs";
@@ -9,7 +9,7 @@ import { useLayoutStore } from "@/stores/layoutStore";
 import { isSnapshot } from "@/utils/snapshot";
 import { TitleBar } from "./TitleBar";
 
-export function WindowTitleBar() {
+export function WindowTitleBar({ fullscreen, onToggleFullscreen }: { fullscreen: boolean; onToggleFullscreen: () => void }) {
   const isSplitMode = useWorkspaceStore(state => state.isSplitMode);
   const hasAudioTabs = useWorkspaceStore(state => state.leftTabs.some(supportsTabAudio)
     || (state.isSplitMode && state.rightTabs.some(supportsTabAudio)));
@@ -44,7 +44,7 @@ export function WindowTitleBar() {
 
   return (
     <header className="window-title-bar flex h-9 shrink-0 items-center border-b border-ide-panel-border bg-ide-tab-bg select-none">
-      <div className="flex h-full shrink-0 items-center" style={{ width: "var(--editor-tabs-left)" }}>
+      <div className={fullscreen ? "hidden" : "flex h-full shrink-0 items-center"} style={{ width: "var(--editor-tabs-left)" }}>
         <TitleBar expanded={leftSidebarVisible} />
       </div>
       <div className="flex min-w-0 flex-1">
@@ -53,11 +53,19 @@ export function WindowTitleBar() {
         </div>
         {isSplitMode && <div className="min-w-0 flex-1 border-l border-ide-panel-border"><EditorTabs pane="right" phoneConnected={phoneConnected} /></div>}
       </div>
-      <div className="flex h-full shrink-0 no-drag-region">
+      <div className={fullscreen ? "hidden" : "flex h-full shrink-0 no-drag-region"}>
         <button type="button" className="window-control" aria-label="最小化窗口" onClick={() => void appWindow.minimize()}><Minus size={16} /></button>
         <button type="button" className="window-control" aria-label="最大化或还原窗口" onClick={() => void appWindow.toggleMaximize()}><Square size={14} /></button>
         <button type="button" className="window-control window-control-close" aria-label="关闭窗口" onClick={() => void appWindow.close()}><X size={16} /></button>
       </div>
+      {fullscreen && (
+        <div className="flex h-full shrink-0 no-drag-region">
+          <button type="button" className="window-control !w-auto gap-1.5 px-2" aria-keyshortcuts="Escape F11" title="退出全屏（Esc / F11）" onClick={onToggleFullscreen}>
+            <Minimize size={16} aria-hidden="true" />
+            <span className="whitespace-nowrap text-xs">退出全屏</span>
+          </button>
+        </div>
+      )}
     </header>
   );
 }

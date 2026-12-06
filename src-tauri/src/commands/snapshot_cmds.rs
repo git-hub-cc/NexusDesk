@@ -43,6 +43,7 @@ pub fn allowed_command(command: &str) -> bool {
             | "get_git_worktree_file_path"
             | "native_menu_open"
             | "native_menu_close"
+            | "browser_exit_fullscreen"
             | "write_file_clipboard"
             | "write_text_clipboard"
             | "copy_chat_image"

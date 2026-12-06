@@ -294,6 +294,7 @@ pub fn run() {
             commands::browser_extensions::browser_remove_extension,
             commands::browser_extensions::browser_open_extension_page,
             commands::browser_cmds::browser_layout,
+            commands::browser_cmds::browser_exit_fullscreen,
             commands::browser_cmds::browser_action,
             commands::browser_downloads::browser_downloads,
             commands::browser_downloads::browser_cancel_download,

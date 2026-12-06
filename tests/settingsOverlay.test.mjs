@@ -42,13 +42,17 @@ test("settings overlay preserves the workspace tree and browser component positi
       ...React.Children.toArray(node.props.children).flatMap((child, index) => positions(child, type, `${path}/${index}`)),
     ];
   };
-  const closed = context.render();
+  const props = { fullscreen: false, onToggleFullscreen() {} };
+  const closed = context.render(props);
   settingsOpen = true;
-  const opened = context.render();
+  const opened = context.render(props);
+  settingsOpen = false;
+  const fullscreen = context.render({ ...props, fullscreen: true });
   for (const name of ["PanelGroup", "EditorGroupPanel", "BottomPanel", "Sidebar", "RelationalView"]) {
     const before = positions(closed, components[name]);
     assert.ok(before.length, `${name} is mounted`);
     assert.deepEqual(positions(opened, components[name]), before, `${name} retains its position when settings opens`);
+    assert.deepEqual(positions(fullscreen, components[name]), before, `${name} retains its position in editor fullscreen`);
   }
   assert.equal(positions(opened, context.DialogShell).length, 1);
   const shell = context.DialogShell.render({ purpose: "settings" }, null);

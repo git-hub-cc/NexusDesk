@@ -2,6 +2,7 @@ import { AppDialog } from "@/components/AppDialog";
 import { useWorkspaceWatcher } from "@/hooks/useWorkspaceWatcher";
 import { Workspace } from "@/components/layout/Workspace";
 import { useShortcuts } from "@/hooks/useShortcuts";
+import { useEditorFullscreen } from "@/hooks/useEditorFullscreen";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import "./App.css";
 import { useCallback, useState, useEffect, useRef } from "react";
@@ -30,6 +31,8 @@ function App() {
   const startup = useRef<Promise<unknown> | null>(null);
   const startupUrlOpened = useRef(false);
   const [startupReady, setStartupReady] = useState(false);
+  const workspaceReady = startupReady && (isSnapshot || !rootPath || tabsRestored);
+  const { fullscreen, toggle } = useEditorFullscreen(workspaceReady);
 
   useEffect(() => {
     const flushAfterComposition = () => window.setTimeout(flushEditorContent, 0);
@@ -145,7 +148,7 @@ function App() {
       {recentOpen && <SearchEverywhere recent onClose={() => setRecentOpen(false)} />}
       {searchOpen && <SearchEverywhere onClose={closeSearch} />}
       <div className="flex-1 min-h-0 overflow-hidden">
-        {startupReady && (isSnapshot || !rootPath || tabsRestored) && <Workspace key={rootPath} />}
+        {workspaceReady && <Workspace key={rootPath} fullscreen={fullscreen} onToggleFullscreen={toggle} />}
       </div>
       {isDragging && (
         <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center border-2 border-ide-accent bg-ide-bg/80">

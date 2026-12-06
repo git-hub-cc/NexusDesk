@@ -304,6 +304,57 @@ fn clear_browser_state(window: &tauri::Window, label: &str) {
     super::browser_native::forget_home_audio(label);
 }
 
+#[cfg(windows)]
+fn observe_editor_fullscreen_shortcut(
+    view: &tauri::Webview,
+    window: tauri::Window,
+) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, VK_CONTROL, VK_F11, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
+
+    view.with_webview(move |platform| unsafe {
+        let mut token = 0;
+        let handler =
+            webview2_com::AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut key = 0;
+                args.VirtualKey(&mut key)?;
+                if key != u32::from(VK_F11) {
+                    return Ok(());
+                }
+                let mut kind = Default::default();
+                args.KeyEventKind(&mut kind)?;
+                if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                    || [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
+                        .into_iter()
+                        .any(|modifier| GetKeyState(i32::from(modifier)) < 0)
+                {
+                    return Ok(());
+                }
+
+                let mut status = Default::default();
+                args.PhysicalKeyStatus(&mut status)?;
+                args.SetHandled(true)?;
+                if !status.WasKeyDown.as_bool()
+                    && let Err(error) =
+                        window.emit_to(window.label(), "editor-fullscreen-shortcut", "F11")
+                {
+                    log::warn!(target: "browser", "forward fullscreen shortcut failed: {error}");
+                }
+                Ok(())
+            }));
+        if let Err(error) = platform
+            .controller()
+            .add_AcceleratorKeyPressed(&handler, &mut token)
+        {
+            log::warn!(target: "browser", "register fullscreen shortcut failed: {error}");
+        }
+    })
+    .map_err(|error| error.to_string())
+}
+
 // WebView2 会报告 DOM 全屏，但将宿主全屏交由应用处理。
 // 显式切换所属窗口并转发状态，让子视图覆盖其界面，
 // 同时支持跨域视频框架发起的全屏请求。
@@ -385,6 +436,35 @@ fn leave_fullscreen(window: &tauri::Window, label: &str) -> Result<bool, String>
         )?;
     }
     Ok(previous.is_some())
+}
+
+#[tauri::command]
+pub async fn browser_exit_fullscreen(window: tauri::Window) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        on_window_thread(window, |window| {
+            let owner = browser_window(&window, |state| {
+                state.fullscreen.as_ref().map(|entry| entry.0.clone())
+            });
+            let Some(label) = owner else { return Ok(false) };
+            if let Some(view) = window.get_webview(&label) {
+                trace_browser_result(
+                    &label,
+                    "exit-page-fullscreen",
+                    view.eval("if (document.fullscreenElement) void document.exitFullscreen()"),
+                )?;
+            } else {
+                leave_fullscreen(&window, &label)?;
+            }
+            Ok(true)
+        })
+        .await
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        Ok(false)
+    }
 }
 
 // 导航失败时 Wry 也会报告 Finished；应呈现原生结果，
@@ -694,6 +774,7 @@ pub async fn create_browser(
             #[cfg(windows)]
             {
                 trace_browser_result(view.label(), "initial-hide", super::browser_native::hide(&view))?;
+                observe_editor_fullscreen_shortcut(&view, window.clone())?;
                 observe_browser_fullscreen(&view, window.clone())?;
                 observe_browser_navigation(&view, window.clone())?;
                 super::browser_downloads::observe(

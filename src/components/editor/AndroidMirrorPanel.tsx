@@ -1,4 +1,5 @@
 import { useGlobalPreference } from "@/hooks/usePersistentState";
+import { EXIT_MIRROR_FULLSCREEN, type ExitMirrorFullscreenEvent } from "@/hooks/useEditorFullscreen";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -341,6 +342,15 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     if (entered) canvas.current?.focus();
   };
   useEffect(() => () => effectActions.current!.setMirrorFullscreen(false), []);
+  useEffect(() => {
+    const exit = (event: Event) => {
+      if (!fullscreenRequested.current) return;
+      effectActions.current!.setMirrorFullscreen(false);
+      (event as ExitMirrorFullscreenEvent).detail.pending = fullscreenQueue.current;
+    };
+    window.addEventListener(EXIT_MIRROR_FULLSCREEN, exit);
+    return () => window.removeEventListener(EXIT_MIRROR_FULLSCREEN, exit);
+  }, []);
   const toggleFullscreen = () => setMirrorFullscreen(!fullscreenRequested.current);
   useEffect(() => {
     setFullscreenHint(fullscreen);

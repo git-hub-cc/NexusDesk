@@ -86,6 +86,12 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .workspace[data-left-sidebar-visible] {
   --editor-tabs-left: calc(44px + max(260px, (100vw - 44px) * var(--left-sidebar-ratio)));
 }
+.workspace[data-editor-fullscreen] .workspace-body > aside,
+.workspace[data-editor-fullscreen] .workspace-sidebar,
+.workspace[data-editor-fullscreen] .ide-resize-handle-editor-start,
+.workspace[data-editor-fullscreen] .ide-resize-handle-editor-end {
+  display: none;
+}
 .window-title-bar [data-tab-id] { -webkit-app-region: no-drag; }
 .sidebar-toolbar button { -webkit-app-region: no-drag; }
 .sidebar-panel { container: sidebar / inline-size; }

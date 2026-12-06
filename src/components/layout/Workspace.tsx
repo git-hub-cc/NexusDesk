@@ -26,14 +26,14 @@ import { NavigationSyncSettings } from "@/components/navigation/NavigationSyncSe
 import { OpenAIIcon } from "@/components/icons/CliIcons";
 import { fileTreeMinWidth, sidebarPanelSizing, workspacePanelMinSize } from "@/utils/workspacePanelSizing";
 
-export const Workspace: React.FC = () => {
+export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () => void }> = ({ fullscreen, onToggleFullscreen }) => {
   const rightSidebarWidth = useLayoutStore(state => state.rightSidebarWidth);
   const setRightSidebarWidth = useLayoutStore(state => state.setRightSidebarWidth);
   const editorSplitRatio = useLayoutStore(state => state.editorSplitRatio);
   const setEditorSplitRatio = useLayoutStore(state => state.setEditorSplitRatio);
   const leftSidebarVisible = useLayoutStore(state => state.leftSidebarVisible);
   const rightSidebarVisible = useLayoutStore(state => state.rightSidebarVisible);
-  const bottomPanelVisible = useLayoutStore(state => state.bottomPanelVisible);
+  const bottomPanelVisible = useLayoutStore(state => state.bottomPanelVisible) && !fullscreen;
   const bottomPanelHeight = useLayoutStore(state => state.bottomPanelHeight);
   const bottomPanelWidth = useLayoutStore(state => state.bottomPanelWidth);
   const bottomPanelAtSidebar = bottomPanelWidth === "sidebar" && leftSidebarVisible;
@@ -133,12 +133,12 @@ export const Workspace: React.FC = () => {
       workspace.style.removeProperty("--editor-tabs-left");
       workspace.style.removeProperty("--editor-tabs-left-width");
     };
-  }, [isSplitMode, leftSidebarVisible, rightSidebarVisible]);
+  }, [fullscreen, isSplitMode, leftSidebarVisible, rightSidebarVisible]);
   const [horizontalMinSize, setHorizontalMinSize] = useState(0);
   const [fileTreeMinSize, setFileTreeMinSize] = useState(0);
   useLayoutEffect(() => {
     const group = horizontalContainer.current?.firstElementChild;
-    if (!(group instanceof HTMLElement)) return;
+    if (fullscreen || !(group instanceof HTMLElement)) return;
     const updateMinimum = () => {
       const handleWidth = Array.from(group.children)
         .filter(child => child.hasAttribute("data-panel-resize-handle-id"))
@@ -154,7 +154,7 @@ export const Workspace: React.FC = () => {
     const observer = new ResizeObserver(updateMinimum);
     observer.observe(group);
     return () => observer.disconnect();
-  }, [leftSidebarVisible, rightSidebarVisible]);
+  }, [fullscreen, leftSidebarVisible, rightSidebarVisible]);
   const horizontalPanelMinimum = { minSize: horizontalMinSize };
   const leftEditorPanel = useRef<ImperativePanelHandle>(null);
   useLayoutEffect(() => {
@@ -247,10 +247,11 @@ export const Workspace: React.FC = () => {
     >
       <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
       <div ref={workspaceContainer} className="workspace flex h-full min-h-0 flex-col"
+        data-editor-fullscreen={fullscreen ? "" : undefined}
         data-left-sidebar-visible={leftSidebarVisible ? "" : undefined}
         style={{ "--left-sidebar-ratio": leftSidebarWidth / 100 } as React.CSSProperties}>
-        <WindowTitleBar />
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+        <WindowTitleBar fullscreen={fullscreen} onToggleFullscreen={onToggleFullscreen} />
+        <div className="workspace-body flex min-h-0 flex-1 overflow-hidden">
           <ActivityBar settingsOpen={settingsOpen} onLeaveSettings={() => setSettingsOpen(false)} />
           <div ref={panelContainer} className="relative min-w-0 flex-1 overflow-hidden">
               <div ref={horizontalContainer} className="h-full min-w-0" style={{ paddingBottom: bottomPanelVisible && !bottomPanelAtSidebar ? "var(--bottom-panel-height)" : 0 }}>
@@ -262,7 +263,7 @@ export const Workspace: React.FC = () => {
                         order={1}
                         {...sidebarPanelSizing(leftSidebarWidth || 20, fileTreeMinSize)}
                         onResize={size => updatePanelSize("leftSidebarWidth", size, setLeftSidebarWidth)}
-                        className="bg-ide-panel-bg"
+                        className="workspace-sidebar bg-ide-panel-bg"
                       >
                         <div ref={sidebarContainer} className="h-full min-w-0" style={{ paddingBottom: bottomPanelVisible && bottomPanelAtSidebar ? "var(--bottom-panel-height)" : 0 }}><Sidebar /></div>
                       </Panel>
@@ -289,7 +290,7 @@ export const Workspace: React.FC = () => {
                   {rightSidebarVisible && (
                     <>
                       <PanelResizeHandle onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace ide-resize-handle-editor-end" />
-                      <Panel id="relations-sidebar" order={3} {...sidebarPanelSizing(rightSidebarWidth, horizontalMinSize)} onResize={size => updatePanelSize("rightSidebarWidth", size, setRightSidebarWidth)} className="bg-ide-panel-bg"><RelationalView /></Panel>
+                      <Panel id="relations-sidebar" order={3} {...sidebarPanelSizing(rightSidebarWidth, horizontalMinSize)} onResize={size => updatePanelSize("rightSidebarWidth", size, setRightSidebarWidth)} className="workspace-sidebar bg-ide-panel-bg"><RelationalView /></Panel>
                     </>
                   )}
                 </PanelGroup>

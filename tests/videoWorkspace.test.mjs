@@ -83,7 +83,7 @@ test("workspace preserves media and browser component identity when opening and 
   let originalBrowserPaths;
   for (const split of [false, true, false, true]) {
     state.isSplitMode = split;
-    const workspace = Workspace();
+    const workspace = Workspace({ fullscreen: false, onToggleFullscreen() {} });
     const groups = flatten(workspace).filter(node => node.type === EditorGroupPanel);
     assert.deepEqual(groups.map(node => node.props.groupId), split ? ["left", "right"] : ["left"]);
     const leftPath = identityPath(workspace, node => node.type === EditorGroupPanel && node.props.groupId === "left");

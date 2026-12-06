@@ -9,6 +9,7 @@ const compile = path => ts.transpileModule(readFileSync(new URL(path, import.met
   compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
 }).outputText;
 const React = { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) };
+const EXIT_MIRROR_FULLSCREEN = "nexusdesk-exit-mirror-fullscreen";
 const metrics = new Function(`${compile("../src/components/editor/mirrorVideoMetrics.ts")}\nreturn { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket };`)();
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
   : node && typeof node === "object" ? [node, ...flatten(node.children)] : [];
@@ -78,7 +79,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
       getState: () => audioState,
       setState: patch => Object.assign(audioState, typeof patch === "function" ? patch(audioState) : patch),
     }),
-    ...metrics,
+    ...metrics, EXIT_MIRROR_FULLSCREEN,
     React, TextEncoder, crypto, document, performance: { now: () => now }, getCurrentWindow: () => host,
     MirrorAudio: class { async resume() {} reset() { audioEvents.push("reset"); } play() { audioEvents.push("play"); } close() { audioEvents.push("close"); return audioClose; } },
     setInterval: callback => { timers.add(callback); return callback; },
@@ -173,6 +174,11 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     toggleMirrorPhoneAudio: bindings.toggleMirrorPhoneAudio,
     setKeyboardVisible: visible => { keyboardState.visible = visible; },
     blur: () => { document.focused = false; windowListeners.get("blur")?.forEach(callback => callback()); },
+    requestMirrorFullscreenExit: () => {
+      const detail = {};
+      windowListeners.get(EXIT_MIRROR_FULLSCREEN)?.forEach(callback => callback({ detail }));
+      return detail.pending;
+    },
     runTimeouts: async ms => {
       now += ms;
       for (const [id, timer] of [...timeouts]) if (timer.at <= now) { timeouts.delete(id); timer.callback(); }
@@ -237,6 +243,23 @@ async function swipeHarness(fullscreen = true) {
   };
   return h;
 }
+
+test("the F11 exit request restores the underlying editor fullscreen after mirroring", async () => {
+  const h = harness({ initiallyFullscreen: true, controlledTimeouts: true });
+  h.render();
+  await tick();
+  connect(h.render());
+  await tick();
+  h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick();
+  assert.ok(h.render().some(node => node.props["data-mirror-fullscreen"] === "true"));
+
+  const exit = h.requestMirrorFullscreenExit();
+  assert.ok(exit instanceof Promise);
+  await exit;
+  assert.equal(h.host.fullscreen, true);
+  assert.ok(!h.render().some(node => node.props["data-mirror-fullscreen"] === "true"));
+  assert.equal(h.requestMirrorFullscreenExit(), undefined);
+});
 
 test("global Tab navigation leaves mirror focus intact so fullscreen shortcuts keep working", async () => {
   let queries = 0, focused = 0;
