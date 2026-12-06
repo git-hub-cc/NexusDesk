@@ -35,6 +35,7 @@ export interface Tab {
   revision?: string;
   isDirty?: boolean;
   saveError?: string;
+  autoRefreshTimedOut?: boolean;
   diskVersion?: string;
   reloadToken?: number;
   markdownMode?: "source" | "preview" | "split"; // 适用于 Markdown, Tree, HTTP 文件的视图模式
@@ -75,7 +76,7 @@ function isAndroidMediaCacheTab(tab: Tab) {
 
 function persistedPinnedTabs(tabs: Tab[]): Tab[] {
   return tabs.filter(tab => tab.isPinned && !isAndroidMediaCacheTab(tab)).map(tab => {
-    const { content, isDirty, saveError, diskVersion, reloadToken, suppressInitialDownloads, ...metadata } = tab;
+    const { content, isDirty, saveError, autoRefreshTimedOut, diskVersion, reloadToken, suppressInitialDownloads, ...metadata } = tab;
     // 虚拟视图需要保留快照，普通文件在启动时重新读取。
     return tab.reverseTree || tab.revision || tab.diff !== undefined ? { ...metadata, content } : metadata;
   });
@@ -95,7 +96,7 @@ type ProjectSession = {
 function sessionsByProject(state: WorkspaceState) {
   if (!state.rootPath || !state.pinnedTabsRestored) return state.projectSessions;
   const metadata = (tabs: Tab[]) => tabs.filter(tab => !isAndroidMediaCacheTab(tab)).map(tab => {
-    const { content, isDirty, saveError, diskVersion, reloadToken, suppressInitialDownloads, ...rest } = tab;
+    const { content, isDirty, saveError, autoRefreshTimedOut, diskVersion, reloadToken, suppressInitialDownloads, ...rest } = tab;
     return tab.reverseTree || tab.revision || tab.diff !== undefined ? { ...rest, content } : rest;
   });
   return { ...state.projectSessions, [savedPathKey(state.rootPath)]: {
@@ -1106,6 +1107,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const tabs = pane === "left" ? state.leftTabs : state.rightTabs;
           const exists = tabs.find((t) => t.id === tab.id || (tab.diff === undefined && !tab.revision && !tab.reverseTree && !tab.browser
             && t.diff === undefined && !t.revision && !t.reverseTree && !t.browser && samePath(t.path, tab.path)));
+          if (!exists && tab.diff === undefined && !tab.revision && !tab.reverseTree && !tab.browser
+            && [...state.leftTabs, ...state.rightTabs].some(t => t.autoRefreshTimedOut && samePath(t.path, tab.path))) {
+            tab = { ...tab, autoRefreshTimedOut: true };
+          }
 
           if (options?.background) {
             if (exists) return {};
@@ -1328,22 +1333,48 @@ export const useWorkspaceStore = create<WorkspaceState>()(
   )
 );
 
-export async function refreshOpenFiles(paths: string[]) {
+export interface FileRefreshMetadata {
+  verified?: { stamp: string; version: string; verifiedAt: number };
+}
+
+const FILE_REFRESH_VERIFICATION_INTERVAL = 60_000;
+
+export async function refreshOpenFiles(paths: string[], options?: {
+  signal: AbortSignal;
+  exact: boolean;
+  metadata?: FileRefreshMetadata;
+}) {
   flushEditorContent();
   const unchangedPaths = new Set<string>();
   const root = useWorkspaceStore.getState().rootPath;
   const tabs = [...useWorkspaceStore.getState().leftTabs, ...useWorkspaceStore.getState().rightTabs];
-  await Promise.all([...new Set(tabs.filter(t => !t.revision && t.diff === undefined && !isDatabase(t.path) && paths.some(p => isWithinPath(t.path, p))).map(t => t.path))].map(async path => {
+  const matchesPath = options?.exact ? samePath : isWithinPath;
+  const openPaths = tabs.filter(t => !t.revision && t.diff === undefined && !isDatabase(t.path)
+    && paths.some(p => matchesPath(t.path, p))).map(t => t.path);
+  const readPaths = options?.exact ? paths.filter(path => openPaths.some(open => samePath(open, path))) : [...new Set(openPaths)];
+  await Promise.all(readPaths.map(async path => {
     const before = tabs.find(t => samePath(t.path, path))!;
     const pendingBeforeRead = pendingWrites.get(pathKey(path));
     const versionBeforeRead = saves.get(pathKey(path))?.version;
+    const metadata = options?.metadata;
     try {
-      const snapshot = await fsApi.inspectFileSnapshot(path, before.isDirty ? versionBeforeRead : before.diskVersion);
-      if (useWorkspaceStore.getState().rootPath !== root) return;
+      const knownVersion = before.isDirty ? versionBeforeRead : before.diskVersion;
+      const verified = metadata?.verified;
+      const now = performance.now();
+      const knownStamp = verified && knownVersion === verified.version
+        && now - verified.verifiedAt < FILE_REFRESH_VERIFICATION_INTERVAL ? verified.stamp : undefined;
+      const snapshot = await fsApi.inspectFileSnapshot(path, knownVersion, metadata && { knownStamp });
+      if (options?.signal.aborted || useWorkspaceStore.getState().rootPath !== root) return;
       flushEditorContent();
       // 正在写入时交给保存接口校验；自身保存通知不能被误判为外部冲突。
       const entry = saves.get(pathKey(path));
       if (pendingBeforeRead || pendingWrites.has(pathKey(path)) || entry?.version !== versionBeforeRead) return;
+      if (metadata) {
+        metadata.verified = snapshot.metadataStamp && snapshot.version
+          ? { stamp: snapshot.metadataStamp, version: snapshot.version,
+            verifiedAt: knownStamp === snapshot.metadataStamp && verified ? verified.verifiedAt : now }
+          : undefined;
+      }
       if (snapshot.content === undefined) {
         unchangedPaths.add(pathKey(path));
         return;
@@ -1359,7 +1390,10 @@ export async function refreshOpenFiles(paths: string[]) {
       const update = (items: Tab[]) => items.map(t => samePath(t.path, path) && !t.revision && t.diff === undefined && !t.isDirty && t.content === before.content
         ? { ...t, content: snapshot.content, diskVersion: snapshot.version } : t);
       useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
-    } catch { /* 删除或读取失败时保留编辑内容，后续保存仍需通过版本校验。 */ }
+    } catch {
+      // 删除或读取失败时保留编辑内容，下一轮重新校验正文。
+      if (metadata && !options?.signal.aborted) metadata.verified = undefined;
+    }
   }));
   return paths.filter(path => !unchangedPaths.has(pathKey(path)));
 }

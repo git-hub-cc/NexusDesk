@@ -144,9 +144,10 @@ export const fsApi = {
     readFileSnapshot: async (path: string, allowMissing = false): Promise<TextSnapshot> =>
         isRemotePath(path) || !canReadAsText(path) ? { content: await fsApi.readFile(path) }
             : invoke("read_file_snapshot", { path, allowMissing }),
-    inspectFileSnapshot: async (path: string, knownVersion?: string): Promise<{ content?: string; version?: string }> =>
+    inspectFileSnapshot: async (path: string, knownVersion?: string, metadataCheck?: { knownStamp?: string }):
+        Promise<{ content?: string; version?: string; metadataStamp?: string }> =>
         isRemotePath(path) || !canReadAsText(path) ? fsApi.readFileSnapshot(path)
-            : invoke("read_file_snapshot", { path, knownVersion }),
+            : invoke("read_file_snapshot", { path, knownVersion, metadataCheck }),
     textVersion: (content: string): Promise<string> => invoke("text_version", { content }),
     writeFileSnapshot: async (path: string, content: string, expectedVersion: string): Promise<TextSaveResult> => {
         const result = await invoke<TextSaveResult>("write_file_snapshot", { path, content, expectedVersion });

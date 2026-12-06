@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { moduleUrl } from "./helpers/loadSource.mjs";
+import { moduleUrl, paths } from "./helpers/loadSource.mjs";
 
 const panelSizing = await import(moduleUrl("utils/workspacePanelSizing.ts"));
 
@@ -54,6 +54,7 @@ test("workspace preserves media and browser component identity when opening and 
     isAudio: path => path.endsWith(".mp3"),
     isVideo: path => path.endsWith(".mp4"),
     isImage: () => false,
+    isNonLocalFilePath: paths.isNonLocalFilePath,
     Dialog: Object.fromEntries(["Root", "Portal", "Overlay", "Content", "Title", "Close", "Description"].map(name => [name, `Dialog.${name}`])),
   };
   for (const name of ["Bot", "Cloud", "Mic", "Package", "Terminal", "Panel", "PanelGroup", "PanelResizeHandle", "DndContext", "PointerSensor", "closestCenter", "DragOverlay", "Sidebar", "BottomPanel", "EditorTabs", "TabUI", "MarkdownEditor", "RelationalView", "VideoTabPreview", "BrowserEditor", "WindowTitleBar", "ActivityBar", "GitSettings", "CodexSettings", "SpeechRecognitionSettings", "SoftwareSettings", "GitBranch", "X"]) bindings[name] = name;

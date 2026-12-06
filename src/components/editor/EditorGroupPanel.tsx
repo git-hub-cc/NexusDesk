@@ -10,6 +10,7 @@ import { HttpEditor } from "./HttpEditor";
 import { DocumentPreview } from "./DocumentPreview";
 import { DatabaseEditor } from "./DatabaseEditor";
 import { isAudio, isDatabase, isImage, isVideo, isPreviewDocument } from "@/utils/assets";
+import { isNonLocalFilePath } from "@/utils/paths";
 import { MIRROR_HOME, isFileConflict, resolveFileConflict, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { confirmAction, showError } from "@/utils/dialogs";
 
@@ -70,6 +71,10 @@ export const EditorGroupPanel: React.FC<EditorGroupPanelProps> = ({ groupId }) =
   const pane = groupId === "right" ? "right" : "left";
   const setFocusedPane = useWorkspaceStore(state => state.setFocusedPane);
   const activeTabId = useWorkspaceStore(state => pane === "left" ? state.activeLeftTabId : state.activeRightTabId);
+  const showAutoRefreshNotice = useWorkspaceStore(state => {
+    const tab = (pane === "left" ? state.leftTabs : state.rightTabs).find(item => item.id === activeTabId);
+    return !!tab && !tab.browser && !tab.reverseTree && !tab.revision && tab.diff === undefined && isNonLocalFilePath(tab.path);
+  });
   const playbackRequest = useMediaPlaybackRequest(request =>
     request?.pane === pane && request.tabId === activeTabId ? request : undefined);
   const videoTabs = useWorkspaceStore(useShallow(state => (pane === "left" ? state.leftTabs : state.rightTabs).filter(tab => isVideo(tab.path) && tab.diff === undefined && !tab.revision)));
@@ -92,6 +97,11 @@ export const EditorGroupPanel: React.FC<EditorGroupPanelProps> = ({ groupId }) =
       className={`flex flex-col h-full w-full relative ${isOver ? "bg-white/5" : ""}`}
       onClick={() => { setFocusedPane(pane); }}
     >
+      {showAutoRefreshNotice && (
+        <div role="status" className="shrink-0 border-b border-ide-panel-border px-3 py-2 text-ui-xs text-ide-text-muted">
+          非本地文件不支持自动更新。
+        </div>
+      )}
       <div className="flex-1 overflow-hidden relative" data-editor-mirror-host={pane}>
         {browserTabs.filter(tab => tab.browser?.url !== MIRROR_HOME).map(tab => <BrowserEditor key={tab.id} tab={tab} pane={pane} active={tab.id === activeTabId} />)}
         {videoTabs.map(tab => <VideoTabPreview key={tab.id} tab={tab} active={tab.id === activeTabId}

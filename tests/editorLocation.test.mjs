@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { isRecord } from "../src/utils/jsonTypes.ts";
+import { isNonLocalFilePath } from "../src/utils/paths.ts";
 
 const markdown = readFileSync(new URL("../src/components/editor/MarkdownEditor.tsx", import.meta.url), "utf8");
 const editor = readFileSync(new URL("../src/components/editor/CodeMirrorEditor.tsx", import.meta.url), "utf8");
@@ -149,16 +150,29 @@ function textTabHarness() {
     isImage: path => /\.(png|svg)$/.test(path), isVideo: path => path.endsWith(".mp4"),
     isPreviewDocument: path => /\.(pdf|docx?|pptx?|xlsx?)$/i.test(path),
     isDatabase: path => /\.(db|sqlite|sqlite3)$/i.test(path),
+    isNonLocalFilePath,
   };
   vm.runInNewContext(ts.transpile(source + "\nglobalThis.group = EditorGroupPanel; globalThis.panel = TextTabPanel;", { jsx: ts.JsxEmit.React }), context);
   const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
     : node && typeof node === "object" ? [node, ...flatten(node.children)] : [];
   return {
     state,
+    notices() { return flatten(context.group({ groupId: "left" })).filter(node => node.props.role === "status"); },
     panels() { return flatten(context.group({ groupId: "left" })).filter(node => node.type === context.panel); },
     render(node) { rendering = node.props.tab.id; return context.panel(node.props); },
   };
 }
+
+test("the active non-local file shows an automatic refresh notice", () => {
+  const harness = textTabHarness();
+  for (const path of ["sftp://server/note.md", "ftp://server/note.md", "android://device/note.md"]) {
+    harness.state.leftTabs.push({ id: path, path });
+    harness.state.activeLeftTabId = path;
+    assert.deepEqual(harness.notices()[0].children, ["非本地文件不支持自动更新。"]);
+  }
+  harness.state.activeLeftTabId = "txt";
+  assert.equal(harness.notices().length, 0);
+});
 
 test("all text formats retain the same editor identity across text, media and browser tabs", () => {
   const harness = textTabHarness();

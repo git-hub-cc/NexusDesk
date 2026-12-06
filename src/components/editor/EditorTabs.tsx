@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import React, { useState, useEffect, useLayoutEffect, forwardRef, useRef } from "react";
 import * as ContextMenu from "@/utils/nativeMenu";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
-import { X, ChevronDown, Pin, ExternalLink, GitBranch, Clock, Globe, Compass, Music2, Video, Smartphone, MessageCircle, Speaker } from "lucide-react";
+import { X, ChevronDown, Pin, ExternalLink, GitBranch, Clock, Globe, Compass, Music2, Video, Smartphone, MessageCircle, Speaker, RefreshCwOff } from "lucide-react";
 import { openNavigationHome } from "./BrowserEditor";
 import { MUSIC_HOME, VIDEO_HOME, CHAT_HOME, MIRROR_HOME, retryFileSave, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
@@ -131,6 +131,11 @@ export const TabUI = forwardRef<HTMLDivElement, {
         {audioDevice !== undefined && <span className="shrink-0" title={`声音输出到 ${audioDevice || "安卓设备"}`}>
           <Speaker size={12} color="white" role="img" aria-label={`声音输出到 ${audioDevice || "安卓设备"}`} />
         </span>}
+        {tab.autoRefreshTimedOut && (
+          <span className="shrink-0 text-ide-status-yellow" title="文件读取超时，自动更新已停用。关闭并重新打开文件可恢复自动更新。">
+            <RefreshCwOff size={12} role="img" aria-label="自动更新已停用" />
+          </span>
+        )}
         {tab.isPinned && <Pin size={12} className="shrink-0 text-ide-text-secondary rotate-45" />}
         <SaveIndicator isDirty={!!tab.isDirty} error={tab.saveError} path={tab.path} />
         <button
@@ -236,11 +241,11 @@ const getEditorTabSortingStrategy = (pane: EditorTabsProps["pane"]): SortingStra
 function useTabMetadata(pane: EditorTabsProps["pane"]) {
   // 仅订阅标签栏显示的元数据，不订阅文档内容。
   const selectTabs = React.useMemo(() => {
-    let previous: (Pick<Tab, "id" | "path" | "title" | "isDirty" | "saveError" | "isPinned" | "isExternal" | "browser"> & { isBrowser: boolean; isVersionControl: boolean; isTemporary: boolean })[] = [];
+    let previous: (Pick<Tab, "id" | "path" | "title" | "isDirty" | "saveError" | "autoRefreshTimedOut" | "isPinned" | "isExternal" | "browser"> & { isBrowser: boolean; isVersionControl: boolean; isTemporary: boolean })[] = [];
     return (state: ReturnType<typeof useWorkspaceStore.getState>) => {
       previous = (pane === "left" ? state.leftTabs : state.rightTabs).map(tab => {
-        const { id, path, title, isDirty, saveError, isPinned, isExternal, browser } = tab;
-        const metadata = { id, path, title, isDirty, saveError, isPinned, isExternal, browser, isBrowser: !!tab.browser, isTemporary: !!tab.reverseTree, isVersionControl: tab.diff !== undefined || !!tab.revision };
+        const { id, path, title, isDirty, saveError, autoRefreshTimedOut, isPinned, isExternal, browser } = tab;
+        const metadata = { id, path, title, isDirty, saveError, autoRefreshTimedOut, isPinned, isExternal, browser, isBrowser: !!tab.browser, isTemporary: !!tab.reverseTree, isVersionControl: tab.diff !== undefined || !!tab.revision };
         const old = previous.find(item => item.id === id);
         return old && shallow(old, metadata) ? old : metadata;
       });

@@ -3,35 +3,126 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import debounce from "lodash/debounce.js";
+import { assetsUrl, paths as pathUtils } from "./helpers/loadSource.mjs";
+
+const { canReadAsText } = await import(assetsUrl);
 
 async function fixture(refreshFiles = paths => paths) {
   const listeners = new Map();
+  const windowListeners = new Map();
   const calls = [];
+  const timers = new Map();
+  let onStateChange;
   let cleanup;
+  let poll;
   const state = {
-    rootPath: "project", fileTreeData: [],
+    rootPath: "project", fileTreeData: [], leftTabs: [], rightTabs: [],
     loadDirectory: async path => calls.push(["directory", path]),
     refreshTreeStatuses: async () => {},
     fetchLogicalTree: async () => calls.push("logical"),
   };
+  const setState = update => {
+    const previous = { ...state };
+    Object.assign(state, typeof update === "function" ? update(state) : update);
+    onStateChange?.(state, previous);
+  };
   globalThis.__watcherTest = {
     useEffect: fn => { cleanup = fn(); }, debounce,
     listen: async (name, fn) => { listeners.set(name, fn); return () => listeners.delete(name); },
-    useWorkspaceStore: { getState: () => state },
-    refreshOpenFiles: async paths => { calls.push(["files", paths]); return refreshFiles(paths); },
+    useWorkspaceStore: {
+      getState: () => state, setState,
+      subscribe: fn => { onStateChange = fn; return () => { onStateChange = undefined; }; },
+    },
+    refreshOpenFiles: async (paths, options) => { calls.push(["files", paths]); return refreshFiles(paths, options); },
     fsApi: { invalidateTreeFiles() {}, syncProjectIndex: async (root, paths) => calls.push(["index", root, paths]) },
     gitApi: { invalidateStatus() {} },
     isSnapshot: false,
-    window: { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
+    isNonLocalFilePath: pathUtils.isNonLocalFilePath, isWithinPath: pathUtils.isWithinPath, pathKey: pathUtils.pathKey,
+    canReadAsText,
+    setInterval: fn => { poll = fn; },
+    clearInterval: () => { poll = undefined; },
+    setTimeout: (fn, delay) => { timers.set(fn, delay); return fn; },
+    clearTimeout: fn => timers.delete(fn),
+    window: {
+      addEventListener: (name, fn) => windowListeners.set(name, fn),
+      removeEventListener: name => windowListeners.delete(name),
+      dispatchEvent() {},
+    },
   };
   const source = readFileSync(new URL("../src/hooks/useWorkspaceWatcher.ts", import.meta.url), "utf8").replace(/^import .*;$/gm, "");
-  const compiled = ts.transpileModule("const { useEffect, debounce, listen, useWorkspaceStore, isRecentlySavedPath, refreshOpenFiles, fsApi, gitApi, window, isSnapshot } = globalThis.__watcherTest;\n" + source,
+  const compiled = ts.transpileModule(`const { ${Object.keys(globalThis.__watcherTest).join(", ")} } = globalThis.__watcherTest;\n` + source,
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   const { useWorkspaceWatcher } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}#${Math.random()}`);
   useWorkspaceWatcher();
-  return { state, calls, cleanup, emit: paths => listeners.get("workspace-changed")({ payload: { root: "project", paths } }) };
+  return { state, setState, calls, timers, cleanup, poll: () => poll(), focus: () => windowListeners.get("focus")(),
+    emit: paths => listeners.get("workspace-changed")({ payload: { root: "project", paths } }) };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 350));
+
+test("polling and focus include open local text files outside the project", async () => {
+  const f = await fixture();
+  try {
+    f.state.rootPath = "C:/Project";
+    f.state.leftTabs = [{ path: "C:/Project/note.md" }, { path: "D:/Notes/shared.md" },
+      { path: "sftp://server/private.md" }, { path: "D:/Notes/image.png" }, { path: "D:/Notes/history.md", revision: "123" }];
+    f.state.rightTabs = [{ path: "d:/notes/Shared.md" }, { path: "D:/Notes/other.md" },
+      { path: "ftp://server/private.md" }, { path: "android://device/note.md" }, { path: "D:/Notes/diff.md", diff: "" }];
+    f.poll();
+    assert.deepEqual(f.calls, [["files", ["C:/Project"]], ["files", ["d:/notes/Shared.md"]], ["files", ["D:/Notes/other.md"]]]);
+
+    await new Promise(resolve => setImmediate(resolve));
+    f.calls.length = 0;
+    f.state.rootPath = "sftp://server/project";
+    f.state.leftTabs = [{ path: "sftp://server/project/note.md" }];
+    f.state.rightTabs = [{ path: "D:/Notes/other.md" }];
+    f.focus();
+    assert.deepEqual(f.calls, [["files", ["D:/Notes/other.md"]], "logical"]);
+
+    await Promise.resolve();
+    f.calls.length = 0;
+    f.state.rightTabs = [];
+    f.poll();
+    assert.deepEqual(f.calls, []);
+  } finally { f.cleanup(); }
+});
+
+test("a slow external file times out independently and is retried after reopening", async () => {
+  const slow = "//server/share/slow.md";
+  const fast = "D:/Notes/fast.md";
+  const signals = [];
+  const f = await fixture((paths, options) => {
+    if (paths[0] !== slow) return paths;
+    signals.push(options.signal);
+    return new Promise(() => {});
+  });
+  try {
+    f.setState({ leftTabs: [{ path: slow }, { path: fast }], rightTabs: [{ path: slow }] });
+    f.poll();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([...f.timers.values()], [3000]);
+    f.poll();
+    assert.deepEqual(f.calls, [
+      ["files", ["project"]], ["files", [slow]], ["files", [fast]],
+      ["files", ["project"]], ["files", [fast]],
+    ]);
+    const [expire] = f.timers.keys();
+    expire();
+    assert.equal(signals[0].aborted, true);
+    assert.equal(f.state.leftTabs[0].autoRefreshTimedOut, true);
+    assert.equal(f.state.rightTabs[0].autoRefreshTimedOut, true);
+    assert.equal(f.state.leftTabs[1].autoRefreshTimedOut, undefined);
+    f.focus();
+    assert.equal(signals.length, 1);
+
+    f.setState({ leftTabs: [], rightTabs: [] });
+    f.setState({ leftTabs: [{ path: slow }] });
+    f.poll();
+    assert.equal(signals.length, 2);
+    assert.equal(signals[1].aborted, false);
+    f.setState({ leftTabs: [] });
+    assert.equal(signals[1].aborted, true);
+  } finally { f.cleanup(); }
+});
 
 test("matching saved content skips directory reload and duplicate indexing", async () => {
   const f = await fixture(() => []);

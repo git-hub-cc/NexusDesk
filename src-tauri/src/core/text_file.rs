@@ -38,9 +38,10 @@ fn has_multiple_links(path: &Path) -> Result<bool, String> {
 }
 
 #[cfg(windows)]
-fn has_multiple_links(path: &Path) -> Result<bool, String> {
+fn windows_file_info(
+    file: &fs::File,
+) -> Result<windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION, String> {
     use std::os::windows::io::AsRawHandle;
-    let file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut info = std::mem::MaybeUninit::<
         windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION,
     >::uninit();
@@ -53,7 +54,59 @@ fn has_multiple_links(path: &Path) -> Result<bool, String> {
     if result == 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
-    Ok(unsafe { info.assume_init() }.nNumberOfLinks > 1)
+    Ok(unsafe { info.assume_init() })
+}
+
+#[cfg(windows)]
+fn has_multiple_links(path: &Path) -> Result<bool, String> {
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    Ok(windows_file_info(&file)?.nNumberOfLinks > 1)
+}
+
+pub fn metadata_stamp(path: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES;
+        if let Ok(file) = fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .open(path)
+            && let Ok(info) = windows_file_info(&file)
+        {
+            return Some(format!(
+                "{}:{}:{}:{}:{}:{}:{}:{}:{}",
+                info.nFileSizeHigh,
+                info.nFileSizeLow,
+                info.ftLastWriteTime.dwHighDateTime,
+                info.ftLastWriteTime.dwLowDateTime,
+                info.ftCreationTime.dwHighDateTime,
+                info.ftCreationTime.dwLowDateTime,
+                info.dwVolumeSerialNumber,
+                info.nFileIndexHigh,
+                info.nFileIndexLow
+            ));
+        }
+    }
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(format!(
+            "{}:{modified:?}:{}:{}:{}:{}",
+            meta.len(),
+            meta.dev(),
+            meta.ino(),
+            meta.ctime(),
+            meta.ctime_nsec()
+        ))
+    }
+    #[cfg(not(unix))]
+    Some(format!(
+        "{}:{modified:?}:{:?}",
+        meta.len(),
+        meta.created().ok()
+    ))
 }
 
 pub struct PreparedWrite {

@@ -4,7 +4,14 @@ import { isSnapshot } from "@/utils/snapshot";
 import { listen } from "@tauri-apps/api/event";
 import debounce from "lodash/debounce";
 import { fsApi, gitApi } from "@/utils/api";
-import { refreshOpenFiles, useWorkspaceStore } from "@/stores/workspaceStore";
+import { canReadAsText } from "@/utils/assets";
+import { isNonLocalFilePath, isWithinPath, pathKey } from "@/utils/paths";
+import { refreshOpenFiles, useWorkspaceStore, type FileRefreshMetadata, type Tab } from "@/stores/workspaceStore";
+
+function isExternalTextTab(tab: Tab, root: string | null) {
+  return !tab.browser && !tab.reverseTree && !tab.revision && tab.diff === undefined
+    && !isNonLocalFilePath(tab.path) && canReadAsText(tab.path) && (!root || !isWithinPath(tab.path, root));
+}
 
 export function useWorkspaceWatcher() {
   useEffect(() => {
@@ -89,18 +96,66 @@ export function useWorkspaceWatcher() {
       if (!disposed) window.dispatchEvent(new Event("nexusdesk-graph-data-changed"));
     });
 
-    let checkingOpenFiles = false;
-    const checkOpenFiles = async () => {
-      const root = useWorkspaceStore.getState().rootPath;
-      if (disposed || checkingOpenFiles || !root || root.startsWith("sftp:")) return;
-      checkingOpenFiles = true;
+    let checkingProjectFiles = false;
+    const checkProjectFiles = async (root: string) => {
+      if (checkingProjectFiles) return;
+      checkingProjectFiles = true;
       try { await refreshOpenFiles([root]); }
       catch (error) { console.error(error); }
-      finally { checkingOpenFiles = false; }
+      finally { checkingProjectFiles = false; }
     };
-    const openFileTimer = setInterval(() => { void checkOpenFiles(); }, 2000);
+
+    const externalChecks = new Map<string, () => void>();
+    const externalMetadata = new Map<string, FileRefreshMetadata>();
+    const checkExternalFile = (key: string, path: string) => {
+      if (externalChecks.has(key)) return;
+      const metadata = externalMetadata.get(key) ?? {};
+      externalMetadata.set(key, metadata);
+      const controller = new AbortController();
+      const finish = () => {
+        clearTimeout(timer);
+        if (externalChecks.get(key) === cancel) externalChecks.delete(key);
+      };
+      const cancel = () => {
+        controller.abort();
+        finish();
+      };
+      const timer = setTimeout(() => {
+        cancel();
+        useWorkspaceStore.setState(state => {
+          const mark = (tabs: Tab[]) => tabs.map(tab => pathKey(tab.path) === key && isExternalTextTab(tab, state.rootPath)
+            ? { ...tab, autoRefreshTimedOut: true } : tab);
+          return { leftTabs: mark(state.leftTabs), rightTabs: mark(state.rightTabs) };
+        });
+      }, 3000);
+      externalChecks.set(key, cancel);
+      void refreshOpenFiles([path], { signal: controller.signal, exact: true, metadata }).catch(console.error).finally(finish);
+    };
+    const stopWatchingTabs = useWorkspaceStore.subscribe((state, previous) => {
+      if (!externalMetadata.size || (state.rootPath === previous.rootPath
+        && state.leftTabs === previous.leftTabs && state.rightTabs === previous.rightTabs)) return;
+      const openPaths = new Set([...state.leftTabs, ...state.rightTabs]
+        .filter(tab => !tab.autoRefreshTimedOut && isExternalTextTab(tab, state.rootPath)).map(tab => pathKey(tab.path)));
+      for (const key of externalMetadata.keys()) {
+        if (state.rootPath === previous.rootPath && openPaths.has(key)) continue;
+        externalChecks.get(key)?.();
+        externalMetadata.delete(key);
+      }
+    });
+    const checkOpenFiles = () => {
+      if (disposed) return;
+      const { rootPath, leftTabs, rightTabs } = useWorkspaceStore.getState();
+      const root = rootPath && !isNonLocalFilePath(rootPath) ? rootPath : null;
+      if (root) void checkProjectFiles(root);
+      const paths = new Map<string, string>();
+      for (const tab of [...leftTabs, ...rightTabs]) {
+        if (!tab.autoRefreshTimedOut && isExternalTextTab(tab, root)) paths.set(pathKey(tab.path), tab.path);
+      }
+      for (const [key, path] of paths) checkExternalFile(key, path);
+    };
+    const openFileTimer = setInterval(checkOpenFiles, 2000);
     const onFocus = () => {
-      void checkOpenFiles();
+      checkOpenFiles();
       refreshStatus();
       void useWorkspaceStore.getState().fetchLogicalTree();
     };
@@ -110,6 +165,9 @@ export function useWorkspaceWatcher() {
       flush.cancel();
       refreshStatus.cancel();
       clearInterval(openFileTimer);
+      stopWatchingTabs();
+      for (const cancel of externalChecks.values()) cancel();
+      externalMetadata.clear();
       overflowRoots.clear();
       pending.clear();
       window.removeEventListener("focus", onFocus);

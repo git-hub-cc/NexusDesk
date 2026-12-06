@@ -660,6 +660,54 @@ test("a watcher read started before saving cannot overwrite edits or report a st
   } finally { api.writeFileSnapshot = original.write; api.readFileSnapshot = original.read; }
 });
 
+test("external refreshes reuse verified metadata until the next full verification", async () => {
+  const api = globalThis.__saveTest.fsApi;
+  const original = api.inspectFileSnapshot;
+  const tab = { id: "metadata", path: "D:/Notes/metadata.md", title: "metadata", content: "initial", diskVersion: "v0" };
+  store.setState({ rootPath: "C:/Project", leftTabs: [tab], rightTabs: [] });
+  const metadata = {};
+  const options = { signal: new AbortController().signal, exact: true, metadata };
+  const stamps = [];
+  api.inspectFileSnapshot = async (_path, knownVersion, check) => {
+    assert.equal(knownVersion, "v0");
+    stamps.push(check.knownStamp);
+    return { version: "v0", metadataStamp: "stamp" };
+  };
+  try {
+    await refreshOpenFiles([tab.path], options);
+    const verifiedAt = metadata.verified.verifiedAt;
+    await refreshOpenFiles([tab.path], options);
+    assert.equal(metadata.verified.verifiedAt, verifiedAt);
+    metadata.verified.verifiedAt -= 60_001;
+    await refreshOpenFiles([tab.path], options);
+    assert.deepEqual(stamps, [undefined, "stamp", undefined]);
+    assert.ok(metadata.verified.verifiedAt >= verifiedAt);
+  } finally { api.inspectFileSnapshot = original; }
+});
+
+test("a cancelled external refresh ignores a late snapshot", async () => {
+  const api = globalThis.__saveTest.fsApi;
+  const original = api.inspectFileSnapshot;
+  const tab = { id: "slow", path: "D:/Notes/slow.md", title: "slow", content: "initial", diskVersion: "v0" };
+  store.setState({ rootPath: "C:/Project", leftTabs: [tab], rightTabs: [{ ...tab, path: "d:/notes/Slow.md" }] });
+  const controller = new AbortController();
+  const reads = [];
+  let release;
+  api.inspectFileSnapshot = path => {
+    reads.push(path);
+    return new Promise(resolve => { release = resolve; });
+  };
+  try {
+    const refreshing = refreshOpenFiles([tab.path], { signal: controller.signal, exact: true });
+    assert.deepEqual(reads, [tab.path]);
+    controller.abort();
+    release({ content: "late", version: "v1" });
+    await refreshing;
+    assert.equal(store.getState().leftTabs[0].content, "initial");
+    assert.equal(store.getState().rightTabs[0].content, "initial");
+  } finally { api.inspectFileSnapshot = original; }
+});
+
 test("local history recreates deleted files and rejects concurrent external creation", async () => {
   const api = globalThis.__saveTest.fsApi;
   const original = { read: api.readFileSnapshot, write: api.writeFileSnapshot };

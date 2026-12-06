@@ -272,6 +272,14 @@ pub struct TextSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     content: Option<String>,
     version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    metadata_stamp: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextMetadataCheck {
+    known_stamp: Option<String>,
 }
 
 #[tauri::command]
@@ -279,27 +287,59 @@ pub async fn read_file_snapshot(
     path: String,
     allow_missing: Option<bool>,
     known_version: Option<String>,
+    metadata_check: Option<TextMetadataCheck>,
 ) -> Result<TextSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        if allow_missing == Some(true)
-            && crate::core::text_file::metadata(std::path::Path::new(&path))?.is_none()
-        {
-            return Ok(TextSnapshot {
-                content: Some(String::new()),
-                version: "missing".into(),
-            });
-        }
-        let content = fs::read_markdown_file(&path)?;
-        let version = crate::core::text_file::version(&content);
-        let content = if known_version.as_deref() == Some(&version) {
-            None
-        } else {
-            Some(content)
-        };
-        Ok(TextSnapshot { content, version })
+        file_snapshot(
+            Path::new(&path),
+            allow_missing == Some(true),
+            known_version,
+            metadata_check,
+        )
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+fn file_snapshot(
+    path: &Path,
+    allow_missing: bool,
+    known_version: Option<String>,
+    metadata_check: Option<TextMetadataCheck>,
+) -> Result<TextSnapshot, String> {
+    use crate::core::text_file;
+
+    if allow_missing && text_file::metadata(path)?.is_none() {
+        return Ok(TextSnapshot {
+            content: Some(String::new()),
+            version: "missing".into(),
+            metadata_stamp: None,
+        });
+    }
+    let mut metadata_stamp = metadata_check
+        .as_ref()
+        .and_then(|_| text_file::metadata_stamp(path));
+    if let Some(version) = known_version.as_ref()
+        && metadata_stamp.is_some()
+        && metadata_stamp == metadata_check.and_then(|check| check.known_stamp)
+    {
+        return Ok(TextSnapshot {
+            content: None,
+            version: version.clone(),
+            metadata_stamp,
+        });
+    }
+    let content = fs::read_markdown_file(path)?;
+    let version = text_file::version(&content);
+    // 读取期间文件发生变化时，下一轮必须重新校验正文。
+    if metadata_stamp.is_some() && metadata_stamp != text_file::metadata_stamp(path) {
+        metadata_stamp = None;
+    }
+    Ok(TextSnapshot {
+        content: (known_version.as_deref() != Some(&version)).then_some(content),
+        version,
+        metadata_stamp,
+    })
 }
 
 #[derive(serde::Serialize)]

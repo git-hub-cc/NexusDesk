@@ -55,6 +55,10 @@ export function samePath(left: string, right: string): boolean {
   return pathKey(left) === pathKey(right);
 }
 
+export function isNonLocalFilePath(path: string): boolean {
+  return /^[a-z][a-z\d+.-]+:\/\//i.test(path);
+}
+
 export function isWithinPath(path: string, root: string): boolean {
   const candidate = pathKey(path);
   const parent = pathKey(root);

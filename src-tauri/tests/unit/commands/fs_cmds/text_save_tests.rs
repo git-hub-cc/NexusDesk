@@ -12,6 +12,7 @@ async fn matching_versions_do_not_send_file_contents_back_to_the_watcher() {
         path.to_string_lossy().into_owned(),
         None,
         Some(baseline.clone()),
+        None,
     )
     .await
     .unwrap();
@@ -21,10 +22,63 @@ async fn matching_versions_do_not_send_file_contents_back_to_the_watcher() {
         path.to_string_lossy().into_owned(),
         None,
         Some("outdated".into()),
+        None,
     )
     .await
     .unwrap();
     assert_eq!(snapshot.content.as_deref(), Some("unchanged"));
+}
+
+#[test]
+fn external_snapshots_skip_hashing_until_metadata_changes_or_a_full_read_is_requested() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("note.txt");
+    std::fs::write(&path, "initial").unwrap();
+    let first = file_snapshot(
+        &path,
+        false,
+        None,
+        Some(TextMetadataCheck { known_stamp: None }),
+    )
+    .unwrap();
+    assert_eq!(first.content.as_deref(), Some("initial"));
+    let stamp = first.metadata_stamp.unwrap();
+
+    // 使用不同于实际哈希的版本，验证命中元数据时直接返回已知版本。
+    let skipped = file_snapshot(
+        &path,
+        false,
+        Some("known".into()),
+        Some(TextMetadataCheck {
+            known_stamp: Some(stamp.clone()),
+        }),
+    )
+    .unwrap();
+    assert!(skipped.content.is_none());
+    assert_eq!(skipped.version, "known");
+
+    let forced = file_snapshot(
+        &path,
+        false,
+        Some("known".into()),
+        Some(TextMetadataCheck { known_stamp: None }),
+    )
+    .unwrap();
+    assert_eq!(forced.content.as_deref(), Some("initial"));
+    assert_eq!(forced.version, first.version);
+
+    std::fs::write(&path, "changed size").unwrap();
+    let changed = file_snapshot(
+        &path,
+        false,
+        Some(first.version),
+        Some(TextMetadataCheck {
+            known_stamp: Some(stamp.clone()),
+        }),
+    )
+    .unwrap();
+    assert_eq!(changed.content.as_deref(), Some("changed size"));
+    assert_ne!(changed.metadata_stamp.as_deref(), Some(stamp.as_str()));
 }
 
 #[cfg(windows)]
