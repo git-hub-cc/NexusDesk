@@ -1,4 +1,4 @@
-import { reserveBrowser } from "@/utils/browserPool";
+import { finishBrowserOpen, reserveBrowser } from "@/utils/browserPool";
 import { browserVisibility } from "@/utils/browserVisibility";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -207,7 +207,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
 }
 
 function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
-  const browserRoot = tab.browser!.root;
+  const { root: browserRoot, codexProfile, automation } = tab.browser!;
   const host = useRef<HTMLDivElement>(null);
   const isHome = tab.browser!.url === BROWSER_HOME;
   const initialUrl = isHome ? tab.browser!.homeHistory!.url : tab.browser!.url;
@@ -252,6 +252,10 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   }, [ready, active, isHome, viewGeneration]);
 
   useEffect(() => () => {
+    const { leftTabs, rightTabs } = useWorkspaceStore.getState();
+    if (![...leftTabs, ...rightTabs].some(item => item.id === tab.id)) {
+      finishBrowserOpen(tab.id, new Error("新网页已关闭。"));
+    }
     const retainedLabels = historyEntries.current.filter(label => label !== BROWSER_HOME);
     console.info("[memory] browser-editor-unmount", { tab: tab.id, retainedLabels });
     for (const label of retainedLabels) {
@@ -344,7 +348,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         const id = `browser:${crypto.randomUUID()}`;
         state.openTab({
           id, path: id, title: url.hostname,
-          browser: { root: browserRoot, url: url.href },
+          browser: { root: browserRoot, url: url.href, codexProfile, automation },
         }, { background, pane });
       });
       if (disposed) { unlistenNewTab(); return; }
@@ -360,7 +364,10 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       const nativeStarted = performance.now();
       if (warm && !loaded) {
         await invoke("browser_action", { label, action: "navigate", url: urlToLoad });
-      } else if (!warm) await invoke("create_browser", { label, url: urlToLoad, suppressInitialDownloads: !!tab.suppressInitialDownloads, automation: !!tab.browser!.automation });
+      } else if (!warm) await invoke("create_browser", {
+        label, url: urlToLoad, suppressInitialDownloads: !!tab.suppressInitialDownloads,
+        codexProfile, automation,
+      });
       logStage(warm ? (loaded ? "reuse-view" : "navigate-view") : "create-view", nativeStarted, `url=${browserDiagnosticUrl(tab.browser!.url)}`);
       if (disposed) {
         if (!historyEntries.current.includes(label)) await invoke("browser_action", { label, action: "close" });
@@ -376,6 +383,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       if (disposed) return;
       switching.current = false;
       setReady(true);
+      finishBrowserOpen(tab.id);
       updateNativeHistory();
       logStage("editor-ready", setupStarted, `url=${browserDiagnosticUrl(tab.browser!.url)}`);
       let previousX = NaN, previousY = NaN, previousWidth = NaN, previousHeight = NaN;
@@ -466,6 +474,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       if (!disposed) {
         switching.current = false;
         setError(String(reason));
+        finishBrowserOpen(tab.id, new Error(String(reason)));
       }
     });
     return () => {
@@ -631,7 +640,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       const state = useWorkspaceStore.getState();
       state.setFocusedPane(pane);
       const id = `browser:${crypto.randomUUID()}`;
-      state.openTab({ id, path: id, title: url.hostname, browser: { root: browserRoot, url: url.href } });
+      state.openTab({ id, path: id, title: url.hostname, browser: { root: browserRoot, url: url.href, codexProfile, automation } });
     } catch (reason) { setError(reason instanceof Error ? reason.message : "请输入有效的网址"); }
   };
   const navigateFromHome = (value: string) => {

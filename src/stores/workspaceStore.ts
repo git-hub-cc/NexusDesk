@@ -43,6 +43,7 @@ export interface Tab {
   browser?: {
     root: string;
     url: string;
+    codexProfile?: boolean;
     automation?: boolean;
     openedFromNavigationHome?: boolean;
     homeHistory?: { url: string; title: string; direction?: "forward" };

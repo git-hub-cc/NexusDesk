@@ -9,6 +9,7 @@
     "nexusdesk.music.libraryTab",
     "nexusdesk.http.extraction.v1",
     "nexusdesk.codex.autoReview",
+    "nexusdesk.codex.browserMcpEnabled",
     "nexusdesk.codex.launchSource",
     "nexusdesk.codex.autoReviewPrompt",
     "nexusdesk.codex.saved",

@@ -13,7 +13,7 @@ test('native extension settings requests open a workspace browser tab', async ()
   const compiled = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   let handler;
   const tabs = [];
-  const context = { URL, disposed: false, label: 'main-browser-one', browserRoot: 'C:/project', tab: { browser: { root: 'C:/project' } },
+  const context = { URL, disposed: false, label: 'main-browser-one', browserRoot: 'C:/project', codexProfile: undefined, automation: undefined,
     pane: 'left', crypto: { randomUUID: () => 'new-tab' }, useWorkspaceStore: { getState: () => ({ setFocusedPane() {}, openTab: tab => tabs.push(tab) }) },
     getCurrentWindow: () => ({ listen: async (event, callback) => { assert.equal(event, 'browser-new-tab-main-browser-one'); handler = callback; return () => {}; } }),
   };
@@ -35,7 +35,7 @@ test('background link requests preserve focus and target the source pane', async
   let handler;
   const opened = [];
   const focused = [];
-  const context = { URL, disposed: false, label: 'main-browser-one', pane: 'left', browserRoot: 'C:/project', tab: { browser: { root: 'C:/project' } },
+  const context = { URL, disposed: false, label: 'main-browser-one', pane: 'left', browserRoot: 'C:/project', codexProfile: true, automation: false,
     crypto: { randomUUID: () => 'new-tab' },
     useWorkspaceStore: { getState: () => ({ setFocusedPane: pane => focused.push(pane), openTab: (tab, options) => opened.push({ tab, options }) }) },
     getCurrentWindow: () => ({ listen: async (_, callback) => { handler = callback; return () => {}; } }),
@@ -45,6 +45,8 @@ test('background link requests preserve focus and target the source pane', async
   handler({ payload: { url, background: true } });
   assert.equal(opened.length, 1);
   assert.equal(opened[0].tab.browser.url, url);
+  assert.equal(opened[0].tab.browser.codexProfile, true);
+  assert.equal(opened[0].tab.browser.automation, false);
   assert.equal(opened[0].options.background, true);
   assert.equal(opened[0].options.pane, 'left');
   assert.deepEqual(focused, []);

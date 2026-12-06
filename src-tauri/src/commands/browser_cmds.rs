@@ -177,7 +177,7 @@ fn browser_args(proxy_mode: &str) -> String {
 
 #[cfg(windows)]
 fn browser_environment_options(automation: bool) -> (&'static str, String) {
-    // 固定代理选项；自动化环境使用独立目录，并为其标签和弹窗开启调试端口。
+    // 固定代理选项；仅为启用自动化的 Codex 网页及弹窗开启调试端口。
     static OPTIONS: std::sync::OnceLock<(&'static str, String)> = std::sync::OnceLock::new();
     let (mode, args) = OPTIONS.get_or_init(|| {
         let mode = browser_proxy_mode();
@@ -193,10 +193,10 @@ fn browser_environment_options(automation: bool) -> (&'static str, String) {
 
 fn browser_directory(
     app: &tauri::AppHandle,
-    automation: bool,
+    codex_profile: bool,
 ) -> Result<std::path::PathBuf, String> {
     let root = crate::profiles::data_directory(app);
-    let directory = if automation {
+    let directory = if codex_profile {
         crate::profiles::codex_browser_webview_directory(&root)
     } else {
         crate::profiles::browser_webview_directory(&root)
@@ -575,6 +575,7 @@ pub async fn create_browser(
     label: String,
     url: String,
     suppress_initial_downloads: bool,
+    codex_profile: Option<bool>,
     automation: Option<bool>,
 ) -> Result<(), String> {
     let create_started = std::time::Instant::now();
@@ -583,7 +584,8 @@ pub async fn create_browser(
         return Err("无效的网页标签".into());
     }
     let automation = automation.unwrap_or(false);
-    let directory = browser_directory(window.app_handle(), automation)?;
+    let codex_profile = codex_profile.unwrap_or(false) || automation;
+    let directory = browser_directory(window.app_handle(), codex_profile)?;
     let owner = window.clone();
     let event = format!("browser-url-{label}");
     let app_handle = window.app_handle().clone();
@@ -765,7 +767,12 @@ pub async fn create_browser(
     let _creation = CREATION.lock().await;
     on_window_thread(window, move |window| {
         #[cfg(windows)]
-        let view = trace_browser_result(&create_label, "add-child", super::browser_native::add_child(&window, &create_label, builder))?;
+        let view = trace_browser_result(&create_label, "add-child", super::browser_native::add_child(&window, &create_label, builder)).map_err(|error| {
+            if codex_profile && error.to_ascii_lowercase().contains("0x8007139f") {
+                return "Codex 网页配置仍在使用。请关闭切换浏览器 MCP 前已加载的 Codex 网页，稍后重试。".into();
+            }
+            error
+        })?;
         #[cfg(not(windows))]
         let view = trace_browser_result(&create_label, "add-child", window.add_child(
             builder, tauri::PhysicalPosition::new(-32, -32), tauri::PhysicalSize::new(1, 1),

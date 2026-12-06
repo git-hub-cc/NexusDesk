@@ -1,4 +1,5 @@
 import { useHorizontalOverflow } from "@/hooks/useHorizontalOverflow";
+import { readCodexBrowserMcpEnabled, useCodexBrowserMcp } from "@/hooks/useCodexBrowserMcp";
 // src/components/layout/BottomPanel.tsx
 import { PanelMinimizeButton } from "./PanelMinimizeButton";
 import { isSnapshot } from "@/utils/snapshot";
@@ -15,6 +16,7 @@ import { useLayoutStore } from "@/stores/layoutStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { isRemotePath } from "@/utils/remote";
 import { settingsStorage } from "@/utils/globalSettings";
+import { openBrowserAndWait } from "@/utils/browserPool";
 import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/codexReview";
 import { getTerminalIcon, useTerminalStore, type TerminalProfile } from "@/stores/terminalStore";
 import { GitPanel } from "@/components/git/GitPanel";
@@ -55,6 +57,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
   const [gitInstalled, setGitInstalled] = useState<boolean | null>(null);
   const [exitedSessions, setExitedSessions] = useState<Record<string, boolean>>({});
   const [autoReviewEnabled, setAutoReviewEnabled] = useState(() => settingsStorage.getItem("nexusdesk.codex.autoReview") === "true");
+  const [browserMcpEnabled] = useCodexBrowserMcp();
   const [reviewing, setReviewing] = useState(false);
   const autoReviewing = useRef(false);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -165,10 +168,31 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     }
   };
   const openCodexWithBrowser = async () => {
+    let automation: boolean;
+    try {
+      automation = await readCodexBrowserMcpEnabled();
+    } catch (error) {
+      useTerminalStore.setState({ launchError: `无法读取浏览器 MCP 设置：${String(error)}` });
+      setBottomPanelTab("terminal");
+      return;
+    }
     const workspace = useWorkspaceStore.getState();
     const id = `browser:${crypto.randomUUID()}`;
-    const url = `about:blank#codex-${crypto.randomUUID()}`;
-    workspace.openTab({ id, path: id, title: "Codex · 新网页", browser: { root: workspace.rootPath ?? "", url, automation: true } }, { pane: workspace.focusedPane });
+    const url = automation ? `about:blank#codex-${crypto.randomUUID()}` : "about:blank";
+    try {
+      await openBrowserAndWait(id, () => workspace.openTab({
+        id, path: id, title: "Codex · 新网页",
+        browser: { root: workspace.rootPath ?? "", url, codexProfile: true, automation },
+      }, { pane: workspace.focusedPane }));
+    } catch (error) {
+      useTerminalStore.setState({ launchError: `无法打开 Codex 网页：${String(error)}` });
+      setBottomPanelTab("terminal");
+      return;
+    }
+    if (!automation) {
+      await addSession(codexProfile);
+      return;
+    }
     let browserConfig: string[];
     try {
       browserConfig = await invoke<string[]>("codex_browser_mcp_enable", { initialUrl: url });
@@ -191,6 +215,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     || profile.name.toLowerCase() === "codex")
     ?? { id: "codex", name: "Codex", command: "codex" };
   const launchProfiles = [terminalProfile, codexProfile, ...profiles.filter(profile => profile !== terminalProfile && profile !== codexProfile)];
+  const browserLaunchLabel = `打开 Codex 并打开新网页（浏览器 MCP ${browserMcpEnabled ? "已启用" : "已关闭"}）`;
   const tabClass = (selected: boolean) => `group flex shrink-0 items-center gap-1 px-3 h-full ${selected ? "bg-ide-tab-active-bg text-ide-text-on-accent hover:bg-ide-tab-active-bg" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`;
 
   if (isSnapshot) return <div className="flex flex-col h-full"><div className="flex items-center justify-between px-3 h-8 shrink-0 border-b border-ide-panel-border text-xs"><span>历史快照 · 只读（终端已禁用）</span><PanelMinimizeButton panel="bottom" /></div><div className="flex-1 min-h-0"><GitPanel /></div></div>;
@@ -259,8 +284,8 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
             <ToolIcon icon={getTerminalIcon(profile)} />
           </button>;
         })}
-        <button type="button" title="打开 Codex 并打开新网页" aria-label="打开 Codex 并打开新网页" onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent">
-          <ToolIcon icon={getTerminalIcon(codexBrowserProfile)} />
+        <button type="button" title={browserLaunchLabel} aria-label={browserLaunchLabel} onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent">
+          <CodexBrowserIcon showCodex={browserMcpEnabled} className="h-3.5 w-3.5 shrink-0" />
         </button>
         {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-wait disabled:opacity-50">
           <ClipboardCheck size={14} />

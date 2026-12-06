@@ -2,10 +2,10 @@ import type { ReactNode, SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement>;
 
-export function CodexBrowserIcon(props: IconProps) {
+export function CodexBrowserIcon({ showCodex = true, ...props }: IconProps & { showCodex?: boolean }) {
   return <Icon {...props} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
     <path d="M13 3H4a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8M2 8h10M17 2h5v5m0-5-8 8" />
-    <OpenAIIcon x={7} y={10} width={10.8} height={10.8} stroke="none" />
+    {showCodex && <OpenAIIcon x={7} y={10} width={10.8} height={10.8} stroke="none" />}
   </Icon>;
 }
 

@@ -29,6 +29,7 @@ function harness(installed) {
     },
     'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
     '@/hooks/useHorizontalOverflow': { useHorizontalOverflow: () => false },
+    '@/hooks/useCodexBrowserMcp': { useCodexBrowserMcp: () => [true] },
     '@/utils/api': { gitApi: { isInstalled: async () => installed } },
     '@/stores/layoutStore': { useLayoutStore: () => layout },
     '@/stores/terminalStore': { getTerminalIcon: profile => profile.icon ?? 'terminal', useTerminalStore: Object.assign(() => terminal, { getState: () => terminal, setState: () => {} }) },

@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { createJSONStorage } from "zustand/middleware";
-import globalSettingKeys from "./globalSettingKeys.json";
+import globalSettingKeys from "../../src-tauri/src/commands/global_setting_keys.json";
 
 const cache: Record<string, string> = {};
 type Write = { key: string; previous: string | null; value: string; failures?: number; retryAt?: number };
@@ -43,6 +43,15 @@ export const settingsStorage = {
 };
 
 export const globalJsonStorage = createJSONStorage(() => settingsStorage);
+
+export async function readPersistedGlobalSetting(key: string): Promise<string | null> {
+  if (!isTauri()) return settingsStorage.getItem(key);
+  await flushGlobalSettings(true).catch(error => console.error("Cannot save global settings:", error));
+  if (pending.some(entry => entry.key === key)) throw new Error("设置尚未保存，请稍后重试。");
+  const values = await invoke<Record<string, string>>("read_global_settings");
+  if (pending.some(entry => entry.key === key)) throw new Error("设置尚未保存，请稍后重试。");
+  return values[key] ?? null;
+}
 
 export function flushGlobalSettings(onlyDue = false): Promise<void> {
   if (running) return running;

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { codexSettingsApi, type CodexApiProfile, type CodexSettings } from "@/utils/api";
 import { settingsStorage } from "@/utils/globalSettings";
 import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/codexReview";
+import { readCodexBrowserMcpEnabled, useCodexBrowserMcp } from "@/hooks/useCodexBrowserMcp";
 import { readSettingsDraft, useSettingsAutosave, waitForSettingsSave } from "@/utils/useSettingsAutosave";
 import { SettingsPage } from "./SettingsPage";
 
@@ -48,6 +49,9 @@ export function CodexSettings() {
   const updateProfile = (patch: Partial<CodexApiProfile>) => setProfiles(items => items.map(profile => profile.id === activeProfileId ? { ...profile, ...patch } : profile));
   const [trustMode, setTrustMode] = useState(false);
   const [useWebscoutSearch, setUseWebscoutSearch] = useState(false);
+  const [browserMcpEnabled, setBrowserMcpEnabled] = useCodexBrowserMcp();
+  const [savingBrowserMcp, setSavingBrowserMcp] = useState(false);
+  const [browserMcpError, setBrowserMcpError] = useState("");
   const [showTooltips, setShowTooltips] = useState(true);
   const [checkForUpdateOnStartup, setCheckForUpdateOnStartup] = useState(true);
   const [autoReview, setAutoReview] = useState(settingsStorage.getItem("nexusdesk.codex.autoReview") === "true");
@@ -78,6 +82,21 @@ export function CodexSettings() {
   }, []);
 
   const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, trustMode, useWebscoutSearch, showTooltips, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
+
+  const changeBrowserMcp = async (enabled: boolean) => {
+    setSavingBrowserMcp(true);
+    setBrowserMcpError("");
+    try {
+      setBrowserMcpEnabled(enabled);
+      if (await readCodexBrowserMcpEnabled() !== enabled) {
+        throw new Error("保存值已变更，请重新选择。");
+      }
+    } catch (reason) {
+      setBrowserMcpError(`无法确认浏览器 MCP 设置已保存：${String(reason)}`);
+    } finally {
+      setSavingBrowserMcp(false);
+    }
+  };
 
   useEffect(() => {
     settingsStorage.setItem("nexusdesk.codex.autoReview", String(autoReview));
@@ -116,6 +135,13 @@ export function CodexSettings() {
           对 NexusDesk 新启动的 Codex 会话生效。首次使用前请运行 <code>python -m pip install webscout-mcp</code>。
         </div>
       </div>
+      <label className="flex items-start gap-2">
+        <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={browserMcpEnabled} disabled={savingBrowserMcp} onChange={event => void changeBrowserMcp(event.target.checked)} aria-describedby="codex-browser-mcp-help" />
+        <span><span className="block">启用浏览器 MCP</span><span id="codex-browser-mcp-help" className="mt-0.5 block text-xs text-ide-text-secondary">允许 Codex 操作通过底部按钮打开的网页。两种模式共用登录状态。如果提示配置仍在使用，请关闭切换前已加载的 Codex 网页。</span>
+          {savingBrowserMcp && <span role="status" className="block text-xs text-ide-text-secondary">正在保存浏览器 MCP 设置…</span>}
+          {browserMcpError && <span role="alert" className="block text-xs text-ide-status-red">{browserMcpError}</span>}
+        </span>
+      </label>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={autoReview} onChange={event => setAutoReview(event.target.checked)} />
         <span><span className="block">自动审核模式</span><span className="mt-0.5 block text-xs text-ide-text-secondary">开启后，在底部面板点击审核按钮，提交未忽略的变更并启动一次 Codex 变更审核。</span></span>

@@ -12,7 +12,7 @@ function setup({ native = true, values = {}, write, read } = {}) {
   const window = Object.assign(new EventTarget(), { setInterval() {} });
   const source = fs.readFileSync('src/utils/globalSettings.ts', 'utf8').replace(/^import .*;$/gm, '');
   const context = { exports: {}, createJSONStorage, window, Event,
-    globalSettingKeys: JSON.parse(fs.readFileSync("src/utils/globalSettingKeys.json", "utf8")),
+    globalSettingKeys: JSON.parse(fs.readFileSync("src-tauri/src/commands/global_setting_keys.json", "utf8")),
     document: { visibilityState: 'visible' }, isTauri: () => native,
     console: { error: (...args) => errors.push(args) },
     localStorage: { getItem: key => disk[key] ?? null, setItem: (key, value) => { disk[key] = value; } },
@@ -42,6 +42,36 @@ test('shared settings are available before stores hydrate and refresh across pro
   await env.refreshGlobalSettings();
   assert.equal(changed, 1);
   assert.equal(env.globalJsonStorage.getItem('nexusdesk-workspace-storage').state.recentProjects[0], 'B');
+});
+
+test('a launch reads the current setting even while an earlier refresh is pending', async () => {
+  const key = 'nexusdesk.codex.browserMcpEnabled';
+  let releaseRefresh;
+  let startRefresh;
+  const refreshing = new Promise(resolve => { startRefresh = resolve; });
+  const delay = new Promise(resolve => { releaseRefresh = resolve; });
+  let reads = 0;
+  const env = setup({
+    values: { [key]: 'true' },
+    read: async values => {
+      if (++reads === 2) {
+        startRefresh();
+        await delay;
+      }
+      return values;
+    },
+  });
+  await env.initializeGlobalSettings();
+  const refresh = env.refreshGlobalSettings();
+  await refreshing;
+  try {
+    env.disk[key] = 'false';
+    assert.equal(env.settingsStorage.getItem(key), 'true');
+    assert.equal(await env.readPersistedGlobalSetting(key), 'false');
+  } finally {
+    releaseRefresh();
+    await refresh;
+  }
 });
 
 test('application boot restores recent projects before diagnostics and preserves them across restart', async () => {

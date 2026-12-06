@@ -212,6 +212,8 @@ for (const loaded of [false, true]) {
       initialUrl: 'https://example.com', setNativeHistory: () => {}, refreshNativeHistory: { current: () => {} },
       performance: { now: () => 0 }, browserDiagnosticUrl: value => value,
       tab: { id: 'tab', browser: { root: 'project', url: 'https://example.com', openedFromNavigationHome: true } },
+      codexProfile: undefined, automation: undefined,
+      finishBrowserOpen: () => assert.fail('launch completed after disposal'),
       reserveBrowser: () => ({ label: 'main-browser-test', warm: loaded, loaded }),
       getCurrentWindow: () => ({ listen: async () => () => {}, onFocusChanged: async () => () => {} }),
       host: { current: { getBoundingClientRect: () => ({ x: 0, y: 0, width: 800, height: 600 }) } },
