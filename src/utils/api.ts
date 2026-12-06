@@ -179,6 +179,7 @@ export const fsApi = {
     getLogicalSyncData: (root: string): Promise<LogicalSyncData> => invoke("get_logical_sync_data", { root }),
     prepareCategorySandbox: (project: string, category: string, partition: "logical" | "graph"): Promise<string> => invoke("prepare_category_sandbox", { project, category, partition }),
     removeLogicalFile: (path: string, category: string): Promise<void> => invoke("remove_logical_file", { path, category }),
+    linkLogicalFiles: (category: string, paths: string[]): Promise<void> => invoke("link_logical_files", { category, paths }),
     getHiddenLogicalFiles: (): Promise<[string, string][]> => invoke("get_hidden_logical_files"),
 
     editLogicalFolder: (name: string, newName: string | null, copy = false, restoreFrontmatterIds?: number[]): Promise<number[]> =>

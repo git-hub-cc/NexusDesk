@@ -443,6 +443,7 @@ pub fn run() {
             commands::fs_cmds::remove_logical_file,
             commands::fs_cmds::get_hidden_logical_files,
             commands::fs_cmds::update_file_frontmatter,
+            commands::fs_cmds::link_logical_files,
             commands::fs_cmds::copy_file_to_dir,
             commands::fs_cmds::move_entry,
             commands::fs_cmds::rename_entry,

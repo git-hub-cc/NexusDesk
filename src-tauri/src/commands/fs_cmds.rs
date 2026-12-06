@@ -991,6 +991,44 @@ pub async fn update_file_frontmatter(
 }
 
 #[tauri::command]
+pub fn link_logical_files(
+    category: String,
+    paths: Vec<String>,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if paths.is_empty()
+        || paths
+            .iter()
+            .any(|path| !std::path::Path::new(path).exists())
+    {
+        return Err("剪贴板中没有有效的文件或目录".into());
+    }
+    let guard = project_db(&state)?;
+    let conn = guard
+        .as_ref()
+        .expect("project_db initializes the connection");
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    db::insert_logical_folder(&tx, &category).map_err(|e| e.to_string())?;
+    for path in paths {
+        tx.execute(
+            "DELETE FROM logical_hidden WHERE path=?1 AND category=?2",
+            rusqlite::params![path, category],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT OR IGNORE INTO logical_copies(path, category) VALUES (?1, ?2)",
+            rusqlite::params![path, category],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    use tauri::Emitter;
+    let _ = app.emit("logical-tree-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
 pub fn remove_logical_file(
     path: String,
     category: String,

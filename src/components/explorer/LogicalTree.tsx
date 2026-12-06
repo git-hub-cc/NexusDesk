@@ -194,6 +194,20 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
     finally { busy.current = false; }
   };
 
+  const pasteLinks = (category: string) => run(async () => {
+    const { paths } = await fsApi.readFileClipboard();
+    if (useWorkspaceStore.getState().rootPath !== rootPath) return;
+    if (!paths.length) throw new Error("剪贴板中没有文件或目录。");
+    await flushPendingWrites();
+    if (useWorkspaceStore.getState().rootPath !== rootPath) return;
+    await fsApi.linkLogicalFiles(category, [...new Map(paths.map(path => [pathKey(path), path])).values()]);
+    if (useWorkspaceStore.getState().rootPath !== rootPath) return;
+    setHiddenFiles(await fsApi.getHiddenLogicalFiles());
+    await fetchLogicalTree();
+    const target = logicalTreeData.find(entry => entry.name === category);
+    if (target) treeRef.current?.get(target.id)?.open();
+  });
+
   const renameCategory = async (from: string, to: string) => {
     if (from === to) return;
     if (busy.current) throw new Error("请等待当前操作完成");
@@ -244,7 +258,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
     await fetchLogicalTree();
   };
 
-  const menu = (name: string | null, child: React.ReactElement, filePath?: string, directory = false, missing = false) => (
+  const menu = (name: string | null, child: React.ReactElement, filePath?: string, directory = false, missing = false, pasteCategory = name) => (
     <ContextMenu.Root key={name ?? "root"}>
       <ContextMenu.Trigger asChild disabled={!rootPath} onContextMenu={event => {
         event.stopPropagation();
@@ -266,6 +280,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
           {filePath && <ContextMenu.Item className="ide-menu-item" disabled={missing || isRemotePath(filePath)} onSelect={() => void run(async () => {
             await flushPendingWrites(); await fsApi.writeFileClipboard([filePath], false);
           })}>复制 <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>}
+          {filePath && pasteCategory !== null && <ContextMenu.Item className="ide-menu-item" onSelect={() => void pasteLinks(pasteCategory)}>粘贴为关联 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>}
           {filePath && !directory && <ContextMenu.Item className="ide-menu-item" disabled={!canRenameFile(filePath, missing)} onSelect={() => {
             dialogFromMenu.current = true;
             beginFileRename(filePath);
@@ -283,6 +298,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
               await openCategoryTerminal(rootPath, name, "logical");
             })}>打开所在目录（终端）</ContextMenu.Item>
             <ContextMenu.Separator className="h-px my-1 bg-ide-panel-border" />
+            <ContextMenu.Item className="ide-menu-item" onSelect={() => void pasteLinks(name)}>粘贴为关联 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; beginRename(name); }}>重命名... <span className="ml-auto text-ide-text-muted">F2</span></ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void run(async () => {
               dialogFromMenu.current = true;
@@ -370,6 +386,11 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
           const paths = (treeRef.current?.selectedNodes ?? []).filter((node: NodeApi<FileTreeEntry>) => !node.data.missing && !node.data.id.startsWith("logical_") && !isRemotePath(node.data.id)).map((node: NodeApi<FileTreeEntry>) => node.data.id);
           if (paths.length) { event.preventDefault(); event.stopPropagation(); void run(async () => { await flushPendingWrites(); await fsApi.writeFileClipboard(paths, false); }); }
         }
+        if (rootPath && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "v") {
+          const node = treeRef.current?.focusedNode;
+          const category = node && logicalTreeData.find(entry => node.id === entry.id || node.id.startsWith(`${entry.id}:`));
+          if (category) { event.preventDefault(); event.stopPropagation(); void pasteLinks(category.name); }
+        }
       }} className="relative flex-1 w-full p-1 overflow-hidden" onDragLeave={fileDrop.leave}>
         {speedSearch.searchBox}
         {height > 0 && logicalTreeData && logicalTreeData.length > 0 ? (
@@ -415,7 +436,7 @@ export const LogicalTree = React.memo(function LogicalTree({ hiddenFiles, setHid
               </div>
             );
             if (isCategory) return menu(node.data.name, row);
-            return menu(isDirectChild ? category.name : null, row, node.data.id, !node.isLeaf, node.data.missing);
+            return menu(isDirectChild ? category.name : null, row, node.data.id, !node.isLeaf, node.data.missing, category?.name ?? null);
           }}>
           <Tree
             {...speedSearch.treeSearchProps}
