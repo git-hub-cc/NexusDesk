@@ -1,11 +1,17 @@
 import { useEffect, useState, type DragEvent } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
+import { showError } from "@/utils/dialogs";
 import { parseDroppedPaths } from "@/utils/jsonTypes";
 import { pathKey } from "@/utils/paths";
-import { setFileTreeDragImage } from "./FileTreeDragImage";
+import { isSnapshot } from "@/utils/snapshot";
+import { topLevelPaths } from "@/utils/androidTransfer";
+import { renderFileTreeDragImage, setFileTreeDragImage } from "./FileTreeDragImage";
 
 const physicalFileType = "application/x-nexusdesk-file";
 const fileListType = "application/x-nexusdesk-files";
 const linkedFileType = "application/x-nexusdesk-logical-file";
+const nativeDragType = "application/x-nexusdesk-native-drag";
 
 type DragEntry = { path: string; file: boolean; category?: string };
 type DragSource = "physical" | "logical" | "graph";
@@ -13,6 +19,8 @@ type FileDrag = { source: DragSource; entries: DragEntry[] };
 
 let activeDrag: FileDrag | null = null;
 let stopTracking: (() => void) | undefined;
+// WebView2 的 drop 事件可能晚于 Windows 拖放循环返回，使用令牌识别这次落点。
+let nativeDrag: { token: string; drag: FileDrag } | null = null;
 
 export function fileDragKind(data: DataTransfer): "physical" | "linked" | null {
   if (data.types.includes(linkedFileType)) return "linked";
@@ -27,6 +35,11 @@ export function readFileDrag(data: DataTransfer): string[] {
 }
 
 export function currentFileDrag(data: DataTransfer) {
+  if (data.types.includes(nativeDragType)) {
+    const token = data.getData(nativeDragType);
+    return nativeDrag && (token ? token === nativeDrag.token : activeDrag === nativeDrag.drag)
+      ? nativeDrag.drag : null;
+  }
   const kind = activeDrag?.source === "physical" ? "physical" : "linked";
   return fileDragKind(data) === kind ? activeDrag : null;
 }
@@ -58,13 +71,48 @@ export function startFileDrag(
   const preview = [...entriesByPath.values()];
   const paths = preview.map(item => item.path);
   const data = event.dataTransfer;
-  data.setData(source === "physical" ? physicalFileType : linkedFileType, entry.path);
-  if (source === "physical" || paths.length > 1) data.setData(fileListType, JSON.stringify(paths));
+  const formats: [string, string][] = [[source === "physical" ? physicalFileType : linkedFileType, entry.path]];
+  if (source === "physical" || paths.length > 1) formats.push([fileListType, JSON.stringify(paths)]);
+  stopTracking?.();
+  nativeDrag = null;
+  const drag = { source, entries };
+  activeDrag = drag;
+  if (isTauri() && navigator.userAgent.includes("Windows") && paths.every(path => /^(?:[a-z]:[/\\]|[/\\]{2})/i.test(path))) {
+    event.preventDefault();
+    const token = crypto.randomUUID();
+    nativeDrag = { token, drag };
+    formats.push([nativeDragType, token]);
+    stopTracking = () => {
+      if (activeDrag !== drag) return;
+      activeDrag = null;
+      stopTracking = undefined;
+      window.dispatchEvent(new Event("nexusdesk-native-drag-end"));
+    };
+    const finish = stopTracking;
+    const root = useWorkspaceStore.getState().rootPath;
+    void (async () => {
+      try {
+        const [image] = await Promise.all([
+          renderFileTreeDragImage(preview, entry.path).catch(error => {
+            console.warn("无法渲染拖放预览", error);
+            return null;
+          }),
+          isSnapshot ? undefined : flushPendingWrites(),
+        ]);
+        if (activeDrag !== drag || useWorkspaceStore.getState().rootPath !== root) return;
+        await invoke("start_native_file_drag", { paths: topLevelPaths(paths, true), formats, image });
+      } catch (error) {
+        if (activeDrag === drag) showError(`无法拖出文件：${String(error)}`);
+      } finally {
+        finish();
+      }
+    })();
+    return;
+  }
+  for (const [format, value] of formats) data.setData(format, value);
   data.effectAllowed = "all";
   setFileTreeDragImage(data, preview, entry.path);
 
-  stopTracking?.();
-  activeDrag = { source, entries };
   const listeners = new AbortController();
   const finish = () => {
     listeners.abort();
@@ -87,6 +135,7 @@ export function useFileDropTarget() {
     const clear = () => setTarget(null);
     window.addEventListener("drop", clear, { capture: true, signal: listeners.signal });
     window.addEventListener("dragend", clear, { capture: true, signal: listeners.signal });
+    window.addEventListener("nexusdesk-native-drag-end", clear, { signal: listeners.signal });
     return () => listeners.abort();
   }, []);
 
@@ -95,7 +144,7 @@ export function useFileDropTarget() {
     over(event: DragEvent, effect: DataTransfer["dropEffect"], highlight: string | null = null) {
       event.preventDefault();
       event.stopPropagation();
-      event.dataTransfer.dropEffect = effect;
+      event.dataTransfer.dropEffect = effect !== "none" && event.dataTransfer.types.includes(nativeDragType) ? "copy" : effect;
       setTarget(highlight);
     },
     leave(event: DragEvent) {

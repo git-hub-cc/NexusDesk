@@ -134,7 +134,7 @@ function editorFileInput({
       const files = Array.from(event.dataTransfer?.files ?? []);
       if (!path && !files.length) return false;
       event.preventDefault(); event.stopPropagation();
-      void importFiles(files, path ? [path] : []); return true;
+      void (path ? importFiles([], [path]) : importFiles(files)); return true;
     },
   });
 }

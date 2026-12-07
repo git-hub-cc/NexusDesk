@@ -45,6 +45,7 @@ pub fn allowed_command(command: &str) -> bool {
             | "native_menu_close"
             | "browser_exit_fullscreen"
             | "write_file_clipboard"
+            | "start_native_file_drag"
             | "write_text_clipboard"
             | "copy_chat_image"
             | "write_console_logs"

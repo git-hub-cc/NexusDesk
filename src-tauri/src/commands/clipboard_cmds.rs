@@ -332,7 +332,7 @@ pub fn read_file_clipboard() -> Result<FileClipboard, String> {
 }
 
 // DROPFILES：20 字节头部，后接以双 NUL 结尾的 UTF-16 路径列表。
-fn encode_file_drop(paths: &[String]) -> Result<Vec<u8>, String> {
+pub(super) fn encode_file_drop(paths: &[String]) -> Result<Vec<u8>, String> {
     let mut bytes = vec![0u8; 20];
     bytes[..4].copy_from_slice(&20u32.to_le_bytes());
     bytes[16..20].copy_from_slice(&1u32.to_le_bytes());

@@ -217,7 +217,7 @@ export function ChatEditor({ active }: { active: boolean }) {
     const pathsData = event.dataTransfer.getData("application/x-nexusdesk-files");
     const path = event.dataTransfer.getData("application/x-nexusdesk-file") || event.dataTransfer.getData("application/x-nexusdesk-logical-file");
     void addImages(async () => {
-      if (files.length) return files;
+      if (!pathsData && !path) return files;
       const paths: unknown = pathsData ? JSON.parse(pathsData) : path ? [path] : [];
       if (!Array.isArray(paths) || !paths.every(item => typeof item === "string")) throw new Error("无法读取拖入的图片");
       return referenceFilesFromPaths(paths);

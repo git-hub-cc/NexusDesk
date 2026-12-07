@@ -3,8 +3,7 @@ import { createRoot } from "react-dom/client";
 import { pathKey, pathName, pathTitles } from "@/utils/paths";
 import { FileIcon } from "./FileIcon";
 
-export function setFileTreeDragImage(
-  dataTransfer: DataTransfer,
+function mountFileTreeDragImage(
   selection: readonly { path: string; file: boolean }[],
   sourcePath: string,
 ) {
@@ -20,7 +19,6 @@ export function setFileTreeDragImage(
   document.body.append(preview);
   const root = createRoot(preview);
 
-  // 浏览器在 dragstart 结束时截取预览，下一帧再移除临时节点。
   flushSync(() => root.render(
     <div className="w-60 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-ide-control-border bg-ide-panel-bg text-ui-base text-ide-control-fg shadow-popover">
       <div className="flex items-center justify-between border-b border-ide-panel-border bg-ide-tab-active-bg px-3 py-1.5 text-xs font-medium">
@@ -38,9 +36,61 @@ export function setFileTreeDragImage(
       {remaining > 0 && <div className="border-t border-ide-panel-border px-3 py-1.5 text-xs text-ide-fg">还有 {remaining} 项</div>}
     </div>,
   ));
-  requestAnimationFrame(() => {
+  const remove = () => {
     root.unmount();
     preview.remove();
-  });
+  };
+  return { preview, remove };
+}
+
+export function setFileTreeDragImage(
+  dataTransfer: DataTransfer,
+  selection: readonly { path: string; file: boolean }[],
+  sourcePath: string,
+) {
+  const { preview, remove } = mountFileTreeDragImage(selection, sourcePath);
+  // 浏览器在 dragstart 结束时截取预览，下一帧再移除临时节点。
+  requestAnimationFrame(remove);
   dataTransfer.setDragImage(preview, 0, 0);
+}
+
+export async function renderFileTreeDragImage(
+  selection: readonly { path: string; file: boolean }[],
+  sourcePath: string,
+) {
+  const { preview, remove } = mountFileTreeDragImage(selection, sourcePath);
+  let markup: string;
+  let width: number;
+  let height: number;
+  try {
+    const bounds = preview.getBoundingClientRect();
+    width = Math.ceil(bounds.width);
+    height = Math.ceil(bounds.height);
+    const clone = preview.cloneNode(true) as HTMLDivElement;
+    const originals = [preview, ...preview.querySelectorAll("*")];
+    const copies = [clone, ...clone.querySelectorAll<HTMLElement | SVGElement>("*")];
+    originals.forEach((node, index) => {
+      const computed = getComputedStyle(node);
+      for (const property of computed) {
+        if (!property.startsWith("--")) copies[index].style.setProperty(property, computed.getPropertyValue(property));
+      }
+    });
+    clone.style.position = "static";
+    markup = new XMLSerializer().serializeToString(clone);
+  } finally {
+    remove();
+  }
+
+  const scale = Math.min(window.devicePixelRatio, 4);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${markup}</foreignObject></svg>`;
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(width * scale);
+  canvas.height = Math.ceil(height * scale);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("无法创建拖放预览画布");
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png").slice("data:image/png;base64,".length);
 }

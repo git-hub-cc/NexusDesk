@@ -450,6 +450,7 @@ pub fn run() {
             commands::fs_cmds::rename_entry,
             commands::clipboard_cmds::read_file_clipboard,
             commands::clipboard_cmds::write_file_clipboard,
+            commands::file_drag::start_native_file_drag,
             commands::clipboard_cmds::write_text_clipboard,
             commands::clipboard_cmds::paste_text,
             commands::clipboard_cmds::read_text_clipboard,

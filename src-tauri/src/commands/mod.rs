@@ -27,6 +27,7 @@ pub mod codex_diagnostics;
 pub mod codex_export;
 pub mod codex_proxy;
 pub mod codex_settings;
+pub mod file_drag;
 pub mod graph_cmds;
 pub mod http_cmds;
 pub mod markdown_preview;
