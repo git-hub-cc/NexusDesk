@@ -3,7 +3,7 @@ import { samePath } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
 import { invoke } from "@tauri-apps/api/core";
 import { openNativePopup } from "@/utils/nativePopup";
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { editorHighlighting, httpHighlightPlugin, languageForPath } from "./syntaxHighlight";
 import { Decoration, EditorView, WidgetType, lineNumbers, highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor, rectangularSelection, highlightActiveLine, keymap } from "@codemirror/view";
@@ -170,7 +170,10 @@ function trackEditorLocation(
 }
 
 const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, navigationEnabled = true }) => {
-  const editorRef = useRef<HTMLDivElement>(null);
+  const initializeEditorRef = useRef<((host: HTMLDivElement) => (() => void) | undefined) | null>(null);
+  const attachEditor = useCallback((host: HTMLDivElement | null) => {
+    if (host) return initializeEditorRef.current?.(host);
+  }, []);
   const viewRef = useRef<EditorView | null>(null);
   const languageCompartment = useRef(new Compartment());
   const httpHighlightCompartment = useRef(new Compartment());
@@ -196,6 +199,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
   const [dragging, setDragging] = useState(false);
   const [tableDialogOpen, setTableDialogOpen] = useState(false);
   const [assetError, setAssetError] = useState("");
+  const [initializationError, setInitializationError] = useState("");
   const { counts: sharedCounts } = useGraphData(/\.tree$/i.test(activeTab?.path ?? ""));
   const importing = useRef(false);
   const isMarkdown = /\.(md|markdown|mdown|mkd)$/i.test(activeTab?.path ?? "");
@@ -417,16 +421,15 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     view.focus();
   };
 
-  useLayoutEffect(() => {
-    if (!editorRef.current) return;
-
+  // 宿主挂载时立即初始化，以便父组件在副作用中连接预览滚动。
+  initializeEditorRef.current = editorHost => {
     let compositionTimer: ReturnType<typeof setTimeout> | undefined;
     const updateLinkState = (state: EditorState) => {
       const range = linkRangeAt(state);
       setLinkReady(range !== null);
       setEditingLink(range?.existing ?? false);
     };
-    const state = EditorState.create({
+    const createState = () => EditorState.create({
       doc: activeTab?.content || "",
       extensions: [
         EditorState.readOnly.of(isSnapshot || !!activeTab?.readOnly), EditorView.editable.of(!isSnapshot && !activeTab?.readOnly),
@@ -828,11 +831,17 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
       ]
     });
 
-    const view = new EditorView({
-      state,
-      parent: editorRef.current,
-    });
+    let view: EditorView;
+    try {
+      view = new EditorView({ state: createState(), parent: editorHost });
+    } catch (error) {
+      editorHost.replaceChildren();
+      console.error("源码编辑器初始化失败", error);
+      setInitializationError(`源码编辑器初始化失败：${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
 
+    setInitializationError("");
     viewRef.current = view;
     linkEditors.set(view, () => navigationEnabledRef.current ? tabRef.current : undefined);
 
@@ -855,16 +864,21 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     window.addEventListener("editor-jump", handleJump);
 
     return () => {
-      stopTrackingLocation();
-      clearTimeout(compositionTimer);
-      window.removeEventListener("editor-jump", handleJump);
-      cancelDrag.current?.();
-      linkEditors.delete(view);
-      flushEditorContent();
-      view.destroy();
+      viewRef.current = null;
+      try {
+        stopTrackingLocation();
+        clearTimeout(compositionTimer);
+        window.removeEventListener("editor-jump", handleJump);
+        cancelDrag.current?.();
+        flushEditorContent();
+      } finally {
+        linkEditors.delete(view);
+        view.destroy();
+        composing.current = false;
+        pendingCompositionFlush.current = false;
+      }
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- 每个挂载实例只创建一个 EditorView；内容与语言由后续副作用同步，重建会丢失撤销和选区。
-  }, []); // 仅挂载时初始化
+  };
 
   useEffect(() => {
     cancelDrag.current?.();
@@ -956,14 +970,16 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
 
   return (
     <>
+    {initializationError && <div role="alert" className="absolute inset-0 z-10 overflow-auto p-3 text-xs text-ide-status-red">{initializationError}</div>}
     {assetError && <div role="alert" className="absolute bottom-2 left-2 right-2 z-30 bg-ide-panel-bg p-2 text-xs text-ide-status-red" onClick={() => setAssetError("")}>{assetError}（点击关闭）</div>}
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild disabled={isSnapshot || (!isMarkdown && !isHttp)}>
         <div
-          ref={editorRef}
           className="absolute inset-0 text-sm font-mono"
           onClick={() => { setFocusedPane(pane); setSpeechTarget({ kind: "editor", pane }); }}
-        />
+        >
+          <div ref={attachEditor} className="h-full w-full" />
+        </div>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content className="ide-menu w-56 text-sm" collisionPadding={8}>
