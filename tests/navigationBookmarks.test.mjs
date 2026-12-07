@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { isRecord } from "../src/utils/jsonTypes.ts";
 
-function createNavigation(stored) {
+function createNavigation(stored, bundledFiles = {}) {
   const values = new Map();
   if (stored) values.set('nexusdesk-navigation-data-v1', JSON.stringify(stored));
   const events = [];
@@ -25,7 +25,8 @@ function createNavigation(stored) {
         setItem: (key, value) => values.set(key, value),
         removeItem: key => values.delete(key),
       } }
-      : { default: '/bundled.json' },
+      : name,
+    fetch: async url => ({ ok: Object.hasOwn(bundledFiles, url), json: async () => bundledFiles[url] }),
     window: { dispatchEvent: event => events.push(event) },
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
   });
@@ -68,6 +69,31 @@ test('legacy stored navigation gets a first custom category without losing other
   const next = api.upsertNavigationSite({ categories: [category] }, api.CUSTOM_CATEGORY_ID, newSite);
   assert.equal(next.categories[0].sites[0].id, newSite.id);
   assert.equal(next.categories[1].categoryId, 'resources');
+});
+
+test('navigation puts website categories before resources on new and existing installations', async () => {
+  const bundledFiles = Object.fromEntries(['01资源.json', '02服务.json'].map(file => {
+    const source = readFileSync(new URL(`../src/assets/navigation/data/${file}`, import.meta.url), 'utf8');
+    return [`@/assets/navigation/data/${file}?url`, JSON.parse(source)];
+  }));
+  const resources = bundledFiles['@/assets/navigation/data/01资源.json?url'].categories;
+  const websites = bundledFiles['@/assets/navigation/data/02服务.json?url'].categories;
+  const custom = { categoryId: 'custom-user-sites', categoryName: '我的导航', sites: [oldSite] };
+  const expected = [custom, ...websites, ...resources].map(category => category.categoryId);
+
+  const fresh = createNavigation(undefined, bundledFiles);
+  const initial = await fresh.api.loadNavigationData();
+  assert.deepEqual(Array.from(initial.categories, category => category.categoryId), expected);
+  assert.equal(initial.categories[0].categoryName, '我的导航');
+  assert.match(initial.categories[1].categoryName, /文件传输与格式转换/);
+
+  const existing = createNavigation({ categories: [custom, ...resources, ...websites] });
+  const migrated = await existing.api.loadNavigationData();
+  assert.deepEqual(Array.from(migrated.categories, category => category.categoryId), expected);
+  assert.equal(migrated.categories[0].sites[0].id, oldSite.id);
+  assert.equal(existing.events.length, 1);
+  await existing.api.loadNavigationData();
+  assert.equal(existing.events.length, 1);
 });
 
 test('bookmark icons survive saving, editing and reloading, and can be removed', async () => {

@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Copy, Download, Trash2, X } from "lucide-react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Archive, Copy, FileDown, LoaderCircle, Trash2, X } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -11,6 +11,7 @@ import { OperationTime } from "./OperationTime";
 import { readArchivedRequest, recordCodexDiagnostic, watchCodexProxy } from "@/utils/codexProxy";
 import { exportCodexMarkdown } from "@/utils/codexExport";
 import { flushConsoleLogs } from "@/utils/logging";
+import { observeElementSize } from "@/utils/elementSize";
 
 const size = (value: number) => value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : `${(value / 1048576).toFixed(1)} MB`;
 
@@ -39,8 +40,19 @@ export const NetworkMonitor: React.FC = () => {
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState("");
   const [exportingLogs, setExportingLogs] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const loggedOperations = useRef(new Map<number, string>());
   const preparedCaptures = useRef(new WeakMap<NetworkRequest, Promise<Awaited<ReturnType<typeof prepareOperationCapture>> | null>>());
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    const toolbar = toolbarRef.current;
+    if (!container || !toolbar) return;
+    return observeElementSize(container, () => {
+      toolbar.removeAttribute("data-compact");
+      toolbar.toggleAttribute("data-compact", toolbar.scrollWidth > toolbar.clientWidth);
+    }, { measureImmediately: true });
+  }, [items.length, exporting, exportingLogs]);
   const exportLogs = async () => {
     setExportingLogs(true);
     setExportStatus("");
@@ -182,12 +194,37 @@ export const NetworkMonitor: React.FC = () => {
       if (!retained.has(id)) loggedOperations.current.delete(id);
     }
   }, [items, operations]);
-  return <div className="group/panel flex flex-col h-full w-full bg-ide-panel-bg">
-    <div className="flex items-center gap-1 pl-6 pr-2 py-1 border-b border-ide-panel-border text-ui-sm/4 font-semibold">
-      请求记录 <span className="text-ide-text-muted font-normal">({items.length})</span>
-      <button type="button" title="导出当前记录为 Markdown，按用户请求整理并去除重复历史" aria-label="导出请求" disabled={!items.length || exporting || exportingLogs} onClick={() => void exportRequests()} className="ml-auto flex items-center gap-1 p-1 text-ide-text-secondary hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exporting ? "导出中…" : "导出请求"}</span></button>
-      <button type="button" title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP" aria-label="导出日志" disabled={!isTauri() || exporting || exportingLogs} onClick={() => void exportLogs()} className="flex items-center gap-1 p-1 text-ide-text-secondary hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"><Download size={13} /><span>{exportingLogs ? "汇总中…" : "导出日志"}</span></button>
-      <button type="button" title="清空面板记录，保留已落盘的诊断日志" onClick={clearRequests} className="p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={13} /></button>
+  return <div ref={containerRef} className="group/panel flex flex-col h-full w-full min-w-0 bg-ide-panel-bg">
+    <div className="pl-6 pr-2 py-1 border-b border-ide-panel-border text-ui-sm/4 font-semibold">
+      <div ref={toolbarRef} className="network-monitor-toolbar flex h-6 items-center gap-1 whitespace-nowrap">
+        <span className="network-monitor-title shrink-0">请求记录</span>
+        <span className="shrink-0 text-ide-text-muted font-normal">({items.length})</span>
+        <button
+          type="button"
+          title="导出当前记录为 Markdown，按用户请求整理并去除重复历史"
+          aria-label="导出请求"
+          aria-busy={exporting}
+          disabled={!items.length || exporting || exportingLogs}
+          onClick={() => void exportRequests()}
+          className="ml-auto flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {exporting ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
+          <span className="network-monitor-export-label">{exporting ? "导出中…" : "导出请求"}</span>
+        </button>
+        <button
+          type="button"
+          title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP"
+          aria-label="导出日志"
+          aria-busy={exportingLogs}
+          disabled={!isTauri() || exporting || exportingLogs}
+          onClick={() => void exportLogs()}
+          className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {exportingLogs ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <Archive size={13} aria-hidden="true" />}
+          <span className="network-monitor-export-label">{exportingLogs ? "汇总中…" : "导出日志"}</span>
+        </button>
+        <button type="button" title="清空面板记录，保留已落盘的诊断日志" onClick={clearRequests} className="shrink-0 p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={13} /></button>
+      </div>
     </div>
     {exportStatus && <div role="status" className="px-2 py-1 text-ui-sm/4 text-ide-text-secondary break-all">{exportStatus}</div>}
     <div className="flex-1 min-h-0 overflow-auto text-ui-xs">

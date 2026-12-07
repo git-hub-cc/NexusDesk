@@ -205,6 +205,8 @@
 .dialog-shell[data-purpose="detail"].history-dialog { width: calc(100vw - 64px); }
 .dialog-shell[data-purpose="search"] { top: min(15dvh, 100px); --dialog-width: 760px; max-height: calc(100dvh - min(15dvh, 100px) - 16px); display: flex; flex-direction: column; overflow: hidden; }
 .dialog-shell :focus-visible:not(input, textarea, select), .dialog-shell input:is([type="checkbox"], [type="radio"], [type="range"], [type="file"]):focus-visible { outline: var(--ide-focus-ring-width) solid var(--ide-control-focus); outline-offset: var(--ide-focus-ring-offset); }
+.network-monitor-toolbar[data-compact] .network-monitor-export-label { display: none; }
+.network-monitor-toolbar[data-compact] .network-monitor-title { @apply min-w-0 shrink truncate; }
 .network-monitor-grid { @apply grid gap-1 whitespace-nowrap px-2 py-2; min-width: 640px; grid-template-columns: 42px minmax(100px, 1fr) 42px 90px 80px 80px 72px 72px; }
 .network-detail-dialog:focus, .network-detail-dialog button:focus-visible { outline: none; }
 .network-detail-dialog button:focus-visible { background-color: var(--ide-selection); color: var(--ide-text-on-accent); }

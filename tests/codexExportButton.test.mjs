@@ -20,6 +20,7 @@ function monitor({ empty = false, path = "C:\\export.md", error = false, reportE
   const dependencies = {
     react: {
       useEffect() {},
+      useLayoutEffect() {},
       useRef(initial) { return { current: initial }; },
       useState(initial) {
         const index = cursor++;
@@ -27,7 +28,7 @@ function monitor({ empty = false, path = "C:\\export.md", error = false, reportE
         return [state[index], value => { state[index] = typeof value === "function" ? value(state[index]) : value; }];
       },
     },
-    "lucide-react": { Download: "svg", Trash2: "svg", X: "svg" },
+    "lucide-react": { FileDown: "file-down", Archive: "archive", LoaderCircle: "loader-circle", Trash2: "svg", X: "svg" },
     "@tauri-apps/plugin-dialog": { save: async options => { dialogs.push(options); return path; } },
     "@tauri-apps/api/core": { isTauri: () => true, invoke: async (command, args) => {
       if (error) throw new Error("磁盘写入失败");
@@ -40,6 +41,7 @@ function monitor({ empty = false, path = "C:\\export.md", error = false, reportE
     "@/utils/networkInspection": { asRecord: value => value ?? {}, inspectMessage: () => ({ json: {} }), responseItems: () => [] },
     "./OperationTime": { OperationTime: "span" },
     "@/utils/codexProxy": {},
+    "@/utils/elementSize": { observeElementSize() { return () => {}; } },
     "@/utils/logging": { flushConsoleLogs: async () => {} },
     "@/utils/codexExport": { exportCodexMarkdown: async records => {
       if (reportError) throw new Error("报告无法生成");
@@ -70,6 +72,19 @@ function monitor({ empty = false, path = "C:\\export.md", error = false, reportE
     },
   };
 }
+
+test("only the active export shows a loading icon until it finishes", async () => {
+  const view = monitor();
+  const icons = () => [view.button(), view.logButton()].map(button => button.props.children[0].type);
+  const request = view.export();
+  assert.deepEqual(icons(), ["loader-circle", "archive"]);
+  await request;
+  assert.deepEqual(icons(), ["file-down", "archive"]);
+  const logs = view.exportLogs();
+  assert.deepEqual(icons(), ["file-down", "loader-circle"]);
+  await logs;
+  assert.deepEqual(icons(), ["file-down", "archive"]);
+});
 
 test("export button disables empty capture and saves Markdown through the native save dialog", async () => {
   assert.equal(monitor({ empty: true }).button().props.disabled, true);

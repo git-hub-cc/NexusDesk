@@ -17,7 +17,8 @@ export type NavigationCategory = { categoryId: string; categoryName: string; sit
 export type NavigationData = { categories: NavigationCategory[] };
 
 const STORAGE_KEY = "nexusdesk-navigation-data-v1";
-const sourceFiles = [resourceDataUrl, serviceDataUrl];
+const sourceFiles = [serviceDataUrl, resourceDataUrl];
+const FIRST_SERVICE_CATEGORY_ID = "wenjianchuanshuyugeshizhuanhuan";
 export const CUSTOM_CATEGORY_ID = "custom-user-sites";
 
 export function navigationFaviconUrl(value: string): string {
@@ -141,7 +142,9 @@ export async function loadNavigationData(): Promise<NavigationData> {
   if (stored) {
     const custom = stored.categories.find(category => category.categoryId === CUSTOM_CATEGORY_ID)
       ?? { categoryId: CUSTOM_CATEGORY_ID, categoryName: "我的导航", sites: [] };
-    const normalized = { categories: [custom, ...stored.categories.filter(category => category.categoryId !== CUSTOM_CATEGORY_ID)].map(category => ({
+    const categories = stored.categories.filter(category => category.categoryId !== CUSTOM_CATEGORY_ID);
+    const serviceStart = Math.max(0, categories.findIndex(category => category.categoryId === FIRST_SERVICE_CATEGORY_ID));
+    const normalized = { categories: [custom, ...categories.slice(serviceStart), ...categories.slice(0, serviceStart)].map(category => ({
       ...category,
       sites: category.sites.map(site => ({ ...site, id: site.id || crypto.randomUUID() })),
     })) };
