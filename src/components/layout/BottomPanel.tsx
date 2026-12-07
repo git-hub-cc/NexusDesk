@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { gitApi } from "@/utils/api";
 import { ClipboardCheck, GitBranch, Terminal, X, CircleDot, ChevronDown, Pin } from "lucide-react";
 import { ClaudeIcon, CodexBrowserIcon, CopilotIcon, GeminiIcon, OpenAIIcon } from "@/components/icons/CliIcons";
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { DndContext, DragOverlay, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type Modifier } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, useSortable, type SortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
@@ -18,14 +18,14 @@ import { isRemotePath } from "@/utils/remote";
 import { settingsStorage } from "@/utils/globalSettings";
 import { openBrowserAndWait } from "@/utils/browserPool";
 import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/codexReview";
-import { getTerminalIcon, useTerminalStore, type TerminalProfile } from "@/stores/terminalStore";
+import { getTerminalIcon, useTerminalStore, type SessionInfo, type TerminalProfile } from "@/stores/terminalStore";
 import { GitPanel } from "@/components/git/GitPanel";
 import { TerminalSession } from "./TerminalSession";
 import { invoke } from "@tauri-apps/api/core";
 
 function SessionTab({ id, pinned, children }: { id: string; pinned: boolean; children: React.ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: pinned });
-  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.35 : undefined }} {...attributes} {...listeners} className="flex h-full shrink-0 items-center">
+  return <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} {...attributes} {...listeners} className={`flex h-full shrink-0 items-center ${isDragging ? "opacity-20" : ""}`}>
     {children}
   </div>;
 }
@@ -43,6 +43,26 @@ function getSessionLabel(cwd: string | null, fallback: string) {
   const directory = cwd?.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
   return directory || fallback;
 }
+
+function SessionTabLabel({ session, exited, active }: { session: SessionInfo; exited: boolean; active: boolean }) {
+  return <>
+    {exited ? <CircleDot size={14} className={active ? undefined : "text-ide-text-muted"} /> : session.name.includes("自动审核") ? <ClipboardCheck size={14} /> : <ToolIcon icon={getTerminalIcon(session)} />}
+    <span className="truncate">{getSessionLabel(session.cwd, session.name)}</span>
+    {session.isPinned && <Pin size={12} className="shrink-0 text-ide-text-secondary rotate-45" />}
+  </>;
+}
+
+const restrictSessionTabDrag: Modifier = ({ activeNodeRect, containerNodeRect, transform }) => {
+  if (!activeNodeRect || !containerNodeRect) return transform;
+
+  const minX = containerNodeRect.left - activeNodeRect.left;
+  const maxX = containerNodeRect.right - activeNodeRect.right;
+  return { ...transform, x: Math.max(minX, Math.min(transform.x, maxX)), y: containerNodeRect.top - activeNodeRect.top };
+};
+
+const sessionTabClass = "group flex h-full shrink-0 items-center border-r border-ide-panel-border";
+const sessionTabLabelClass = "flex h-full min-w-0 flex-1 items-center gap-2 px-3 [&>svg]:shrink-0";
+const sessionTabCloseClass = "mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-ide-text-secondary";
 
 const sessionSortingStrategy: SortingStrategy = args => {
   const pinnedCount = useTerminalStore.getState().sessions.filter(session => session.isPinned).length;
@@ -68,6 +88,8 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     setTabsElement(node);
   }, []);
   const [resizeRequest, setResizeRequest] = useState({ sessionId: "", version: 0 });
+  const [draggedSessionId, setDraggedSessionId] = useState<string | null>(null);
+  const draggedSession = sessions.find(session => session.id === draggedSessionId);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
 
@@ -82,6 +104,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
   }, [activeSessionId, sessions]);
 
   const handleSessionDragEnd = ({ active, over }: DragEndEvent) => {
+    setDraggedSessionId(null);
     if (!over || active.id === over.id) return;
     if (sessions.find(session => session.id === active.id)?.isPinned || sessions.find(session => session.id === over.id)?.isPinned) return;
     reorderSessions(sessions.findIndex(session => session.id === active.id), sessions.findIndex(session => session.id === over.id));
@@ -216,31 +239,32 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     ?? { id: "codex", name: "Codex", command: "codex" };
   const launchProfiles = [terminalProfile, codexProfile, ...profiles.filter(profile => profile !== terminalProfile && profile !== codexProfile)];
   const browserLaunchLabel = `打开 Codex 并打开新网页（浏览器 MCP ${browserMcpEnabled ? "已启用" : "已关闭"}）`;
-  const tabClass = (selected: boolean) => `group flex shrink-0 items-center gap-1 px-3 h-full ${selected ? "bg-ide-tab-active-bg text-ide-text-on-accent hover:bg-ide-tab-active-bg" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`;
-
   if (isSnapshot) return <div className="flex flex-col h-full"><div className="flex items-center justify-between px-3 h-8 shrink-0 border-b border-ide-panel-border text-xs"><span>历史快照 · 只读（终端已禁用）</span><PanelMinimizeButton panel="bottom" /></div><div className="flex-1 min-h-0"><GitPanel /></div></div>;
 
   return <div className="group/panel flex flex-col h-full">
-    <div className="flex items-center justify-between pl-0 pr-2 h-8 shrink-0 border-b border-ide-panel-border bg-ide-panel-bg text-xs">
+    <div className="flex h-9 shrink-0 items-center justify-between border-b border-ide-panel-border bg-ide-tab-bg pr-2 text-xs">
       <div className="bottom-panel-tabs flex h-full min-w-0 flex-1 items-stretch" onKeyDownCapture={handleTabKeyDown}>
-        {gitInstalled && <button className={`${tabClass(activeTab === "git")} min-w-[120px] max-w-[200px] border-r border-ide-panel-border`} onClick={() => setBottomPanelTab("git")}><GitBranch size={14} />版本控制</button>}
-        <div ref={setTabsRef} className="flex h-full w-max min-w-0 flex-[0_1_auto] items-stretch overflow-hidden">
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleSessionDragEnd}>
+        {gitInstalled && <button className={`${sessionTabClass} min-w-[120px] max-w-[200px] gap-2 px-3 ${activeTab === "git" ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`} onClick={() => setBottomPanelTab("git")}><GitBranch size={14} />版本控制</button>}
+        <DndContext
+          sensors={sensors}
+          modifiers={[restrictSessionTabDrag]}
+          collisionDetection={closestCenter}
+          onDragStart={({ active }) => setDraggedSessionId(String(active.id))}
+          onDragEnd={handleSessionDragEnd}
+          onDragCancel={() => setDraggedSessionId(null)}
+        >
+          <div ref={setTabsRef} className="flex h-full w-max min-w-0 flex-[0_1_auto] items-stretch overflow-x-auto overflow-y-hidden" style={{ scrollbarWidth: "none" }}>
           <SortableContext items={sessions.map(session => session.id)} strategy={sessionSortingStrategy}>
           {sessions.map(session => {
-          const isReview = session.name.includes("自动审核");
-          const isExited = exitedSessions[session.id];
           const isActive = activeTab === "terminal" && activeSessionId === session.id;
 
           const sessionLabel = getSessionLabel(session.cwd, session.name);
           return <ContextMenu.Root key={session.id}><SessionTab id={session.id} pinned={!!session.isPinned}><ContextMenu.Trigger asChild>
-            <div data-session-id={session.id} title={session.cwd || session.name} className={`group flex items-center shrink-0 h-full min-w-[120px] max-w-[200px] border-r border-ide-panel-border ${isActive ? "bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover"}`}>
-            <button className={`${tabClass(isActive)} min-w-0 flex-1 hover:bg-transparent ${session.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`} onClick={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>
-              {isExited ? <CircleDot size={14} className={isActive ? undefined : "text-ide-text-muted"} /> : isReview ? <ClipboardCheck size={14} /> : <ToolIcon icon={getTerminalIcon(session)} />}
-              <span className="truncate">{sessionLabel}</span>
-              {session.isPinned && <Pin size={12} className="shrink-0 text-ide-text-secondary rotate-45" />}
+             <div data-session-id={session.id} title={session.cwd || session.name} className={`${sessionTabClass} min-w-[120px] max-w-[200px] ${isActive ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`}>
+             <button className={`${sessionTabLabelClass} ${session.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`} onClick={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>
+               <SessionTabLabel session={session} exited={!!exitedSessions[session.id]} active={isActive} />
             </button>
-            <button aria-label={`关闭 ${sessionLabel} 会话`} title={`关闭 ${sessionLabel} 会话`} className={`mr-1 flex h-5 w-5 items-center justify-center rounded text-ide-text-secondary hover:bg-white/15 hover:text-ide-text-on-accent active:bg-white/20 ${isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} onClick={() => {
+             <button aria-label={`关闭 ${sessionLabel} 会话`} title={`关闭 ${sessionLabel} 会话`} className={`${sessionTabCloseClass} hover:bg-white/15 hover:text-ide-text-on-accent active:bg-white/20 ${isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} onClick={() => {
               removeSession(session.id);
               setExitedSessions(prev => { const next = { ...prev }; delete next[session.id]; return next; });
               if (sessions.length === 1 && gitInstalled) setBottomPanelTab("git");
@@ -265,10 +289,16 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           </ContextMenu.Root>
         })}
           </SortableContext>
+          </div>
+          <DragOverlay dropAnimation={null} className="pointer-events-none" style={{ maxWidth: tabsElement?.clientWidth }}>
+            {draggedSession && <div aria-hidden="true" className={`${sessionTabClass} w-full cursor-grabbing bg-ide-tab-active-bg text-xs text-ide-text-on-accent shadow-popover opacity-90`}>
+              <span className={sessionTabLabelClass}><SessionTabLabel session={draggedSession} exited={!!exitedSessions[draggedSession.id]} active /></span>
+              <span className={sessionTabCloseClass}><X size={12} /></span>
+            </div>}
+          </DragOverlay>
         </DndContext>
-        </div>
         {hasTabOverflow && <DropdownMenu.Root>
-          <DropdownMenu.Trigger className="flex h-8 w-8 shrink-0 items-center justify-center text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent" aria-label="显示所有面板标签" title="显示所有面板标签"><ChevronDown size={14} /></DropdownMenu.Trigger>
+          <DropdownMenu.Trigger className="flex h-full w-8 shrink-0 items-center justify-center text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent" aria-label="显示所有面板标签" title="显示所有面板标签"><ChevronDown size={14} /></DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="end" sideOffset={4} className="ide-menu w-64 max-h-[50vh] overflow-y-auto z-50">
               {gitInstalled && <DropdownMenu.Item className={`ide-menu-item ${activeTab === "git" ? "bg-ide-selection/30 text-ide-text-on-accent" : ""}`} onSelect={() => setBottomPanelTab("git")}>版本控制</DropdownMenu.Item>}

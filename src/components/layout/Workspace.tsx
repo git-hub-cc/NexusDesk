@@ -4,7 +4,7 @@ import { Cloud, Globe, GitBranch, Mic, Package, Smartphone, Terminal, X } from "
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
-import { DndContext, PointerSensor, useSensor, useSensors, DragEndEvent, DragStartEvent, closestCenter, DragOverlay } from "@dnd-kit/core";
+import { DndContext, PointerSensor, useSensor, useSensors, DragEndEvent, DragStartEvent, closestCenter, DragOverlay, type Modifier } from "@dnd-kit/core";
 import { setLayoutResizing, useLayoutStore } from "@/stores/layoutStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { WindowTitleBar } from "./WindowTitleBar";
@@ -169,6 +169,19 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
   }, [activeLeftTabId, activeRightTabId]);
 
   const [activeDragTab, setActiveDragTab] = useState<{ tab: Tab; pane: "left" | "right" } | null>(null);
+  const editorTabBarRef = useRef<HTMLDivElement>(null);
+
+  const restrictDragToEditorTabBar: Modifier = ({ activeNodeRect, transform }) => {
+    const tabBar = editorTabBarRef.current;
+    if (!tabBar || !activeNodeRect) return transform;
+
+    const bounds = tabBar.getBoundingClientRect();
+    return {
+      ...transform,
+      x: Math.max(bounds.left - activeNodeRect.left, Math.min(transform.x, bounds.right - activeNodeRect.right)),
+      y: Math.max(bounds.top - activeNodeRect.top, Math.min(transform.y, bounds.bottom - activeNodeRect.bottom)),
+    };
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -240,6 +253,7 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
   return (
     <DndContext
       sensors={sensors}
+      modifiers={[restrictDragToEditorTabBar]}
       collisionDetection={closestCenter}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
@@ -250,7 +264,7 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
         data-editor-fullscreen={fullscreen ? "" : undefined}
         data-left-sidebar-visible={leftSidebarVisible ? "" : undefined}
         style={{ "--left-sidebar-ratio": leftSidebarWidth / 100 } as React.CSSProperties}>
-        <WindowTitleBar fullscreen={fullscreen} onToggleFullscreen={onToggleFullscreen} />
+        <WindowTitleBar fullscreen={fullscreen} onToggleFullscreen={onToggleFullscreen} editorTabBarRef={editorTabBarRef} />
         <div className="workspace-body flex min-h-0 flex-1 overflow-hidden">
           <ActivityBar settingsOpen={settingsOpen} onLeaveSettings={() => setSettingsOpen(false)} />
           <div ref={panelContainer} className="relative min-w-0 flex-1 overflow-hidden">

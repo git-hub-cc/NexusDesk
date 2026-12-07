@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { Minimize, Minus, Square, X } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -9,7 +9,11 @@ import { useLayoutStore } from "@/stores/layoutStore";
 import { isSnapshot } from "@/utils/snapshot";
 import { TitleBar } from "./TitleBar";
 
-export function WindowTitleBar({ fullscreen, onToggleFullscreen }: { fullscreen: boolean; onToggleFullscreen: () => void }) {
+export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef }: {
+  fullscreen: boolean;
+  onToggleFullscreen: () => void;
+  editorTabBarRef: Ref<HTMLDivElement>;
+}) {
   const isSplitMode = useWorkspaceStore(state => state.isSplitMode);
   const hasAudioTabs = useWorkspaceStore(state => state.leftTabs.some(supportsTabAudio)
     || (state.isSplitMode && state.rightTabs.some(supportsTabAudio)));
@@ -47,7 +51,7 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen }: { fullscreen:
       <div className={fullscreen ? "hidden" : "flex h-full shrink-0 items-center"} style={{ width: "var(--editor-tabs-left)" }}>
         <TitleBar expanded={leftSidebarVisible} />
       </div>
-      <div className="flex min-w-0 flex-1">
+      <div ref={editorTabBarRef} className="flex min-w-0 flex-1">
         <div className="flex min-w-0" style={isSplitMode ? { width: "var(--editor-tabs-left-width)", flexShrink: 0 } : { flex: 1 }}>
           <div className="min-w-0 flex-1"><EditorTabs pane="left" phoneConnected={phoneConnected} /></div>
         </div>
