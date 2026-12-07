@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
-test("saved expansion loads nested lazy directories and keeps collapsed branches unloaded", async () => {
+test("saved expansion loads open physical directories and skips lazy loading for the logical tree", async () => {
   let effect;
   const calls = [];
   const saved = { parent: true, "parent/child": true, "closed/child": true };
@@ -27,16 +27,19 @@ test("saved expansion loads nested lazy directories and keeps collapsed branches
     const props = useTreeOpenState(tree, "project", "physical", [parent, closed]);
     assert.equal(props.initialOpenState, saved);
     effect();
-    assert.deepEqual(calls.splice(0), [["parent", false]]);
+    assert.deepEqual(calls.splice(0), [["parent"]]);
     parent.children.push({ id: "parent/child", children: [] });
     useTreeOpenState(tree, "project", "physical", [parent, closed]);
     effect();
-    assert.deepEqual(calls.splice(0), [["parent", false], ["parent/child", false]]);
+    assert.deepEqual(calls.splice(0), [["parent"], ["parent/child"]]);
     props.onToggle("parent");
     assert.deepEqual(calls.splice(0), [["project", "physical", "parent", false]]);
-    useTreeOpenState(tree, "project", "logical", [{ id: "category", children: [{ id: "folder", children: [] }] }]);
+    const logicalProps = useTreeOpenState(tree, "project", "logical", [
+      { id: "category", children: [{ id: "folder", children: [] }] },
+    ]);
+    assert.equal(logicalProps.initialOpenState, state.projectTreeOpenState.project.logical);
     effect();
-    assert.deepEqual(calls, [["folder", true]]);
+    assert.deepEqual(calls, []);
   } finally {
     delete globalThis.__treeOpenTest;
   }

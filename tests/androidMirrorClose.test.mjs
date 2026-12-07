@@ -1,12 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 
 const source = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
 const handlerSource = source.slice(source.indexOf("    let closing = false;"),
   source.indexOf("\n  }\n  ReactDOM.createRoot"))
   .replaceAll('await import("./stores/workspaceStore")', "workspace")
   .replaceAll('await import("./utils/dialogs")', "dialogs");
+const handlerScript = ts.transpileModule(handlerSource, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+}).outputText;
 
 async function harness(search = "") {
   const calls = [];
@@ -24,6 +28,7 @@ async function harness(search = "") {
   const bindings = {
     window: { location: { search } },
     getCurrentWindow: () => host, workspace,
+    setRestartPreparation() {},
     dialogs: { showError: message => calls.push(message) },
     snapshotUI() {},
     async flushSettingsAutosaves() { calls.push("autosaves"); },
@@ -36,7 +41,7 @@ async function harness(search = "") {
     },
   };
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-  await new AsyncFunction(...Object.keys(bindings), handlerSource)(...Object.values(bindings));
+  await new AsyncFunction(...Object.keys(bindings), handlerScript)(...Object.values(bindings));
   return { state, calls, finishStop, close: () => handler({ preventDefault() { calls.push("prevent"); } }) };
 }
 
