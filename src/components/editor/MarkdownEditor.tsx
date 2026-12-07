@@ -198,9 +198,12 @@ export function VideoTabPreview({ tab, active, playbackRequest }: { tab: Tab; ac
   if (!visited.current) return null;
   return <div className="absolute inset-0 flex flex-col bg-ide-bg outline-none select-none"
     style={{ visibility: active ? "visible" : "hidden", opacity: active ? 1 : 0, pointerEvents: active ? "auto" : "none" }} aria-hidden={!active} inert={!active}>
-    <div className="workspace-toolbar markdown-toolbar flex justify-between px-4 border-b border-ide-panel-border text-xs text-ide-text-secondary">
-      <span className="truncate">{tab.path}</span>
-      <span>视频预览 · 支持硬件加速解码</span>
+    <div className="workspace-toolbar markdown-toolbar px-4 border-b border-ide-panel-border text-xs text-ide-text-secondary">
+      <span className="min-w-0 truncate" title={tab.path}>{tab.path}</span>
+      <span className="ml-auto flex w-16 shrink-0 flex-col whitespace-nowrap text-right leading-tight">
+        <span>视频预览</span>
+        <span>支持硬解</span>
+      </span>
     </div>
     <div className="relative flex-1 min-h-0 min-w-0 bg-[#1e1f22] overflow-hidden">
       <AssetVideo source={tab.path} note={tab.path} alt={tab.title} fit active={active} playbackRequest={playbackRequest} />

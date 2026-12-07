@@ -482,6 +482,17 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 }
 .asset-video-fit video { width: 100%; height: 100%; object-fit: contain; }
 
+.asset-audio-player {
+  --plyr-audio-controls-background: var(--ide-surface-active);
+  --plyr-audio-control-color: var(--ide-text-primary);
+  --plyr-audio-control-color-hover: var(--ide-text-on-accent);
+  --plyr-audio-progress-buffered-background: var(--ide-selection-inactive);
+  /* 滑轨覆盖在缓冲条上方，使用半透明颜色透出缓冲进度。 */
+  --plyr-audio-range-track-background: color-mix(in srgb, var(--ide-border) 50%, transparent);
+  --plyr-audio-range-thumb-active-shadow-color: var(--ide-focus-ring);
+  --plyr-range-thumb-background: var(--ide-text-primary);
+}
+
 :root {
   --plyr-color-main: var(--ide-accent);
   --plyr-video-background: var(--ide-bg);
