@@ -215,6 +215,7 @@ for (const loaded of [false, true]) {
       codexProfile: undefined, automation: undefined,
       finishBrowserOpen: () => assert.fail('launch completed after disposal'),
       reserveBrowser: () => ({ label: 'main-browser-test', warm: loaded, loaded }),
+      browserOpenFocusOnCreate: () => undefined,
       getCurrentWindow: () => ({ listen: async () => () => {}, onFocusChanged: async () => () => {} }),
       host: { current: { getBoundingClientRect: () => ({ x: 0, y: 0, width: 800, height: 600 }) } },
       browserVisibility: () => ({ visible: true }),

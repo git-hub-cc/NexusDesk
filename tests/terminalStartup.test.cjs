@@ -4,6 +4,36 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
+test('closing the selected terminal cancels its focus request and selects the remaining session', async () => {
+  let nextId = 0;
+  const modules = {
+    zustand: require('zustand'),
+    'zustand/middleware': require('zustand/middleware'),
+    '@/utils/globalSettings': { globalJsonStorage: { getItem: () => null, setItem() {} } },
+    '@tauri-apps/api/core': { invoke: async () => {} },
+    '@/utils/remote': { isRemotePath: () => false },
+    './androidAlertStore': { useAndroidAlertStore: { getState: () => ({ rule: null }) } },
+  };
+  const context = { exports: {}, require: name => modules[name], crypto: { randomUUID: () => String(++nextId) } };
+  const source = fs.readFileSync(`${__dirname}/../src/stores/terminalStore.ts`, 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
+  } }).outputText, context);
+  const { getState } = context.exports.useTerminalStore;
+  const { createSession, removeSession, setActiveSessionId, profiles: [shell] } = getState();
+  await createSession(shell, null);
+  const firstId = getState().activeSessionId;
+  await createSession(shell, null);
+  const secondId = getState().activeSessionId;
+  const launchRequest = getState().focusRequest;
+  assert.equal(launchRequest.sessionId, secondId);
+  setActiveSessionId(secondId);
+  assert.notEqual(getState().focusRequest, launchRequest, 'clicking the selected terminal requests focus again');
+  removeSession(secondId);
+  assert.equal(getState().activeSessionId, firstId);
+  assert.equal(getState().focusRequest, null);
+});
+
 test('Android alert uses saved volume and counts wrapped terminal output as one line', async () => {
   let storedVolume = null;
   const calls = [];
@@ -63,6 +93,8 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const output = [];
   const screenClears = [];
   let terminal, channel, finishStart;
+  const focusCalls = [];
+  const terminalState = { historyTransparency: 0, activeSessionId: 'session', focusRequest: null };
   const starts = [];
   const sizes = [];
   const startSizes = [];
@@ -91,7 +123,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     attachCustomKeyEventHandler(handler) { this.keys = handler; }
     scrollLines(lines) { this.scrolled = (this.scrolled ?? 0) + lines; }
     unicode = {};
-    loadAddon(addon) { addon.activate?.(this); } open() {} focus() {} dispose() {}
+    loadAddon(addon) { addon.activate?.(this); } open() {} focus() { focusCalls.push(this); } dispose() {}
     registerLinkProvider(provider) { this.links = provider; return { dispose() {} }; }
     onData(handler) { this.data = handler; return { dispose() {} }; }
     input(data) { this.data(data); }
@@ -107,7 +139,11 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: '/work' }) } },
     '@/utils/remote': { isRemotePath: () => false },
     '@tauri-apps/api/event': { listen: async () => () => {} },
-    '@/stores/terminalStore': { useTerminalStore: selector => selector({ historyTransparency: 0 }) },
+    '@/stores/layoutStore': { useLayoutStore: { getState: () => ({ bottomPanelVisible: true, bottomPanelTab: 'terminal' }) } },
+    '@/stores/terminalStore': { useTerminalStore: Object.assign(selector => selector(terminalState), {
+      getState: () => terminalState,
+      setState: changes => Object.assign(terminalState, changes),
+    }) },
     '@/stores/androidAlertStore': {
       useAndroidAlertStore: {
         getState: () => alertState,
@@ -230,16 +266,23 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const firstChannel = channel;
   const firstTerminal = terminal;
   const nextEffect = effects.length;
-  context.exports.TerminalSession({ session: { id: 'second', command: 'codex', cwd: '/work' }, active: true, autoResize: true, resizeRequest: { sessionId: 'second', version: 0 } });
+  terminalState.activeSessionId = 'second';
+  terminalState.focusRequest = { sessionId: 'second' };
+  context.exports.TerminalSession({ session: { id: 'second', command: 'codex', cwd: '/work' }, active: true, focusRequest: terminalState.focusRequest, autoResize: true, resizeRequest: { sessionId: 'second', version: 0 } });
   const cleanupSecondEffects = effects.slice(nextEffect).map(effect => effect()).filter(dispose => typeof dispose === 'function');
+  const secondTerminal = terminal;
   const cleanupSecond = () => cleanupSecondEffects.forEach(dispose => dispose());
   await flushLayout();
   assert.equal(starts.length, 2, 'a pending PTY startup must not block another session');
+  assert.deepEqual(focusCalls, [], 'focus waits for the requested terminal to start');
   await new Promise(resolve => setTimeout(resolve, 0));
   finishStart();
   finishFirst();
   terminal = firstTerminal;
   await new Promise(resolve => setImmediate(resolve));
+  await flushLayout();
+  assert.deepEqual(focusCalls, [secondTerminal], 'only the session with an explicit request receives focus');
+  assert.equal(terminalState.focusRequest, null, 'the focus request is consumed once');
   assert.deepEqual(writes, ['\x1b[1;1R', '\x1b[1;1R'], 'startup probe reply reaches the PTY');
   terminal.buffer.active.type = 'alternate';
   assert.equal(terminal.keys({ type: 'keydown', ctrlKey: true, key: 'a' }), true);

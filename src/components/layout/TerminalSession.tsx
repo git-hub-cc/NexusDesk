@@ -10,7 +10,8 @@ import { Trash2 } from "lucide-react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import "@xterm/xterm/css/xterm.css";
-import { useTerminalStore, type SessionInfo } from "@/stores/terminalStore";
+import { useLayoutStore } from "@/stores/layoutStore";
+import { useTerminalStore, type SessionInfo, type TerminalFocusRequest } from "@/stores/terminalStore";
 import { playAndroidAlert, readAlertLine, useAndroidAlertStore } from "@/stores/androidAlertStore";
 import { fsApi } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -131,9 +132,10 @@ function listenForTerminalDrop({
   };
 }
 
-export function TerminalSession({ session, active, autoResize, resizeRequest, onExit }: {
+export function TerminalSession({ session, active, focusRequest, autoResize, resizeRequest, onExit }: {
   session: SessionInfo;
   active: boolean;
+  focusRequest?: TerminalFocusRequest;
   autoResize: boolean;
   resizeRequest: { sessionId: string; version: number };
   onExit?: (id: string) => void;
@@ -148,7 +150,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
   const [historyError, setHistoryError] = useState("");
   const [commitCaptureNotice, setCommitCaptureNotice] = useState("");
   const [draggingFiles, setDraggingFiles] = useState(false);
-  const terminalRef = useRef<Terminal | null>(null);
+  const focusWhenReady = useRef<Promise<(() => void) | undefined> | null>(null);
   const clearScrollbackAfterCommand = useRef(false);
   const fillHistory = useRef<(command: string, execute?: boolean) => void>(() => {});
   const historyClickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -248,7 +250,6 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host.current);
-    terminalRef.current = terminal;
     const hostElement = host.current;
     const setAltCursor = (pressed: boolean) => {
       hostElement?.toggleAttribute("data-alt-pressed", pressed);
@@ -728,6 +729,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
         if (!started || disposed || exited) await releaseProxy();
       }
     });
+    focusWhenReady.current = start.then(() => started && !disposed ? focusTerminal : undefined);
 
     const input = terminal.onData(data => {
       if (disposed) return;
@@ -814,7 +816,7 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
       linkProvider.dispose();
       input.dispose();
       terminal.dispose();
-      terminalRef.current = null;
+      focusWhenReady.current = null;
       void start.then(async () => {
         try {
           if (started && !exited) await terminalInvoke("close_terminal", { id });
@@ -824,6 +826,27 @@ export function TerminalSession({ session, active, autoResize, resizeRequest, on
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 终端进程按这些启动字段持有，父组件生成等值 session 对象时不应销毁进程。
   }, [session.id, session.name, session.command, session.cwd, session.remoteId]);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    let cancelled = false;
+    let frame: number | undefined;
+    void focusWhenReady.current?.then(focus => {
+      if (cancelled) return;
+      frame = requestAnimationFrame(() => {
+        const terminal = useTerminalStore.getState();
+        const layout = useLayoutStore.getState();
+        if (terminal.focusRequest !== focusRequest || terminal.activeSessionId !== session.id
+          || !layout.bottomPanelVisible || layout.bottomPanelTab !== "terminal") return;
+        useTerminalStore.setState({ focusRequest: null });
+        focus?.();
+      });
+    });
+    return () => {
+      cancelled = true;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [focusRequest, session.id]);
 
   useEffect(() => {
     if (active && resizeRequest.sessionId === session.id && resizeRequest.version > 0) fitRef.current();

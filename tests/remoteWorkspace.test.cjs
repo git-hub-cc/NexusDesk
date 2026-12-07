@@ -117,8 +117,8 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
   const mount = id => {
     const before = effects.length;
     context.exports.TerminalSession({ session: { id, remoteId: 'server-1', cwd: 'sftp://server-1/home', name: 'SSH', command: '' }, active: false });
-    effects[before]();
-    return effects[before + 1]();
+    const cleanups = effects.slice(before).map(effect => effect()).filter(cleanup => typeof cleanup === 'function');
+    return () => cleanups.forEach(cleanup => cleanup());
   };
   let cleanup1 = mount('tab-1');
   t.after(() => { cleanup1?.(); for (const start of starts) start.resolve(); });

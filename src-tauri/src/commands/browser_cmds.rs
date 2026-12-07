@@ -682,6 +682,7 @@ pub async fn create_browser(
     suppress_initial_downloads: bool,
     codex_profile: Option<bool>,
     automation: Option<bool>,
+    focus_on_create: Option<bool>,
 ) -> Result<(), String> {
     let create_started = std::time::Instant::now();
     let create_label = label.clone();
@@ -712,6 +713,7 @@ pub async fn create_browser(
     let popup_parent_label = label.clone();
     let [_, red, green, blue] = theme_palette::BACKGROUND.to_be_bytes();
     let builder = tauri::webview::WebviewBuilder::new(&label, tauri::WebviewUrl::External(initial_url))
+        .focused(focus_on_create.unwrap_or(true))
         // 让 WebView2 将文件拖拽事件交给网页，保留原生上传行为。
         .disable_drag_drop_handler()
         .initialization_script(include_str!("browser_links.js"))

@@ -28,6 +28,10 @@ export interface SessionInfo {
   isPinned?: boolean;
 }
 
+export interface TerminalFocusRequest {
+  sessionId: string;
+}
+
 interface TerminalState {
   profiles: TerminalProfile[];
   autoResizeTerminal: boolean;
@@ -37,6 +41,7 @@ interface TerminalState {
   saveProfiles: (profiles: TerminalProfile[]) => void;
   sessions: SessionInfo[];
   activeSessionId: string;
+  focusRequest: TerminalFocusRequest | null;
   launchError: string;
   clearLaunchError: () => void;
   createSession: (profile: TerminalProfile, cwd: string | null) => Promise<boolean>;
@@ -59,6 +64,7 @@ export const useTerminalStore = create<TerminalState>()(persist(
     saveProfiles: (profiles) => set({ profiles }),
     sessions: [],
     activeSessionId: "",
+    focusRequest: null,
     launchError: "",
     clearLaunchError: () => set({ launchError: "" }),
     createSession: async (profile, cwd) => {
@@ -74,7 +80,8 @@ export const useTerminalStore = create<TerminalState>()(persist(
       set(state => ({
         launchError: "",
         sessions: [...state.sessions, session],
-        activeSessionId: session.id
+        activeSessionId: session.id,
+        focusRequest: { sessionId: session.id },
       }));
       return true;
     },
@@ -88,10 +95,14 @@ export const useTerminalStore = create<TerminalState>()(persist(
         if (state.activeSessionId === id) {
           nextActiveId = remaining[remaining.length - 1]?.id ?? "";
         }
-        return { sessions: remaining, activeSessionId: nextActiveId };
+        return {
+          sessions: remaining,
+          activeSessionId: nextActiveId,
+          focusRequest: state.focusRequest?.sessionId === id ? null : state.focusRequest,
+        };
       });
     },
-    setActiveSessionId: (id) => set({ activeSessionId: id }),
+    setActiveSessionId: (id) => set({ activeSessionId: id, focusRequest: { sessionId: id } }),
     reorderSessions: (oldIndex, newIndex) => set(state => {
       if (oldIndex < 0 || newIndex < 0 || oldIndex >= state.sessions.length || newIndex >= state.sessions.length || oldIndex === newIndex) return state;
       const sessions = [...state.sessions];

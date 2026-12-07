@@ -9,15 +9,18 @@ export async function initializeBrowserSession() {
   return result;
 }
 
-const pendingOpens = new Map<string, (error?: Error) => void>();
+const pendingOpens = new Map<string, { focusOnCreate: boolean; finish: (error?: Error) => void }>();
 
-export function openBrowserAndWait(tabId: string, openTab: () => void): Promise<void> {
+export function openBrowserAndWait(tabId: string, { focusOnCreate }: { focusOnCreate: boolean }, openTab: () => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(() => finishBrowserOpen(tabId, new Error("等待新网页打开超时。")), 15_000);
-    pendingOpens.set(tabId, error => {
-      window.clearTimeout(timeout);
-      if (error) reject(error);
-      else resolve();
+    pendingOpens.set(tabId, {
+      focusOnCreate,
+      finish: error => {
+        window.clearTimeout(timeout);
+        if (error) reject(error);
+        else resolve();
+      },
     });
     try {
       openTab();
@@ -27,10 +30,14 @@ export function openBrowserAndWait(tabId: string, openTab: () => void): Promise<
   });
 }
 
+export function browserOpenFocusOnCreate(tabId: string): boolean | undefined {
+  return pendingOpens.get(tabId)?.focusOnCreate;
+}
+
 export function finishBrowserOpen(tabId: string, error?: Error) {
-  const finish = pendingOpens.get(tabId);
+  const pending = pendingOpens.get(tabId);
   pendingOpens.delete(tabId);
-  finish?.(error);
+  pending?.finish(error);
 }
 
 export function reserveBrowser(_url?: string): { label: string; warm: boolean; loaded?: boolean } {

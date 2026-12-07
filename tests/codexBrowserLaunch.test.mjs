@@ -19,7 +19,10 @@ for (const configureFails of [false, true]) {
     await vm.runInNewContext(code, {
       codexBrowserProfile: { id: 'codex-browser', name: 'Codex · 网页', command: 'codex', icon: 'codex-browser' },
       readCodexBrowserMcpEnabled: async () => true,
-      openBrowserAndWait: async (_, openTab) => openTab(),
+      openBrowserAndWait: async (_, { focusOnCreate }, openTab) => {
+        assert.equal(focusOnCreate, false);
+        openTab();
+      },
       crypto: { randomUUID: () => String(++uuid) },
       useWorkspaceStore: { getState: () => ({
         rootPath: 'project', focusedPane: 'right', rightTabs: [existing],
@@ -76,8 +79,9 @@ test('launch uses the freshly read disabled setting and waits for the new WebVie
         assert.equal(tab.browser.codexProfile, true);
       },
     }) },
-    openBrowserAndWait: async (id, openTab) => {
+    openBrowserAndWait: async (id, { focusOnCreate }, openTab) => {
       assert.equal(id, 'browser:new-page');
+      assert.equal(focusOnCreate, false);
       openTab();
       await Promise.resolve();
       steps.push('ready');

@@ -72,8 +72,8 @@ const sessionSortingStrategy: SortingStrategy = args => {
 const codexBrowserProfile = { id: "codex-browser", name: "Codex · 网页", command: "codex", icon: "codex-browser" };
 
 export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings: () => void }) {
-  const { bottomPanelTab: activeTab, setBottomPanelTab } = useLayoutStore();
-  const { profiles, sessions, activeSessionId, createSession, removeSession, setActiveSessionId, reorderSessions, toggleSessionPin, launchError, clearLaunchError, autoResizeTerminal, setAutoResizeTerminal } = useTerminalStore();
+  const { bottomPanelTab: activeTab, bottomPanelVisible, setBottomPanelTab } = useLayoutStore();
+  const { profiles, sessions, activeSessionId, focusRequest, createSession, removeSession, setActiveSessionId, reorderSessions, toggleSessionPin, launchError, clearLaunchError, autoResizeTerminal, setAutoResizeTerminal } = useTerminalStore();
   const [gitInstalled, setGitInstalled] = useState<boolean | null>(null);
   const [exitedSessions, setExitedSessions] = useState<Record<string, boolean>>({});
   const [autoReviewEnabled, setAutoReviewEnabled] = useState(() => settingsStorage.getItem("nexusdesk.codex.autoReview") === "true");
@@ -203,7 +203,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     const id = `browser:${crypto.randomUUID()}`;
     const url = automation ? `about:blank#codex-${crypto.randomUUID()}` : "about:blank";
     try {
-      await openBrowserAndWait(id, () => workspace.openTab({
+      await openBrowserAndWait(id, { focusOnCreate: false }, () => workspace.openTab({
         id, path: id, title: "Codex · 新网页",
         browser: { root: workspace.rootPath ?? "", url, codexProfile: true, automation },
       }, { pane: workspace.focusedPane }));
@@ -345,7 +345,12 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     </div>}
     <div className="flex-1 min-h-0 overflow-hidden">
       {gitInstalled && activeTab === "git" && <GitPanel />}
-      {sessions.map(session => <TerminalSession key={session.id} session={session} active={activeTab === "terminal" && activeSessionId === session.id} autoResize={autoResizeTerminal} resizeRequest={resizeRequest} onExit={handleExit} />)}
+      {sessions.map(session => {
+        const active = activeTab === "terminal" && activeSessionId === session.id;
+        return <TerminalSession key={session.id} session={session} active={active}
+          focusRequest={bottomPanelVisible && active && focusRequest?.sessionId === session.id ? focusRequest : undefined}
+          autoResize={autoResizeTerminal} resizeRequest={resizeRequest} onExit={handleExit} />;
+      })}
     </div>
   </div>;
 }

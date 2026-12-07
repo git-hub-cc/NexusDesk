@@ -1,4 +1,4 @@
-import { finishBrowserOpen, reserveBrowser } from "@/utils/browserPool";
+import { browserOpenFocusOnCreate, finishBrowserOpen, reserveBrowser } from "@/utils/browserPool";
 import { browserVisibility } from "@/utils/browserVisibility";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -285,6 +285,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     const request = pendingView.current;
     const urlToLoad = request?.url ?? initialUrl;
     const { label, warm, loaded } = request ?? reserveBrowser(urlToLoad);
+    const focusOnCreate = browserOpenFocusOnCreate(tab.id);
     const setupStarted = performance.now();
     const logStage = (stage: string, started: number, details = "") => {
       console.info("[browser]", `label=${label}`, `stage=${stage}`, `elapsed_ms=${Math.round(performance.now() - started)}`, details);
@@ -366,7 +367,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         await invoke("browser_action", { label, action: "navigate", url: urlToLoad });
       } else if (!warm) await invoke("create_browser", {
         label, url: urlToLoad, suppressInitialDownloads: !!tab.suppressInitialDownloads,
-        codexProfile, automation,
+        codexProfile, automation, focusOnCreate,
       });
       logStage(warm ? (loaded ? "reuse-view" : "navigate-view") : "create-view", nativeStarted, `url=${browserDiagnosticUrl(tab.browser!.url)}`);
       if (disposed) {
