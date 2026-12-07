@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { homeDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, Download, FolderOpen, Import, LoaderCircle, Maximize, Minimize, Search, Trash2, Video, X } from "lucide-react";
+import { AlertTriangle, Download, FolderOpen, Import, LoaderCircle, LocateFixed, Maximize, Minimize, Search, Trash2, Video, X } from "lucide-react";
 import { DialogShell } from "@/components/DialogShell";
 import { importMedia, importSummary } from "@/utils/mediaImport";
 import { fsApi, videoApi, type LocalVideo, type VideoToolStatus } from "@/utils/api";
@@ -121,6 +121,27 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
     return term ? videos.filter(video => video.name.toLocaleLowerCase().includes(term)) : videos;
   }, [videos, query]);
   const videoWindow = useVirtualList(listRef, filtered.length, 58, active, query, 8);
+  const { scrollToIndex } = videoWindow;
+  const pendingLocate = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const path = pendingLocate.current;
+    if (query || !path) return;
+    pendingLocate.current = null;
+    scrollToIndex(filtered.findIndex(video => video.path === path));
+  }, [query, filtered, scrollToIndex]);
+
+  const canLocateCurrent = current && videos.some(video => video.path === current.path);
+  const locateCurrentVideo = () => {
+    if (!current || !canLocateCurrent) return;
+    const index = filtered.findIndex(video => video.path === current.path);
+    setSelection(current.path);
+    if (index >= 0) {
+      scrollToIndex(index);
+    } else {
+      pendingLocate.current = current.path;
+      setQuery("");
+    }
+  };
   const selectedVideo = filtered.find(video => video.path === selection)
     ?? filtered.find(video => video.path === current?.path);
   useEffect(() => {
@@ -219,7 +240,18 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
         </div>
         <div className="music-list-heading flex shrink-0 items-center justify-between gap-2 border-b border-ide-panel-border px-5">
           <div><h2>视频</h2><p>{query ? `找到 ${filtered.length} 个视频` : `${videos.length} 个视频`}</p></div>
-          <button type="button" className="media-import-button ide-button ide-button-primary" disabled={importing || busy} onClick={() => void importFiles()} title="导入本地视频并自动匹配同目录内的封面">{importing ? <LoaderCircle size={14} className="animate-spin" /> : <Import size={14} />}<span>{importing ? "正在导入…" : "导入视频"}</span></button>
+          <div className="flex shrink-0 items-center gap-1">
+            {canLocateCurrent && (
+              <button type="button" className="music-icon-button" title="定位当前视频" aria-label="定位当前视频" onClick={locateCurrentVideo}>
+                <LocateFixed size={15} />
+              </button>
+            )}
+            <button type="button" className="music-icon-button" disabled={importing || busy} onClick={() => void importFiles()}
+              aria-label={importing ? "正在导入视频" : "导入视频"}
+              title={importing ? "正在导入视频" : "导入视频（自动匹配同目录内的封面）"}>
+              {importing ? <LoaderCircle size={15} className="animate-spin" /> : <Import size={15} />}
+            </button>
+          </div>
         </div>
         <div className="video-list" ref={listRef} tabIndex={0} aria-label="视频列表">
           <div className="media-virtual-list" style={{ height: videoWindow.totalHeight }}>
@@ -237,7 +269,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
           </div>
           {!filtered.length && <div className="video-list-empty">
             <Video size={24} /><strong>{query ? "没有匹配的视频" : "视频库还是空的"}</strong>
-            <span>{query ? "试试其他关键词" : "点击「导入视频」添加本地文件，或使用下方链接下载"}</span>
+            <span>{query ? "试试其他关键词" : "悬浮在视频标题栏可导入本地文件，也可使用下方链接下载"}</span>
           </div>}
         </div>
         <footer className="video-library-footer">

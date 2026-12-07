@@ -1,12 +1,12 @@
 import { storedNumber, useGlobalPreference } from "@/hooks/usePersistentState";
 import { settingsStorage } from "@/utils/globalSettings";
-import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
-import { CircleCheck, Download, FolderOpen, Import, ListMusic, LoaderCircle, Music2, Pause, Play, Plus, Repeat, Repeat1, Search, Shuffle, SkipBack, SkipForward, Volume2, Volume1, VolumeX, Trash2, X, AlertTriangle, Captions } from "lucide-react";
+import { CircleCheck, Download, FolderOpen, Import, ListMusic, LoaderCircle, LocateFixed, Music2, Pause, Play, Plus, Repeat, Repeat1, Search, Shuffle, SkipBack, SkipForward, Volume2, Volume1, VolumeX, Trash2, X, AlertTriangle, Captions } from "lucide-react";
 import { musicApi, type MusicPlaylist, type MusicTrack } from "@/utils/api";
 import { resolveGDStudioPlayUrl, searchGDStudio } from "@/utils/gdMusic";
 import { rememberPlaylistTracks, removePlaylistTrack, resolvePlaylistTracks } from "@/utils/musicPlaylist";
@@ -512,6 +512,29 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   const visibleTracks = tab === "online" ? results : tab === "local" ? filteredLocalTracks : playlistTracks;
   const trackWindow = useVirtualList(trackListRef, visibleTracks.length, 60, active, `${tab}:${tab === "local" ? localSearchTerm : searchTerm}`);
   const searching = tab === "online" && busy;
+  const currentTrackIndex = searching ? -1 : visibleTracks.findIndex(track => track.id === current?.id);
+  const pendingLocalLocate = useRef<string | null>(null);
+  const { scrollToIndex } = trackWindow;
+  useLayoutEffect(() => {
+    const trackId = pendingLocalLocate.current;
+    if (tab !== "local" || !trackId) return;
+    pendingLocalLocate.current = null;
+    scrollToIndex(filteredLocalTracks.findIndex(track => track.id === trackId));
+  }, [tab, filteredLocalTracks, scrollToIndex]);
+
+  const locateCurrentTrack = () => {
+    if (!current) return;
+    if (currentTrackIndex >= 0) {
+      setSelection({ tab, id: current.id });
+      scrollToIndex(currentTrackIndex);
+    } else if (downloadedIds.has(current.id)) {
+      pendingLocalLocate.current = current.id;
+      setTab("local");
+      setQuery("");
+      setLocalSearchTerm("");
+      setSelection({ tab: "local", id: current.id });
+    }
+  };
   const selectedTrack = visibleTracks.find(track => selection?.tab === tab && track.id === selection.id)
     ?? visibleTracks.find(track => track.id === current?.id);
   const coverSource = current?.coverPath ? convertFileSrc(current.coverPath) : onlineCover?.id === current?.id ? onlineCover?.url : undefined;
@@ -587,7 +610,6 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
         <input value={query} onChange={event => { setQuery(event.target.value); if (tab === "local" && !event.target.value.trim()) setLocalSearchTerm(""); }} placeholder={tab === "local" ? "搜索本地歌曲、歌手或专辑" : "搜索歌曲、歌手或专辑"} aria-label={tab === "local" ? "搜索本地歌曲" : "搜索在线歌曲"} />
         <button className="ide-button ide-button-secondary" type="submit" disabled={searching || (tab === "online" && !query.trim())}>{searching ? <LoaderCircle size={15} className="animate-spin" /> : <Search size={15} />}<span>搜索</span></button>
       </form>
-      <button type="button" className="media-import-button ide-button ide-button-primary" disabled={importing} onClick={() => void importFiles()} title="复制音乐到本地曲库，并自动导入源目录内的同名专辑封面">{importing ? <LoaderCircle size={15} className="animate-spin" /> : <Import size={15} />}<span>{importing ? "正在导入…" : "导入音乐"}</span></button>
     </div>
 
     <div className="music-body flex min-h-0 flex-1">
@@ -600,9 +622,24 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       </aside>
 
       <section className="music-results flex min-h-0 min-w-0 flex-1 flex-col">
-        {tab !== "online" && <div className="music-list-heading flex items-center justify-between border-b border-ide-panel-border px-5">
-          <div><h2>{selectedPlaylist?.name ?? "本地曲库"}</h2><p>{selectedPlaylist ? `${playlistTracks.length} 首歌曲` : localSearchTerm ? `找到 ${filteredLocalTracks.length} 首歌曲，共 ${localTracks.length} 首本地歌曲` : `${localTracks.length} 首本地歌曲`}</p></div>
-        </div>}
+        <div className="music-list-heading flex shrink-0 items-center justify-between gap-2 border-b border-ide-panel-border px-5">
+          <div className="min-w-0">
+            <h2 className="truncate" title={selectedPlaylist?.name}>{selectedPlaylist?.name ?? (tab === "online" ? "在线搜索" : "本地曲库")}</h2>
+            {tab !== "online" && <p>{selectedPlaylist ? `${playlistTracks.length} 首歌曲` : localSearchTerm ? `找到 ${filteredLocalTracks.length} 首歌曲，共 ${localTracks.length} 首本地歌曲` : `${localTracks.length} 首本地歌曲`}</p>}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {current && (currentTrackIndex >= 0 || downloadedIds.has(current.id)) && (
+              <button type="button" className="music-icon-button" title="定位当前歌曲" aria-label="定位当前歌曲" onClick={locateCurrentTrack}>
+                <LocateFixed size={15} />
+              </button>
+            )}
+            <button type="button" className="music-icon-button" disabled={importing} onClick={() => void importFiles()}
+              aria-label={importing ? "正在导入音乐" : "导入音乐"}
+              title={importing ? "正在导入音乐" : "导入音乐（自动匹配同名专辑封面）"}>
+              {importing ? <LoaderCircle size={15} className="animate-spin" /> : <Import size={15} />}
+            </button>
+          </div>
+        </div>
         <div className={`music-track-header ${tab === "local" ? "has-local-actions" : ""}`}>
           <span>#</span>
           <span>歌曲</span>
