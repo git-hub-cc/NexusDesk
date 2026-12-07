@@ -331,8 +331,8 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
     if (!fileDragKind(event.dataTransfer)) return;
     event.preventDefault();
     event.stopPropagation();
-    const { paths } = readFileDrag(event.dataTransfer);
-    if (!paths.length) { setError("无效的文件拖拽数据"); return; }
+    const { paths, invalidList } = readFileDrag(event.dataTransfer);
+    if (invalidList || !paths.length) { setError("无效的文件拖拽数据"); return; }
     const drag = currentFileDrag(event.dataTransfer);
     const newPaths = newGraphLinks(category, paths, drag?.entries);
     if (!newPaths) {

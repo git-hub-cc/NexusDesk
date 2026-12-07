@@ -543,7 +543,8 @@ export const PhysicalTree: React.FC = React.memo(() => {
         }
 
         const action = kind === "physical" ? "move" : "copy";
-        const { paths } = readFileDrag(data);
+        const { paths, invalidList } = readFileDrag(data);
+        if (invalidList) { setError("无效的文件拖拽数据"); return; }
         if (paths.some(path => isWithinPath(target, path))) return;
         const transferPaths = topLevelPaths(paths).filter(path => canTransferTo(path, target));
         if (transferPaths.length) void runOperation(async () => {

@@ -153,11 +153,14 @@ export const LogicalTree = React.memo(function LogicalTree() {
     const existing = new Set(drag?.source === "logical"
       ? drag.entries.filter(entry => entry.category === category).map(entry => pathKey(entry.path))
       : []);
-    const paths = readFileDrag(event.dataTransfer).paths.filter(path => !existing.has(pathKey(path)));
-    if (!paths.length) return;
+    const { paths, invalidList } = readFileDrag(event.dataTransfer);
+    if (invalidList) { setError("无效的文件拖拽数据"); return; }
+    const filteredPaths = paths.filter(path => !existing.has(pathKey(path)));
+    if (!filteredPaths.length) return;
 
+    setError("");
     void (async () => {
-      const numericNames = kind === "physical" ? paths.filter(path => /\p{N}/u.test(path.split(/[\\/]/).pop()?.[0] ?? "")) : [];
+      const numericNames = kind === "physical" ? filteredPaths.filter(path => /\p{N}/u.test(path.split(/[\\/]/).pop()?.[0] ?? "")) : [];
       if (numericNames.length && !await confirmDelete({
         title: "名称以数字开头",
         description: "这些文件或目录的名称以数字开头。后续新增、删除或调整内容时，可能需要批量重命名才能保持顺序。仍要移入该逻辑分区吗？",
@@ -165,7 +168,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
         confirmLabel: "仍然移动",
       })) return;
       if (useWorkspaceStore.getState().rootPath === rootPath) {
-        await moveLogicalNode(paths, category, graphDragEntries(drag));
+        await moveLogicalNode(filteredPaths, category, graphDragEntries(drag));
       }
     })();
   };
