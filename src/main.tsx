@@ -6,6 +6,7 @@ import { flushSettingsAutosaves } from "./utils/useSettingsAutosave";
 import { flushUIState } from "./utils/uiPersistence";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { installFocusPolicy } from "./utils/focusPolicy";
+import { installRestartListener, requestApplicationRestart, setRestartPreparation } from "./utils/applicationRestart";
 
 installFocusPolicy();
 
@@ -62,6 +63,50 @@ async function boot() {
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<GlobalSpeechInput />);
     return;
   }
+  if (isTauri()) {
+    await installRestartListener();
+  }
+  const isSnapshot = new URLSearchParams(window.location.search).has("snapshot");
+  if (isTauri() && !isSnapshot) {
+    // 恢复标签之前回收上一轮 HTML 文档遗留的原生网页。
+    const { initializeBrowserSession } = await import("./utils/browserPool");
+    let cleanup = await initializeBrowserSession();
+    if (cleanup.blocked.length) {
+      setRestartPreparation(async () => { await flushGlobalSettings(); return true; });
+      const root = document.getElementById("root")!;
+      const message = document.createElement("p");
+      message.textContent = "旧网页尚未安全关闭，请重试清理或重启应用。";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "重试清理";
+      const restart = document.createElement("button");
+      restart.type = "button";
+      restart.textContent = "重启应用";
+      restart.onclick = async () => {
+        restart.disabled = true;
+        retry.disabled = true;
+        try { await requestApplicationRestart(); }
+        catch (error) { message.textContent = String(error); }
+        finally { restart.disabled = false; retry.disabled = false; }
+      };
+      root.replaceChildren(message, retry, restart);
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().show();
+      await new Promise<void>(resolve => {
+        retry.onclick = async () => {
+          retry.disabled = true;
+          try {
+            cleanup = await initializeBrowserSession();
+            if (!cleanup.blocked.length) { root.replaceChildren(); resolve(); }
+          } catch (error) {
+            console.error("旧网页清理失败:", error);
+            message.textContent = "清理失败，请重试或重启应用。";
+          } finally { retry.disabled = false; }
+        };
+      });
+      setRestartPreparation(async () => false);
+    }
+  }
   const [{ default: App }, { useWorkspaceStore }, { useTerminalStore }] = await Promise.all([
     import("./App"), import("./stores/workspaceStore"),
     import("./stores/terminalStore"),
@@ -84,17 +129,15 @@ async function boot() {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     let closing = false;
     let closeReady = false;
-    await getCurrentWindow().onCloseRequested(async event => {
-      if (closeReady) return;
-      event.preventDefault();
-      if (closing) return;
+    const prepareClose = async (): Promise<boolean> => {
+      if (closing) return false;
       closing = true;
       let savingFiles = true;
       let stoppingMirror = false;
       try {
         snapshotUI();
         const { confirmOpenDatabaseChanges, flushPendingWrites } = await import("./stores/workspaceStore");
-        if (!await confirmOpenDatabaseChanges()) return;
+        if (!await confirmOpenDatabaseChanges()) return false;
         await flushPendingWrites();
         savingFiles = false;
         await flushSettingsAutosaves();
@@ -104,14 +147,24 @@ async function boot() {
           stoppingMirror = true;
           await invoke("mirror_close_window");
         }
-        closeReady = true;
-        await getCurrentWindow().close();
+        return true;
       }
       catch (error) {
         closeReady = false;
         const { showError } = await import("./utils/dialogs");
         showError(`${savingFiles ? "文件保存失败，请先处理文件保存问题。" : stoppingMirror ? "安卓连接清理失败，请重试关闭窗口。" : "全局配置保存失败，请重试关闭窗口。"}\n${String(error)}`);
+        return false;
       } finally { closing = false; }
+    };
+    setRestartPreparation(prepareClose);
+    await getCurrentWindow().onCloseRequested(async event => {
+      if (closeReady) return;
+      event.preventDefault();
+      if (await prepareClose()) {
+        closeReady = true;
+        try { await getCurrentWindow().close(); }
+        catch (error) { closeReady = false; console.error("关闭窗口失败:", error); }
+      }
     });
   }
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
@@ -119,8 +172,8 @@ async function boot() {
   );
 }
 void boot().catch(async error => {
-  console.error("Cannot load global settings:", error);
-  document.getElementById("root")!.textContent = `无法加载全局配置，请重启重试。\n${String(error)}`;
+  console.error("Cannot initialize application:", error);
+  document.getElementById("root")!.textContent = `无法初始化应用，请重启重试。\n${String(error)}`;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   await getCurrentWindow().show();
 });

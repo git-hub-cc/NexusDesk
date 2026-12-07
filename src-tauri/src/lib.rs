@@ -290,6 +290,8 @@ pub fn run() {
             stt_shortcut_register,
             stt_shortcut_unregister,
             commands::browser_cmds::create_browser,
+            commands::browser_cmds::browser_begin_session,
+            commands::browser_cmds::browser_restart_application,
             commands::browser_extensions::browser_list_extensions,
             commands::browser_extensions::browser_remove_extension,
             commands::browser_extensions::browser_open_extension_page,

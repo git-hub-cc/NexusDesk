@@ -7,6 +7,110 @@ thread_local! {
     static BROWSER_WINDOWS: std::cell::RefCell<std::collections::HashMap<String, BrowserWindow>> =
         std::cell::RefCell::default();
     static CLOSING_BROWSERS: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::default();
+    static BROWSER_SESSIONS: std::cell::RefCell<std::collections::HashMap<String, String>> =
+        std::cell::RefCell::default();
+}
+
+static CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn validate_browser_session(owner: &str, label: &str) -> Result<(), String> {
+    BROWSER_SESSIONS.with_borrow(|sessions| {
+        if sessions
+            .get(owner)
+            .is_some_and(|session| label.starts_with(&format!("{owner}-browser-{session}-")))
+        {
+            Ok(())
+        } else {
+            Err("网页所属的界面会话已失效".into())
+        }
+    })
+}
+
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserSessionCleanup {
+    pending: Vec<String>,
+    blocked: Vec<String>,
+}
+
+impl BrowserSessionCleanup {
+    fn record(&mut self, label: String, hidden: bool, closed: bool) {
+        if !closed {
+            if hidden {
+                self.pending.push(label);
+            } else {
+                self.blocked.push(label);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub fn browser_restart_application(app: tauri::AppHandle) {
+    app.restart();
+}
+
+#[tauri::command]
+pub async fn browser_begin_session(
+    window: tauri::Window,
+    session: String,
+) -> Result<BrowserSessionCleanup, String> {
+    if uuid::Uuid::parse_str(&session).is_err() {
+        return Err("无效的浏览器会话".into());
+    }
+    // 与创建共用锁，等待正在初始化的 WebView2 注册完成后再清理。
+    let _creation = CREATION.lock().await;
+    on_window_thread(window, move |window| {
+        BROWSER_SESSIONS.with_borrow_mut(|sessions| {
+            sessions.insert(window.label().into(), session.clone());
+        });
+        let prefix = format!("{}-browser-", window.label());
+        let mut cleanup = BrowserSessionCleanup::default();
+        for (label, popup) in window.app_handle().webview_windows() {
+            if label.starts_with(&prefix) {
+                let hidden = popup.hide().is_ok();
+                let closed = popup.destroy().is_ok();
+                cleanup.record(label.clone(), hidden, closed);
+                if !closed {
+                    log::warn!(target: "browser", "label={label} popup cleanup pending hidden={hidden}");
+                    let owner = window.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let mut delay = Duration::from_secs(1);
+                        loop {
+                            tokio::time::sleep(delay).await;
+                            let retry = popup.clone();
+                            if on_window_thread(owner.clone(), move |_| {
+                                let _ = retry.hide();
+                                retry.destroy().map_err(|error| error.to_string())
+                            }).await.is_ok() {
+                                break;
+                            }
+                            if popup.app_handle().get_webview_window(&label).is_none() {
+                                break;
+                            }
+                            delay = (delay * 2).min(Duration::from_secs(30));
+                        }
+                    });
+                }
+            }
+        }
+        for (label, view) in window.app_handle().webviews() {
+            if label.starts_with(&prefix) && view.window().label() == window.label() {
+                let hidden = hide_browser(&window, &view).is_ok();
+                let closed = close_browser(&window, &label).is_ok()
+                    && window.get_webview(&label).is_none();
+                if !closed {
+                    log::warn!(target: "browser", "label={label} cleanup pending hidden={hidden}");
+                }
+                cleanup.record(label, hidden, closed);
+            }
+        }
+        if cleanup.blocked.is_empty() {
+            BROWSER_WINDOWS.with_borrow_mut(|windows| windows.remove(window.label()));
+        }
+        log::info!(target: "browser", "window={} session={session} previous-session-cleanup pending={} blocked={}", window.label(), cleanup.pending.len(), cleanup.blocked.len());
+        Ok(cleanup)
+    }).await
 }
 
 fn browser_window<T>(window: &tauri::Window, apply: impl FnOnce(&mut BrowserWindow) -> T) -> T {
@@ -683,6 +787,11 @@ pub async fn create_browser(
             log::info!(target: "browser", "label={load_label} page-load event={:?} elapsed_ms={load_elapsed_ms:?} url={}", payload.event(), diagnostic_url(payload.url()));
         })
         .on_new_window(move |url, features| {
+            if validate_browser_session(popup_owner.label(), &popup_parent_label).is_err()
+                || CLOSING_BROWSERS.with_borrow(|pending| pending.contains(&popup_parent_label))
+            {
+                return tauri::webview::NewWindowResponse::Deny;
+            }
             log::info!(target: "browser", "label={popup_parent_label} popup-request url={} allowed={}", diagnostic_url(&url), allowed_browser_url(&url));
             if !allowed_browser_url(&url) {
                 return tauri::webview::NewWindowResponse::Deny;
@@ -763,9 +872,9 @@ pub async fn create_browser(
         .additional_browser_args(&browser_args)
         .browser_extensions_enabled(true);
     // COM 创建期间可能处理窗口消息。第二次创建必须等第一次注册或回滚完成。
-    static CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _creation = CREATION.lock().await;
     on_window_thread(window, move |window| {
+        validate_browser_session(window.label(), &create_label)?;
         #[cfg(windows)]
         let view = trace_browser_result(&create_label, "add-child", super::browser_native::add_child(&window, &create_label, builder)).map_err(|error| {
             if codex_profile && error.to_ascii_lowercase().contains("0x8007139f") {
@@ -971,6 +1080,7 @@ pub async fn browser_layout(
 ) -> Result<(), String> {
     validate_label(window.label(), &label)?;
     on_window_thread(window, move |window| {
+        validate_browser_session(window.label(), &label)?;
         if CLOSING_BROWSERS.with_borrow(|pending| pending.contains(&label)) {
             return Ok(());
         }

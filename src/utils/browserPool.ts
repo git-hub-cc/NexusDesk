@@ -1,4 +1,13 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
+
+const browserSession = crypto.randomUUID();
+
+export async function initializeBrowserSession() {
+  const result = await invoke<{ pending: string[]; blocked: string[] }>("browser_begin_session", { session: browserSession });
+  if (result.pending.length) console.warn("旧网页已隐藏，正在后台清理:", result.pending);
+  return result;
+}
 
 const pendingOpens = new Map<string, (error?: Error) => void>();
 
@@ -26,7 +35,7 @@ export function finishBrowserOpen(tabId: string, error?: Error) {
 
 export function reserveBrowser(_url?: string): { label: string; warm: boolean; loaded?: boolean } {
   return {
-    label: `${getCurrentWindow().label}-browser-${crypto.randomUUID()}`,
+    label: `${getCurrentWindow().label}-browser-${browserSession}-${crypto.randomUUID()}`,
     warm: false,
   };
 }

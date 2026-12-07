@@ -23,3 +23,23 @@ test('browser views are allocated on demand', () => {
   assert.equal(second.warm, false);
   assert.notEqual(first.label, second.label);
 });
+
+test('browser session reports unsafe cleanup and warns for hidden pending views', async () => {
+  const warnings = [];
+  const calls = [];
+  let result = { pending: [], blocked: [] };
+  const context = vm.createContext({
+    crypto: { randomUUID: () => 'session' },
+    console: { warn: (...args) => warnings.push(args) },
+    invoke: async (command, args) => { calls.push({ command, args }); return result; },
+  });
+  vm.runInContext(compiled, context);
+  assert.equal(await vm.runInContext('initializeBrowserSession()', context), result);
+  result = { pending: ['hidden-view'], blocked: [] };
+  assert.equal(await vm.runInContext('initializeBrowserSession()', context), result);
+  assert.equal(warnings.length, 1);
+  result = { pending: [], blocked: ['visible-view'] };
+  assert.equal(await vm.runInContext('initializeBrowserSession()', context), result);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(call => call.command === 'browser_begin_session' && call.args.session === 'session'));
+});

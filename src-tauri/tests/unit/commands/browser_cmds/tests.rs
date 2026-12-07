@@ -1,6 +1,46 @@
 use super::*;
 
 #[test]
+fn browser_session_cleanup_only_blocks_views_that_remain_unsafe() {
+    let mut cleanup = BrowserSessionCleanup::default();
+    cleanup.record("closed".into(), false, true);
+    cleanup.record("hidden".into(), true, false);
+    cleanup.record("visible".into(), false, false);
+    assert_eq!(cleanup.pending, ["hidden"]);
+    assert_eq!(cleanup.blocked, ["visible"]);
+}
+
+#[test]
+fn browser_session_rejects_previous_document_and_other_windows() {
+    let owner = "session-test";
+    BROWSER_SESSIONS.with_borrow_mut(|sessions| {
+        sessions.insert(owner.into(), "first".into());
+        sessions.insert("session-test-snapshot".into(), "snapshot".into());
+    });
+    let old_label = "session-test-browser-first-view";
+    assert!(validate_browser_session(owner, old_label).is_ok());
+    BROWSER_SESSIONS.with_borrow_mut(|sessions| {
+        sessions.insert(owner.into(), "second".into());
+    });
+    assert!(validate_browser_session(owner, old_label).is_err());
+    assert!(validate_browser_session(owner, "session-test-browser-second-view").is_ok());
+    assert!(validate_browser_session(owner, "session-test-browser-secondish-view").is_err());
+    assert!(validate_browser_session("missing", old_label).is_err());
+    assert!(validate_browser_session("session-test-snapshot", old_label).is_err());
+    assert!(
+        validate_browser_session(
+            "session-test-snapshot",
+            "session-test-snapshot-browser-snapshot-view"
+        )
+        .is_ok()
+    );
+    BROWSER_SESSIONS.with_borrow_mut(|sessions| {
+        sessions.remove(owner);
+        sessions.remove("session-test-snapshot");
+    });
+}
+
+#[test]
 fn navigation_failures_distinguish_cancellation_unknown_and_network_errors() {
     assert_eq!(navigation_message(false, 14), None);
     assert_eq!(navigation_message(true, 0), Some(String::new()));
