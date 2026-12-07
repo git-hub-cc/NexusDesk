@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ArrowUp, ChevronRight, FolderPlus, RefreshCw, X } from "lucide-react";
 import { Tree, type NodeRendererProps } from "react-arborist";
 import { FileIcon } from "@/components/explorer/FileIcon";
+import { fileDragKind, fileDropHighlight, startAndroidFileDrag, useFileDropTarget } from "@/components/explorer/fileDrag";
 import { CreateNameDialog, validateEntryName } from "@/components/explorer/CreateNameDialog";
 import { activateTreeFile, selectTreeNode } from "@/components/explorer/treeInteraction";
 import { useDeleteConfirmation } from "@/components/explorer/useDeleteConfirmation";
@@ -21,6 +22,7 @@ type FileTreeActions = {
   remove: (entries?: Entry[]) => void;
   dragOver: (event: DragEvent, directory: string) => void;
   drop: (event: DragEvent, directory: string) => void;
+  reportDragError: (error: string) => void;
 };
 const FileTreeContext = createContext<FileTreeActions>(null!);
 const parentDirectory = (path: string) => path.replace(/\/[^/]+\/?$/, "") || "/";
@@ -28,20 +30,18 @@ const renamedSummary = (names: string[]) => names.length ? `，超长文件名�
 
 // 选中状态变化时保持行挂载，确保两次点击到达同一元素。
 function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode>) {
-  const { disabled, serial, dropTarget, copy, paste, remove, dragOver, drop } = useContext(FileTreeContext);
+  const { disabled, serial, dropTarget, copy, paste, remove, dragOver, drop, reportDragError } = useContext(FileTreeContext);
   const directory = node.data.is_dir ? node.id : parentDirectory(node.id);
   const selectedEntries = () => node.isSelected ? node.tree.selectedNodes.map(entry => entry.data) : [node.data];
   return <ContextMenu.Root><ContextMenu.Trigger asChild><div ref={dragHandle} style={style} title={node.id}
     draggable={!disabled} onDragStart={event => {
-      event.stopPropagation();
-      event.dataTransfer.setData(ANDROID_FILE_TYPE, JSON.stringify({ serial, paths: selectedEntries().map(entry => entry.path) }));
-      event.dataTransfer.effectAllowed = "copyMove";
+      startAndroidFileDrag(event, serial, node.id, selectedEntries().map(entry => ({ path: entry.path, file: !entry.is_dir })), reportDragError);
       if (!node.isSelected) node.select();
     }} onDragOver={event => dragOver(event, directory)} onDrop={event => drop(event, directory)}
     onContextMenu={event => { event.stopPropagation(); if (!node.isSelected) node.select(); }}
     onClick={event => { if (!disabled) selectTreeNode(event, node); }}
     onDoubleClick={event => { if (!disabled) activateTreeFile(event, node); }}
-    className={`flex h-full items-center gap-1 px-2 ${node.isSelected ? "text-ide-text-on-accent" : ""} ${node.data.is_dir && dropTarget === directory ? "bg-sky-500/30 ring-1 ring-inset ring-sky-400/70" : node.isSelected ? "bg-ide-tab-active-bg" : "hover:bg-ide-tab-hover"}`}>
+    className={`flex h-full items-center gap-1 px-2 ${node.data.is_dir && dropTarget === directory ? fileDropHighlight : node.isSelected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"}`}>
     {node.data.is_dir ? <button aria-label={node.isOpen ? "折叠目录" : "展开目录"} aria-expanded={node.isOpen} disabled={disabled} onClick={event => {
       event.stopPropagation();
       event.currentTarget.closest<HTMLElement>('[role="tree"]')?.focus();
@@ -59,7 +59,7 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
   const [input, setInput] = useState(path);
   const [directories, setDirectories] = useState<Record<string, Entry[]>>({});
   const [selection, setSelection] = useState<Entry[]>([]);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const fileDrop = useFileDropTarget();
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
@@ -140,13 +140,12 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
   }); };
   const dragOver = (event: DragEvent, directory: string) => {
     const android = event.dataTransfer.types.includes(ANDROID_FILE_TYPE);
-    if (!android && !event.dataTransfer.types.some(type => ["application/x-nexusdesk-file", "application/x-nexusdesk-files", "application/x-nexusdesk-logical-file"].includes(type))) return;
-    event.preventDefault(); event.stopPropagation();
-    event.dataTransfer.dropEffect = disabled ? "none" : android ? "move" : "copy";
-    if (!disabled) setDropTarget(directory);
+    if (!android && !fileDragKind(event.dataTransfer)) return;
+    fileDrop.over(event, disabled ? "none" : android ? "move" : "copy", disabled ? null : directory);
   };
   const drop = (event: DragEvent, directory: string) => {
-    event.preventDefault(); event.stopPropagation(); setDropTarget(null);
+    if (!event.dataTransfer.types.includes(ANDROID_FILE_TYPE) && !fileDragKind(event.dataTransfer)) return;
+    event.preventDefault(); event.stopPropagation();
     if (disabled) return;
     void run(async () => {
       if (event.dataTransfer.types.includes(ANDROID_FILE_TYPE)) {
@@ -228,8 +227,8 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
       <button type="button" title="新建文件夹" aria-label="新建文件夹" disabled={disabled} onClick={() => { setCreatingFolder(true); setError(""); }}><FolderPlus size={14} /></button>
     </form>
     {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}
-    <div ref={container} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null); }} onKeyDown={event => { if (disabled) return; if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
-      {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget, copy, remove, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>
+    <div ref={container} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={fileDrop.leave} onKeyDown={event => { if (disabled) return; if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
+      {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget: fileDrop.target, copy, remove, reportDragError: message => { if (alive.current) setError(message); }, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>
         {AndroidFileNode}
       </Tree></FileTreeContext.Provider>}
       {!loading && directories[path]?.length === 0 && <p className="p-2 text-ide-text-muted">此目录为空</p>}

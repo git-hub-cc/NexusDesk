@@ -427,7 +427,7 @@ pub struct AndroidFileEntry {
     is_dir: bool,
 }
 
-fn remote_path(path: &str) -> Result<&str, String> {
+pub(super) fn remote_path(path: &str) -> Result<&str, String> {
     if !path.starts_with('/') || path.contains('\0') {
         return Err("手机路径必须是绝对路径且不能包含空字符".into());
     }
@@ -543,6 +543,51 @@ fn shorten_upload_name(
     Ok(format!("{prefix}-{suffix}{extension}"))
 }
 
+fn local_download_name(path: &str) -> Result<&str, String> {
+    remote_path(path)?;
+    let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    if name.is_empty()
+        || matches!(name, "." | "..")
+        || name.contains(['\\', ':', '<', '>', '"', '|', '?', '*'])
+        || name.ends_with(['.', ' '])
+        || name.chars().any(|c| c.is_control())
+    {
+        return Err("手机文件名不适用于本地文件系统".into());
+    }
+    Ok(name)
+}
+
+fn pull_android_entry(
+    serial: &str,
+    remote_path: &str,
+    destination: &std::path::Path,
+) -> Result<(), String> {
+    let mut command = adb();
+    command
+        .args(["-s", serial, "pull", remote_path])
+        .arg(destination);
+    output_with_timeout(command, Duration::from_secs(1800)).map(|_| ())
+}
+
+#[cfg(windows)]
+pub(super) fn pull_android_drag_file(
+    serial: &str,
+    path: &str,
+    destination: &std::path::Path,
+) -> Result<(), String> {
+    require_supported_android(serial)?;
+    remote_path(path)?;
+    let mut command = adb();
+    command.args([
+        "-s",
+        serial,
+        "shell",
+        &format!("test -f {}", shell_quote(path)),
+    ]);
+    output(command).map_err(|error| format!("手机文件不存在或无法读取：{path}（{error}）"))?;
+    pull_android_entry(serial, path, destination)
+}
+
 #[tauri::command]
 pub async fn mirror_download_file(
     serial: String,
@@ -551,23 +596,10 @@ pub async fn mirror_download_file(
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         require_supported_android(&serial)?;
-        self::remote_path(&remote_path)?;
+        let name = local_download_name(&remote_path)?;
         let directory = std::path::Path::new(&local_dir);
         if !directory.is_absolute() || !directory.is_dir() {
             return Err("请选择本地目标目录".into());
-        }
-        let name = remote_path
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .ok_or("无效的文件名")?;
-        if name.is_empty()
-            || matches!(name, "." | "..")
-            || name.contains(['\\', ':', '<', '>', '"', '|', '?', '*'])
-            || name.ends_with(['.', ' '])
-            || name.chars().any(|c| c.is_control())
-        {
-            return Err("手机文件名不适用于本地文件系统".into());
         }
         // 单独下载，再按现有复制策略处理重名，以保留两个文件。
         struct TemporaryDownload(PathBuf);
@@ -588,11 +620,7 @@ pub async fn mirror_download_file(
             }
         };
         let downloaded = temporary.0.join(name);
-        let mut command = adb();
-        command
-            .args(["-s", &serial, "pull", &remote_path])
-            .arg(&downloaded);
-        output_with_timeout(command, Duration::from_secs(1800))?;
+        pull_android_entry(&serial, &remote_path, &downloaded)?;
         crate::core::fs::transfer_entry(&downloaded, directory, true, &Default::default())
     })
     .await

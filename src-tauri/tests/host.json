@@ -21,6 +21,13 @@
     "windows": false
   },
   {
+    "source": "commands/file_drag_virtual.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/file_drag_virtual/tests.rs",
+    "windows": true
+  },
+  {
     "source": "commands/browser_cmds.rs",
     "scope": null,
     "module": "tests",

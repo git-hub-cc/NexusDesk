@@ -5,7 +5,7 @@ import { showError } from "@/utils/dialogs";
 import { parseDroppedPaths } from "@/utils/jsonTypes";
 import { pathKey } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
-import { topLevelPaths } from "@/utils/androidTransfer";
+import { ANDROID_FILE_TYPE, topLevelPaths } from "@/utils/androidTransfer";
 import { renderFileTreeDragImage, setFileTreeDragImage } from "./FileTreeDragImage";
 
 const physicalFileType = "application/x-nexusdesk-file";
@@ -50,6 +50,53 @@ export function graphDragEntries(drag: FileDrag | null) {
     : [];
 }
 
+function canStartNativeDrag() {
+  return isTauri() && navigator.userAgent.includes("Windows");
+}
+
+function nativeDragImage(entries: readonly DragEntry[], sourcePath: string) {
+  return renderFileTreeDragImage(entries, sourcePath).catch(error => {
+    console.warn("无法渲染拖放预览", error);
+    return null;
+  });
+}
+
+export function startAndroidFileDrag(
+  event: DragEvent,
+  serial: string,
+  sourcePath: string,
+  selection: readonly DragEntry[],
+  reportError: (error: string) => void,
+) {
+  event.stopPropagation();
+  const paths = topLevelPaths(selection.map(entry => entry.path));
+  const roots = new Set(paths);
+  const preview = selection.filter(entry => roots.has(entry.path));
+  const previewSource = paths.find(path => path === sourcePath || sourcePath.startsWith(`${path}/`)) ?? sourcePath;
+  const payload = JSON.stringify({ serial, paths });
+
+  if (canStartNativeDrag() && preview.every(entry => entry.file)) {
+    event.preventDefault();
+    void (async () => {
+      try {
+        const image = await nativeDragImage(preview, previewSource);
+        await invoke("start_android_file_drag", {
+          serial, paths, image, formats: [[ANDROID_FILE_TYPE, payload], [nativeDragType, "android"]],
+        });
+      } catch (error) {
+        reportError(`无法拖出手机文件：${String(error)}`);
+      } finally {
+        window.dispatchEvent(new Event("nexusdesk-native-drag-end"));
+      }
+    })();
+    return;
+  }
+
+  event.dataTransfer.setData(ANDROID_FILE_TYPE, payload);
+  event.dataTransfer.effectAllowed = "copyMove";
+  setFileTreeDragImage(event.dataTransfer, preview, previewSource);
+}
+
 export function startFileDrag(
   event: DragEvent,
   source: DragSource,
@@ -77,7 +124,7 @@ export function startFileDrag(
   nativeDrag = null;
   const drag = { source, entries };
   activeDrag = drag;
-  if (isTauri() && navigator.userAgent.includes("Windows") && paths.every(path => /^(?:[a-z]:[/\\]|[/\\]{2})/i.test(path))) {
+  if (canStartNativeDrag() && paths.every(path => /^(?:[a-z]:[/\\]|[/\\]{2})/i.test(path))) {
     event.preventDefault();
     const token = crypto.randomUUID();
     nativeDrag = { token, drag };
@@ -93,10 +140,7 @@ export function startFileDrag(
     void (async () => {
       try {
         const [image] = await Promise.all([
-          renderFileTreeDragImage(preview, entry.path).catch(error => {
-            console.warn("无法渲染拖放预览", error);
-            return null;
-          }),
+          nativeDragImage(preview, entry.path),
           isSnapshot ? undefined : flushPendingWrites(),
         ]);
         if (activeDrag !== drag || useWorkspaceStore.getState().rootPath !== root) return;

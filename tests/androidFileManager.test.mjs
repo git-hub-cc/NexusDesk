@@ -20,6 +20,15 @@ function harness({ confirmed = true, failDelete = false, failMove = false } = {}
   let si = 0, ri = 0;
   const bindings = {
     ANDROID_FILE_TYPE: "application/x-nexusdesk-android-files",
+    fileDragKind: data => data.types.includes("application/x-nexusdesk-files") ? "physical" : null,
+    useFileDropTarget: () => ({
+      target: null,
+      over(event, effect) {
+        event.preventDefault(); event.stopPropagation();
+        event.dataTransfer.dropEffect = effect;
+      },
+      leave() {},
+    }),
     parseAndroidFiles: text => { try { return JSON.parse(text); } catch { return null; } },
     flushPendingWrites: async () => {},
     localDropPaths: data => JSON.parse(data.getData("application/x-nexusdesk-files") || "[]"),

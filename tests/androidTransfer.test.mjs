@@ -80,11 +80,15 @@ test("Android rows select on click, activate on double click, and allow copy or 
     compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
   }).outputText;
   const interaction = new Function(`${transpile("../src/components/explorer/treeInteraction.ts")}\nreturn { selectTreeNode, activateTreeFile };`)();
+  const previews = [];
+  const startAndroidFileDrag = new Function("isTauri", "topLevelPaths", "ANDROID_FILE_TYPE", "setFileTreeDragImage",
+    `${transpile("../src/components/explorer/fileDrag.ts")}\nreturn startAndroidFileDrag;`)(
+    () => false, harness().topLevelPaths, "application/x-nexusdesk-android-files", (_data, entries, sourcePath) => previews.push({ entries, sourcePath }));
   const React = { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) };
   const calls = [];
   const actions = { serial: "phone", disabled: false, remove: entries => calls.push(["remove", entries.map(entry => entry.path)]), dragOver: (_event, directory) => calls.push(["over", directory]), drop: (_event, directory) => calls.push(["drop", directory]) };
-  const render = new Function("React", "createContext", "useContext", "ContextMenu", "FileIcon", "ChevronRight", "selectTreeNode", "activateTreeFile", "ANDROID_FILE_TYPE",
-    `${transpile("../src/components/editor/AndroidFileManager.tsx")}\nreturn AndroidFileNode;`)(React, () => ({}), () => actions, { Root: "menu", Trigger: "trigger", Portal: "portal", Content: "content", Item: "item" }, "FileIcon", "ChevronRight", interaction.selectTreeNode, interaction.activateTreeFile, "application/x-nexusdesk-android-files");
+  const render = new Function("React", "createContext", "useContext", "ContextMenu", "FileIcon", "ChevronRight", "selectTreeNode", "activateTreeFile", "startAndroidFileDrag",
+    `${transpile("../src/components/editor/AndroidFileManager.tsx")}\nreturn AndroidFileNode;`)(React, () => ({}), () => actions, { Root: "menu", Trigger: "trigger", Portal: "portal", Content: "content", Item: "item" }, "FileIcon", "ChevronRight", interaction.selectTreeNode, interaction.activateTreeFile, startAndroidFileDrag);
   const data = { name: "a.txt", path: "/sdcard/folder/a.txt", is_dir: false };
   const node = { id: data.path, data, isLeaf: true, isSelected: true, tree: { props: {}, selectedNodes: [{ data }, { data: { path: "/sdcard/b.txt" } }] }, select: () => calls.push("select"), activate: () => calls.push("activate") };
   const rendered = render({ node, style: {} });
@@ -100,6 +104,7 @@ test("Android rows select on click, activate on double click, and allow copy or 
   row.props.onDragStart({ ...event, dataTransfer });
   assert.equal(dataTransfer.effectAllowed, "copyMove");
   assert.deepEqual(JSON.parse(dragData["application/x-nexusdesk-android-files"]), { serial: "phone", paths: [data.path, "/sdcard/b.txt"] });
+  assert.deepEqual(previews, [{ sourcePath: data.path, entries: [{ path: data.path, file: true }, { path: "/sdcard/b.txt", file: true }] }]);
   row.props.onDragOver(event); row.props.onDrop(event);
   assert.deepEqual(calls.slice(-2), [["over", "/sdcard/folder"], ["drop", "/sdcard/folder"]]);
   const deletion = flatten(rendered).find(element => element.type === "item" && element.children.includes("删除 "));
