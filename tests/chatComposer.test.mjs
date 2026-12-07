@@ -23,9 +23,10 @@ const code = ts.transpileModule(sendSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function harness(mode, busy = false) {
+function harness(mode, busy = false, messages = []) {
   const reference = { name: "reference.png", url: "data:image/png;base64,original" };
-  const state = { input: "原始请求", attachments: [reference], messages: [], busy, error: "", notice: "" };
+  const state = { input: "原始请求", attachments: [reference], messages, busy, error: "", notice: "" };
+  let sentContext;
   const revision = { current: 0 };
   let resolveRequest;
   let rejectRequest;
@@ -40,6 +41,8 @@ function harness(mode, busy = false) {
   ]));
   const context = {
     ...state, ...setters, mode, composerRevision: revision, imageImportLock: { current: false },
+    canSend: true, ensureImageSummary: async () => "图片摘要",
+    setTextAttachments: setters.setAttachments,
     setActiveHistoryId() {}, setStage() {}, composer: { current: { focus() {} } },
     imageOverrides: {}, imageSize: "1024x1024", overrides: {},
     activeRequest, setTextRequest() {}, jumpToBottom() {},
@@ -49,7 +52,7 @@ function harness(mode, busy = false) {
       prepare: async () => {},
       cancel: async () => {},
       images: () => { requests++; return request; },
-      complete: () => { requests++; return request; },
+      complete: (_id, messages) => { sentContext = messages; requests++; return request; },
     },
     listen: async (name, handler) => { listeners.set(name, handler); return () => listeners.delete(name); },
   };
@@ -60,12 +63,29 @@ function harness(mode, busy = false) {
     resolve: () => resolveRequest([{ name: "result.png", url: "data:image/png;base64,result" }]),
     reject: () => rejectRequest(new Error("请求失败")),
     requests: () => requests,
+    sentContext: () => sentContext,
     async ready() { for (let i = 0; i < 10; i++) await Promise.resolve(); },
     delta(text) { listeners.get(`chat-stream-${activeRequest.current.id}`)?.({ payload: text }); },
     stop() { activeRequest.current.cancelled = true; },
     listeners,
   };
 }
+
+test("后续请求在历史图片位置使用摘要，仅新消息携带原图", async () => {
+  const h = harness("text", false, [{
+    role: "user", content: "上一张图片", mode: "text",
+    images: [{ name: "old.png", url: "data:image/png;base64,old" }],
+  }, { role: "assistant", content: "已收到" }]);
+  const pending = h.send();
+  await h.ready();
+  const context = h.sentContext();
+  assert.equal(context[0].imageUrls, undefined);
+  assert.match(context[0].content, /上一张图片\n\n\[图片 1：old.png\]\n图片摘要/);
+  assert.deepEqual(context.at(-1).imageUrls, [h.reference.url]);
+  h.delta("收到");
+  h.resolve();
+  await pending;
+});
 
 test("停止后保留部分回复，忽略迟到内容并清理监听器", async () => {
   const h = harness("text");

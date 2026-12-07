@@ -1,5 +1,6 @@
 use futures_util::StreamExt;
 use serde::Deserialize;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -46,6 +47,31 @@ use tauri::Emitter;
 pub struct ChatMessage {
     role: String,
     content: String,
+    #[serde(default)]
+    image_urls: Vec<String>,
+}
+
+impl ChatMessage {
+    fn to_wire_message(&self, responses: bool) -> Value {
+        let content = if self.image_urls.is_empty() {
+            json!(self.content)
+        } else {
+            let mut parts = Vec::with_capacity(self.image_urls.len() + 1);
+            if !self.content.trim().is_empty() {
+                let text_type = if responses { "input_text" } else { "text" };
+                parts.push(json!({ "type": text_type, "text": self.content }));
+            }
+            parts.extend(self.image_urls.iter().map(|url| {
+                if responses {
+                    json!({ "type": "input_image", "image_url": url, "detail": "auto" })
+                } else {
+                    json!({ "type": "image_url", "image_url": { "url": url } })
+                }
+            }));
+            Value::Array(parts)
+        };
+        json!({ "role": self.role, "content": content })
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -122,9 +148,20 @@ async fn run_completion(
         return Err("对话消息数量无效".into());
     }
     if messages.iter().any(|message| {
-        !matches!(message.role.as_str(), "user" | "assistant") || message.content.trim().is_empty()
+        !matches!(message.role.as_str(), "user" | "assistant")
+            || (message.content.trim().is_empty() && message.image_urls.is_empty())
+            || (message.role != "user" && !message.image_urls.is_empty())
     }) {
         return Err("对话内容无效".into());
+    }
+    if messages.iter().any(|message| {
+        message.image_urls.len() > 4
+            || message
+                .image_urls
+                .iter()
+                .any(|url| !super::chat_images::is_valid_image_data_url(url))
+    }) {
+        return Err("每条消息最多可发送 4 张不超过 20 MB 的 PNG、JPEG 或 WebP 图片".into());
     }
     if messages
         .iter()
@@ -177,11 +214,13 @@ async fn run_completion(
         .timeout(Duration::from_secs(120))
         .build()
         .map_err(|_| "无法创建 API 请求")?;
-    let request_body = if wire_api == "responses" {
-        serde_json::json!({ "model": model, "input": messages.iter().map(|message| serde_json::json!({ "role": message.role, "content": message.content })).collect::<Vec<_>>(), "stream": true })
-    } else {
-        serde_json::json!({ "model": model, "messages": messages.iter().map(|message| serde_json::json!({ "role": message.role, "content": message.content })).collect::<Vec<_>>(), "stream": true })
-    };
+    let responses = wire_api == "responses";
+    let wire_messages: Vec<_> = messages
+        .iter()
+        .map(|message| message.to_wire_message(responses))
+        .collect();
+    let messages_key = if responses { "input" } else { "messages" };
+    let request_body = json!({ "model": model, (messages_key): wire_messages, "stream": true });
     let mut request = client.post(endpoint).json(&request_body);
     let api_key = overrides
         .key

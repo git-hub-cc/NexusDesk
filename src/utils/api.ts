@@ -309,7 +309,7 @@ export const chatApi = {
     cancel: (requestId: string): Promise<void> => invoke("cancel_chat", { requestId }),
     copyImage: (image: ChatImage): Promise<void> => invoke("copy_chat_image", { image }),
     images: (prompt: string, images: ChatImage[], overrides: ChatOverrides, size: string): Promise<ChatImage[]> => invoke("chat_images", { prompt, images, overrides, size }),
-    complete: (requestId: string, messages: { role: "user" | "assistant"; content: string }[], overrides?: ChatOverrides): Promise<void> => invoke("chat_completion", { requestId, messages, overrides }),
+    complete: (requestId: string, messages: { role: "user" | "assistant"; content: string; imageUrls?: string[] }[], overrides?: ChatOverrides): Promise<void> => invoke("chat_completion", { requestId, messages, overrides }),
 };
 
 export interface ChatOverrides {
@@ -322,4 +322,5 @@ export interface ChatOverrides {
 export interface ChatImage {
     name: string;
     url: string;
+    summary?: string;
 }

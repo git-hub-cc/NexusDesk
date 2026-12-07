@@ -37,7 +37,7 @@ fn image_endpoint(base: &str, editing: bool) -> Result<reqwest::Url, String> {
     Ok(url)
 }
 
-fn is_valid_image_data_url(url: &str) -> bool {
+pub(super) fn is_valid_image_data_url(url: &str) -> bool {
     let Some(data) = url.strip_prefix("data:") else {
         return false;
     };

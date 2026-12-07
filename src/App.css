@@ -909,5 +909,4 @@ input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [t
 .chat-markdown th, .chat-markdown td { border: 1px solid #444850; padding: 5px 10px; }
 .chat-conversation-area { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
 .chat-jump-bottom { position: absolute; right: 20px; bottom: 12px; z-index: 1; display: grid; place-items: center; width: 34px; height: 34px; background: #303b4d; border: 1px solid #59677d; border-radius: var(--ide-radius-full); box-shadow: 0 2px 8px #0005; }
-.chat-stop-generation { align-self: center; padding: 5px 12px; background: #303b4d; border-radius: var(--ide-radius-md); font-size: var(--ide-font-ui-sm); }
 .chat-message { min-width: 0; }
