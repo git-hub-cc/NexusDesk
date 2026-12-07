@@ -5,6 +5,7 @@ import { flushGlobalSettings, initializeGlobalSettings } from "./utils/globalSet
 import { flushSettingsAutosaves } from "./utils/useSettingsAutosave";
 import { flushUIState } from "./utils/uiPersistence";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { installFocusPolicy } from "./utils/focusPolicy";
 import { installRestartListener, requestApplicationRestart, setRestartPreparation } from "./utils/applicationRestart";
 
@@ -54,7 +55,6 @@ async function boot() {
   await initializeGlobalSettings();
   if (isTauri() && new URLSearchParams(window.location.search).get("speech") === "global") {
     const { GlobalSpeechInput } = await import("./components/GlobalSpeechInput");
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
     await getCurrentWindow().onCloseRequested(event => {
       event.preventDefault();
       window.dispatchEvent(new CustomEvent("nexusdesk-speech-close"));
@@ -90,7 +90,6 @@ async function boot() {
         finally { restart.disabled = false; retry.disabled = false; }
       };
       root.replaceChildren(message, retry, restart);
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
       await getCurrentWindow().show();
       await new Promise<void>(resolve => {
         retry.onclick = async () => {
@@ -126,7 +125,6 @@ async function boot() {
   window.addEventListener("blur", () => { snapshotUI(); void flushGlobalSettings().catch(console.error); });
   window.addEventListener("pagehide", snapshotUI);
   if (isTauri()) {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
     let closing = false;
     let closeReady = false;
     const prepareClose = async (): Promise<boolean> => {
@@ -174,7 +172,8 @@ async function boot() {
 void boot().catch(async error => {
   console.error("Cannot initialize application:", error);
   document.getElementById("root")!.textContent = `无法初始化应用，请重启重试。\n${String(error)}`;
-  const { getCurrentWindow } = await import("@tauri-apps/api/window");
-  await getCurrentWindow().show();
+  if (isTauri()) {
+    await getCurrentWindow().show();
+  }
 });
 
