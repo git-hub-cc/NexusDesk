@@ -1,7 +1,7 @@
 import { storedNumber, useProjectUIState } from "@/hooks/usePersistentState";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import { createLucideIcon, Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload, Download } from "lucide-react";
+import { ArrowUpToLine, createLucideIcon, Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload, Download } from "lucide-react";
 import { gitApi, fsApi, type GitFileStatus, type GitLogEntry, type GitRevisionChange } from "@/utils/api";
 import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { GitFileTree, type GitTreeTarget } from "./GitFileTree";
@@ -425,7 +425,7 @@ function RepositoryPanel({ root }: { root: string }) {
         if (!revision && isRepository) void undoRevert();
     }}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 border-b border-ide-panel-border">
-            <button type="button" tabIndex={0} data-allow-keyboard-focus className="cursor-pointer text-ide-link" onClick={() => {
+            <button type="button" tabIndex={0} data-allow-keyboard-focus className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary hover:text-ide-text-on-accent" onClick={() => {
                 if (revision) {
                     focusCommitMessageOnReturn.current = true;
                     returnToLocal();
@@ -434,15 +434,16 @@ function RepositoryPanel({ root }: { root: string }) {
                 }
             }}>本地更改 ({files.length})</button>
             <button
+              type="button"
               title="刷新 Git 状态"
               disabled={operationsPending}
-              className="flex shrink-0 items-center gap-1 whitespace-nowrap text-indigo-500 enabled:hover:text-indigo-400 disabled:opacity-40"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
               onClick={() => void run(refresh, false, "正在刷新 Git 状态")}
             >
-              <RefreshCw size={14} aria-hidden="true" className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} />
+              <RefreshCw size={13} aria-hidden="true" className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} />
               <span>刷新 Git 状态</span>
             </button>
-            <button title="检查远程更新" disabled={operationsPending || !hasRemote} className="flex shrink-0 items-center gap-1 whitespace-nowrap text-cyan-600 enabled:hover:text-cyan-500 disabled:opacity-40" onClick={() => void run(async () => {
+            <button type="button" title="刷新远程 Git 状态" disabled={operationsPending || !hasRemote} className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed" onClick={() => void run(async () => {
                 await gitApi.fetch(root);
                 const [, history, behind] = await Promise.all([refreshStatus(), gitApi.log(root, limit), gitApi.behindCount(root)]);
                 if (mounted.current) {
@@ -450,9 +451,9 @@ function RepositoryPanel({ root }: { root: string }) {
                     setBehindCount(behind);
                     setNotice(behind > 0 ? `发现远程更新（落后 ${behind} 个提交）` : "远程分支已是最新");
                 }
-            }, false, "正在检查远程更新")}>
-                <CloudSync size={14} aria-hidden="true" className={busy && stage === "正在检查远程更新" ? "animate-pulse" : ""} />
-                <span>检查远程更新</span>
+            }, false, "正在刷新远程 Git 状态")}>
+                <CloudSync size={13} aria-hidden="true" className={busy && stage === "正在刷新远程 Git 状态" ? "animate-pulse" : ""} />
+                <span>刷新远程 Git 状态</span>
             </button>
             {revision && <span className="text-ide-text-secondary truncate">历史快照 {revision.id.slice(0, 8)}</span>}
         </div>
@@ -539,17 +540,19 @@ function RepositoryPanel({ root }: { root: string }) {
                 </div>
             </div>
             {renderSeparator(1, "调整提交说明与提交历史宽度")}
-            <div className="flex-1 min-w-[16rem] shrink-0 min-h-0 flex flex-col p-2">
-                <button
-                    type="button"
-                    className={`mb-2 shrink-0 self-start ${historyScrolled ? "cursor-pointer text-ide-link" : "cursor-default"}`}
-                    disabled={!historyScrolled}
-                    title={historyScrolled ? "双击回到顶部" : undefined}
-                    onDoubleClick={scrollHistoryToTop}
-                    onClick={event => { if (event.detail === 0) scrollHistoryToTop(); }}
-                >
-                    提交历史
-                </button>
+            <div className="group/history flex-1 min-w-[16rem] shrink-0 min-h-0 flex flex-col p-2">
+                <div className="mb-2 flex h-6 shrink-0 items-center justify-between">
+                    <span>提交历史</span>
+                    {historyScrolled && <button
+                        type="button"
+                        title="回到提交历史顶部"
+                        aria-label="回到提交历史顶部"
+                        onClick={scrollHistoryToTop}
+                        className="pointer-events-none opacity-0 group-hover/history:pointer-events-auto group-hover/history:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded text-ide-text-secondary hover:bg-white/10 hover:text-ide-text-on-accent active:bg-white/15"
+                    >
+                        <ArrowUpToLine size={14} aria-hidden="true" />
+                    </button>}
+                </div>
                 <input type="search" aria-label="搜索提交说明" placeholder="搜索提交说明…" title="按提交说明筛选已加载的历史，支持加载更多" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} className="mb-2 w-full shrink-0 bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
                 <div ref={historyListRef} onScroll={event => setHistoryScrolled(event.currentTarget.scrollTop > 0)} className="min-h-0 flex-1 overflow-auto">
                 {!log.length && <p className="text-ide-text-secondary">暂无提交</p>}
