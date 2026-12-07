@@ -17,7 +17,7 @@ export function RelatedFileCard({ path, root, label, anchor, pane, onError }: {
     : normalized;
   const suffix = anchor ? "#" + anchor : "";
   return <button type="button" title={normalized + suffix}
-    className="nodrag nopan nowheel flex h-[42px] w-full items-center gap-2 rounded border border-ide-panel-border bg-ide-panel-bg px-2 text-left hover:border-ide-accent focus-visible:outline focus-visible:outline-1 focus-visible:outline-ide-accent"
+    className="nodrag nopan nowheel flex h-[42px] w-full items-center gap-2 rounded-sm border border-ide-panel-border bg-ide-panel-bg px-2 text-left hover:border-ide-accent focus-visible:outline focus-visible:outline-1 focus-visible:outline-ide-accent"
     onDoubleClick={event => event.stopPropagation()}
     onKeyDown={event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}
     onClick={event => {
@@ -27,7 +27,7 @@ export function RelatedFileCard({ path, root, label, anchor, pane, onError }: {
     }}>
     <FileIcon name={filename} />
     <span className="min-w-0">
-      <span className="block truncate text-xs leading-4 text-gray-100">{label || filename}</span>
+      <span className="block truncate text-ui-sm/4 leading-4 text-ide-text-primary">{label || filename}</span>
       <span className="block truncate text-ui-xs leading-4 text-ide-text-secondary">{relative + suffix}</span>
     </span>
   </button>;

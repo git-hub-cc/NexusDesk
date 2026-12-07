@@ -1,4 +1,5 @@
 use super::capture_cmds::{self, CaptureState};
+use super::theme_palette;
 use ab_glyph::FontArc;
 use std::{
     num::NonZeroU32,
@@ -433,9 +434,8 @@ impl Overlay {
             );
             if !self.dragging {
                 let (tx, ty) = self.toolbar();
-                // 与 native-menu.css 保持一致：面板边框、小圆角和蓝色选中态。
-                self.panel(tx, ty, 480, 44, 6, 0x1e1f22);
-                self.panel(tx + 1, ty + 1, 478, 42, 5, 0x2b2d30);
+                self.panel(tx, ty, 480, 44, 6, theme_palette::BORDER);
+                self.panel(tx + 1, ty + 1, 478, 42, 5, theme_palette::BACKGROUND);
                 for (i, name) in [
                     "\u{6587}\u{5b57}\u{8bc6}\u{522b}",
                     "\u{590d}\u{5236}\u{56fe}\u{7247}",
@@ -455,10 +455,18 @@ impl Overlay {
                             112,
                             34,
                             3,
-                            if pressed { 0x2f65ca } else { 0x3574f0 },
+                            if pressed {
+                                theme_palette::PRESSED
+                            } else {
+                                theme_palette::HOVER
+                            },
                         );
                     }
-                    let color = if hovered { 0xffffff } else { 0xa9b7c6 };
+                    let color = if hovered {
+                        theme_palette::FOREGROUND_ON_ACCENT
+                    } else {
+                        theme_palette::FOREGROUND
+                    };
                     self.icon(bx + 12, ty + 14, i, color);
                     self.colored_label(bx + 36, ty + 13, name, 13.0, color);
                 }

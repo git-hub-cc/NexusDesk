@@ -29,7 +29,7 @@ function MirrorPosition({ pane, active }: { pane: "left" | "right"; active: bool
     return () => { observer.disconnect(); window.removeEventListener("resize", scheduleLayout); if (frame !== null) cancelAnimationFrame(frame); };
   }, [pane, active]);
   // 全屏层级设在外层，避免内部投屏被底部面板的层叠上下文遮挡。
-  return <div ref={element} className={`fixed ${fullscreen && active ? "z-[10000]" : ""} ${active ? "" : "hidden"}`} aria-hidden={!active} inert={!active}
+  return <div ref={element} className={`fixed ${fullscreen && active ? "android-mirror-fullscreen" : ""} ${active ? "" : "hidden"}`} aria-hidden={!active} inert={!active}
     onPointerDown={() => useWorkspaceStore.getState().setFocusedPane(pane)}>
     <AndroidMirrorPanel active={active} pane={pane} onFullscreenChange={setFullscreen} />
   </div>;

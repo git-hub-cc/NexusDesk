@@ -7,27 +7,27 @@ import { autocompletion, type CompletionContext } from "@codemirror/autocomplete
 import { MatchDecorator, Decoration, ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 
 export const editorHighlighting = syntaxHighlighting(HighlightStyle.define([
-  { tag: tags.keyword, color: "#cf8e6d" },
-  { tag: [tags.string, tags.regexp], color: "#a5c98b" },
-  { tag: [tags.number, tags.bool, tags.null], color: "#8fb8ee" },
-  { tag: tags.comment, color: "#92969e", fontStyle: "italic" },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: "#e2b974" },
-  { tag: [tags.typeName, tags.className], color: "#b7a5df" },
-  { tag: [tags.propertyName, tags.attributeName], color: "#c6a1cf" },
-  { tag: tags.tagName, color: "#e8bf6a" },
-  { tag: tags.heading, color: "#82a8ed", fontWeight: "bold" },
-  { tag: tags.strong, fontWeight: "bold", color: "#dfe1e5" },
+  { tag: tags.keyword, color: "var(--ide-syntax-keyword)" },
+  { tag: [tags.string, tags.regexp], color: "var(--ide-syntax-string)" },
+  { tag: [tags.number, tags.bool, tags.null], color: "var(--ide-link)" },
+  { tag: tags.comment, color: "var(--ide-text-secondary)", fontStyle: "italic" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: "var(--ide-warning)" },
+  { tag: [tags.typeName, tags.className], color: "var(--ide-syntax-type)" },
+  { tag: [tags.propertyName, tags.attributeName], color: "var(--ide-syntax-property)" },
+  { tag: tags.tagName, color: "var(--ide-warning)" },
+  { tag: tags.heading, color: "var(--ide-link)", fontWeight: "bold" },
+  { tag: tags.strong, fontWeight: "bold", color: "var(--ide-text-primary)" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strikethrough, textDecoration: "line-through" },
-  { tag: [tags.link, tags.url], color: "#7da7ff" },
-  { tag: tags.monospace, color: "#a5c98b" },
-  { tag: tags.meta, color: "#bbb7a3" },
+  { tag: [tags.link, tags.url], color: "var(--ide-link)" },
+  { tag: tags.monospace, color: "var(--ide-syntax-string)" },
+  { tag: tags.meta, color: "var(--ide-syntax-meta)" },
 ]));
 
-const httpMethodDeco = Decoration.mark({ class: "cm-http-method", attributes: { style: "color: #82a8ed; font-weight: bold;" } });
-const httpUrlDeco = Decoration.mark({ class: "cm-http-url", attributes: { style: "color: #7fc8a9; text-decoration: underline;" } });
-const httpDescriptionDeco = Decoration.mark({ class: "cm-http-description", attributes: { style: "color: #e8bf6a; font-weight: bold;" } });
-const httpHeaderNameDeco = Decoration.mark({ class: "cm-http-header-name", attributes: { style: "color: #c6a1cf;" } });
+const httpMethodDeco = Decoration.mark({ class: "cm-http-method", attributes: { style: "color: var(--ide-link); font-weight: bold;" } });
+const httpUrlDeco = Decoration.mark({ class: "cm-http-url", attributes: { style: "color: var(--ide-success); text-decoration: underline;" } });
+const httpDescriptionDeco = Decoration.mark({ class: "cm-http-description", attributes: { style: "color: var(--ide-warning); font-weight: bold;" } });
+const httpHeaderNameDeco = Decoration.mark({ class: "cm-http-header-name", attributes: { style: "color: var(--ide-syntax-property);" } });
 
 const httpDecorator = new MatchDecorator({
   regexp: /^(?:(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE)\s+(\S+)|(###.*)|([\w-]+)(?=:))/gim,

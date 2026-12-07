@@ -53,6 +53,8 @@ function VideoCover({ path }: { path: string | null }) {
     : <Video size={17} />}</span>;
 }
 
+const videoRowHeight = 58;
+
 export function VideoEditor({ active, tabId }: { active: boolean; tabId: string }) {
   const audioSource = useId();
   useEffect(() => {
@@ -120,7 +122,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
     const term = query.trim().toLocaleLowerCase();
     return term ? videos.filter(video => video.name.toLocaleLowerCase().includes(term)) : videos;
   }, [videos, query]);
-  const videoWindow = useVirtualList(listRef, filtered.length, 58, active, query, 8);
+  const videoWindow = useVirtualList(listRef, filtered.length, videoRowHeight, active, query, 8);
   const { scrollToIndex } = videoWindow;
   const pendingLocate = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -255,7 +257,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
         </div>
         <div className="video-list" ref={listRef} tabIndex={0} aria-label="视频列表">
           <div className="media-virtual-list" style={{ height: videoWindow.totalHeight }}>
-          {filtered.slice(videoWindow.start, videoWindow.end).map((video, offset) => <div key={video.path} className="media-virtual-row" style={{ height: 58, transform: `translateY(${(videoWindow.start + offset) * 58}px)` }}><div className={`video-list-row ${current?.path === video.path ? "is-current" : ""} ${selectedVideo?.path === video.path ? "is-selected" : ""}`} onClick={event => {
+          {filtered.slice(videoWindow.start, videoWindow.end).map((video, offset) => <div key={video.path} className="media-virtual-row" style={{ height: videoRowHeight, transform: `translateY(${(videoWindow.start + offset) * videoRowHeight}px)` }}><div className={`video-list-row ${current?.path === video.path ? "is-current" : ""} ${selectedVideo?.path === video.path ? "is-selected" : ""}`} onClick={event => {
             if ((event.target as Element).closest(".video-row-action")) return;
             setSelection(video.path); setCurrent(video); setPlayRequest(request => request + 1);
           }}>
@@ -308,9 +310,9 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
     </div>
     <Dialog.Root open={!!confirmVideo} onOpenChange={open => { if (!open) setConfirmVideo(null); }}>
       <DialogShell purpose="confirmation">
-        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-base">删除本地视频</Dialog.Title><Dialog.Close aria-label="取消" className="rounded p-1 text-ide-text-secondary hover:bg-white/10"><X size={16} /></Dialog.Close></header>
-        <div className="px-5 py-4"><Dialog.Description className="text-xs leading-6 text-ide-text-secondary">将删除本地视频“{confirmVideo?.name}”及配套封面文件，此操作无法撤销。</Dialog.Description></div>
-        <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const video = confirmVideo; setConfirmVideo(null); if (video) void deleteVideo(video); }}>删除</button></footer>
+        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-ui-heading">删除本地视频</Dialog.Title><Dialog.Close aria-label="取消" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+        <div className="px-5 py-4"><Dialog.Description className="text-ui-sm/4 leading-6 text-ide-text-secondary">将删除本地视频“{confirmVideo?.name}”及配套封面文件，此操作无法撤销。</Dialog.Description></div>
+        <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const video = confirmVideo; setConfirmVideo(null); if (video) void deleteVideo(video); }}>删除</button></footer>
       </DialogShell>
     </Dialog.Root>
   </div>;

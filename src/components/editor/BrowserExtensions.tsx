@@ -110,32 +110,32 @@ export function BrowserExtensions({ getLabel, onOpenUrl, onInstalled, disabled =
   };
   const actionsDisabled = busy || actionPending;
   return <Dialog.Root open={opened} onOpenChange={value => { if (!busy) { changeOpened(value); setError(""); setMessage(""); } }}>
-    <Dialog.Trigger asChild><button type="button" title="Chrome 扩展" aria-label="Chrome 扩展" disabled={disabled} className="rounded p-1.5 text-ide-text-secondary hover:bg-white/10 hover:text-ide-text-on-accent disabled:opacity-40"><Puzzle size={15} /></button></Dialog.Trigger>
+    <Dialog.Trigger asChild><button type="button" title="Chrome 扩展" aria-label="Chrome 扩展" disabled={disabled} className="rounded-sm p-1.5 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent disabled:opacity-40"><Puzzle size={15} /></button></Dialog.Trigger>
     <DialogShell wide onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => { if (busy) event.preventDefault(); }}>
       <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
         <Dialog.Title>Chrome 扩展管理</Dialog.Title>
-        <Dialog.Close disabled={busy} aria-label="关闭扩展安装" className="rounded p-1 hover:bg-white/10"><X size={16} /></Dialog.Close>
+        <Dialog.Close disabled={busy} aria-label="关闭扩展安装" className="rounded-sm p-1 hover:bg-ide-hover"><X size={16} /></Dialog.Close>
       </header>
-      <div className="flex max-h-[75vh] flex-col gap-4 overflow-y-auto p-4 text-sm">
+      <div className="flex max-h-[75vh] flex-col gap-4 overflow-y-auto p-4 text-ui-title">
         <Dialog.Description className="text-ide-text-secondary">前往商店选择扩展。Chrome 商店点击“添加至 Chrome”，Microsoft Edge 扩展详情页点击“获取”即可安装。</Dialog.Description>
-        <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(() => onOpenUrl(STORE_URL))} className="flex items-center justify-center gap-2 rounded border border-ide-panel-border px-3 py-2 hover:bg-white/10 disabled:opacity-50"><ExternalLink size={15} />前往Chrome应用商店</button>
-        <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(() => onOpenUrl(EDGE_STORE_URL))} className="flex items-center justify-center gap-2 rounded border border-ide-panel-border px-3 py-2 hover:bg-white/10 disabled:opacity-50"><ExternalLink size={15} />前往Microsoft Edge扩展</button>
-        <p className="text-xs text-ide-text-secondary">点击“设置”或“打开界面”可在新标签页中打开扩展页面。支持范围取决于 WebView2，部分 Chrome API 可能不可用。</p>
-        {message && <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(onInstalled)} className="rounded border border-ide-panel-border px-3 py-2 hover:bg-white/10">刷新当前网页</button>}
-        {message && <p role="status" className="break-all text-xs text-ide-status-green">{message}</p>}
-        {error && <p role="alert" className="break-all text-xs text-ide-status-red">{error}</p>}
+        <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(() => onOpenUrl(STORE_URL))} className="flex items-center justify-center gap-2 rounded-sm ide-button ide-button-secondary px-3 py-2"><ExternalLink size={15} />前往Chrome应用商店</button>
+        <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(() => onOpenUrl(EDGE_STORE_URL))} className="flex items-center justify-center gap-2 rounded-sm ide-button ide-button-secondary px-3 py-2"><ExternalLink size={15} />前往Microsoft Edge扩展</button>
+        <p className="text-ui-sm/4 text-ide-text-secondary">点击“设置”或“打开界面”可在新标签页中打开扩展页面。支持范围取决于 WebView2，部分 Chrome API 可能不可用。</p>
+        {message && <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(onInstalled)} className="rounded-sm ide-button ide-button-secondary px-3 py-2">刷新当前网页</button>}
+        {message && <p role="status" className="break-all text-ui-sm/4 text-ide-status-green">{message}</p>}
+        {error && <p role="alert" className="break-all text-ui-sm/4 text-ide-status-red">{error}</p>}
         <section className="border-t border-ide-panel-border pt-3" aria-label="已安装扩展">
-          <div className="mb-3 flex items-center justify-between"><h3>已安装扩展</h3><button type="button" disabled={actionsDisabled || loading || !ready} onClick={() => void refresh()} className="text-xs hover:text-ide-text-on-accent disabled:opacity-50">刷新列表</button></div>
-          {failure ? <div className="flex items-center gap-3 text-xs text-ide-status-red">
+          <div className="mb-3 flex items-center justify-between"><h3>已安装扩展</h3><button type="button" disabled={actionsDisabled || loading || !ready} onClick={() => void refresh()} className="text-ui-sm/4 hover:text-ide-text-on-accent disabled:opacity-50">刷新列表</button></div>
+          {failure ? <div className="flex items-center gap-3 text-ui-sm/4 text-ide-status-red">
             <p role="alert" className="break-words">{failure.message}</p>
             <button type="button" className="shrink-0 underline" disabled={actionsDisabled} onClick={failure.retry}>重试</button>
-          </div> : loading || !ready ? <p role="status" className="text-xs text-ide-text-secondary">正在读取扩展…</p> : extensions.length === 0 ? <p className="text-xs text-ide-text-secondary">当前项目尚未安装扩展。</p> : <ul className="flex flex-col gap-2">
-            {extensions.map(extension => <li key={extension.id} className="flex items-center gap-3 rounded border border-ide-panel-border p-3">
-              <div className="min-w-0 flex-1"><p className="break-words text-ide-text-on-accent">{extension.name}</p><p className="break-all text-xs text-ide-text-secondary">{extension.id}</p><p className="text-xs text-ide-text-secondary">{extension.enabled ? "已启用" : "已停用"}</p></div>
-              {(extension.options_url || extension.popup_url) ? <button type="button" disabled={actionsDisabled || loading || !extension.enabled} onClick={() => void openPage(extension, extension.options_url ? "options" : "popup")} aria-label={`${extension.options_url ? "设置" : "打开界面"} ${extension.name}`} className="flex shrink-0 items-center gap-1 rounded px-2 py-1 hover:bg-white/10 disabled:opacity-50"><Settings size={14} />{extension.options_url ? "设置" : "打开界面"}</button> : extension.removable && <span className="shrink-0 text-xs text-ide-text-secondary">无配置页</span>}
+          </div> : loading || !ready ? <p role="status" className="text-ui-sm/4 text-ide-text-secondary">正在读取扩展…</p> : extensions.length === 0 ? <p className="text-ui-sm/4 text-ide-text-secondary">当前项目尚未安装扩展。</p> : <ul className="flex flex-col gap-2">
+            {extensions.map(extension => <li key={extension.id} className="flex items-center gap-3 rounded-sm border border-ide-panel-border p-3">
+              <div className="min-w-0 flex-1"><p className="break-words text-ide-text-on-accent">{extension.name}</p><p className="break-all text-ui-sm/4 text-ide-text-secondary">{extension.id}</p><p className="text-ui-sm/4 text-ide-text-secondary">{extension.enabled ? "已启用" : "已停用"}</p></div>
+              {(extension.options_url || extension.popup_url) ? <button type="button" disabled={actionsDisabled || loading || !extension.enabled} onClick={() => void openPage(extension, extension.options_url ? "options" : "popup")} aria-label={`${extension.options_url ? "设置" : "打开界面"} ${extension.name}`} className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 hover:bg-ide-hover disabled:opacity-50"><Settings size={14} />{extension.options_url ? "设置" : "打开界面"}</button> : extension.removable && <span className="shrink-0 text-ui-sm/4 text-ide-text-secondary">无配置页</span>}
               {extension.removable
-                ? <button type="button" disabled={actionsDisabled || loading || !ready} onClick={() => void remove(extension)} aria-label={`删除 ${extension.name}`} className="flex shrink-0 items-center gap-1 rounded px-2 py-1 text-ide-status-red hover:bg-white/10 disabled:opacity-50"><Trash2 size={14} />删除</button>
-                : <span className="shrink-0 text-xs text-ide-text-secondary" title="WebView2 内置扩展，不支持删除">内置扩展</span>}
+                ? <button type="button" disabled={actionsDisabled || loading || !ready} onClick={() => void remove(extension)} aria-label={`删除 ${extension.name}`} className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-ide-status-red hover:bg-ide-hover disabled:opacity-50"><Trash2 size={14} />删除</button>
+                : <span className="shrink-0 text-ui-sm/4 text-ide-text-secondary" title="WebView2 内置扩展，不支持删除">内置扩展</span>}
             </li>)}
           </ul>}
         </section>

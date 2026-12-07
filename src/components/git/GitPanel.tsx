@@ -20,8 +20,8 @@ const CloudSync = createLucideIcon("CloudSync", [
 
 export function GitPanel() {
     const root = useWorkspaceStore(s => s.rootPath);
-    if (isRemotePath(root)) return <p className="p-3 text-sm text-ide-text-secondary">远程 Git 操作请在终端中执行。</p>;
-    return root ? <RepositoryPanel key={root} root={root} /> : <p className="p-3 text-sm text-ide-text-secondary">请先打开 Git 项目文件夹。</p>;
+    if (isRemotePath(root)) return <p className="p-3 text-ui-title text-ide-text-secondary">远程 Git 操作请在终端中执行。</p>;
+    return root ? <RepositoryPanel key={root} root={root} /> : <p className="p-3 text-ui-title text-ide-text-secondary">请先打开 Git 项目文件夹。</p>;
 }
 
 function RepositoryPanel({ root }: { root: string }) {
@@ -418,7 +418,7 @@ function RepositoryPanel({ root }: { root: string }) {
         onPointerCancel={() => setResizing(false)}
         onLostPointerCapture={() => setResizing(false)}
     />;
-    return <div ref={panelRef} tabIndex={-1} className="ide-content-surface flex flex-col h-full text-xs min-h-0" onKeyDown={event => {
+    return <div ref={panelRef} tabIndex={-1} className="ide-content-surface flex flex-col h-full text-ui-sm/4 min-h-0" onKeyDown={event => {
         if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
         if ((event.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return;
         event.preventDefault(); event.stopPropagation();
@@ -459,7 +459,7 @@ function RepositoryPanel({ root }: { root: string }) {
         </div>
         {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="text-ide-status-red px-2 whitespace-pre-wrap select-text">{error}</p>}
         {notice && <p role="status" className="text-ide-status-green px-2">{notice}</p>}
-        <div className="flex h-7 shrink-0 items-center overflow-hidden px-2 text-xs text-ide-text-secondary">
+        <div className="flex h-7 shrink-0 items-center overflow-hidden px-2 text-ui-sm/4 text-ide-text-secondary">
             {busy ? <OperationProgress label={`${operation}${stage === operation ? "" : ` · ${stage}`}`} className="min-w-0 !flex-nowrap whitespace-nowrap" elapsedLabel="已用时" />
                 : pending.size > 0 ? <OperationProgress label={`正在更新暂存区 · 共 ${pending.size} 个文件`} className="min-w-0 !flex-nowrap whitespace-nowrap" elapsedLabel="已用时" />
                     : <span role="status" className="truncate">{statusUpdatedAt ? <>暂存区状态更新于 <time dateTime={statusUpdatedAt.toISOString()} title={statusUpdatedAt.toLocaleString()} className="tabular-nums">{statusUpdatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}</time></> : isRepository === false ? "尚未初始化 Git 仓库" : "暂存区状态尚未更新"}</span>}
@@ -479,28 +479,28 @@ function RepositoryPanel({ root }: { root: string }) {
                             {selectedStats.binary > 0 && <span className="text-ide-text-secondary">{selectedStats.binary} 个二进制文件不计行数</span>}
                         </>}
                     </div>}
-                    {(mergeInProgress || files.some(file => file.conflict)) && <div className="mb-2 flex items-center gap-2 border border-orange-700 p-2 text-sm">
-                        <span className="flex-1 text-orange-300">{files.filter(file => file.conflict).length ? `待解决冲突：${files.filter(file => file.conflict).length}` : "冲突已解决，可以完成合并"}</span>
-                        <button disabled={operationsPending || files.some(file => file.conflict)} className="border border-emerald-700 px-2 py-1 disabled:opacity-50" onClick={() => void run(async () => { const id = await gitApi.finishMerge(root, message); setMergeInProgress(false); setMessage(""); setNotice(`合并完成 ${id.slice(0, 8)}`); }, true, "正在完成合并")}>完成合并</button>
-                        <button disabled={operationsPending} className="border border-red-800 px-2 py-1 disabled:opacity-50" onClick={() => void run(async () => { await gitApi.abortMerge(root); setMergeInProgress(false); setNotice("已中止合并"); }, true, "正在中止合并")}>中止</button>
+                    {(mergeInProgress || files.some(file => file.conflict)) && <div className="mb-2 flex items-center gap-2 border border-ide-warning/60 p-2 text-ui-title">
+                        <span className="flex-1 text-ide-warning">{files.filter(file => file.conflict).length ? `待解决冲突：${files.filter(file => file.conflict).length}` : "冲突已解决，可以完成合并"}</span>
+                        <button disabled={operationsPending || files.some(file => file.conflict)} className="ide-button ide-button-primary rounded-sm px-2 py-1" onClick={() => void run(async () => { const id = await gitApi.finishMerge(root, message); setMergeInProgress(false); setMessage(""); setNotice(`合并完成 ${id.slice(0, 8)}`); }, true, "正在完成合并")}>完成合并</button>
+                        <button disabled={operationsPending} className="ide-button ide-button-secondary rounded-sm px-2 py-1" onClick={() => void run(async () => { await gitApi.abortMerge(root); setMergeInProgress(false); setNotice("已中止合并"); }, true, "正在中止合并")}>中止</button>
                     </div>}
-                    {!files.length && (isRepository === false ? <div className="flex flex-col items-start gap-2 text-sm text-ide-text-secondary">
+                    {!files.length && (isRepository === false ? <div className="flex flex-col items-start gap-2 text-ui-title text-ide-text-secondary">
                         <span>当前项目尚未初始化 Git 仓库。</span>
-                        <button type="button" disabled={operationsPending} onClick={() => void initializeRepository()} className="rounded bg-ide-accent px-3 py-1.5 text-ide-text-on-accent disabled:opacity-50">{busy ? "正在初始化..." : "初始化 Git"}</button>
+                        <button type="button" disabled={operationsPending} onClick={() => void initializeRepository()} className="ide-button ide-button-primary rounded-sm px-3 py-1.5">{busy ? "正在初始化..." : "初始化 Git"}</button>
                     </div> : isRepository === null ? <p className="text-ide-text-secondary">正在检查 Git 状态...</p> : !error && <p className="text-ide-text-secondary">工作区干净</p>)}
                     <ContextMenu.Root open={!!contextMenuTargets} onOpenChange={open => { if (!open) setContextMenuTargets(null); }}>
                     <ContextMenu.Trigger asChild><div className="flex flex-1 min-h-0 flex-col">
                     <GitFileTree rootName={root.replace(/\\/g, "/").replace(/\/$/, "").split("/").pop() || root} rootPath={root} files={files} onContextMenu={(_event, targets) => {
                         if (!operationsPending) setContextMenuTargets(targets);
-                    }} selection={{ checked: file => file.staged, eligible: file => !file.conflict, pending: file => pending.has(file.path), disabled: busy, onChange: stageMany }} renderFile={(file, name) => <div className={`flex items-center gap-2 py-1 rounded cursor-pointer ${file.conflict ? "text-orange-400" : file.status === "新增" ? "text-ide-status-green" : file.status === "删除" ? "text-ide-status-red" : "text-ide-link"}`} onClick={() => void run(() => openDiff(file, !file.unstaged), false, "正在读取文件差异")}>
-                        <input type="checkbox" className={`shrink-0 accent-blue-500 ${file.conflict ? "cursor-not-allowed" : busy || pending.has(file.path) ? "cursor-wait" : "cursor-pointer"}`} onClick={event => event.stopPropagation()} aria-label={`暂存 ${file.path}`} checked={file.staged} disabled={busy || pending.has(file.path) || file.conflict} onChange={e => stageMany([file], e.currentTarget.checked)} />
+                    }} selection={{ checked: file => file.staged, eligible: file => !file.conflict, pending: file => pending.has(file.path), disabled: busy, onChange: stageMany }} renderFile={(file, name) => <div className={`flex items-center gap-2 py-1 rounded-sm cursor-pointer ${file.conflict ? "text-ide-warning" : file.status === "新增" ? "text-ide-status-green" : file.status === "删除" ? "text-ide-status-red" : "text-ide-link"}`} onClick={() => void run(() => openDiff(file, !file.unstaged), false, "正在读取文件差异")}>
+                        <input type="checkbox" className={`shrink-0 accent-ide-accent ${file.conflict ? "cursor-not-allowed" : busy || pending.has(file.path) ? "cursor-wait" : "cursor-pointer"}`} onClick={event => event.stopPropagation()} aria-label={`暂存 ${file.path}`} checked={file.staged} disabled={busy || pending.has(file.path) || file.conflict} onChange={e => stageMany([file], e.currentTarget.checked)} />
                         <span className="min-w-0 flex-1 truncate" title={file.path}>{name}</span>
                         <span className="shrink-0">{file.status}</span>
-                        {file.conflict ? <button className="shrink-0 border border-orange-700 px-1" onClick={event => { event.stopPropagation(); void openMergeEditor(file); }}>三方合并</button> : pending.has(file.path) ? <span className="text-ide-text-secondary shrink-0">暂存处理中…</span> : file.staged && <button className="shrink-0 text-ide-status-green" onClick={event => { event.stopPropagation(); void run(() => openDiff(file, true), false, "正在读取暂存差异"); }}>已暂存</button>}
+                        {file.conflict ? <button className="shrink-0 border border-ide-warning/60 px-1" onClick={event => { event.stopPropagation(); void openMergeEditor(file); }}>三方合并</button> : pending.has(file.path) ? <span className="text-ide-text-secondary shrink-0">暂存处理中…</span> : file.staged && <button className="shrink-0 text-ide-status-green" onClick={event => { event.stopPropagation(); void run(() => openDiff(file, true), false, "正在读取暂存差异"); }}>已暂存</button>}
                         {file.staged && file.unstaged && <span title="暂存后又有修改" className="text-ide-status-yellow">+修改</span>}
                     </div>} />
                     </div></ContextMenu.Trigger>
-                    <ContextMenu.Portal><ContextMenu.Content data-panel-menu aria-label="文件操作" collisionPadding={8} className="ide-menu w-52 text-xs">
+                    <ContextMenu.Portal><ContextMenu.Content data-panel-menu aria-label="文件操作" collisionPadding={8} className="ide-menu w-52 text-ui-sm/4">
                         <ContextMenu.Item disabled={operationsPending || !contextMenuTargets?.length} className="ide-menu-item" onSelect={() => contextMenuTargets && void fileAction(contextMenuTargets, "revert")}>{contextMenuTargets?.length && contextMenuTargets.length > 1 ? `回退所选 ${contextMenuTargets.length} 项` : contextMenuTargets?.[0]?.directory ? "回退目录下所有文件" : "回退文件"}</ContextMenu.Item>
                         <ContextMenu.Item disabled={operationsPending || !contextMenuTargets?.length || contextMenuTargets.some(target => target.path === ".gitignore")} className="ide-menu-item" onSelect={() => contextMenuTargets && void fileAction(contextMenuTargets, "ignore")}>加入 .gitignore</ContextMenu.Item>
                     </ContextMenu.Content></ContextMenu.Portal>
@@ -515,25 +515,25 @@ function RepositoryPanel({ root }: { root: string }) {
                         aria-label="历史提交说明"
                         value={revision.message}
                         readOnly
-                        className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent"
+                        className="flex-1 min-h-12 resize-none ide-control p-2"
                     />
                 ) : (
-                    <textarea ref={textareaRef} aria-label="提交说明" value={message} onChange={e => { if (!e.currentTarget.readOnly) changeMessage(e.target.value); }} onKeyDown={navigateMessageHistory} onPointerDown={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} onFocus={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} title="↑/↓ 切换历史提交说明（首行/末行）" readOnly={busy} placeholder="提交说明…" className="flex-1 min-h-12 resize-none bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
+                    <textarea ref={textareaRef} aria-label="提交说明" value={message} onChange={e => { if (!e.currentTarget.readOnly) changeMessage(e.target.value); }} onKeyDown={navigateMessageHistory} onPointerDown={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} onFocus={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} title="↑/↓ 切换历史提交说明（首行/末行）" readOnly={busy} placeholder="提交说明…" className="flex-1 min-h-12 resize-none ide-control p-2" />
                 )}
                 <div className="flex justify-start gap-2">
-                    <button className="flex w-24 shrink-0 items-center justify-center gap-1 bg-ide-accent text-ide-text-on-accent py-1 enabled:hover:brightness-110 disabled:bg-ide-surface-raised disabled:text-ide-text-secondary disabled:opacity-100" disabled={operationsPending || !!revision || !message.trim() || !files.some(f => f.staged) || files.some(f => f.conflict)} onClick={() => void run(async () => {
+                    <button className="git-submit-button ide-button ide-button-primary flex w-24 shrink-0 items-center justify-center gap-1 py-1" disabled={operationsPending || !!revision || !message.trim() || !files.some(f => f.staged) || files.some(f => f.conflict)} onClick={() => void run(async () => {
                         // 保存编辑器内容后，仅重新暂存已勾选的文件。
                         await gitApi.stageMany(root, files.filter(file => file.staged && !file.conflict).map(file => file.path), true);
                         const id = mergeInProgress ? await gitApi.finishMerge(root, message) : await gitApi.commit(root, message);
                         if (mergeInProgress) setMergeInProgress(false);
                         if (mounted.current) { changeMessage(""); setNotice(`提交成功 ${id.slice(0, 8)}`); }
                     }, true, "正在提交")}><GitCommit size={14} aria-hidden="true" />{busy && operation === "正在提交" ? "正在提交…" : "提交"}</button>
-                    {hasRemote && behindCount > 0 && <button className="flex w-24 shrink-0 items-center justify-center gap-1 border border-sky-700 bg-sky-800 text-ide-text-on-accent enabled:hover:bg-sky-700 disabled:opacity-50" disabled={operationsPending || !!revision || !files.every(file => !file.conflict)} title={`拉取远程分支（落后 ${behindCount} 个提交）；工作区有更改时需先提交或暂存`} onClick={() => void run(async () => {
+                    {hasRemote && behindCount > 0 && <button className="flex w-24 shrink-0 items-center justify-center gap-1 ide-button ide-button-secondary" disabled={operationsPending || !!revision || !files.every(file => !file.conflict)} title={`拉取远程分支（落后 ${behindCount} 个提交）；工作区有更改时需先提交或暂存`} onClick={() => void run(async () => {
                         const count = await gitApi.pull(root);
                         if (count && mounted.current) setMergeInProgress(true);
                         if (mounted.current) setNotice(count ? `已拉取远程更新（${count} 个提交）` : "当前分支已是最新");
                     }, true, "正在拉取")}><Download size={14} aria-hidden="true" />{busy && operation === "正在拉取" ? "正在拉取…" : "拉取"}</button>}
-                    <button className="flex w-24 shrink-0 items-center justify-center gap-1 border border-emerald-600 bg-emerald-700 text-ide-text-on-accent enabled:bg-emerald-600 enabled:hover:bg-emerald-500 disabled:border-emerald-800 disabled:bg-emerald-900 disabled:text-ide-text-primary" disabled={!hasRemote || operationsPending || !!revision || !log.some(commit => !commit.pushed)} title={hasRemote ? "推送当前分支到远程" : "请先在版本控制设置中配置远程仓库"} onClick={() => void run(async () => {
+                    <button className="flex w-24 shrink-0 items-center justify-center gap-1 ide-button ide-button-primary" disabled={!hasRemote || operationsPending || !!revision || !log.some(commit => !commit.pushed)} title={hasRemote ? "推送当前分支到远程" : "请先在版本控制设置中配置远程仓库"} onClick={() => void run(async () => {
                         await gitApi.push(root);
                         if (mounted.current) setNotice("推送成功");
                     }, true, "正在推送")}><Upload size={14} aria-hidden="true" />{busy && operation === "正在推送" ? "正在推送…" : "推送"}</button>
@@ -548,27 +548,27 @@ function RepositoryPanel({ root }: { root: string }) {
                         title="回到提交历史顶部"
                         aria-label="回到提交历史顶部"
                         onClick={scrollHistoryToTop}
-                        className="pointer-events-none opacity-0 group-hover/history:pointer-events-auto group-hover/history:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded text-ide-text-secondary hover:bg-white/10 hover:text-ide-text-on-accent active:bg-white/15"
+                        className="pointer-events-none opacity-0 group-hover/history:pointer-events-auto group-hover/history:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded-sm text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive"
                     >
                         <ArrowUpToLine size={14} aria-hidden="true" />
                     </button>}
                 </div>
-                <input type="search" aria-label="搜索提交说明" placeholder="搜索提交说明…" title="按提交说明筛选已加载的历史，支持加载更多" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} className="mb-2 w-full shrink-0 bg-ide-bg border border-ide-panel-border p-2 focus:outline-none focus:border-ide-accent" />
+                <input type="search" aria-label="搜索提交说明" placeholder="搜索提交说明…" title="按提交说明筛选已加载的历史，支持加载更多" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} className="mb-2 w-full shrink-0 ide-control p-2" />
                 <div ref={historyListRef} onScroll={event => setHistoryScrolled(event.currentTarget.scrollTop > 0)} className="min-h-0 flex-1 overflow-auto">
                 {!log.length && <p className="text-ide-text-secondary">暂无提交</p>}
                 {!!log.length && !filteredLog.length && <p role="status" className="text-ide-text-secondary">已加载的历史中没有匹配的提交</p>}
-                {filteredLog.map(c => <ContextMenu.Root key={c.id}><ContextMenu.Trigger asChild><button data-allow-text-selection className={`block w-full text-left border-l pl-3 pb-3 relative select-text hover:bg-ide-tree-hover ${revision?.id === c.id ? "border-blue-400 bg-ide-selection" : c.pushed ? "border-emerald-500" : "border-amber-500"}`} onClick={event => {
+                {filteredLog.map(c => <ContextMenu.Root key={c.id}><ContextMenu.Trigger asChild><button data-allow-text-selection className={`block w-full text-left border-l pl-3 pb-3 relative select-text hover:bg-ide-tree-hover ${revision?.id === c.id ? "border-ide-accent bg-ide-selection" : c.pushed ? "border-ide-success" : "border-ide-warning"}`} onClick={event => {
                     const selection = window.getSelection();
                     if (event.detail !== 0 && selection && !selection.isCollapsed
                         && ((selection.anchorNode && event.currentTarget.contains(selection.anchorNode))
                             || (selection.focusNode && event.currentTarget.contains(selection.focusNode)))) return;
                     void selectRevision(c);
                 }} title={`${c.message}\n${c.pushed ? "已推送到远程" : "尚未推送到远程"}`} aria-pressed={revision?.id === c.id}>
-                    <span className={`absolute -left-1 ${c.pushed ? "text-emerald-400" : "text-ide-status-yellow"}`} aria-label={c.pushed ? "已推送" : "未推送"}>●</span>
-                    <div className="git-commit-message" title={c.message}><code className={c.pushed ? "text-emerald-400" : "text-ide-status-yellow"}>{c.id.slice(0, 8)}</code> {c.message.split("\n")[0]} <span className="text-ide-status-green">{c.refs.join(", ")}</span></div>
+                    <span className={`absolute -left-1 ${c.pushed ? "text-ide-success" : "text-ide-status-yellow"}`} aria-label={c.pushed ? "已推送" : "未推送"}>●</span>
+                    <div className="git-commit-message" title={c.message}><code className={c.pushed ? "text-ide-success" : "text-ide-status-yellow"}>{c.id.slice(0, 8)}</code> {c.message.split("\n")[0]} <span className="text-ide-status-green">{c.refs.join(", ")}</span></div>
                     <div className="text-ide-text-secondary">{c.author} · {new Date(c.time * 1000).toLocaleString()}</div>
                     <div className="text-ide-text-muted">{c.parents.length ? `↳ ${c.parents.map(p => p.slice(0, 8)).join(" + ")}` : "根提交"}{c.parents.length > 1 ? " (合并)" : ""}</div>
-                </button></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content data-panel-menu aria-label="提交操作" collisionPadding={8} className="ide-menu w-60 text-xs">
+                </button></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content data-panel-menu aria-label="提交操作" collisionPadding={8} className="ide-menu w-60 text-ui-sm/4">
                     <ContextMenu.Item className="ide-menu-item" onSelect={() => void copyCommitMessage(c)}><Copy size={14} />复制提交说明</ContextMenu.Item>
                     <ContextMenu.Item disabled={operationsPending} className="ide-menu-item" onSelect={() => void run(() => gitApi.openSnapshot(root, c.id), false, "正在打开历史快照")}><GitCommit size={14} />在隔离窗口查看完整项目</ContextMenu.Item>
                     {c.isHead && !c.pushed && <ContextMenu.Item disabled={operationsPending} className="ide-menu-item" onSelect={() => void undoCommit(c)}><Undo2 size={14} />撤销此提交</ContextMenu.Item>}
@@ -580,7 +580,7 @@ function RepositoryPanel({ root }: { root: string }) {
                       type="button"
                       disabled={operationsPending}
                       onClick={() => setLimit(n => n + 100)}
-                      className="rounded border border-blue-500/40 bg-blue-500/10 px-4 py-1.5 text-ide-link enabled:hover:bg-blue-500/20 enabled:hover:text-ide-link focus-visible:outline focus-visible:outline-blue-400 disabled:opacity-40"
+                      className="rounded-sm ide-button ide-button-secondary px-4 py-1.5"
                     >
                       加载更多
                     </button>

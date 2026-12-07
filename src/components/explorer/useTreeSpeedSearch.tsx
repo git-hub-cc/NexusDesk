@@ -80,7 +80,7 @@ export function useNameSpeedSearch(options: NameSearchOptions, workspace: string
   };
 
   const searchBox = searchOpen ? (
-    <div className="absolute right-2 top-1 z-20 flex max-w-[calc(100%-16px)] items-center gap-2 rounded border border-ide-panel-border bg-ide-panel-bg px-2 py-1 text-xs shadow-popover">
+    <div className="absolute right-2 top-1 z-20 flex max-w-[calc(100%-16px)] items-center gap-2 rounded-sm border border-ide-panel-border bg-ide-panel-bg px-2 py-1 text-ui-sm/4 shadow-popover">
       <input ref={inputRef} aria-label={options.label ?? "文件树快速搜索"} value={query}
         className="min-w-0 w-36 bg-transparent outline-none" onChange={event => setQuery(event.target.value)}
         onBlur={() => { if (!filterEnabled) { setSearchOpen(false); setQuery(""); } }}
@@ -106,7 +106,7 @@ export function useNameSpeedSearch(options: NameSearchOptions, workspace: string
       <span aria-live="polite" className="whitespace-nowrap text-ide-text-secondary">{query ? matches().length || "无匹配" : null}</span>
       <button type="button" aria-label="仅显示匹配项" aria-pressed={filterEnabled}
         title={filterEnabled ? "显示全部文件" : "仅显示匹配项"}
-        className={`shrink-0 rounded p-1 ${filterEnabled ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-white/10"}`}
+        className={`shrink-0 rounded-sm p-1 ${filterEnabled ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-ide-hover"}`}
         onMouseDown={event => event.preventDefault()}
         onClick={() => setFilterEnabled(enabled => !enabled)}>
         <Filter size={14} />
@@ -119,7 +119,7 @@ export function useNameSpeedSearch(options: NameSearchOptions, workspace: string
     if (!positions) return name;
     const matched = new Set(positions);
     return name.split("").map((letter, index) => matched.has(index)
-      ? <mark key={index} className="rounded-sm bg-yellow-300/30 text-ide-status-yellow">{letter}</mark>
+      ? <mark key={index} className="ide-search-match">{letter}</mark>
       : <React.Fragment key={index}>{letter}</React.Fragment>);
   };
   return {

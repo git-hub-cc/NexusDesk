@@ -30,7 +30,7 @@ function FileConflictNotice({ tab }: { tab: Tab }) {
     } catch (error) { showError(String(error)); }
     finally { setBusy(false); }
   };
-  return <div role="alert" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-ide-panel-border bg-amber-500/10 px-3 py-2 text-xs text-ide-status-yellow">
+  return <div role="alert" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-ide-panel-border bg-ide-warning/10 px-3 py-2 text-ui-sm/4 text-ide-status-yellow">
     <span className="flex-1">文件已被外部修改，自动保存已暂停。当前编辑内容已保留。</span>
     <button disabled={busy} className="disabled:opacity-40" onClick={() => void resolve("compare")}>查看差异</button>
     <button disabled={busy} className="disabled:opacity-40" onClick={() => void resolve("reload")}>载入磁盘版本</button>
@@ -94,7 +94,7 @@ export const EditorGroupPanel: React.FC<EditorGroupPanelProps> = ({ groupId }) =
   return (
     <div
       ref={setNodeRef}
-      className={`flex flex-col h-full w-full relative ${isOver ? "bg-white/5" : ""}`}
+      className={`flex flex-col h-full w-full relative ${isOver ? "bg-ide-hover" : ""}`}
       onClick={() => { setFocusedPane(pane); }}
     >
       {showAutoRefreshNotice && (
@@ -115,8 +115,8 @@ export const EditorGroupPanel: React.FC<EditorGroupPanelProps> = ({ groupId }) =
         {!activeTabId && (
           <div className="absolute inset-0 flex items-center justify-center text-ide-text-muted bg-ide-bg">
             <div className="text-center">
-              <div className="text-4xl mb-4">NexusDesk</div>
-              <div className="text-sm">欢迎使用 NexusDesk... 请在左上角打开项目或页面。</div>
+              <div className="editor-empty-brand mb-4">NexusDesk</div>
+              <div className="text-ui-title">欢迎使用 NexusDesk... 请在左上角打开项目或页面。</div>
             </div>
           </div>
         )}

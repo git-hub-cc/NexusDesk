@@ -54,7 +54,8 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
   const writes = [Promise.withResolvers(), Promise.withResolvers()];
   const element = { clientWidth: 800, clientHeight: 300, addEventListener() {}, removeEventListener() {}, toggleAttribute() {} };
   class MockTerminal {
-    constructor() {
+    constructor(options) {
+      this.options = options;
       terminals.push(this); this.cols = 100; this.rows = 30;
       this.buffer = { active: { type: 'normal', baseY: 0, cursorY: 0, cursorX: 0, getLine: () => ({ isWrapped: false, translateToString: () => '' }) } };
       this.parser = { registerCsiHandler: () => ({ dispose() {} }) };
@@ -99,6 +100,15 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
   let sequence = 0;
   const context = { exports: {}, require: name => mocks[name] ?? {}, crypto: { randomUUID: () => `shell-${++sequence}` },
     window: { addEventListener() {}, removeEventListener() {}, clearTimeout, setTimeout }, setTimeout, clearTimeout,
+    getComputedStyle(host) {
+      assert.equal(host, element);
+      return { getPropertyValue: name => ({
+        '--ide-font-ui-base': '13px',
+        '--ide-bg': ' #2b2d30',
+        '--ide-text-primary': ' #dfe1e5',
+        '--ide-fg': ' #a9b7c6',
+      })[name] ?? '' };
+    },
     document: { fonts: { ready: Promise.resolve() } },
     requestAnimationFrame: callback => setImmediate(callback),
     cancelAnimationFrame: clearImmediate,
@@ -125,6 +135,12 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
   await acknowledged[1].promise;
   starts[1].resolve();
   await writes[1].promise;
+  for (const terminal of terminals) {
+    assert.equal(terminal.options.fontSize, 13);
+    assert.deepEqual({ ...terminal.options.theme }, {
+      background: '#2b2d30', foreground: '#dfe1e5', cursor: '#a9b7c6',
+    });
+  }
   assert.notEqual(firstStart.terminalId, secondStart.terminalId);
   cleanup1();
   cleanup1 = undefined;

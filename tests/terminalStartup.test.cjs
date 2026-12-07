@@ -156,6 +156,15 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const context = {
     performance: { now: () => now },
     navigator: { userAgent: 'Windows' },
+    getComputedStyle(host) {
+      assert.equal(host, element);
+      return { getPropertyValue: name => ({
+        '--ide-font-ui-base': '13px',
+        '--ide-bg': ' #2b2d30',
+        '--ide-text-primary': ' #dfe1e5',
+        '--ide-fg': ' #a9b7c6',
+      })[name] ?? '' };
+    },
     exports: {}, require: name => mocks[name] ?? {},
     crypto: { randomUUID: () => `test-${++generatedId}` },
     window: { clearTimeout, setTimeout,
@@ -177,6 +186,10 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   context.exports.TerminalSession({ session: { id: 'session', command: 'codex', cwd: '/work' }, active: true, autoResize: true, resizeRequest: { sessionId: 'session', version: 0 } });
   const cleanupEffects = effects.map(effect => effect()).filter(dispose => typeof dispose === 'function');
   const cleanup = () => cleanupEffects.forEach(dispose => dispose());
+  assert.equal(terminal.options.fontSize, 13);
+  assert.deepEqual({ ...terminal.options.theme }, {
+    background: '#2b2d30', foreground: '#dfe1e5', cursor: '#a9b7c6',
+  });
   assert.equal(terminal.options.windowsPty.backend, 'conpty', 'local Windows PTY uses ConPTY resize and reflow compatibility');
   assert.equal(terminal.options.altClickMovesCursor, false, 'Alt-click cannot reposition the terminal cursor');
   assert.equal(terminal.keys({ type: 'keydown', key: 'Alt', altKey: true }), false, 'Alt does not activate xterm selection mode');

@@ -17,7 +17,7 @@ export function OperationProgress({ label, className = "", elapsedLabel = "已�
     return () => window.clearInterval(timer);
   }, [startedAt]);
 
-  return <div role="status" className={`flex flex-wrap items-center gap-2 text-xs text-ide-text-secondary ${className}`}>
+  return <div role="status" className={`flex flex-wrap items-center gap-2 text-ui-sm/4 text-ide-text-secondary ${className}`}>
     <LoaderCircle size={14} className="shrink-0 animate-spin text-ide-accent" aria-hidden="true" />
     <span>{label}</span>
     <span aria-hidden="true">·</span>

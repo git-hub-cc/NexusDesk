@@ -274,7 +274,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
         if (!rootPath) event.preventDefault();
       }}>{child}</ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className="ide-menu w-52 text-xs" collisionPadding={8} aria-label="逻辑分类操作"
+        <ContextMenu.Content className="ide-menu w-52 text-ui-sm/4" collisionPadding={8} aria-label="逻辑分类操作"
           onCloseAutoFocus={event => { if (dialogFromMenu.current) { event.preventDefault(); dialogFromMenu.current = false; } }}>
           {!filePath && <ContextMenu.Item className="ide-menu-item" disabled={!rootPath} onSelect={() => { dialogFromMenu.current = true; setIsCreating(true); }}>新建分类...</ContextMenu.Item>}
           {!filePath && <ContextMenu.Item className="ide-menu-item" disabled={!renameHistory.canUndo} onSelect={() => { dialogFromMenu.current = true; replayRename(); }}>撤销重命名 <span className="ml-auto text-ide-text-muted">Ctrl+Z</span></ContextMenu.Item>}
@@ -326,7 +326,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
     }} onKeyDownCapture={speedSearch.onKeyDownCapture}
       className="explorer-tree flex flex-col h-full">
       {confirmationDialog}
-      {error && <p role="alert" className="px-2 py-1 text-xs text-ide-status-red">{error}</p>}
+      {error && <p role="alert" className="px-2 py-1 text-ui-sm/4 text-ide-status-red">{error}</p>}
       {rootPath && renameFile && <RenameFileDialog key={`${rootPath}:${renameFile}`} root={rootPath} path={renameFile}
         history={renameHistory} busy={busy} onClose={() => setRenameFile(null)}
         onIndexPending={() => setError("文件已重命名，正在重试索引更新")} />}
@@ -407,7 +407,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
                 tabIndex={-1}
                 onKeyDown={openContextMenuFromKeyboard}
                 onContextMenu={() => { if (!node.isSelected) node.select(); }}
-                className={`flex h-full items-center gap-1 px-1 text-sm cursor-default rounded-sm ${node.data.missing ? "text-ide-text-muted opacity-60" : ""} ${isCategory && fileDrop.target === node.data.name ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
+                className={`flex h-full items-center gap-1 px-1 text-ui-title cursor-default rounded-sm ${node.data.missing ? "text-ide-text-muted opacity-60" : ""} ${isCategory && fileDrop.target === node.data.name ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
                 onClick={event => selectTreeNode(event, node)}
                 onDoubleClick={event => activateTreeFile(event, node, () => void handleNodeClick(node, true))}
                 draggable={canDrag(node)}
@@ -460,7 +460,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
           </Tree>
           </LogicalNodeContext.Provider>
         ) : (
-          <div className="p-4 text-xs text-ide-text-muted text-center">暂无逻辑分类。</div>
+          <div className="p-4 text-ui-sm/4 text-ide-text-muted text-center">暂无逻辑分类。</div>
         )}
       </div>
     </div>

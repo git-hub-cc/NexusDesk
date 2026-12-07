@@ -62,7 +62,7 @@ export function OperationTime({ details }: { details: OperationDetails | null })
       }}
       onClick={event => event.stopPropagation()}
       style={position}
-      className="fixed z-modal-overlay w-[420px] max-w-[calc(100vw-16px)] max-h-[280px] overflow-auto rounded border border-ide-panel-border bg-ide-panel-bg p-3 text-xs text-ide-text-primary shadow-popover whitespace-normal">
+      className="fixed z-modal-overlay w-[420px] max-w-[calc(100vw-16px)] max-h-[280px] overflow-auto rounded-sm border border-ide-panel-border bg-ide-panel-bg p-3 text-ui-sm/4 text-ide-text-primary shadow-popover whitespace-normal">
       <div className="font-semibold">工具续接间隔：{operationLabel(details)} · {details.calls.length} 项操作</div>
       {details.reason && <p className="mt-1 text-ide-text-secondary">{details.reason}</p>}
       <p className="mt-1 text-ide-text-muted">命令来自本行响应。耗时为本行响应结束至首个匹配的工具结果续接请求开始的间隔，包含执行、调度和等待，不代表每条命令的独立执行时间。</p>
@@ -72,7 +72,7 @@ export function OperationTime({ details }: { details: OperationDetails | null })
           <div className="mt-1 flex items-start gap-2">
             <button type="button" title="复制命令" aria-label={`复制第 ${index + 1} 条命令`}
               onClick={() => void copyCommand(call.id, call.command)}
-              className="shrink-0 rounded p-1 text-ide-text-secondary hover:text-ide-text-on-accent focus-visible:outline focus-visible:outline-ide-accent">
+              className="shrink-0 rounded-sm p-1 text-ide-text-secondary hover:text-ide-text-on-accent focus-visible:outline focus-visible:outline-ide-accent">
               {copyResult?.id === call.id && copyResult.success ? <Check size={13} /> : <Copy size={13} />}
             </button>
             <pre className="min-w-0 whitespace-pre-wrap break-all font-mono">{call.command.length > 1200 ? `${call.command.slice(0, 1200)}…\n（完整参数请查看本行请求的响应详情）` : call.command}</pre>

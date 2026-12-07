@@ -62,7 +62,7 @@ const restrictSessionTabDrag: Modifier = ({ activeNodeRect, containerNodeRect, t
 
 const sessionTabClass = "group flex h-full shrink-0 items-center border-r border-ide-panel-border";
 const sessionTabLabelClass = "flex h-full min-w-0 flex-1 items-center gap-2 px-3 [&>svg]:shrink-0";
-const sessionTabCloseClass = "mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-ide-text-secondary";
+const sessionTabCloseClass = "mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ide-text-secondary";
 
 const sessionSortingStrategy: SortingStrategy = args => {
   const pinnedCount = useTerminalStore.getState().sessions.filter(session => session.isPinned).length;
@@ -239,12 +239,12 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     ?? { id: "codex", name: "Codex", command: "codex" };
   const launchProfiles = [terminalProfile, codexProfile, ...profiles.filter(profile => profile !== terminalProfile && profile !== codexProfile)];
   const browserLaunchLabel = `打开 Codex 并打开新网页（浏览器 MCP ${browserMcpEnabled ? "已启用" : "已关闭"}）`;
-  if (isSnapshot) return <div className="flex flex-col h-full"><div className="flex items-center justify-between px-3 h-8 shrink-0 border-b border-ide-panel-border text-xs"><span>历史快照 · 只读（终端已禁用）</span><PanelMinimizeButton panel="bottom" /></div><div className="flex-1 min-h-0"><GitPanel /></div></div>;
+  if (isSnapshot) return <div className="flex flex-col h-full"><div className="flex items-center justify-between px-3 h-8 shrink-0 border-b border-ide-panel-border text-ui-sm/4"><span>历史快照 · 只读（终端已禁用）</span><PanelMinimizeButton panel="bottom" /></div><div className="flex-1 min-h-0"><GitPanel /></div></div>;
 
   return <div className="group/panel flex flex-col h-full">
-    <div className="flex h-9 shrink-0 items-center justify-between border-b border-ide-panel-border bg-ide-tab-bg pr-2 text-xs">
+    <div className="flex h-9 shrink-0 items-center justify-between border-b border-ide-panel-border bg-ide-tab-bg pr-2 text-ui-sm/4">
       <div className="bottom-panel-tabs flex h-full min-w-0 flex-1 items-stretch" onKeyDownCapture={handleTabKeyDown}>
-        {gitInstalled && <button className={`${sessionTabClass} min-w-[120px] max-w-[200px] gap-2 px-3 ${activeTab === "git" ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`} onClick={() => setBottomPanelTab("git")}><GitBranch size={14} />版本控制</button>}
+        {gitInstalled && <button className={`${sessionTabClass} workbench-tab-width gap-2 px-3 ${activeTab === "git" ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`} onClick={() => setBottomPanelTab("git")}><GitBranch size={14} />版本控制</button>}
         <DndContext
           sensors={sensors}
           modifiers={[restrictSessionTabDrag]}
@@ -260,11 +260,11 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
 
           const sessionLabel = getSessionLabel(session.cwd, session.name);
           return <ContextMenu.Root key={session.id}><SessionTab id={session.id} pinned={!!session.isPinned}><ContextMenu.Trigger asChild>
-             <div data-session-id={session.id} title={session.cwd || session.name} className={`${sessionTabClass} min-w-[120px] max-w-[200px] ${isActive ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`}>
+             <div data-session-id={session.id} title={session.cwd || session.name} className={`${sessionTabClass} workbench-tab-width ${isActive ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`}>
              <button className={`${sessionTabLabelClass} ${session.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`} onClick={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>
                <SessionTabLabel session={session} exited={!!exitedSessions[session.id]} active={isActive} />
             </button>
-             <button aria-label={`关闭 ${sessionLabel} 会话`} title={`关闭 ${sessionLabel} 会话`} className={`${sessionTabCloseClass} hover:bg-white/15 hover:text-ide-text-on-accent active:bg-white/20 ${isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} onClick={() => {
+             <button aria-label={`关闭 ${sessionLabel} 会话`} title={`关闭 ${sessionLabel} 会话`} className={`${sessionTabCloseClass} hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive ${isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} onClick={() => {
               removeSession(session.id);
               setExitedSessions(prev => { const next = { ...prev }; delete next[session.id]; return next; });
               if (sessions.length === 1 && gitInstalled) setBottomPanelTab("git");
@@ -272,7 +272,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
             </div>
           </ContextMenu.Trigger></SessionTab>
           <ContextMenu.Portal>
-            <ContextMenu.Content aria-label="终端标签操作" className="ide-menu w-48 text-sm" onClick={event => event.stopPropagation()}>
+            <ContextMenu.Content aria-label="终端标签操作" className="ide-menu w-48 text-ui-title" onClick={event => event.stopPropagation()}>
               {session.icon === "codex-browser" && <ContextMenu.Item className="ide-menu-item" onSelect={() => void (async () => {
                 if (await createSession({ ...codexBrowserProfile, command: session.command }, session.cwd)) {
                   removeSession(session.id);
@@ -280,7 +280,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
                 }
               })()}>开始新对话（保留网页）</ContextMenu.Item>}
               <ContextMenu.Item className="ide-menu-item" onSelect={() => toggleSessionPin(session.id)}>{session.isPinned ? "取消固定" : "固定"}</ContextMenu.Item>
-              <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
+              <ContextMenu.Separator className="h-px bg-ide-border my-1 mx-2" />
               <ContextMenu.Item className="ide-menu-item" onSelect={() => closeSessions(sessions.filter(item => item.id !== session.id && !item.isPinned).map(item => item.id))}>关闭其他</ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => closeSessions(sessions.slice(0, sessions.indexOf(session)).filter(item => !item.isPinned).map(item => item.id))}>关闭左侧</ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => closeSessions(sessions.slice(sessions.indexOf(session) + 1).filter(item => !item.isPinned).map(item => item.id))}>关闭右侧</ContextMenu.Item>
@@ -291,7 +291,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           </SortableContext>
           </div>
           <DragOverlay dropAnimation={null} className="pointer-events-none" style={{ maxWidth: tabsElement?.clientWidth }}>
-            {draggedSession && <div aria-hidden="true" className={`${sessionTabClass} w-full cursor-grabbing bg-ide-tab-active-bg text-xs text-ide-text-on-accent shadow-popover opacity-90`}>
+            {draggedSession && <div aria-hidden="true" className={`${sessionTabClass} w-full cursor-grabbing bg-ide-tab-active-bg text-ui-sm/4 text-ide-text-on-accent shadow-popover opacity-90`}>
               <span className={sessionTabLabelClass}><SessionTabLabel session={draggedSession} exited={!!exitedSessions[draggedSession.id]} active /></span>
               <span className={sessionTabCloseClass}><X size={12} /></span>
             </div>}
@@ -300,7 +300,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
         {hasTabOverflow && <DropdownMenu.Root>
           <DropdownMenu.Trigger className="flex h-full w-8 shrink-0 items-center justify-center text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent" aria-label="显示所有面板标签" title="显示所有面板标签"><ChevronDown size={14} /></DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" sideOffset={4} className="ide-menu w-64 max-h-[50vh] overflow-y-auto z-50">
+            <DropdownMenu.Content align="end" sideOffset={4} className="ide-menu ide-menu-tab-list w-64">
               {gitInstalled && <DropdownMenu.Item className={`ide-menu-item ${activeTab === "git" ? "bg-ide-selection/30 text-ide-text-on-accent" : ""}`} onSelect={() => setBottomPanelTab("git")}>版本控制</DropdownMenu.Item>}
               {sessions.map(session => <DropdownMenu.Item key={session.id} title={session.cwd || session.name} className={`ide-menu-item ${activeTab === "terminal" && activeSessionId === session.id ? "bg-ide-selection/30 text-ide-text-on-accent" : ""}`} onSelect={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>{getSessionLabel(session.cwd, session.name)}</DropdownMenu.Item>)}
             </DropdownMenu.Content>
@@ -327,7 +327,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           if (activeTab === "terminal" && activeSessionId && !exitedSessions[activeSessionId]) {
             setResizeRequest(current => ({ sessionId: activeSessionId, version: current.version + 1 }));
           }
-        }} className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded px-1 text-ide-text-secondary hover:bg-white/10 hover:text-ide-text-on-accent opacity-0 group-hover/panel:opacity-100 transition-opacity">
+        }} className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent opacity-0 group-hover/panel:opacity-100 transition-opacity">
           <input type="checkbox" aria-label="自动调整终端尺寸" checked={autoResizeTerminal} disabled={activeTab !== "terminal" || !activeSessionId || !!exitedSessions[activeSessionId]} onChange={event => {
             const enabled = event.target.checked;
             setAutoResizeTerminal(enabled);
@@ -338,7 +338,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
         <PanelMinimizeButton panel="bottom" />
       </div>
     </div>
-    {launchError && <div role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-ide-status-red">
+    {launchError && <div role="alert" className="flex items-center gap-2 px-3 py-2 text-ui-sm/4 text-ide-status-red">
       <span className="flex-1">{launchError}</span>
       <button onClick={onOpenTerminalSettings} className="underline shrink-0">修改配置</button>
       <button onClick={clearLaunchError} aria-label="关闭错误提示"><X size={14} /></button>

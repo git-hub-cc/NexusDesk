@@ -8,9 +8,9 @@ import {
 import { isSnapshot } from "@/utils/snapshot";
 
 const cellTypes = [["text", "文本"], ["integer", "整数"], ["real", "实数"], ["null", "NULL"]] as const;
-const control = "rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent";
-const toolbarButton = "ide-button ide-button-secondary flex shrink-0 items-center gap-1 rounded px-2 py-1 disabled:opacity-40";
-const rowButton = "rounded p-1 hover:bg-white/10 disabled:opacity-40";
+const control = "rounded-sm ide-control px-2 py-1";
+const toolbarButton = "ide-button ide-button-secondary flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 disabled:opacity-40";
+const rowButton = "rounded-sm p-1 hover:bg-ide-hover disabled:opacity-40";
 const rowActionsWidth = 60;
 const rowNumberWidth = 60;
 const defaultColumnWidth = 180;
@@ -355,7 +355,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
   }
 
   if (status !== "ready") {
-    return <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-sm">
+    return <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-ui-title">
       {status === "opening" ? <span role="status">正在打开数据库…</span>
         : <><div role="alert" className="text-ide-status-red">{error}</div><button className={toolbarButton} onClick={() => {
           setStatus("opening");
@@ -381,7 +381,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
     visibleRows.push({ id: insert.id, index: insert.index, insert });
   }
 
-  return <div className="flex h-full min-h-0 text-xs">
+  return <div className="flex h-full min-h-0 text-ui-sm/4">
     <aside aria-label="数据库表" className="flex w-40 max-w-[40%] shrink-0 flex-col border-r border-ide-panel-border bg-ide-panel-bg">
       <div className="workspace-toolbar flex shrink-0 items-center gap-2 border-b border-ide-panel-border px-3 py-2">
         <Database size={14} />表
@@ -476,7 +476,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
               const changes = insert?.cells ?? draft?.rows.get(id)?.cells;
               const key = row?.key ?? undefined;
               const rowNumber = (data.page - 1) * data.pageSize + index + 1;
-              return <tr key={id} className={`h-7 hover:bg-white/5 ${insert ? "bg-ide-accent/10" : ""}`}>
+              return <tr key={id} className={`h-7 hover:bg-ide-hover ${insert ? "bg-ide-accent/10" : ""}`}>
                 {canChangeRows && <td className="border border-ide-panel-border text-center">
                   <div className="flex items-center justify-center gap-1">
                     <button type="button" className={rowButton}

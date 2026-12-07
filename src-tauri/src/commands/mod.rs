@@ -44,6 +44,15 @@ pub mod capture_cmds;
 
 pub(crate) mod native_capture;
 
+mod theme_palette {
+    pub(super) const BORDER: u32 = 0x1e1f22;
+    pub(super) const BACKGROUND: u32 = 0x2b2d30;
+    pub(super) const PRESSED: u32 = 0x2f65ca;
+    pub(super) const HOVER: u32 = 0x3574f0;
+    pub(super) const FOREGROUND: u32 = 0xa9b7c6;
+    pub(super) const FOREGROUND_ON_ACCENT: u32 = 0xffffff;
+}
+
 pub mod snapshot_cmds;
 
 pub mod android_mirror;

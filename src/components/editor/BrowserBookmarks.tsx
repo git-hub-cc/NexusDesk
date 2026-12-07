@@ -47,10 +47,10 @@ export function BrowserBookmarks({ currentUrl, pageTitle }: { currentUrl: string
   return <>
     <button type="button" title={bookmark ? "编辑书签" : "添加当前网页到我的导航"}
       aria-label={bookmark ? "编辑书签" : "添加当前网页到我的导航"}
-      onClick={() => { void openBookmark(); }} className="rounded p-1.5 text-ide-text-secondary hover:bg-white/10 hover:text-ide-text-on-accent">
-      <Star size={15} className={bookmark ? "fill-amber-400 text-ide-status-yellow" : ""} />
+      onClick={() => { void openBookmark(); }} className="rounded-sm p-1.5 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent">
+      <Star size={15} className={bookmark ? "fill-current text-ide-status-yellow" : ""} />
     </button>
-    {(message || error) && <span role={error ? "alert" : "status"} className={`max-w-48 truncate text-xs ${error ? "text-ide-status-red" : "text-ide-status-green"}`} title={error || message}>{error || message}</span>}
+    {(message || error) && <span role={error ? "alert" : "status"} className={`max-w-48 truncate text-ui-sm/4 ${error ? "text-ide-status-red" : "text-ide-status-green"}`} title={error || message}>{error || message}</span>}
     {editing && <NavigationSiteDialog key={editing.site.id} site={editing.site} mode={editing.mode} focusDescription
       onRemove={editing.mode === "edit" ? async () => {
         const latest = await loadNavigationData();

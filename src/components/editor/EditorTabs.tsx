@@ -45,19 +45,19 @@ const NewTabButtons = ({ pane }: EditorTabsProps) => {
   };
   return (
     <div className="flex h-full shrink-0 items-center no-drag-region" {...windowDrag}>
-      <button type="button" disabled={isSnapshot} aria-label="打开导航" title="导航" onClick={() => open("navigation")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开导航" title="导航" onClick={() => open("navigation")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <Compass size={14} />
       </button>
-      <button type="button" disabled={isSnapshot} aria-label="打开音乐" title="音乐" onClick={() => open("music")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开音乐" title="音乐" onClick={() => open("music")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <Music2 size={14} />
       </button>
-      <button type="button" disabled={isSnapshot} aria-label="打开视频" title="视频" onClick={() => open("video")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开视频" title="视频" onClick={() => open("video")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <Video size={14} />
       </button>
-      <button type="button" disabled={isSnapshot} aria-label="打开对话" title="对话" onClick={() => open("chat")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开对话" title="对话" onClick={() => open("chat")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <MessageCircle size={14} />
       </button>
-      <button type="button" disabled={isSnapshot} aria-label="打开安卓连接" title="安卓连接" onClick={() => open("mirror")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开安卓连接" title="安卓连接" onClick={() => open("mirror")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <Smartphone size={14} />
       </button>
     </div>
@@ -80,7 +80,7 @@ const SaveIndicator: React.FC<{ isDirty: boolean; error?: string; path: string }
 
   return (
       <button type="button" disabled={!error} onClick={event => { event.stopPropagation(); retryFileSave(path); }} aria-label={error ? `保存失败：${error}` : isDirty ? "尚未保存" : "已保存"} className="flex w-2 shrink-0 items-center justify-center" title={error ? `保存失败：${error}` : isDirty ? "尚未保存" : "已保存"}>
-        <span className={`w-2 h-2 rounded-full ${error ? "bg-red-500" : "bg-blue-400"} ${error || (isDirty && visible) ? "visible" : "invisible"}`} />
+        <span className={`w-2 h-2 rounded-full ${error ? "bg-ide-danger" : "bg-ide-info"} ${error || (isDirty && visible) ? "visible" : "invisible"}`} />
       </button>
   );
 };
@@ -113,7 +113,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
           aria-label={(tab.isTemporary ?? !!tab.reverseTree) ? `${tab.title}（临时视图）` : tab.isExternal ? `${tab.title}（不属于当前项目）` : tab.title}
           onKeyDown={onKeyDown}
           onClick={onClick}
-          className={`group flex items-center gap-2 px-3 min-w-[120px] max-w-[200px] h-9 border-r border-ide-panel-border text-sm select-none shrink-0 outline-none ${
+          className={`group flex items-center gap-2 px-3 workbench-tab-width h-9 border-r border-ide-panel-border text-ui-title select-none shrink-0 outline-none ${
               isOverlay ? "cursor-grabbing shadow-popover bg-ide-tab-active-bg text-ide-text-on-accent border-t-2 border-t-transparent opacity-90" :
                   isDraggingPlaceholder ? "opacity-20 bg-ide-tab-bg border-t-2 border-t-transparent" :
                   isActive ? `bg-ide-tab-active-bg text-ide-text-on-accent border-t-2 border-t-transparent ${tab.browser?.url === MIRROR_HOME ? "cursor-default" : tab.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}` :
@@ -124,12 +124,12 @@ export const TabUI = forwardRef<HTMLDivElement, {
         <span className="truncate flex-1 flex items-center gap-1" title={(tab.isTemporary ?? !!tab.reverseTree) ? "临时视图 · 反向生成树" : tab.isExternal ? `不属于当前项目\n${displayPath(tab.path)}` : displayPath(tab.path)}>
           {(tab.isVersionControl ?? (tab.diff !== undefined || !!tab.revision)) && <GitBranch size={12} aria-label="版本控制" className="shrink-0" />}
           {!(tab.isTemporary ?? !!tab.reverseTree) && tab.isExternal && <ExternalLink size={12} aria-hidden="true" className="shrink-0 text-ide-status-yellow" />}
-          {(tab.isTemporary ?? !!tab.reverseTree) && <Clock size={12} aria-label="临时视图" className="shrink-0 text-sky-400" />}
-          {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-sky-400" /> : <Globe size={12} className="shrink-0 text-sky-400" />)}
+          {(tab.isTemporary ?? !!tab.reverseTree) && <Clock size={12} aria-label="临时视图" className="shrink-0 text-ide-link" />}
+          {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-ide-link" /> : <Globe size={12} className="shrink-0 text-ide-link" />)}
           <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓连接" : tab.title}</span>
         </span>
         {audioDevice !== undefined && <span className="shrink-0" title={`声音输出到 ${audioDevice || "安卓设备"}`}>
-          <Speaker size={12} color="white" role="img" aria-label={`声音输出到 ${audioDevice || "安卓设备"}`} />
+          <Speaker size={12} role="img" aria-label={`声音输出到 ${audioDevice || "安卓设备"}`} />
         </span>}
         {tab.autoRefreshTimedOut && (
           <span className="shrink-0 text-ide-status-yellow" title="文件读取超时，自动更新已停用。关闭并重新打开文件可恢复自动更新。">
@@ -141,7 +141,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
         <button
             aria-label={`关闭 ${tab.title}`}
             onClick={onClose}
-            className={`flex h-5 w-5 items-center justify-center rounded text-ide-text-secondary hover:bg-white/15 hover:text-ide-text-on-accent active:bg-white/20 ${isActive || isOverlay ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+            className={`flex h-5 w-5 items-center justify-center rounded-sm text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive ${isActive || isOverlay ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
         >
           <X size={14} />
         </button>
@@ -204,21 +204,21 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs, phoneConnected }:
           />
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
-          <ContextMenu.Content aria-label="标签页操作" collisionPadding={8} className="ide-menu w-48 text-sm" onClick={event => event.stopPropagation()}>
+          <ContextMenu.Content aria-label="标签页操作" collisionPadding={8} className="ide-menu w-48 text-ui-title" onClick={event => event.stopPropagation()}>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => toggleTabPin(tab.id, pane)}>{tab.isPinned ? "取消固定" : "固定"}</ContextMenu.Item>
             {supportsAudio && phoneConnected &&
               <ContextMenu.Item className="ide-menu-item" disabled={switchingPhoneAudio || (isMirror && (!mirrorAudio || mirrorAudio.busy))} onSelect={() => {
                 if (isMirror) mirrorAudio?.toggle();
                 else void (audioSelected ? stopAndroidTabAudio() : startAndroidTabAudio(tab));
               }}>
-                <Speaker size={14} color="white" aria-hidden="true" />
+                <Speaker size={14} aria-hidden="true" />
                 {switchingPhoneAudio ? "正在切换手机外发声音" : phoneAudioSelected ? "停止在手机上外发声音" : tabOnMirrorPhone ? "切换为播放手机自身声音" : "在手机上外发声音"}
               </ContextMenu.Item>}
-            <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
+            <ContextMenu.Separator className="h-px bg-ide-border my-1 mx-2" />
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.filter(t => t.id !== tab.id && !t.isPinned).map(t => t.id), () => closeOtherTabs(tab.id, pane))}>关闭其他</ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.slice(0, tabs.indexOf(tab)).filter(t => !t.isPinned).map(t => t.id), () => closeLeftTabs(tab.id, pane))}>关闭左侧</ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.slice(tabs.indexOf(tab) + 1).filter(t => !t.isPinned).map(t => t.id), () => closeRightTabs(tab.id, pane))}>关闭右侧</ContextMenu.Item>
-            <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
+            <ContextMenu.Separator className="h-px bg-ide-border my-1 mx-2" />
             {pane === "left" ? (
                 <ContextMenu.Item className="ide-menu-item" onSelect={() => splitRight(tab.id, pane)}>向右拆分</ContextMenu.Item>
             ) : (
@@ -299,7 +299,7 @@ export const EditorTabs: React.FC<EditorTabsProps & { phoneConnected: boolean }>
     return (
         <div
             ref={setNodeRef}
-            className="h-9 min-h-[36px] max-h-[36px] bg-ide-tab-bg border-b border-ide-panel-border flex items-center cursor-pointer"
+            className="h-9 min-h-9 max-h-9 bg-ide-tab-bg border-b border-ide-panel-border flex items-center cursor-pointer"
             onClick={() => { setFocusedPane(pane); setSpeechTarget({ kind: "editor", pane }); }}
         >
           <NewTabButtons pane={pane} />
@@ -311,7 +311,7 @@ export const EditorTabs: React.FC<EditorTabsProps & { phoneConnected: boolean }>
   return (
       <>
         <style>{`.hide-scroll::-webkit-scrollbar { display: none; }`}</style>
-        <div className="flex h-9 min-h-[36px] max-h-[36px] bg-ide-tab-bg border-b border-ide-panel-border w-full">
+        <div className="flex h-9 min-h-9 max-h-9 bg-ide-tab-bg border-b border-ide-panel-border w-full">
           <div
               ref={(node) => {
                 setNodeRef(node);
@@ -357,7 +357,7 @@ export function EditorTabList({ pane }: EditorTabsProps) {
               <ChevronDown size={14} />
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
-              <DropdownMenu.Content align="end" sideOffset={4} className="ide-menu w-64 max-h-[50vh] overflow-y-auto z-50">
+              <DropdownMenu.Content align="end" sideOffset={4} className="ide-menu ide-menu-tab-list w-64">
                 {tabs.map(tab => (
                     <DropdownMenu.Item
                         key={tab.id}
@@ -374,12 +374,12 @@ export function EditorTabList({ pane }: EditorTabsProps) {
                       <span className="truncate flex-1 flex items-center gap-1" title={tab.isTemporary ? "临时视图 · 反向生成树" : tab.isExternal ? `不属于当前项目\n${displayPath(tab.path)}` : displayPath(tab.path)}>
                         {tab.isVersionControl && <GitBranch size={12} aria-label="版本控制" className="shrink-0" />}
                         {!tab.isTemporary && tab.isExternal && <ExternalLink size={12} aria-label="不属于当前项目" className="shrink-0 text-ide-status-yellow" />}
-                        {tab.isTemporary && <Clock size={12} aria-label="临时视图" className="shrink-0 text-sky-400" />}
-                        {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-sky-400" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-sky-400" /> : <Globe size={12} className="shrink-0 text-sky-400" />)}
+                        {tab.isTemporary && <Clock size={12} aria-label="临时视图" className="shrink-0 text-ide-link" />}
+                        {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-ide-link" /> : <Globe size={12} className="shrink-0 text-ide-link" />)}
                         <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓连接" : tab.title}</span>
                       </span>
                       {tab.isPinned && <Pin size={12} className="shrink-0 text-ide-text-secondary rotate-45 mr-1" />}
-                      {tab.isDirty && <span className="w-2 h-2 rounded-full bg-blue-400 shrink-0" />}
+                      {tab.isDirty && <span className="w-2 h-2 rounded-full bg-ide-info shrink-0" />}
                     </DropdownMenu.Item>
                 ))}
               </DropdownMenu.Content>

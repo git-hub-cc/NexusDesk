@@ -7,8 +7,8 @@ import { hasAndroidMirrorTab, useWorkspaceStore } from "@/stores/workspaceStore"
 import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { SettingsPage } from "./SettingsPage";
 
-const inputClass = "block w-full rounded border border-ide-panel-border bg-ide-bg px-2 py-1.5 outline-none focus:border-ide-accent";
-const buttonClass = "rounded border border-ide-panel-border px-3 py-1.5 hover:bg-white/10 disabled:opacity-50";
+const inputClass = "block w-full rounded-sm ide-control px-2 py-1.5";
+const buttonClass = "rounded-sm ide-button ide-button-secondary px-3 py-1.5";
 
 export function AndroidConnectionSettings() {
   const sessions = useTerminalStore(state => state.sessions);
@@ -91,7 +91,7 @@ export function AndroidConnectionSettings() {
     : undefined;
 
   return <SettingsPage title="安卓连接" description="选择安卓设备并配置终端提醒。">
-    <div className="space-y-5 text-sm">
+    <div className="space-y-5 text-ui-title">
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-device">安卓设备</label>
         <div className="flex gap-2">
@@ -108,7 +108,7 @@ export function AndroidConnectionSettings() {
           <button type="button" className={`${buttonClass} shrink-0`} disabled={mirrorOpen || loading} onClick={() => void refreshDevices(true)}>刷新设备</button>
         </div>
         {!mirrorOpen && deviceError && <p role="alert" className="text-ide-status-red">{deviceError}</p>}
-        {mirrorOpen && <p className="text-xs text-ide-text-secondary">请在已打开的安卓连接页面选择或刷新设备。</p>}
+        {mirrorOpen && <p className="text-ui-sm/4 text-ide-text-secondary">请在已打开的安卓连接页面选择或刷新设备。</p>}
       </div>
       <section className="space-y-5 border-t border-ide-panel-border pt-4" aria-labelledby="android-alert-heading">
       <h3 id="android-alert-heading" className="font-semibold">终端提醒</h3>
@@ -127,7 +127,7 @@ export function AndroidConnectionSettings() {
           <span aria-hidden="true">%</span>
           <button type="button" className={buttonClass} disabled={!connected || playing} onClick={() => void playAndroidAlert(serial, commitVolume())}>测试外放</button>
         </div>
-        <p id="android-alert-volume-help" className="text-xs text-ide-text-secondary">可设为 1% 到 100%，调整后自动保存。实际响度也受手机闹钟音量影响。</p>
+        <p id="android-alert-volume-help" className="text-ui-sm/4 text-ide-text-secondary">可设为 1% 到 100%，调整后自动保存。实际响度也受手机闹钟音量影响。</p>
       </div>
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-session">底部面板标签页</label>
@@ -139,18 +139,18 @@ export function AndroidConnectionSettings() {
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-line">倒数第几行</label>
         <input data-allow-native-focus id="android-alert-line" className={`${inputClass} max-w-32`} type="number" min={1} step={1} value={fromBottom} onChange={event => setFromBottom(event.target.value)} />
-        <p className="text-xs text-ide-text-secondary">1 表示最后一行文字，自动换行的内容按一行计。</p>
+        <p className="text-ui-sm/4 text-ide-text-secondary">1 表示最后一行文字，自动换行的内容按一行计。</p>
         {!validLine && <p className="text-ide-status-red">请输入大于等于 1 的整数。</p>}
         {hasSession && validLine && <div className="space-y-1">
-          <p className="text-xs text-ide-text-secondary">倒数第 {line} 行预览</p>
-          <pre className="max-h-32 select-text overflow-auto whitespace-pre-wrap break-all rounded border border-ide-panel-border bg-ide-bg p-2 font-mono text-xs">{text === undefined ? "终端暂无这一行" : text || "（空行）"}</pre>
+          <p className="text-ui-sm/4 text-ide-text-secondary">倒数第 {line} 行预览</p>
+          <pre className="max-h-32 select-text overflow-auto whitespace-pre-wrap break-all rounded-sm border border-ide-panel-border bg-ide-bg p-2 font-mono text-ui-sm/4">{text === undefined ? "终端暂无这一行" : text || "（空行）"}</pre>
         </div>}
       </div>
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-pattern">正则表达式</label>
         <input data-allow-native-focus id="android-alert-pattern" className={`${inputClass} font-mono`} value={pattern} placeholder="完成|Done" onChange={event => setPattern(event.target.value)} />
         {pattern && !expression && <p className="text-ide-status-red">正则表达式无效。</p>}
-        {expression && text !== undefined && <p role="status" className="text-xs text-ide-text-secondary">
+        {expression && text !== undefined && <p role="status" className="text-ui-sm/4 text-ide-text-secondary">
           {expression.test(text) ? "预览结果：匹配" : "预览结果：未匹配"}
         </p>}
       </div>

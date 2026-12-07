@@ -66,7 +66,7 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef
         <div className="flex h-full shrink-0 no-drag-region">
           <button type="button" className="window-control !w-auto gap-1.5 px-2" aria-keyshortcuts="Escape F11" title="退出全屏（Esc / F11）" onClick={onToggleFullscreen}>
             <Minimize size={16} aria-hidden="true" />
-            <span className="whitespace-nowrap text-xs">退出全屏</span>
+            <span className="whitespace-nowrap text-ui-sm/4">退出全屏</span>
           </button>
         </div>
       )}

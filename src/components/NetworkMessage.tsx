@@ -70,7 +70,7 @@ function JsonNode({ value, path, depth, name, comma, expansion, toggle }: {
   return <>
     <div style={style}>
       <button type="button" aria-expanded={open} aria-label={`${open ? "折叠" : "展开"} ${name ?? (depth === 0 ? "根节点" : "数组项")}（${entries.length} 项）`}
-        onClick={() => toggle(path, !open)} className="text-left rounded hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent">
+        onClick={() => toggle(path, !open)} className="text-left rounded-sm hover:bg-ide-tab-hover focus-visible:outline focus-visible:outline-ide-accent">
         {open ? <ChevronDown size={14} className="inline-block w-4" /> : <ChevronRight size={14} className="inline-block w-4" />}
         {prefix}{start}{!open && <><span className="text-ide-text-muted"> … {entries.length} 项 </span>{end}{suffix}</>}
       </button>
@@ -89,7 +89,7 @@ export function NetworkMessage({ message, label, formatJson = false }: { message
   const [expansion, setExpansion] = useState<Expansion>({ mode: "initial", overrides: new Map() });
   const toggle = (path: string, open: boolean) => setExpansion(current => ({ ...current, overrides: new Map(current.overrides).set(path, open) }));
   return <>
-    {json && <div className="flex flex-wrap items-center gap-3 px-3 py-1 border-b border-ide-panel-border text-xs shrink-0">
+    {json && <div className="flex flex-wrap items-center gap-3 px-3 py-1 border-b border-ide-panel-border text-ui-sm/4 shrink-0">
       <button type="button" aria-pressed={view === "json"} onClick={() => setView("json")} className={view === "json" ? "text-ide-accent" : "text-ide-text-secondary"}>JSON 格式化</button>
       <button type="button" aria-pressed={view === "raw"} onClick={() => setView("raw")} className={view === "raw" ? "text-ide-accent" : "text-ide-text-secondary"}>原始报文</button>
       {view === "json" && <>
@@ -97,9 +97,9 @@ export function NetworkMessage({ message, label, formatJson = false }: { message
         <button type="button" onClick={() => setExpansion({ mode: "none", overrides: new Map() })} className="text-ide-text-secondary hover:text-ide-text-on-accent">折叠全部</button>
       </>}
     </div>}
-    {json && view === "json" ? <div tabIndex={0} data-allow-text-selection aria-label={`${label} JSON 格式化`} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-ide-text-primary select-text bg-ide-bg">
+    {json && view === "json" ? <div tabIndex={0} data-allow-text-selection aria-label={`${label} JSON 格式化`} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-ui-sm/4 font-mono text-ide-text-primary select-text bg-ide-bg">
       <pre className="whitespace-pre-wrap break-all">{json.headers}</pre>
       <JsonNode value={json.value} path="" depth={0} comma={false} expansion={expansion} toggle={toggle} />
-    </div> : <pre tabIndex={0} data-allow-text-selection aria-label={label} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-xs font-mono text-ide-text-primary whitespace-pre-wrap break-all select-text bg-ide-bg">{message}</pre>}
+    </div> : <pre tabIndex={0} data-allow-text-selection aria-label={label} className="ide-content-surface flex-1 min-h-0 overflow-auto p-3 text-ui-sm/4 font-mono text-ide-text-primary whitespace-pre-wrap break-all select-text bg-ide-bg">{message}</pre>}
   </>;
 }

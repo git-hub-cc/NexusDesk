@@ -36,8 +36,11 @@ function MindMapNode({ data }: NodeProps) {
 }
 
 const nodeTypes = { mindMap: MindMapNode };
-const mindMapAccent = "#60a5fa";
-const reverseTreeChainColors = ["#60a5fa", "#f472b6", "#4ade80", "#facc15", "#fb923c", "#a78bfa", "#22d3ee", "#f87171"];
+const mindMapAccent = "var(--ide-link)";
+const reverseTreeChainColors = [
+  mindMapAccent, "var(--mind-map-chain-pink)", "var(--ide-success)", "var(--ide-warning)",
+  "var(--ide-syntax-keyword)", "var(--ide-syntax-type)", "var(--ide-syntax-component)", "var(--ide-danger)",
+];
 const useTreeClipboard = create<{ content: string }>(() => ({ content: "" }));
 
 // 带文件标识的 ID 保留源码位置，并区分重复标签。
@@ -191,10 +194,10 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
     const node = nodes.find(item => item.id === id);
     setContextNode(node?.id ?? null);
     if (!node && (!clipboard || reverseTree)) event.preventDefault();
-  }}><div ref={containerRef} className="h-full min-h-0 relative" aria-label="Tree 网状图预览">
-    {(openError || currentLinks?.error || error || queryError) && <p role="alert" className="absolute top-2 left-2 z-10 text-xs text-ide-status-red">{openError || (currentLinks?.error ? "读取关联文件失败：" + currentLinks.error : "读取图谱数据失败：" + (queryError || error))}</p>}
-    {reverseTree && <div className="absolute left-3 top-3 z-10 flex flex-col gap-1 rounded bg-black/50 px-2 py-1 text-ui-xs text-ide-text-primary" aria-label="反向树图例"><span className="flex items-center gap-1"><ArrowLeft size={12} className="text-ide-text-secondary" />左侧 · 祖先路径</span><span className="flex items-center gap-1"><ArrowRight size={12} className="text-ide-text-secondary" />右侧 · 子树节点</span></div>}
-    {shouldParseLinks && parsedLinks?.path !== path ? <p className="p-4 text-sm text-ide-text-muted">正在读取节点关联…</p>
+  }}><div ref={containerRef} className="tree-graph-preview h-full min-h-0 relative" aria-label="Tree 网状图预览">
+    {(openError || currentLinks?.error || error || queryError) && <p role="alert" className="absolute top-2 left-2 z-10 text-ui-sm/4 text-ide-status-red">{openError || (currentLinks?.error ? "读取关联文件失败：" + currentLinks.error : "读取图谱数据失败：" + (queryError || error))}</p>}
+    {reverseTree && <div className="absolute left-3 top-3 z-10 flex flex-col gap-1 rounded-sm bg-ide-overlay px-2 py-1 text-ui-xs text-ide-text-primary" aria-label="反向树图例"><span className="flex items-center gap-1"><ArrowLeft size={12} className="text-ide-text-secondary" />左侧 · 祖先路径</span><span className="flex items-center gap-1"><ArrowRight size={12} className="text-ide-text-secondary" />右侧 · 子树节点</span></div>}
+    {shouldParseLinks && parsedLinks?.path !== path ? <p className="p-4 text-ui-title text-ide-text-muted">正在读取节点关联…</p>
       : nodes.length ? <FileCardContext.Provider value={{ pane, onError: setOpenError }}><ReactFlow key={path} onInit={setFlow}
       onMove={event => {
         if (!event || !flow || previewOnly || !onScrollLine) return;
@@ -215,8 +218,8 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
       if (node) { event.preventDefault(); if (onOpenSource && node.data.filePath) onOpenSource(String(node.data.filePath), Number(node.data.line)); else locate(node); }
     }} nodeTypes={nodeTypes} nodes={nodes} edges={displayEdges} onNodesChange={onNodesChange} fitView minZoom={0.05} maxZoom={3} nodesConnectable={false} colorMode="dark">
       <Background /><Controls /><MiniMap nodeColor={mindMapAccent} pannable zoomable />
-    </ReactFlow></FileCardContext.Provider> : <p className="p-4 text-sm text-ide-text-muted">暂无节点，请在源码中使用缩进编写图谱。</p>}
-  </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-xs" collisionPadding={8} aria-label="图谱节点操作">
+    </ReactFlow></FileCardContext.Provider> : <p className="p-4 text-ui-title text-ide-text-muted">暂无节点，请在源码中使用缩进编写图谱。</p>}
+  </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-ui-sm/4" collisionPadding={8} aria-label="图谱节点操作">
     <ContextMenu.Item className="ide-menu-item" disabled={!contextNode || (counts.get(contextName) ?? 0) < 2} onSelect={async () => {
       if (!contextNode) return;
       try {
@@ -265,16 +268,20 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
         updateNode(nodeDialog.node, nodeDialog.mode, nodeDialog.value);
         setNodeDialog(null);
       }}>
-        <Dialog.Description className="text-xs text-ide-text-secondary">输入节点名称，不能包含 //。</Dialog.Description>
-        <input autoFocus aria-label="节点名称" required value={nodeDialog?.value ?? ""} onChange={event => setNodeDialog(current => current ? { ...current, value: event.target.value } : current)} className="rounded border border-ide-panel-border bg-ide-bg px-3 py-2 text-sm" />
-        <footer className="flex justify-end gap-2"><Dialog.Close className="rounded border border-ide-panel-border px-4 py-1.5">取消</Dialog.Close><button type="submit" disabled={!nodeDialog?.value.trim() || nodeDialog.value.includes("//")} className="rounded bg-ide-accent px-4 py-1.5 text-ide-text-on-accent">保存</button></footer>
+        <Dialog.Description className="text-ui-sm/4 text-ide-text-secondary">输入节点名称，不能包含 //。</Dialog.Description>
+        <input autoFocus aria-label="节点名称" required value={nodeDialog?.value ?? ""} onChange={event => setNodeDialog(current => current ? { ...current, value: event.target.value } : current)} className="ide-control rounded-sm px-3 py-2 text-ui-title" />
+        <footer className="flex justify-end gap-2"><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="submit" disabled={!nodeDialog?.value.trim() || nodeDialog.value.includes("//")} className="ide-button ide-button-primary rounded-sm px-4 py-1.5">保存</button></footer>
       </form>
     </DialogShell>
   </Dialog.Root>
   <Dialog.Root open={!!commentDialog} onOpenChange={open => { if (!open) setCommentDialog(null); }}>
     <DialogShell onOpenAutoFocus={event => { event.preventDefault(); document.getElementById("tree-node-comment")?.focus(); }}>
-      <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3"><Dialog.Title className="font-medium">编辑节点备注</Dialog.Title><Dialog.Close aria-label="关闭" className="rounded p-1 hover:bg-white/10"><X size={16} /></Dialog.Close></header>
-      <form className="flex flex-col gap-3 p-4" onSubmit={event => { event.preventDefault(); saveComment(); }}><Dialog.Description className="text-xs text-ide-text-secondary">备注将以 <code>//</code> 写入当前节点行。</Dialog.Description><textarea id="tree-node-comment" value={commentDialog?.value ?? ""} onChange={event => setCommentDialog(current => current ? { ...current, value: event.target.value } : current)} rows={4} maxLength={500} placeholder="输入节点备注（可留空以删除）" className="w-full resize-y rounded border border-ide-panel-border bg-ide-bg px-3 py-2 text-sm outline-none focus:border-ide-accent" /><footer className="flex justify-end gap-2"><Dialog.Close className="rounded border border-ide-panel-border px-4 py-1.5 hover:bg-white/10">取消</Dialog.Close><button type="submit" className="rounded bg-ide-accent px-4 py-1.5 text-ide-text-on-accent">保存</button></footer></form>
+      <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3"><Dialog.Title className="font-medium">编辑节点备注</Dialog.Title><Dialog.Close aria-label="关闭" className="rounded-sm p-1 hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+      <form className="flex flex-col gap-3 p-4" onSubmit={event => { event.preventDefault(); saveComment(); }}>
+        <Dialog.Description className="text-ui-sm/4 text-ide-text-secondary">备注将以 <code>//</code> 写入当前节点行。</Dialog.Description>
+        <textarea id="tree-node-comment" value={commentDialog?.value ?? ""} onChange={event => setCommentDialog(current => current ? { ...current, value: event.target.value } : current)} rows={4} maxLength={500} placeholder="输入节点备注（可留空以删除）" className="ide-control w-full resize-y rounded-sm px-3 py-2 text-ui-title" />
+        <footer className="flex justify-end gap-2"><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="submit" className="ide-button ide-button-primary rounded-sm px-4 py-1.5">保存</button></footer>
+      </form>
     </DialogShell>
   </Dialog.Root>
   </ContextMenu.Root>;

@@ -21,19 +21,19 @@ function mountFileTreeDragImage(
 
   flushSync(() => root.render(
     <div className="w-60 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-ide-control-border bg-ide-panel-bg text-ui-base text-ide-control-fg shadow-popover">
-      <div className="flex items-center justify-between border-b border-ide-panel-border bg-ide-tab-active-bg px-3 py-1.5 text-xs font-medium">
+      <div className="flex items-center justify-between border-b border-ide-panel-border bg-ide-tab-active-bg px-3 py-1.5 text-ui-sm/4 font-medium">
         <span>拖拽项目</span>
         <span className="rounded-full bg-ide-selection px-2 py-0.5 tabular-nums text-ide-text-on-accent">{selection.length}</span>
       </div>
       <ul className="space-y-0.5 p-1.5">
         {visibleEntries.map(entry => (
-          <li key={entry.path} className={`flex items-center gap-2 rounded px-2 py-1 ${entry.path === sourcePath ? "bg-ide-tree-hover" : ""}`}>
+          <li key={entry.path} className={`flex items-center gap-2 rounded-sm px-2 py-1 ${entry.path === sourcePath ? "bg-ide-tree-hover" : ""}`}>
             <FileIcon name={pathName(entry.path)} directory={!entry.file} />
             <span className="truncate">{titles.get(pathKey(entry.path))}</span>
           </li>
         ))}
       </ul>
-      {remaining > 0 && <div className="border-t border-ide-panel-border px-3 py-1.5 text-xs text-ide-fg">还有 {remaining} 项</div>}
+      {remaining > 0 && <div className="border-t border-ide-panel-border px-3 py-1.5 text-ui-sm/4 text-ide-fg">还有 {remaining} 项</div>}
     </div>,
   ));
   const remove = () => {

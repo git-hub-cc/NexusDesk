@@ -124,7 +124,7 @@ const HttpRequestProgress = ({ startedAt }: { startedAt: number }) => {
   }, [startedAt]);
 
   return (
-    <div role="status" className="flex items-center gap-2 rounded border border-ide-panel-border bg-ide-panel-bg p-3 text-xs text-ide-text-secondary">
+    <div role="status" className="flex items-center gap-2 rounded-sm border border-ide-panel-border bg-ide-panel-bg p-3 text-ui-sm/4 text-ide-text-secondary">
       <LoaderCircle size={14} className="animate-spin text-ide-accent" aria-hidden="true" />
       <span>请求中</span>
       <span aria-hidden="true">·</span>
@@ -249,35 +249,35 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
   };
 
   return (
-    <div className="flex flex-col h-full bg-ide-bg text-sm">
-      <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-ide-panel-border text-xs">
-        <label className="flex items-center gap-1">超时（秒）<input aria-label="请求超时（秒）" type="number" min={1} step={1} value={timeoutSeconds} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value > 0) { setTimeoutSeconds(value); settingsStorage.setItem("nexusdesk.http.limits.timeoutSeconds", String(value)); } }} className="w-20 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent" /></label>
-        <label className="flex items-center gap-1">截断大小（MB）<input aria-label="响应截断大小（MB）" type="number" min={1} step={1} value={maxSizeMb} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value > 0 && Number.isSafeInteger(value * 1024 * 1024)) { setMaxSizeMb(value); settingsStorage.setItem("nexusdesk.http.limits.maxSizeMb", String(value)); } }} className="w-20 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent" /></label>
-        <label className="flex items-center gap-1">单张图片（MB）<input aria-label="单张图片大小上限（MB）" type="number" min={1} step={1} value={maxImageSizeMb} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value > 0 && Number.isSafeInteger(value * 1024 * 1024)) { setMaxImageSizeMb(value); settingsStorage.setItem("nexusdesk.http.limits.maxImageSizeMb", String(value)); } }} className="w-20 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent" /></label>
-        <label className="flex items-center gap-1">图片数量<input aria-label="图片数量上限" type="number" min={1} step={1} value={maxImageCount} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value > 0) { setMaxImageCount(value); settingsStorage.setItem("nexusdesk.http.limits.maxImageCount", String(value)); } }} className="w-20 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent" /></label>
+    <div className="flex flex-col h-full bg-ide-bg text-ui-title">
+      <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-ide-panel-border text-ui-sm/4">
+        <label className="flex items-center gap-1">超时（秒）<input aria-label="请求超时（秒）" type="number" min={1} step={1} value={timeoutSeconds} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value > 0) { setTimeoutSeconds(value); settingsStorage.setItem("nexusdesk.http.limits.timeoutSeconds", String(value)); } }} className="w-20 rounded-sm ide-control px-2 py-1" /></label>
+        <label className="flex items-center gap-1">截断大小（MB）<input aria-label="响应截断大小（MB）" type="number" min={1} step={1} value={maxSizeMb} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value > 0 && Number.isSafeInteger(value * 1024 * 1024)) { setMaxSizeMb(value); settingsStorage.setItem("nexusdesk.http.limits.maxSizeMb", String(value)); } }} className="w-20 rounded-sm ide-control px-2 py-1" /></label>
+        <label className="flex items-center gap-1">单张图片（MB）<input aria-label="单张图片大小上限（MB）" type="number" min={1} step={1} value={maxImageSizeMb} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value > 0 && Number.isSafeInteger(value * 1024 * 1024)) { setMaxImageSizeMb(value); settingsStorage.setItem("nexusdesk.http.limits.maxImageSizeMb", String(value)); } }} className="w-20 rounded-sm ide-control px-2 py-1" /></label>
+        <label className="flex items-center gap-1">图片数量<input aria-label="图片数量上限" type="number" min={1} step={1} value={maxImageCount} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value > 0) { setMaxImageCount(value); settingsStorage.setItem("nexusdesk.http.limits.maxImageCount", String(value)); } }} className="w-20 rounded-sm ide-control px-2 py-1" /></label>
       </div>
       <div className="flex-1 flex min-h-0">
         <div className="w-1/3 border-r border-ide-panel-border flex flex-col min-w-[200px]">
-          <div className="px-3 py-2 border-b border-ide-panel-border font-semibold text-xs text-ide-text-secondary">请求列表 ({requests.length})</div>
+          <div className="px-3 py-2 border-b border-ide-panel-border font-semibold text-ui-sm/4 text-ide-text-secondary">请求列表 ({requests.length})</div>
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
             {requests.map(req => (
               <div
                 key={req.id}
                 onClick={() => setActiveReqId(req.id)}
-                className={`p-2 rounded cursor-pointer border ${activeReqId === req.id ? "bg-ide-selection border-ide-accent text-ide-text-on-accent" : "border-transparent hover:bg-ide-tree-hover text-ide-text-primary"}`}
+                className={`p-2 rounded-sm cursor-pointer border ${activeReqId === req.id ? "bg-ide-selection border-ide-accent text-ide-text-on-accent" : "border-transparent hover:bg-ide-tree-hover text-ide-text-primary"}`}
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className={`text-xs font-bold ${activeReqId === req.id ? "text-ide-text-on-accent" : "text-ide-accent"}`}>{req.method}</span>
+                  <span className={`text-ui-sm/4 font-bold ${activeReqId === req.id ? "text-ide-text-on-accent" : "text-ide-accent"}`}>{req.method}</span>
                   {loading[req.id] ? (
                     <button onClick={(e) => { e.stopPropagation(); cancelRequest(req.id); }} className="text-ide-status-red hover:text-ide-status-red" title="取消请求"><Square size={14} fill="currentColor" /></button>
                   ) : (
                     <button onClick={(e) => { e.stopPropagation(); setActiveReqId(req.id); sendRequest(req); }} className="text-ide-status-green hover:text-ide-status-green" title="发送请求"><Play size={14} fill="currentColor" /></button>
                   )}
                 </div>
-                <div className="truncate text-xs" title={req.url}>{req.name}</div>
+                <div className="truncate text-ui-sm/4" title={req.url}>{req.name}</div>
               </div>
             ))}
-            {requests.length === 0 && <div className="text-ide-text-muted text-xs text-center mt-4">未解析到有效请求</div>}
+            {requests.length === 0 && <div className="text-ide-text-muted text-ui-sm/4 text-center mt-4">未解析到有效请求</div>}
           </div>
         </div>
         <div className="flex-1 flex flex-col min-w-0">
@@ -290,7 +290,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                 </div>
                 <button
                   onClick={() => loading[activeReq.id] ? cancelRequest(activeReq.id) : sendRequest(activeReq)}
-                  className="ml-2 shrink-0 flex items-center gap-1 bg-ide-accent text-ide-text-on-accent px-3 py-1.5 rounded hover:brightness-110 disabled:opacity-50"
+                  className="ml-2 shrink-0 flex items-center gap-1 ide-button ide-button-primary px-3 py-1.5 rounded-sm"
                 >
                   {loading[activeReq.id] ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
                   {loading[activeReq.id] ? "取消" : "发送"}
@@ -301,14 +301,14 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                   <HttpRequestProgress key={activeReq.id} startedAt={loading[activeReq.id]!.startedAt} />
                 )}
                 {errors[activeReq.id] && (
-                  <div className="p-3 rounded bg-red-500/10 border border-red-500/20 text-ide-status-red text-xs break-words">
+                  <div className="p-3 rounded-sm bg-ide-danger/10 border border-ide-danger/20 text-ide-status-red text-ui-sm/4 break-words">
                     <div className="flex items-center gap-1 mb-1 font-bold"><AlertTriangle size={14} /> 请求失败</div>
                     {errors[activeReq.id]}
                   </div>
                 )}
                 {responses[activeReq.id] && !loading[activeReq.id] && (
                   <div className="flex flex-col gap-3 h-full">
-                    <div className="flex flex-wrap items-center gap-4 text-xs bg-ide-panel-bg p-2 rounded border border-ide-panel-border shrink-0">
+                    <div className="flex flex-wrap items-center gap-4 text-ui-sm/4 bg-ide-panel-bg p-2 rounded-sm border border-ide-panel-border shrink-0">
                       <div className={`font-bold flex items-center gap-1 ${getStatusColor(responses[activeReq.id].status)}`}>
                         <Globe size={14} /> {responses[activeReq.id].status} {responses[activeReq.id].statusText}
                       </div>
@@ -316,12 +316,12 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                       <div className="flex items-center gap-1 text-ide-text-secondary"><HardDrive size={14} /> {formatSize(responses[activeReq.id].sizeBytes)}</div>
                     </div>
                     {responses[activeReq.id].truncated && (
-                      <div className="text-xs text-ide-status-yellow flex items-center gap-1 shrink-0">
+                      <div className="text-ui-sm/4 text-ide-status-yellow flex items-center gap-1 shrink-0">
                         <AlertTriangle size={14} /> 响应体积过大，已截断显示。
                       </div>
                     )}
-                    <div className="flex-1 flex flex-col min-h-0 border border-ide-panel-border rounded overflow-hidden">
-                      <div className="bg-ide-panel-bg flex text-xs font-semibold text-ide-text-secondary border-b border-ide-panel-border shrink-0" role="tablist" aria-label="响应内容">
+                    <div className="flex-1 flex flex-col min-h-0 border border-ide-panel-border rounded-sm overflow-hidden">
+                      <div className="bg-ide-panel-bg flex text-ui-sm/4 font-semibold text-ide-text-secondary border-b border-ide-panel-border shrink-0" role="tablist" aria-label="响应内容">
                         <button role="tab" aria-selected={responseTab === "body"} onClick={() => setResponseTab("body")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">Response Body</button>
                         <button role="tab" aria-selected={responseTab === "extract"} onClick={() => setResponseTab("extract")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">流式提取</button>
                         <button role="tab" aria-selected={responseTab === "urls"} onClick={() => setResponseTab("urls")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">URL 提取</button>
@@ -329,8 +329,8 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                       </div>
                       {responseTab === "extract" && <div className="p-3 flex flex-col gap-2 border-b border-ide-panel-border">
                         <div className="flex flex-wrap items-center gap-2">
-                          <label htmlFor={`extract-${activeReq.id}`} className="text-xs text-ide-text-secondary">内容匹配模板（按请求自动保存）</label>
-                          <button type="button" className="text-xs text-ide-accent" onMouseDown={event => event.preventDefault()} onClick={() => {
+                          <label htmlFor={`extract-${activeReq.id}`} className="text-ui-sm/4 text-ide-text-secondary">内容匹配模板（按请求自动保存）</label>
+                          <button type="button" className="text-ui-sm/4 text-ide-accent" onMouseDown={event => event.preventDefault()} onClick={() => {
                             const input = templateInputRef.current;
                             if (!input) return;
                             const marker = "{{content}}";
@@ -346,57 +346,57 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                             });
                           }}>插入 {"{{content}}"}</button>
                         </div>
-                        <textarea ref={templateInputRef} id={`extract-${activeReq.id}`} aria-label="流式提取模板" value={template} onChange={event => saveTemplate(event.target.value)} spellCheck={false} rows={5} placeholder={'data: {"choices":[{"delta":{"content":"{{content}}"}}]}'} className="w-full resize-y bg-ide-bg border border-ide-panel-border rounded p-2 font-mono text-xs text-ide-text-primary" />
-                        <p className="text-xs text-ide-text-secondary">填写部分 JSON 节点，用 {"{{content}}"} 标记文本位置。响应完成后按顺序拼接 SSE / JSONL 中的内容。</p>
-                        {(storageError || extraction.error) && <p role="alert" className="text-xs text-ide-status-yellow">{storageError || extraction.error}</p>}
+                        <textarea ref={templateInputRef} id={`extract-${activeReq.id}`} aria-label="流式提取模板" value={template} onChange={event => saveTemplate(event.target.value)} spellCheck={false} rows={5} placeholder={'data: {"choices":[{"delta":{"content":"{{content}}"}}]}'} className="w-full resize-y ide-control rounded-sm p-2 font-mono text-ui-sm/4" />
+                        <p className="text-ui-sm/4 text-ide-text-secondary">填写部分 JSON 节点，用 {"{{content}}"} 标记文本位置。响应完成后按顺序拼接 SSE / JSONL 中的内容。</p>
+                        {(storageError || extraction.error) && <p role="alert" className="text-ui-sm/4 text-ide-status-yellow">{storageError || extraction.error}</p>}
                       </div>}
-                      {isImage && <div className="px-3 py-2 text-xs border-b border-ide-panel-border">
+                      {isImage && <div className="px-3 py-2 text-ui-sm/4 border-b border-ide-panel-border">
                         <button disabled={saving || activeResponse?.truncated} onClick={saveImage} className="text-ide-accent disabled:opacity-50">{saving ? "保存中…" : "保存图片"}</button>
                         {activeResponse?.truncated && <span className="ml-2 text-ide-status-yellow">图片已截断，请调大截断大小后重新请求以预览和保存完整图片。</span>}
                         {saveError && <p role="alert" className="text-ide-status-red">{saveError}</p>}
                       </div>}
-                      <div tabIndex={-1} data-allow-text-selection aria-label="Response Body" className="ide-content-surface flex-1 overflow-auto p-3 bg-[#1e1f22] select-text">
+                      <div tabIndex={-1} data-allow-text-selection aria-label="Response Body" className="ide-content-surface flex-1 overflow-auto p-3 bg-ide-surface-active select-text">
                         {responseTab === "base64" ? (
                           <div className="flex flex-col gap-3">
                             {extractedBase64.map(({ url, mimeType, kind }, index) => <figure key={index} className="min-w-0">
                               {kind === "image" && <img src={url} alt={`Base64 图片 ${index + 1}`} loading="lazy" className="max-w-full h-auto" />}
                               {kind === "video" && <video src={url} controls preload="none" className="max-w-full h-auto" />}
                               {kind === "audio" && <audio src={url} controls preload="none" className="max-w-full" />}
-                              <figcaption className="mt-1 text-xs text-ide-accent break-all">
+                              <figcaption className="mt-1 text-ui-sm/4 text-ide-accent break-all">
                                 <a href={url} download={`response-${index + 1}`} >{mimeType} · 下载内容</a>
                               </figcaption>
-                              <ResponseText content={url} className="mt-1 text-xs font-mono text-ide-text-secondary whitespace-pre-wrap break-all select-text" />
+                              <ResponseText content={url} className="mt-1 text-ui-sm/4 font-mono text-ide-text-secondary whitespace-pre-wrap break-all select-text" />
                             </figure>)}
-                            {!extractedBase64.length && <p className="text-xs text-ide-text-secondary">未识别到带 data: 前缀的 Base64 内容。</p>}
+                            {!extractedBase64.length && <p className="text-ui-sm/4 text-ide-text-secondary">未识别到带 data: 前缀的 Base64 内容。</p>}
                           </div>
                         ) : responseTab === "urls" ? (
                           <div className="flex flex-col gap-3">
                             {extractedUrls.map(({ url, kind }, index) => <figure key={url} className="min-w-0">
                               {kind === "image" && <img src={url} alt={`Image ${index + 1}`} referrerPolicy="no-referrer" className="max-w-full h-auto" />}
                               {kind === "video" && <video src={url} controls preload="metadata" className="max-w-full h-auto" />}
-                              <figcaption className="mt-1 text-xs text-ide-accent break-all"><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></figcaption>
+                              <figcaption className="mt-1 text-ui-sm/4 text-ide-accent break-all"><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></figcaption>
                             </figure>)}
-                            {!extractedUrls.length && <p className="text-xs text-ide-text-secondary">未识别到 URL。</p>}
+                            {!extractedUrls.length && <p className="text-ui-sm/4 text-ide-text-secondary">未识别到 URL。</p>}
 
                           </div>
                         ) : responseTab === "extract" ? (
-                          <pre className="text-xs font-mono text-ide-text-primary whitespace-pre-wrap break-words">{extraction.content || (!template.trim() ? "请填写提取模板。" : extraction.error ? "请修正提取模板。" : `未匹配到文本内容（${extraction.matches} 个节点）。`)}</pre>
+                          <pre className="text-ui-sm/4 font-mono text-ide-text-primary whitespace-pre-wrap break-words">{extraction.content || (!template.trim() ? "请填写提取模板。" : extraction.error ? "请修正提取模板。" : `未匹配到文本内容（${extraction.matches} 个节点）。`)}</pre>
                         ) : isImage && !responses[activeReq.id].truncated ? (
                           <img src={`data:${imageType};base64,${responses[activeReq.id].body}`} alt="HTTP 响应图片" className="max-w-full h-auto" />
                         ) : responses[activeReq.id].isBinary ? (
-                          <div className="text-ide-text-muted italic text-xs">二进制数据 ({formatSize(responses[activeReq.id].sizeBytes)})</div>
+                          <div className="text-ide-text-muted italic text-ui-sm/4">二进制数据 ({formatSize(responses[activeReq.id].sizeBytes)})</div>
                         ) : (
-                          <ResponseText className="text-xs font-mono text-ide-text-primary whitespace-pre-wrap break-all" content={responses[activeReq.id].body} />
+                          <ResponseText className="text-ui-sm/4 font-mono text-ide-text-primary whitespace-pre-wrap break-all" content={responses[activeReq.id].body} />
                         )}
                       </div>
                     </div>
-                    <div className="shrink-0 max-h-48 flex flex-col border border-ide-panel-border rounded overflow-hidden">
-                      <div className="bg-ide-panel-bg px-3 py-1.5 text-xs font-semibold text-ide-text-secondary border-b border-ide-panel-border shrink-0">Response Headers</div>
-                      <div tabIndex={-1} data-allow-text-selection aria-label="Response Headers" className="ide-content-surface overflow-auto p-2 bg-[#1e1f22] select-text">
-                        <table className="w-full text-xs text-left">
+                    <div className="shrink-0 max-h-48 flex flex-col border border-ide-panel-border rounded-sm overflow-hidden">
+                      <div className="bg-ide-panel-bg px-3 py-1.5 text-ui-sm/4 font-semibold text-ide-text-secondary border-b border-ide-panel-border shrink-0">Response Headers</div>
+                      <div tabIndex={-1} data-allow-text-selection aria-label="Response Headers" className="ide-content-surface overflow-auto p-2 bg-ide-surface-active select-text">
+                        <table className="w-full text-ui-sm/4 text-left">
                           <tbody>
                             {responses[activeReq.id].headers.map(([k, v], i) => (
-                              <tr key={i} className="border-b border-white/5 last:border-0">
+                              <tr key={i} className="border-b border-ide-border-subtle last:border-0">
                                 <td className="py-1 pr-2 font-semibold text-ide-text-secondary w-1/3 align-top break-all">{k}</td>
                                 <td className="py-1 text-ide-text-primary break-all">{v}</td>
                               </tr>
@@ -408,12 +408,12 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                   </div>
                 )}
                 {!responses[activeReq.id] && !errors[activeReq.id] && !loading[activeReq.id] && (
-                  <div className="text-ide-text-muted text-xs text-center mt-10">点击发送按钮执行请求</div>
+                  <div className="text-ide-text-muted text-ui-sm/4 text-center mt-10">点击发送按钮执行请求</div>
                 )}
               </div>
             </>
           ) : (
-            <div className="flex-1 flex items-center justify-center text-ide-text-muted text-xs">请在左侧选择一个请求</div>
+            <div className="flex-1 flex items-center justify-center text-ide-text-muted text-ui-sm/4">请在左侧选择一个请求</div>
           )}
         </div>
       </div>

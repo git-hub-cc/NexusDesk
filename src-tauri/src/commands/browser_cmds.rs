@@ -1,4 +1,5 @@
 use super::browser_layout_state::{BrowserPane, BrowserWindow, LayoutChange};
+use super::theme_palette;
 use std::collections::HashSet;
 use std::time::Duration;
 use tauri::{Emitter, Manager};
@@ -709,6 +710,7 @@ pub async fn create_browser(
     let page_load_started = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
     let load_clock = page_load_started.clone();
     let popup_parent_label = label.clone();
+    let [_, red, green, blue] = theme_palette::BACKGROUND.to_be_bytes();
     let builder = tauri::webview::WebviewBuilder::new(&label, tauri::WebviewUrl::External(initial_url))
         // 让 WebView2 将文件拖拽事件交给网页，保留原生上传行为。
         .disable_drag_drop_handler()
@@ -716,8 +718,8 @@ pub async fn create_browser(
         .initialization_script(include_str!("browser_gemini.js"))
         .initialization_script(include_str!("browser_video_progress.js"))
         .initialization_script(include_str!("browser_extensions.js"))
-        // 在页面绘制前匹配 --ide-bg（#2b2d30），避免白屏闪烁。
-        .background_color(tauri::webview::Color(43, 45, 48, 255))
+        // 在页面绘制前应用主题背景，避免白屏闪烁。
+        .background_color(tauri::webview::Color(red, green, blue, 255))
         // 在标签页和应用重启之间复用磁盘配置目录，让浏览器
         // 按照常规缓存响应头缓存 HTTP 资源。
         .data_directory(directory)

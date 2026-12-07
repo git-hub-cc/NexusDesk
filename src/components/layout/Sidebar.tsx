@@ -15,7 +15,7 @@ import { isWithinPath, normalizePath } from "@/utils/paths";
 import { isRemotePath } from "@/utils/remote";
 import { isSnapshot } from "@/utils/snapshot";
 
-const toolClass = "pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded text-ide-text-secondary hover:bg-white/10 hover:text-ide-text-on-accent active:bg-white/15";
+const toolClass = "pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded-sm text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive";
 
 function getFilePath(tab: Tab | undefined) {
     if (!tab || tab.browser || tab.reverseTree || tab.diffContext || tab.diff !== undefined || tab.revision) return;
@@ -81,7 +81,7 @@ export const Sidebar: React.FC = () => {
 
     return (
         <div className="sidebar-panel group/panel flex flex-col h-full">
-            <div className="sidebar-toolbar workspace-toolbar no-drag-region flex items-center px-1.5 border-b border-ide-panel-border bg-ide-panel-bg text-xs overflow-hidden">
+            <div className="sidebar-toolbar workspace-toolbar no-drag-region flex items-center px-1.5 border-b border-ide-panel-border bg-ide-panel-bg text-ui-sm/4 overflow-hidden">
                 <button
                     title="物理" aria-label="物理"
                     className={`flex items-center gap-1 px-1.5 py-1 rounded-sm shrink-0 transition-colors ${sidebarMode === "physical" ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary hover:text-ide-text-on-accent hover:bg-ide-tab-hover"}`}

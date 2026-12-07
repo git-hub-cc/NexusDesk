@@ -171,7 +171,7 @@ export function startFileDrag(
   window.addEventListener("drop", () => setTimeout(finish, 0), { capture: true, signal: listeners.signal });
 }
 
-export const fileDropHighlight = "bg-sky-500/30 ring-1 ring-inset ring-sky-400/70";
+export const fileDropHighlight = "bg-ide-selection-subtle ring-1 ring-inset ring-ide-link";
 
 export function useFileDropTarget() {
   const [target, setTarget] = useState<string | null>(null);

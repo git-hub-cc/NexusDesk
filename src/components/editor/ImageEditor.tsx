@@ -272,7 +272,11 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
       ctx.putImageData(d.before, 0, 0);
       const x = Math.floor(Math.min(d.x, p.x)), y = Math.floor(Math.min(d.y, p.y));
       const w = Math.floor(Math.abs(p.x - d.x)), h = Math.floor(Math.abs(p.y - d.y));
-      if (tool === "crop") { ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h); }
+      if (tool === "crop") {
+        ctx.strokeStyle = getComputedStyle(ctx.canvas).getPropertyValue("--ide-link").trim();
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, w, h);
+      }
       else if (w && h) {
         const small = document.createElement("canvas");
         small.width = Math.max(1, Math.ceil(w / 16)); small.height = Math.max(1, Math.ceil(h / 16));
@@ -359,7 +363,7 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); if (ready && !busy) void persist(false); }
   }} tabIndex={0}>
     {/* 强制工具栏靠左对齐，避免宽度变化导致按钮跳动 */}
-    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-2" style={{ justifyContent: 'flex-start' }} role="toolbar" aria-label="图片编辑工具">
+    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar workspace-toolbar-start gap-2" role="toolbar" aria-label="图片编辑工具">
       {([ ["move", "移动"], ["mark", "标记"], ["mosaic", "马赛克"], ["crop", "裁剪"] ] as const).map(([id, label]) => <button key={id} disabled={!ready || busy} aria-pressed={tool === id} onClick={() => { if (id !== "mark") clearCurveDraft(); setTool(id); }}>{label}</button>)}
       <input aria-label="标记颜色" type="color" value={color} onChange={e => setColor(e.target.value)} />
       <input aria-label="画笔宽度" type="range" min="1" max="40" value={width} onChange={e => setWidth(Number(e.target.value))} className="w-20" />
@@ -371,35 +375,33 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
 
       <div className="flex shrink-0 items-center gap-1 ml-2 border-l border-ide-panel-border pl-2">
         <button disabled={!ready || busy} onClick={() => setScale(s => zoomScale(s, -1))} title="缩小"><ZoomOut size={14} /></button>
-        <button type="button" disabled={!ready || busy} className="min-w-[7ch] shrink-0 justify-center whitespace-nowrap text-xs text-ide-link tabular-nums enabled:hover:text-ide-link disabled:text-ide-text-secondary" title="双击恢复 100%" aria-label={`缩放比例 ${Math.round(scale * 100)}%，双击恢复 100%`} onDoubleClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
+        <button type="button" disabled={!ready || busy} className="min-w-[7ch] shrink-0 justify-center whitespace-nowrap text-ui-sm/4 text-ide-link tabular-nums enabled:hover:text-ide-link disabled:text-ide-text-secondary" title="双击恢复 100%" aria-label={`缩放比例 ${Math.round(scale * 100)}%，双击恢复 100%`} onDoubleClick={() => setScale(1)}>{Math.round(scale * 100)}%</button>
         <button disabled={!ready || busy} onClick={() => setScale(s => zoomScale(s, 1))} title="放大"><ZoomIn size={14} /></button>
       </div>
 
-      <span className="text-xs text-ide-text-secondary ml-auto">{size} · {tool === "move" ? "拖动以平移图片" : tool === "mark" && markShape === "curve" ? curveDraftActive ? "再按住直线拖动弯曲，松开完成" : "先拖动画出直线，再拖动直线调整弯曲" : tool === "mark" ? `拖动绘制${markShapes.find(shape => shape.id === markShape)?.label ?? "标记"}` : "拖动选择区域"}</span>
+      <span className="text-ui-sm/4 text-ide-text-secondary ml-auto">{size} · {tool === "move" ? "拖动以平移图片" : tool === "mark" && markShape === "curve" ? curveDraftActive ? "再按住直线拖动弯曲，松开完成" : "先拖动画出直线，再拖动直线调整弯曲" : tool === "mark" ? `拖动绘制${markShapes.find(shape => shape.id === markShape)?.label ?? "标记"}` : "拖动选择区域"}</span>
     </div>
-    {tool === "mark" && <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar gap-1 image-mark-toolbar" role="toolbar" aria-label="标记方式">
+    {tool === "mark" && <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar workspace-toolbar-start gap-1" role="toolbar" aria-label="标记方式">
       {markShapes.map(({ id, label, icon: Icon }) => <button key={id} type="button" disabled={!ready || busy} aria-pressed={markShape === id} title={label} onClick={() => { if (id !== markShape) clearCurveDraft(); setMarkShape(id); }}><Icon size={14} />{label}</button>)}
     </div>}
-    {error && <div role="alert" className="p-2 text-ide-status-red text-xs">{error}</div>}
+    {error && <div role="alert" className="p-2 text-ide-status-red text-ui-sm/4">{error}</div>}
 
     {/* 使用深色背景，并利用 flex 完美居中 Canvas */}
-    <div ref={containerRef} className="flex-1 min-h-0 min-w-0 overflow-auto bg-[#1e1f22]" onPointerDown={event => event.currentTarget.parentElement?.focus()}>
+    <div ref={containerRef} className="flex-1 min-h-0 min-w-0 overflow-auto bg-ide-surface-active" onPointerDown={event => event.currentTarget.parentElement?.focus()}>
       <div className="min-h-full min-w-full w-max flex items-center justify-center p-8">
-        {!ready && !error && <div role="status" className="text-sm text-ide-text-secondary">图片加载中…</div>}
+        {!ready && !error && <div role="status" className="text-ui-title text-ide-text-secondary">图片加载中…</div>}
         <div className="relative shrink-0" style={{ display: ready ? "block" : "none" }}>
         {showVector && <img src={vectorUrl} alt="SVG 矢量预览" draggable={false}
-          className="absolute inset-0 max-w-none pointer-events-none shadow-2xl"
-          style={{ width: imgSize.w * scale, height: imgSize.h * scale,
-            background: "repeating-conic-gradient(#2b2d30 0% 25%, #3c3f41 0% 50%) 0 / 16px 16px" }} />}
+          className="image-transparency-grid absolute inset-0 max-w-none pointer-events-none shadow-dialog"
+          style={{ width: imgSize.w * scale, height: imgSize.h * scale }} />}
         <canvas
             ref={canvasRef}
             aria-label="图片编辑画布"
-            className="max-w-none shadow-2xl touch-none"
+            className="image-transparency-grid max-w-none shadow-dialog touch-none"
             style={{
               display: ready ? "block" : "none",
               opacity: showVector ? 0 : 1,
               cursor: tool === "move" ? "grab" : "crosshair",
-              background: "repeating-conic-gradient(#2b2d30 0% 25%, #3c3f41 0% 50%) 0 / 16px 16px",
               width: imgSize.w ? imgSize.w * scale : undefined,
               height: imgSize.h ? imgSize.h * scale : undefined
             }}

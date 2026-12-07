@@ -137,7 +137,7 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
                                                                          aria-autocomplete="list" aria-activedescendant={results[selected] ? `search-result-${selected}` : undefined}
                                                                          onChange={event => setQuery(event.target.value)} />{recent && <kbd>Ctrl / Cmd + E</kbd>}</div>
                 {!recent && <div className="search-options">
-                    <input aria-label="限制文件后缀" placeholder="文件后缀：.md, .ts, .tsx" value={options.extensions}
+                    <input className="ide-control" aria-label="限制文件后缀" placeholder="文件后缀：.md, .ts, .tsx" value={options.extensions}
                            onChange={event => setOptions(value => ({ ...value, extensions: event.target.value }))} />
                     {([['caseSensitive', 'Aa', '区分大小写'], ['regex', '.*', '正则表达式'], ['wholeWord', 'Ab', '全词匹配']] as const).map(([key, label, title]) =>
                         <button key={key} type="button" title={title} aria-label={title} aria-pressed={options[key]}

@@ -11,5 +11,5 @@ export function PanelMinimizeButton({ panel, className = "" }: { panel: keyof ty
   const { visibility, label } = panels[panel];
   return <button type="button" title={label} aria-label={label}
     onClick={() => useLayoutStore.setState({ [visibility]: false })}
-    className={`pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ml-auto flex h-6 w-6 items-center justify-center shrink-0 rounded text-ide-text-secondary hover:bg-white/10 hover:text-ide-text-on-accent active:bg-white/15 ${className}`}><Minus size={14} /></button>;
+    className={`pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 ml-auto flex h-6 w-6 items-center justify-center shrink-0 rounded-sm text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive ${className}`}><Minus size={14} /></button>;
 }

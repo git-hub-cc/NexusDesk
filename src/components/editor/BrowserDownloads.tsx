@@ -104,7 +104,7 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
   useEffect(() => () => { dismissTimers.current.forEach(timer => window.clearTimeout(timer)); dismissTimers.current.clear(); }, []);
   const visible = items.filter(item => labels.includes(item.label) && !dismissed.includes(item.id));
   if (!visible.length && !error) return null;
-  return <section aria-label="文件下载" className="max-h-48 shrink-0 overflow-y-auto border-b border-ide-panel-border bg-ide-tab-bg px-3 py-2 text-xs text-ide-text-primary">
+  return <section aria-label="文件下载" className="max-h-48 shrink-0 overflow-y-auto border-b border-ide-panel-border bg-ide-tab-bg px-3 py-2 text-ui-sm/4 text-ide-text-primary">
     {error && <div role="status" className="mb-1 text-ide-status-red">{error}</div>}
     {visible.map(item => {
       const downloading = item.state === "downloading";
@@ -116,12 +116,12 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
           <Download size={14} className="shrink-0 text-ide-accent" />
           <span className="min-w-0 flex-1 truncate" title={item.path}>{item.name}</span>
           <span role="status" className={item.state === "failed" ? "text-ide-status-red" : "text-ide-text-secondary"}>{extensionFailed ? "扩展下载未完成，请使用 NexusDesk 扩展面板安装" : item.message}{downloading && item.connections > 1 ? ` · ${item.connections} 路并发` : ""}</span>
-          {item.state === "completed" && <button type="button" title="打开所在文件夹" aria-label={`显示 ${item.name} 所在文件夹`} className="rounded p-1 hover:bg-white/10" onClick={() => { void revealItemInDir(item.path).catch(reason => setError(String(reason))); }}><FolderOpen size={14} /></button>}
-          <button type="button" disabled={cancelling.includes(item.id)} title={downloading ? "取消下载并关闭" : "关闭下载提示"} aria-label={`${downloading ? "取消下载并关闭" : "关闭下载提示"} ${item.name}`} className="rounded p-1 hover:bg-white/10 disabled:opacity-50" onClick={() => { void close(item); }}><X size={14} /></button>
+          {item.state === "completed" && <button type="button" title="打开所在文件夹" aria-label={`显示 ${item.name} 所在文件夹`} className="rounded-sm p-1 hover:bg-ide-hover" onClick={() => { void revealItemInDir(item.path).catch(reason => setError(String(reason))); }}><FolderOpen size={14} /></button>}
+          <button type="button" disabled={cancelling.includes(item.id)} title={downloading ? "取消下载并关闭" : "关闭下载提示"} aria-label={`${downloading ? "取消下载并关闭" : "关闭下载提示"} ${item.name}`} className="rounded-sm p-1 hover:bg-ide-hover disabled:opacity-50" onClick={() => { void close(item); }}><X size={14} /></button>
         </div>
         <div role="progressbar" aria-label={`${item.name} 下载进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.state === "completed" ? 100 : percent} aria-valuetext={item.state === "completed" ? "下载完成" : percent === undefined ? `已下载 ${downloadSize(item.received)}` : `${percent}%`}
-          className="my-1.5 h-1 overflow-hidden rounded bg-white/10">
-          <div className={`h-full rounded ${item.state === "failed" ? "bg-red-400" : "bg-ide-accent"} ${downloading && percent === undefined ? "animate-pulse" : ""}`} style={{ width: `${item.state === "completed" ? 100 : percent ?? 25}%` }} />
+          className="my-1.5 h-1 overflow-hidden rounded-sm bg-ide-selection-inactive">
+          <div className={`h-full rounded-sm ${item.state === "failed" ? "bg-ide-danger" : "bg-ide-accent"} ${downloading && percent === undefined ? "animate-pulse" : ""}`} style={{ width: `${item.state === "completed" ? 100 : percent ?? 25}%` }} />
         </div>
         <div className="flex flex-wrap gap-x-3 text-ui-xs text-ide-text-muted">
           {extensionFailed && <button type="button" className="text-ide-accent hover:underline" onClick={() => window.dispatchEvent(new CustomEvent("nexusdesk-open-extensions", { detail: { label: item.label } }))}>使用 NexusDesk 扩展面板安装</button>}

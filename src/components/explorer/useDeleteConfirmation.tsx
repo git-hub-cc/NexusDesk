@@ -54,21 +54,21 @@ export function useDeleteConfirmation(project: string | null) {
         onCloseAutoFocus={event => event.preventDefault()}>
         <header className="flex items-center gap-3 px-5 pt-5">
           <span className="delete-confirm-icon">{request.notice ? <AlertTriangle size={20} className="text-ide-status-yellow" /> : <Trash2 size={20} />}</span>
-          <Dialog.Title className="flex-1 font-medium text-base">{request.title}</Dialog.Title>
-          <Dialog.Close aria-label={request.notice ? "关闭提示" : "取消删除"} className="rounded p-1 text-ide-text-secondary hover:bg-white/10"><X size={16} /></Dialog.Close>
+          <Dialog.Title className="flex-1 font-medium text-ui-heading">{request.title}</Dialog.Title>
+          <Dialog.Close aria-label={request.notice ? "关闭提示" : "取消删除"} className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close>
         </header>
         <div className="px-5 py-4">
-          <Dialog.Description className="whitespace-pre-wrap break-words text-xs leading-6 text-ide-text-secondary">{request.description}</Dialog.Description>
+          <Dialog.Description className="whitespace-pre-wrap break-words text-ui-sm/4 leading-6 text-ide-text-secondary">{request.description}</Dialog.Description>
           {request.paths.length > 0 && <ul aria-label="待删除项目" className="delete-confirm-list">
             {request.paths.map(path => <li key={path} className="px-3 py-2" title={displayPath(path)}>
-              <p className="truncate text-sm">{path.split(/[/\\]/).pop() || path}</p>
-              {/[\\/]/.test(path) && <p className="mt-1 break-all text-xs text-ide-text-muted">{displayPath(path)}</p>}
+              <p className="truncate text-ui-title">{path.split(/[/\\]/).pop() || path}</p>
+              {/[\\/]/.test(path) && <p className="mt-1 break-all text-ui-sm/4 text-ide-text-muted">{displayPath(path)}</p>}
             </li>)}
           </ul>}
-          {request.permanent && <p className="mt-3 text-xs text-ide-status-red">文件和文件夹内容将被永久删除，此操作无法撤销。</p>}
+          {request.permanent && <p className="mt-3 text-ui-sm/4 text-ide-status-red">文件和文件夹内容将被永久删除，此操作无法撤销。</p>}
         </div>
         <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3">
-          <Dialog.Close className={request.notice ? "delete-confirm-action" : "rounded border border-ide-panel-border px-4 py-1.5 hover:bg-white/10"}>{request.notice ? "知道了" : "取消"}</Dialog.Close>
+          <Dialog.Close className={request.notice ? "delete-confirm-action" : "ide-button ide-button-secondary rounded-sm px-4 py-1.5"}>{request.notice ? "知道了" : "取消"}</Dialog.Close>
           {!request.notice && <button type="button" className="delete-confirm-action" onClick={() => finish(true)}>{request.confirmLabel ?? (request.permanent ? "永久删除" : "删除分类")}</button>}
         </footer>
       </DialogShell>

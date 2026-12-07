@@ -6,7 +6,7 @@
   color: var(--ide-fg);
   border: 1px solid var(--ide-panel-border);
   border-radius: var(--ide-radius-md);
-  font: 13px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: var(--ide-font-ui-base)/20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color-scheme: dark;
   user-select: none;
 }
@@ -14,7 +14,8 @@
 .native-menu:has(> .native-menu-scroll) {
   display: flex;
   flex-direction: column;
-  max-height: 600px;
+  --native-menu-max-height: 600px;
+  max-height: var(--native-menu-max-height);
   overflow: hidden;
 }
 .native-menu:has(> .native-menu-scroll) > * { flex-shrink: 0; }
@@ -26,7 +27,7 @@
   overscroll-behavior: contain;
 }
 html body:has(.native-menu-scroll) { overflow: hidden; }
-html body .native-menu:has(> .native-menu-scroll) { max-height: min(600px, 100dvh); }
+html body .native-menu:has(> .native-menu-scroll) { max-height: min(var(--native-menu-max-height), 100dvh); }
 .native-menu button, .native-menu label {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px;
   padding: 5px 10px; border: 0; border-radius: var(--ide-radius-xs); background: transparent;
@@ -36,32 +37,31 @@ html body .native-menu:has(> .native-menu-scroll) { max-height: min(600px, 100dv
   background: var(--ide-selection); color: var(--ide-text-on-accent); outline: none;
 }
 .native-menu button:disabled { opacity: .4; }
-.native-menu button.recent-project-missing { color: #f87171; }
-.native-menu button.recent-project-missing:hover, .native-menu button.recent-project-missing:focus-visible { color: #fca5a5; }
+.native-menu button.recent-project-missing { color: var(--ide-danger); }
+.native-menu button.recent-project-missing:hover, .native-menu button.recent-project-missing:focus-visible { color: var(--ide-text-on-accent); }
 .native-menu .recent-project-row { padding: 0; gap: 0; }
 .native-menu .recent-project-row > [role="menuitem"] { width: auto; align-items: flex-start; gap: 0; }
 .native-menu .recent-project-row > [role="menuitem"]:is(:hover:not(:disabled), :focus-visible) .recent-project-path { color: var(--ide-text-on-accent); }
-.native-menu .recent-project-remove { width: 28px; min-width: 28px; min-height: 28px; justify-content: center; padding: 5px; opacity: 0; color: #f87171; cursor: pointer; }
+.native-menu .recent-project-remove { width: 28px; min-width: 28px; min-height: 28px; justify-content: center; padding: 5px; opacity: 0; color: var(--ide-danger); cursor: pointer; }
 .native-menu .recent-project-row:hover .recent-project-remove, .native-menu .recent-project-row:focus-within .recent-project-remove { opacity: 1; }
-.native-menu .recent-project-remove:hover, .native-menu .recent-project-remove:focus-visible { background: rgba(248, 113, 113, .16); color: #fca5a5; }
+.native-menu .recent-project-remove:hover, .native-menu .recent-project-remove:focus-visible { background: color-mix(in srgb, var(--ide-danger) 16%, transparent); color: var(--ide-danger); }
 .native-menu svg { width: 14px; height: 14px; flex-shrink: 0; }
 .native-menu span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .native-menu hr { height: 1px; border: 0; background: var(--ide-panel-border); margin: 4px 6px; }
 .native-menu input { margin-left: auto; accent-color: var(--ide-accent); }
-.native-menu span[style*="background-color"] { display: inline-block; width: 12px; height: 12px; border-radius: 2px; flex-shrink: 0; }
+.native-menu span[style*="background-color"] { display: inline-block; width: 12px; height: 12px; border-radius: var(--ide-radius-xs); flex-shrink: 0; }
 .native-menu .submenu-content { display: none; margin-left: 12px; padding-left: 4px; border-left: 1px solid var(--ide-selection-inactive); }
 .native-menu .submenu.open > .submenu-content { display: block; }
 .native-menu .submenu-trigger::after { content: '›'; margin-left: auto; }
-.native-menu > div:not(.submenu) { padding: 4px 10px; font-size: 11px; }
+.native-menu > div:not(.submenu) { padding: 4px 10px; font-size: var(--ide-font-ui-xs); }
 .native-menu .menu-check { color: var(--ide-accent); }
-.native-menu .text-xs { font-size: var(--ide-font-ui-xs); }
-::-webkit-scrollbar { width: 18px; height: 18px; }
+.native-menu .text-ui-sm\/4 { font-size: var(--ide-font-ui-xs); }
+::-webkit-scrollbar { width: var(--ide-scrollbar-size); height: var(--ide-scrollbar-size); }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: var(--ide-bg); }
-::-webkit-scrollbar-thumb { background: var(--ide-selection-inactive); background-clip: padding-box; border: 7px solid transparent; border-radius: var(--ide-radius-md); }
-::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background: var(--ide-fg); background-clip: padding-box; border-width: 4px; }
-/* 与主窗口一致，交互时保持外侧 7px 留白。 */
-::-webkit-scrollbar-thumb:vertical:hover, ::-webkit-scrollbar-thumb:vertical:active { border-left-width: 1px; border-right-width: 7px; }
-::-webkit-scrollbar-thumb:horizontal:hover, ::-webkit-scrollbar-thumb:horizontal:active { border-top-width: 1px; border-bottom-width: 7px; }
+::-webkit-scrollbar-thumb { background: var(--ide-selection-inactive); background-clip: padding-box; border: var(--ide-scrollbar-thumb-inset) solid transparent; border-radius: var(--ide-radius-md); }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background: var(--ide-fg); background-clip: padding-box; border-width: var(--ide-scrollbar-thumb-active-inset); }
+::-webkit-scrollbar-thumb:vertical:hover, ::-webkit-scrollbar-thumb:vertical:active { border-left-width: var(--ide-scrollbar-thumb-active-inner-inset); border-right-width: var(--ide-scrollbar-thumb-inset); }
+::-webkit-scrollbar-thumb:horizontal:hover, ::-webkit-scrollbar-thumb:horizontal:active { border-top-width: var(--ide-scrollbar-thumb-active-inner-inset); border-bottom-width: var(--ide-scrollbar-thumb-inset); }
 
 /* 原生菜单在独立 WebView 中，通过 Tailwind 工具类复用前端样式。 */
 @tailwind utilities;

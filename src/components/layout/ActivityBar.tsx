@@ -111,7 +111,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
   ] as const;
 
   return (
-    <aside aria-label="工具窗口" className="flex w-11 shrink-0 flex-col items-center gap-2 border-r border-ide-panel-border bg-ide-panel-bg py-1.5 select-none no-drag-region">
+    <aside aria-label="工具窗口" className="flex w-[var(--workspace-activity-bar-width)] shrink-0 flex-col items-center gap-2 border-r border-ide-panel-border bg-ide-panel-bg py-1.5 select-none no-drag-region">
       <div className="flex flex-col gap-1">
         {panels.map(({ label, icon: Icon, visible, toggle }) => (
           <button

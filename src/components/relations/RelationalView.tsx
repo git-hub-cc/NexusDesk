@@ -50,19 +50,19 @@ export const RelationalView: React.FC = () => {
   );
   return <div className="group/panel flex h-full w-full min-h-0 flex-col bg-ide-panel-bg">
     <section className={`flex min-h-0 flex-col ${relationsOpen ? (captureOpen ? "max-h-[50%] shrink" : "flex-1") : "shrink-0"}`}>
-      <header className="workspace-toolbar flex items-center gap-1 border-b border-ide-panel-border px-2 text-xs font-semibold">
+      <header className="workspace-toolbar flex items-center gap-1 border-b border-ide-panel-border px-2 text-ui-sm/4 font-semibold">
         <button type="button" onClick={() => setRelationsOpen(value => !value)} aria-expanded={relationsOpen} className="flex items-center gap-1 text-ide-text-primary hover:text-ide-text-on-accent">
           {relationsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<Link size={14} />关联
         </button>
         <PanelMinimizeButton panel="right" className="!ml-auto" />
       </header>
-      <div className={`min-h-0 overflow-auto py-2 pl-6 pr-2 text-sm ${relationsOpen ? "" : "hidden"}`}>
+      <div className={`min-h-0 overflow-auto py-2 pl-6 pr-2 text-ui-title ${relationsOpen ? "" : "hidden"}`}>
       {!path ? <p className="text-ide-text-muted">请选择文件</p> : !current ? <p className="text-ide-text-muted">正在加载关联…</p> : <>{group("反向链接", current.backlinks)}{group("正向链接", current.outgoing)}</>}
-      {(current?.error || navigationError) && <p role="alert" className="text-xs text-ide-status-red break-words">{navigationError || current?.error}</p>}
+      {(current?.error || navigationError) && <p role="alert" className="text-ui-sm/4 text-ide-status-red break-words">{navigationError || current?.error}</p>}
       </div>
     </section>
     <section className={`flex min-h-0 flex-col border-ide-panel-border ${relationsOpen ? "border-t" : ""} ${captureOpen ? "flex-1" : "shrink-0"}`}>
-      <header className="flex h-8 shrink-0 items-center gap-1 px-2 text-xs font-semibold">
+      <header className="flex h-8 shrink-0 items-center gap-1 px-2 text-ui-sm/4 font-semibold">
         <button type="button" onClick={() => setCaptureOpen(value => !value)} aria-expanded={captureOpen} className="flex items-center gap-1 text-ide-text-primary hover:text-ide-text-on-accent">
           {captureOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<Activity size={14} />Codex 捕获
         </button>

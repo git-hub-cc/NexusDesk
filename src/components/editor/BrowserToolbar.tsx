@@ -52,7 +52,7 @@ export function BrowserToolbar({
       failure={extensionsFailure} onOpenUrl={onOpenExtensionUrl} onInstalled={onExtensionInstalled} />
     {/^https?:\/\//i.test(currentUrl) && <BrowserBookmarks currentUrl={currentUrl} pageTitle={pageTitle} />}
     {currentUrl && <button type="button" title="导航页" aria-label="导航页" disabled={!ready} onClick={onHome}
-      className="rounded p-1.5 hover:bg-white/10 hover:text-ide-text-on-accent disabled:opacity-40">
+      className="rounded-sm p-1.5 hover:bg-ide-hover hover:text-ide-text-on-accent disabled:opacity-40">
       <House size={15} />
     </button>}
     {([
@@ -60,15 +60,15 @@ export function BrowserToolbar({
       ["前进", ArrowRight, onForward, canGoForward, true],
       ["刷新", RotateCw, onReload, ready, false],
     ] as const).map(([title, Icon, onClick, enabled, historyButton]) => <button key={title} type="button" title={title} aria-label={title}
-      disabled={!enabled} onClick={onClick} className={`rounded p-1.5 ${historyButton
-        ? enabled ? "hover:bg-white/10 hover:text-ide-text-on-accent" : "cursor-default text-ide-text-muted opacity-60"
-        : "hover:bg-white/10 hover:text-ide-text-on-accent disabled:opacity-40"}`}>
+      disabled={!enabled} onClick={onClick} className={`rounded-sm p-1.5 ${historyButton
+        ? enabled ? "hover:bg-ide-hover hover:text-ide-text-on-accent" : "cursor-default text-ide-text-muted opacity-60"
+        : "hover:bg-ide-hover hover:text-ide-text-on-accent disabled:opacity-40"}`}>
       <Icon size={15} />
     </button>)}
-    <div className="relative ml-1 flex h-7 min-w-0 flex-1 items-center gap-2 rounded border border-ide-panel-border bg-ide-tab-bg px-2 focus-within:border-ide-accent">
+    <div className="relative ml-1 flex h-7 min-w-0 flex-1 items-center gap-2 rounded-sm ide-control-shell px-2">
       <Globe size={14} className="shrink-0" />
       <input ref={input} aria-label="网页地址" placeholder="输入网址，例如 example.com 或 https://example.com"
-        disabled={!ready} className="min-w-0 flex-1 bg-transparent text-xs text-ide-text-primary outline-none"
+        disabled={!ready} className="min-w-0 flex-1 bg-transparent text-ui-sm/4 text-ide-text-primary outline-none"
         value={address} onChange={event => onAddressChange(event.target.value)}
         onFocus={event => { onAddressFocus?.(); event.target.select(); }} onBlur={onAddressBlur} onKeyDown={onKeyDown} />
     </div>

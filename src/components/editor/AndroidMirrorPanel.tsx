@@ -902,7 +902,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   };
   effectActions.current = { disconnect, cancelGesture, releasePointer, setMirrorFullscreen, send };
   const content = <div ref={panel} data-mirror-fullscreen={fullscreen ? "true" : undefined}
-    className={`${fullscreen ? "fixed z-[10000] bg-black" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
+    className={`${fullscreen ? "fixed android-mirror-fullscreen bg-ide-video-bg" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
     style={fullscreen ? { inset: 0 } : undefined}
     onKeyDownCapture={e => {
       if (active && connected && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
@@ -933,9 +933,9 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       if (e.repeat) return;
       startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
     }}>
-    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar android-connection-toolbar gap-1" style={{ justifyContent: "flex-start", display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
+    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar workspace-toolbar-start android-connection-toolbar gap-1" style={{ display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
       <Smartphone size={15} />
-      <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded bg-ide-bg p-1 text-xs" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
+      <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
         <option value="">{refreshing ? "正在查找设备…" : discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>
         {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
           {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status === "unsupported" ? "（需要 Android 13 或更高版本）" : device.status === "version_unknown" ? "（无法读取 Android 版本，请刷新设备）" : device.status !== "device" ? `（${device.status}）` : ""}
@@ -943,7 +943,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       </select>
       {status === "idle" && <button aria-label="刷新设备" title="刷新设备并尝试恢复离线连接" disabled={refreshing} onClick={() => void refresh(true)}><RefreshCw size={14} className={refreshing ? "animate-spin" : ""} /></button>}
       {serial && !serial.includes(":") && <button type="button" disabled={status !== "idle" || wifiBusy || !deviceReady} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
-      <select aria-label="投屏最长边像素" title="最长边像素，断开后可调整" className="rounded bg-ide-bg p-1 text-xs" value={maxSize} disabled={status !== "idle"} onChange={e => setMaxSize(Number(e.target.value))}>
+      <select aria-label="投屏最长边像素" title="最长边像素，断开后可调整" className="rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={maxSize} disabled={status !== "idle"} onChange={e => setMaxSize(Number(e.target.value))}>
         {[720, 1080, 1440].map(size => <option key={size} value={size}>{size}px</option>)}
       </select>
       <button disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
@@ -959,17 +959,17 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
       <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => setFilesOpen(!filesOpen)}><FolderOpen size={14} aria-hidden="true" /></button>
     </div>
-    {fullscreen && <button aria-label="退出投屏全屏" title="退出全屏（Esc）" className="absolute right-4 top-4 z-10 rounded bg-black/60 p-2 text-ide-text-on-accent opacity-40 hover:opacity-100 focus:opacity-100" onClick={toggleFullscreen}><Minimize size={20} /></button>}
-    {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded bg-black/60 px-3 py-2 text-xs text-ide-text-on-accent">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
-    {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-xs text-ide-status-red">{error}</div>}
-    {status === "idle" && deviceError && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-xs text-ide-status-red">{deviceError}</div>}
+    {fullscreen && <button aria-label="退出投屏全屏" title="退出全屏（Esc）" className="absolute right-4 top-4 z-10 rounded-sm bg-ide-video-bg/60 p-2 text-ide-text-on-accent opacity-40 hover:opacity-100 focus:opacity-100" onClick={toggleFullscreen}><Minimize size={20} /></button>}
+    {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-sm bg-ide-video-bg/60 px-3 py-2 text-ui-sm/4 text-ide-text-on-accent">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
+    {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-status-red">{error}</div>}
+    {status === "idle" && deviceError && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-status-red">{deviceError}</div>}
     <div className="flex min-h-0 min-w-0 flex-1">
     <div ref={mirrorStage} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden" style={{ containerType: "size" }}>
-      {connected && <div className="pointer-events-none absolute left-2 top-2 z-10 select-none rounded bg-black/60 px-2 py-1 font-mono text-xs tabular-nums text-ide-text-on-accent" title="每秒实际绘制的投屏帧数">
+      {connected && <div className="pointer-events-none absolute left-2 top-2 z-10 select-none rounded-sm bg-ide-video-bg/60 px-2 py-1 font-mono text-ui-sm/4 tabular-nums text-ide-text-on-accent" title="每秒实际绘制的投屏帧数">
         {fps} FPS
       </div>}
       <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制" title="方向键滑动，空格单击，连按两次双击"
-        className={`${dimensions.width ? "block" : "hidden"} shrink-0 touch-none bg-black outline-none focus-visible:outline-none`}
+        className={`${dimensions.width ? "block" : "hidden"} shrink-0 touch-none bg-ide-video-bg outline-none focus-visible:outline-none`}
         // 将画布自身尺寸设为可用区域，使触摸坐标
         // 在旋转或面板调整尺寸后仍与图像使用相同边界。
         style={{
@@ -1023,7 +1023,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
           }
         }} />
       {connected && imeOpen && <div
-          className={`absolute z-20 flex -translate-x-1/2 items-center rounded border border-ide-panel-border bg-ide-bg p-1 text-xs text-ide-text-on-accent shadow-popover ${imeText.length ? "" : "pointer-events-none opacity-0"}`}
+          className={`absolute z-20 flex -translate-x-1/2 items-center rounded-sm border border-ide-panel-border bg-ide-bg p-1 text-ui-sm/4 text-ide-text-on-accent shadow-popover ${imeText.length ? "" : "pointer-events-none opacity-0"}`}
           style={{
             left: `${imePosition.x}%`,
             top: `calc(${imePosition.y}% + 12px)`,
@@ -1117,7 +1117,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
           }}
         />
       </div>}
-      {!dimensions.width && <div role="status" className="max-w-sm p-4 text-center text-xs leading-6 text-ide-text-secondary">
+      {!dimensions.width && <div role="status" className="max-w-sm p-4 text-center text-ui-sm/4 leading-6 text-ide-text-secondary">
         {status === "stopping" ? "正在断开连接…" : status === "connecting" ? "正在连接设备…" : connected ? "等待手机画面…" : null}
         {status === "idle" && discoveredDevices && !devices.length && <p className="text-ide-status-yellow">ADB 未发现设备</p>}
         {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="text-ide-status-yellow">请在手机上允许 USB 调试</p>}

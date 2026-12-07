@@ -49,9 +49,9 @@ export function HtmlEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
     <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="HTML 显示模式">
       <EditorModeButtons mode={mode === "text" ? "source" : "preview"}
         onChange={mode => setMode(mode === "source" ? "text" : "deploy")} split={false} />
-      {mode === "deploy" && <label className="flex min-w-0 items-center gap-2 text-xs text-ide-text-secondary">根目录
+      {mode === "deploy" && <label className="flex min-w-0 items-center gap-2 text-ui-sm/4 text-ide-text-secondary">根目录
         <select aria-label="部署根目录" value={root} title={root}
-          className="min-w-0 max-w-80 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 outline-none focus:border-ide-accent"
+          className="min-w-0 max-w-80 rounded-sm ide-control px-2 py-1"
           onChange={event => setRoot(event.target.value)}>
           {directories.map((directory, level) => <option key={directory} value={directory}>
             {level === 0 ? "当前目录" : `上 ${level} 级`} · {directory}
@@ -66,10 +66,10 @@ export function HtmlEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
       <div className={`absolute inset-0 ${mode === "text" ? "" : "hidden"}`}>
         <CodeMirrorEditor pane={pane} tabId={tab.id} navigationEnabled={active && mode === "text"} />
       </div>
-      {mode === "deploy" && (error ? <div role="alert" className="p-4 text-sm text-ide-status-red">{error}</div>
-        : url ? <iframe title={`HTML 部署：${tab.title}`} className="absolute inset-0 h-full w-full border-0 bg-white"
+      {mode === "deploy" && (error ? <div role="alert" className="p-4 text-ui-title text-ide-status-red">{error}</div>
+        : url ? <iframe title={`HTML 部署：${tab.title}`} className="absolute inset-0 h-full w-full border-0 bg-ide-preview-paper"
           sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads" src={url} />
-        : <div role="status" className="p-4 text-sm text-ide-text-secondary">正在部署…</div>)}
+        : <div role="status" className="p-4 text-ui-title text-ide-text-secondary">正在部署…</div>)}
     </div>
   </div>;
 }

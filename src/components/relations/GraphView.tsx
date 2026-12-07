@@ -99,7 +99,7 @@ function TreeFile({ path, root, missing, counts, selected, searchMatch, location
     } catch (cause) { setError("打开文件失败：" + String(cause)); }
   };
   return <div className="ml-4" data-graph-file={path}>
-    <div className={`flex items-center rounded-sm ${selected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-amber-400/60" : ""} ${missing ? "text-ide-text-muted opacity-60" : ""}`}>
+    <div className={`flex items-center rounded-sm ${selected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-ide-warning/60" : ""} ${missing ? "text-ide-text-muted opacity-60" : ""}`}>
       <button disabled={missing} type="button" aria-label={`${expanded ? "折叠" : "展开"} ${filename(path)}`} aria-expanded={expanded} className="p-1" onClick={() => setExpanded(!expanded)}><ChevronRight size={14} className={expanded ? "rotate-90" : ""} /></button>
       <button ref={searchRef} type="button" data-graph-row aria-pressed={selected} title={missing ? `${path}\n文件已不存在，可取消关联` : path} aria-expanded={expanded && !missing} className="flex items-center gap-1 min-w-0 flex-1 text-left py-1"
         draggable={!missing} onDragStart={onDragStart}
@@ -530,7 +530,7 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
           } else return;
           event.preventDefault(); event.stopPropagation();
         }
-      }} onKeyDownCapture={speedSearch.onKeyDownCapture} className="relative flex flex-col h-full overflow-hidden text-xs"
+      }} onKeyDownCapture={speedSearch.onKeyDownCapture} className="relative flex flex-col h-full overflow-hidden text-ui-sm/4"
         onDragOver={event => fileDrop.over(event, "none")}
         onDragLeave={fileDrop.leave}
         onDrop={event => { event.preventDefault(); event.stopPropagation(); if (root) setError("请将 .tree 文件拖入图谱分类，不能放在根目录。"); }}>
@@ -555,7 +555,7 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
               ref={element => registerSearchTarget(categoryId(category.name), element)}
               type="button"
               data-graph-row
-              className={`flex h-6 w-full items-center gap-1 px-1 text-left text-sm cursor-default rounded-sm ${fileDrop.target === category.name ? fileDropHighlight : selected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-amber-400/60" : ""}`}
+              className={`flex h-6 w-full items-center gap-1 px-1 text-left text-ui-title cursor-default rounded-sm ${fileDrop.target === category.name ? fileDropHighlight : selected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-ide-warning/60" : ""}`}
               aria-expanded={expanded}
               aria-pressed={selected}
               onClick={() => {
@@ -595,7 +595,7 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
         </div>
       </div>
     </ContextMenu.Trigger>
-    <ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-xs" collisionPadding={8} aria-label="图谱分类操作" onCloseAutoFocus={event => { if (dialogFromMenu.current) { event.preventDefault(); dialogFromMenu.current = false; } }}>
+    <ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-ui-sm/4" collisionPadding={8} aria-label="图谱分类操作" onCloseAutoFocus={event => { if (dialogFromMenu.current) { event.preventDefault(); dialogFromMenu.current = false; } }}>
       {!contextFile && !contextNode && <ContextMenu.Item className="ide-menu-item" onSelect={() => { dialogFromMenu.current = true; setCreating(true); }}>新建分类...</ContextMenu.Item>}
       {!contextFile && !contextNode && <ContextMenu.Item className="ide-menu-item" disabled={!renameHistory.canUndo} onSelect={() => { dialogFromMenu.current = true; void replayRename(); }}>撤销重命名 <span className="ml-auto text-ide-text-muted">Ctrl+Z</span></ContextMenu.Item>}
       {menuFile && <>

@@ -713,120 +713,16 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
           "&": { height: "100%", isolation: "isolate", backgroundColor: "var(--ide-bg)", color: "var(--ide-fg)" },
           ".cm-scroller": { cursor: "default" },
           ".cm-content": { cursor: "text" },
-          ".cm-gutters": { backgroundColor: "var(--ide-bg)", color: "#606366", border: "none" },
+          ".cm-gutters": { backgroundColor: "var(--ide-bg)", color: "var(--ide-text-subtle)", border: "none" },
           ".cm-activeLineGutter": { backgroundColor: "var(--ide-selection-inactive)" },
-          ".cm-activeLine": { backgroundColor: "rgba(255, 255, 255, 0.03)" },
-          ".cm-cursor": { borderLeftColor: "#a9b7c6" },
+          ".cm-activeLine": { backgroundColor: "var(--ide-hover)" },
+          ".cm-cursor": { borderLeftColor: "var(--ide-fg)" },
           ".cm-tooltip-autocomplete": { backgroundColor: "var(--ide-panel-bg)", color: "var(--ide-fg)", border: "1px solid var(--ide-panel-border)" },
-          ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--ide-accent)", color: "white" },
-          ".cm-link-target": { backgroundColor: "rgba(53, 116, 240, 0.25)", outline: "1px solid var(--ide-accent)" },
+          ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--ide-accent)", color: "var(--ide-text-on-accent)" },
           ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
-            backgroundColor: "rgba(255, 255, 255, 0.3)"
+            backgroundColor: "var(--ide-editor-selection-bg)"
           },
-          ".cm-content ::selection": { backgroundColor: "rgba(255, 255, 255, 0.3)" },
-          ".cm-panel.cm-search": {
-            backgroundColor: "var(--ide-panel-bg)",
-            color: "var(--ide-fg)",
-            padding: "8px 12px",
-            borderBottom: "1px solid var(--ide-panel-border)",
-            fontFamily: "inherit",
-            fontSize: "12px",
-            lineHeight: "28px"
-          },
-          ".cm-panels-top": {
-            borderBottom: "none"
-          },
-          ".cm-search input": {
-            backgroundColor: "var(--ide-bg)",
-            color: "var(--ide-fg)",
-            border: "1px solid var(--ide-panel-border)",
-            borderRadius: "4px",
-            padding: "4px 8px",
-            outline: "none",
-            fontSize: "12px",
-            marginRight: "8px",
-            verticalAlign: "middle"
-          },
-          ".cm-search input:focus": {
-            borderColor: "var(--ide-accent)"
-          },
-          ".cm-search button": {
-            backgroundColor: "var(--ide-bg)",
-            backgroundImage: "none",
-            color: "var(--ide-fg)",
-            border: "1px solid var(--ide-panel-border)",
-            borderRadius: "4px",
-            padding: "4px 10px",
-            cursor: "pointer",
-            fontSize: "12px",
-            transition: "all 0.2s",
-            marginRight: "8px",
-            verticalAlign: "middle"
-          },
-          ".cm-search button:hover": {
-            backgroundColor: "var(--ide-selection-inactive)"
-          },
-          ".cm-search label": {
-            display: "inline-flex",
-            position: "relative",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "4px",
-            borderRadius: "4px",
-            cursor: "pointer",
-            fontSize: "0 !important",
-            lineHeight: "20px",
-            marginRight: "8px",
-            verticalAlign: "middle"
-          },
-          ".cm-search label::after": {
-            fontSize: "13px"
-          },
-          '.cm-search label:has(input[name="case"])::after': {
-            content: '"Aa"'
-          },
-          '.cm-search label:has(input[name="re"])::after': {
-            content: '".*"'
-          },
-          '.cm-search label:has(input[name="word"])::after': {
-            content: '"Ab"'
-          },
-          ".cm-search label:has(input:checked)": {
-            backgroundColor: "#3574f0",
-            color: "white"
-          },
-          ".cm-search label:has(input:focus-visible)": {
-            outline: "2px solid var(--ide-accent)",
-            outlineOffset: "2px"
-          },
-          ".cm-search input[type=checkbox]": {
-            position: "absolute",
-            opacity: "0",
-            width: "1px",
-            height: "1px",
-            padding: "0",
-            margin: "0",
-            border: "none"
-          },
-          ".cm-search [name=close]": {
-            position: "absolute",
-            top: "8px",
-            right: "8px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: "28px",
-            height: "28px",
-            padding: "0",
-            border: "none",
-            fontSize: "16px",
-            backgroundColor: "transparent",
-            cursor: "pointer",
-            marginRight: "0"
-          },
-          ".cm-search [name=close]:hover": {
-            color: "white"
-          }
+          ".cm-content ::selection": { backgroundColor: "var(--ide-editor-selection-bg)" },
         }, { dark: true })
       ]
     });
@@ -970,19 +866,19 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
 
   return (
     <>
-    {initializationError && <div role="alert" className="absolute inset-0 z-10 overflow-auto p-3 text-xs text-ide-status-red">{initializationError}</div>}
-    {assetError && <div role="alert" className="absolute bottom-2 left-2 right-2 z-30 bg-ide-panel-bg p-2 text-xs text-ide-status-red" onClick={() => setAssetError("")}>{assetError}（点击关闭）</div>}
+    {initializationError && <div role="alert" className="absolute inset-0 z-10 overflow-auto p-3 text-ui-sm/4 text-ide-status-red">{initializationError}</div>}
+    {assetError && <div role="alert" className="absolute bottom-2 left-2 right-2 z-30 bg-ide-panel-bg p-2 text-ui-sm/4 text-ide-status-red" onClick={() => setAssetError("")}>{assetError}（点击关闭）</div>}
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild disabled={isSnapshot || (!isMarkdown && !isHttp)}>
         <div
-          className="absolute inset-0 text-sm font-mono"
+          className="absolute inset-0 text-ui-title font-mono"
           onClick={() => { setFocusedPane(pane); setSpeechTarget({ kind: "editor", pane }); }}
         >
           <div ref={attachEditor} className="h-full w-full" />
         </div>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className="ide-menu w-56 text-sm" collisionPadding={8}>
+        <ContextMenu.Content className="ide-menu w-56 text-ui-title" collisionPadding={8}>
           {isMarkdown && !isSnapshot && (
             <>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("## ", "", "标题")}>
@@ -994,14 +890,14 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("*", "*", "斜体文本")}>
                 <Italic size={14} className="text-ide-text-secondary" /> 斜体
               </ContextMenu.Item>
-              <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
+              <ContextMenu.Separator className="h-px bg-ide-border my-1 mx-2" />
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("```\n", "\n```", "代码块")}>
                 <Code size={14} className="text-ide-text-secondary" /> 代码块
               </ContextMenu.Item>
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("> ", "", "引用内容")}>
                 <Quote size={14} className="text-ide-text-secondary" /> 引用块
               </ContextMenu.Item>
-              <ContextMenu.Separator className="h-px bg-[#4b5054] my-1 mx-2" />
+              <ContextMenu.Separator className="h-px bg-ide-border my-1 mx-2" />
               <ContextMenu.Item className="ide-menu-item" onSelect={() => insertMarkdown("[", "](url)", "链接文本")}>
                 <LinkIcon size={14} className="text-ide-text-secondary" /> 链接
               </ContextMenu.Item>
@@ -1036,7 +932,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
       </ContextMenu.Portal>
     </ContextMenu.Root>
     {linkReady && (
-      <div className="absolute top-2 right-4 z-20 flex items-center gap-2 rounded border border-blue-500/60 bg-ide-panel-bg px-3 py-2 text-xs shadow-popover">
+      <div className="absolute top-2 right-4 z-20 flex items-center gap-2 rounded-sm border border-ide-accent bg-ide-panel-bg px-3 py-2 text-ui-sm/4 shadow-popover">
         <button type="button" onPointerDown={startLinkDrag} className="cursor-crosshair touch-none text-ide-link" aria-label={editingLink ? "拖拽重新设置双链目标" : "拖拽到文件或标题生成双链"}>
           {dragging ? "松手链接到目标文件或标题" : editingLink ? "⤳ 拖拽重新建立链接" : "⤳ 拖拽到文件或标题生成双链"}
         </button>

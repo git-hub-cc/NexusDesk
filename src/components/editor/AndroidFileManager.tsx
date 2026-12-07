@@ -47,7 +47,7 @@ function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode
       event.currentTarget.closest<HTMLElement>('[role="tree"]')?.focus();
       node.select(); node.toggle();
     }}><ChevronRight size={13} className={node.isOpen ? "rotate-90" : ""} /></button> : <span className="w-[13px] shrink-0" />}<FileIcon name={node.data.name} directory={node.data.is_dir} open={node.isOpen} /><span className="truncate">{node.data.name}</span>
-  </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-48 text-xs">
+  </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-48 text-ui-sm/4">
     <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => copy(selectedEntries())}>复制 <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>
     <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => paste(directory)}>粘贴 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>
     <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => remove(selectedEntries())}>删除 <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>
@@ -246,13 +246,13 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
   });
   const nodes = (directory: string): FileNode[] => (directories[directory] ?? []).map(entry => ({ ...entry, ...(entry.is_dir ? { children: nodes(entry.path) } : {}) }));
   const disabled = loading || !!busy;
-  return <aside aria-label="手机文件管理" className="flex h-full w-80 max-w-[55%] shrink-0 flex-col border-l border-ide-panel-border bg-ide-bg text-xs">
+  return <aside aria-label="手机文件管理" className="flex h-full w-80 max-w-[55%] shrink-0 flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
     {confirmationDialog}
     {creatingFolder && <CreateNameDialog key={`${serial}:${path}:folder`} title="新建文件夹" description={`位置：${path}`} label="文件夹名称" validate={validateEntryName} onCreate={createFolderFromDialog} onClose={() => setCreatingFolder(false)} />}
     <div className="flex items-center gap-2 border-b border-ide-panel-border p-2"><span className="flex-1 font-medium">文件管理</span><button title="关闭文件管理" aria-label="关闭文件管理" onClick={onClose}><X size={14} /></button></div>
     <form className="flex gap-1 p-2" onSubmit={event => { event.preventDefault(); if (!disabled) void browse(input.trim().replace(/\/+$/, "") || "/"); }}>
       <button type="button" title="上级目录" aria-label="上级目录" disabled={disabled || path === "/"} onClick={() => void browse(path.replace(/\/[^/]+\/?$/, "") || "/")}><ArrowUp size={14} /></button>
-      <input aria-label="手机目录路径" className="min-w-0 flex-1 rounded border border-ide-panel-border bg-ide-bg px-1 py-1" value={input} disabled={disabled} onChange={event => setInput(event.target.value)} />
+      <input aria-label="手机目录路径" className="ide-control min-w-0 flex-1 rounded-sm px-1 py-1" value={input} disabled={disabled} onChange={event => setInput(event.target.value)} />
       <button type="submit" disabled={disabled}>打开</button><button type="button" title="刷新目录" aria-label="刷新目录" disabled={disabled} onClick={() => void browse(path)}><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
       <button type="button" title="新建文件夹" aria-label="新建文件夹" disabled={disabled} onClick={() => { setCreatingFolder(true); setError(""); }}><FolderPlus size={14} /></button>
     </form>

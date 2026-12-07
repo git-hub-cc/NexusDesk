@@ -169,10 +169,10 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
         onEscapeKeyDown={event => { if (working.current) event.preventDefault(); }}>
         <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
           <Dialog.Title className="font-medium">克隆 Git 项目</Dialog.Title>
-          <button type="button" disabled={busy && (!canCancel || canceling)} onClick={() => busy ? void cancelClone() : onClose()} aria-label={busy ? "取消克隆" : "关闭"} className="rounded p-1 hover:bg-white/10 disabled:opacity-40"><X size={16} /></button>
+          <button type="button" disabled={busy && (!canCancel || canceling)} onClick={() => busy ? void cancelClone() : onClose()} aria-label={busy ? "取消克隆" : "关闭"} className="rounded-sm p-1 hover:bg-ide-hover disabled:opacity-40"><X size={16} /></button>
         </header>
         <form onSubmit={event => void submit(event)} className="flex flex-col gap-3 p-4" aria-busy={busy}>
-          <label htmlFor={`${id}-provider`} className="text-xs">代码托管平台</label>
+          <label htmlFor={`${id}-provider`} className="text-ui-sm/4">代码托管平台</label>
           <select id={`${id}-provider`} value={provider} disabled={busy}
             onChange={event => {
               credentialsEdited.current = true;
@@ -180,10 +180,10 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
               setProvider(next); setToken(settingsStorage.getItem(`nexusdesk.git.${next}Token`) || ""); setFilter("");
               settingsStorage.setItem("nexusdesk.git.provider", next);
             }}
-            className="ide-control rounded px-3 py-2">
+            className="ide-control rounded-sm px-3 py-2">
             <option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="gitee">Gitee</option>
           </select>
-          <label htmlFor={`${id}-token`} className="text-xs">访问 Token</label>
+          <label htmlFor={`${id}-token`} className="text-ui-sm/4">访问 Token</label>
           <div className="flex gap-2">
             <input id={`${id}-token`} type="password" value={token} disabled={busy} autoComplete="off" spellCheck={false}
               placeholder="输入 Token，自动列出我的项目"
@@ -192,50 +192,50 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
                 settingsStorage.setItem(`nexusdesk.git.${provider}Token`, event.target.value);
                 settingsStorage.setItem("nexusdesk.git.provider", provider);
               }}
-              className="min-w-0 flex-1 ide-control rounded px-3 py-2" />
+              className="min-w-0 flex-1 ide-control rounded-sm px-3 py-2" />
             <button type="button" disabled={busy || loading || !token.trim()} onClick={() => setRefresh(value => value + 1)}
-              className="ide-button ide-button-secondary rounded px-3 py-2">刷新</button>
+              className="ide-button ide-button-secondary rounded-sm px-3 py-2">刷新</button>
           </div>
-          <p className="text-xs text-ide-text-secondary">Token 按平台保存在本机，需有读取仓库的权限。留空可直接通过链接克隆；克隆成功后也会保存到该项目的 Git 设置。</p>
+          <p className="text-ui-sm/4 text-ide-text-secondary">Token 按平台保存在本机，需有读取仓库的权限。留空可直接通过链接克隆；克隆成功后也会保存到该项目的 Git 设置。</p>
           {loading && <OperationProgress label="正在获取我的项目" />}
-          {listError && <p role="alert" className="text-xs text-ide-status-red">{listError}</p>}
+          {listError && <p role="alert" className="text-ui-sm/4 text-ide-status-red">{listError}</p>}
           {loaded && <section className="flex flex-col gap-2" aria-label="我的项目">
-            <label htmlFor={`${id}-filter`} className="text-xs">我的项目（{repositories.length}）</label>
+            <label htmlFor={`${id}-filter`} className="text-ui-sm/4">我的项目（{repositories.length}）</label>
             <input id={`${id}-filter`} value={filter} disabled={busy} placeholder="搜索项目" onChange={event => setFilter(event.target.value)}
-              className="ide-control rounded px-3 py-2" />
-            <div className="max-h-40 overflow-y-auto rounded border border-ide-panel-border">
+              className="ide-control rounded-sm px-3 py-2" />
+            <div className="max-h-40 overflow-y-auto rounded-sm border border-ide-panel-border">
               {visibleRepositories.map(repository => <button key={repository.cloneUrl} type="button" disabled={busy}
                 aria-pressed={url === repository.cloneUrl}
                 onClick={() => { updateUrl(repository.cloneUrl); setName(nameFromUrl(repository.cloneUrl)); }}
-                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-white/10 disabled:opacity-40 ${url === repository.cloneUrl ? "bg-white/10 text-ide-accent" : ""}`}>
+                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-ui-sm/4 hover:bg-ide-hover disabled:opacity-40 ${url === repository.cloneUrl ? "bg-ide-selection-subtle text-ide-accent" : ""}`}>
                 <span className="min-w-0 break-all">{repository.fullName}</span><span className="shrink-0 text-ide-text-secondary">{repository.private ? "私有" : "公开"}</span>
               </button>)}
-              {!visibleRepositories.length && <p className="p-3 text-xs text-ide-text-secondary">{repositories.length ? "没有匹配的项目" : "该 Token 下没有可访问的个人项目"}</p>}
+              {!visibleRepositories.length && <p className="p-3 text-ui-sm/4 text-ide-text-secondary">{repositories.length ? "没有匹配的项目" : "该 Token 下没有可访问的个人项目"}</p>}
             </div>
           </section>}
-          <label htmlFor={`${id}-url`} className="text-xs">Git 仓库链接</label>
+          <label htmlFor={`${id}-url`} className="text-ui-sm/4">Git 仓库链接</label>
           <input ref={urlInput} id={`${id}-url`} value={url} disabled={busy} autoComplete="url" spellCheck={false}
             placeholder="https:// 或 git@..."
             onChange={event => updateUrl(event.target.value)}
-            className="w-full ide-control rounded px-3 py-2" />
-          <label htmlFor={`${id}-name`} className="text-xs">项目名称</label>
+            className="w-full ide-control rounded-sm px-3 py-2" />
+          <label htmlFor={`${id}-name`} className="text-ui-sm/4">项目名称</label>
           <input id={`${id}-name`} value={name} disabled={busy} autoComplete="off" spellCheck={false}
             onChange={event => { setName(event.target.value); setError(""); }}
-            className="w-full ide-control rounded px-3 py-2" />
-          <label htmlFor={`${id}-location`} className="text-xs">保存位置</label>
+            className="w-full ide-control rounded-sm px-3 py-2" />
+          <label htmlFor={`${id}-location`} className="text-ui-sm/4">保存位置</label>
           <div className="flex gap-2">
             <input id={`${id}-location`} value={location} disabled={busy} autoComplete="off" spellCheck={false}
               placeholder="选择或输入父目录路径"
               onChange={event => { setLocation(event.target.value); rememberProjectSaveLocation(event.target.value); setError(""); }}
-              className="min-w-0 flex-1 ide-control rounded px-3 py-2" />
-            <button type="button" disabled={busy} onClick={() => void browse()} className="shrink-0 ide-button ide-button-secondary rounded px-3 py-2">浏览...</button>
+              className="min-w-0 flex-1 ide-control rounded-sm px-3 py-2" />
+            <button type="button" disabled={busy} onClick={() => void browse()} className="shrink-0 ide-button ide-button-secondary rounded-sm px-3 py-2">浏览...</button>
           </div>
-          {targetPath && <p className="break-all text-xs text-ide-text-secondary">克隆到：{targetPath}</p>}
+          {targetPath && <p className="break-all text-ui-sm/4 text-ide-text-secondary">克隆到：{targetPath}</p>}
           {busy && <OperationProgress label={stage} />}
-          {error && <p role="alert" className="break-words text-xs text-ide-status-red">{error}</p>}
+          {error && <p role="alert" className="break-words text-ui-sm/4 text-ide-status-red">{error}</p>}
           <footer className="mt-2 flex justify-end gap-2">
-            {busy ? <button type="button" disabled={!canCancel || canceling} onClick={() => void cancelClone()} className="ide-button ide-button-secondary rounded px-4 py-1.5">{canceling ? "正在取消…" : "取消克隆"}</button> : <Dialog.Close className="ide-button ide-button-secondary rounded px-4 py-1.5">取消</Dialog.Close>}
-            <button type="submit" disabled={busy || !url.trim() || !targetPath} className="rounded ide-button ide-button-primary px-4 py-1.5">{busy ? `${stage}…` : "克隆"}</button>
+            {busy ? <button type="button" disabled={!canCancel || canceling} onClick={() => void cancelClone()} className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">{canceling ? "正在取消…" : "取消克隆"}</button> : <Dialog.Close className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close>}
+            <button type="submit" disabled={busy || !url.trim() || !targetPath} className="rounded-sm ide-button ide-button-primary px-4 py-1.5">{busy ? `${stage}…` : "克隆"}</button>
           </footer>
         </form>
       </DialogShell>

@@ -42,6 +42,9 @@ function MusicSearchButton({ term, kind, onSearch, className = "" }: {
     onKeyDown={event => { event.stopPropagation(); }}>{term}</button>;
 }
 
+const musicRowHeight = 60;
+const lyricLineHeight = 32;
+
 export function MusicEditor({ active, tabId }: { active: boolean; tabId: string }) {
   useEffect(() => registerTabAudioSource(tabId, "music"), [tabId]);
   const audio = useRef<HTMLAudioElement>(null);
@@ -510,7 +513,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     return selectedPlaylist ? resolvePlaylistTracks(selectedPlaylist, localTracks) : [];
   }, [selectedPlaylist, localTracks]);
   const visibleTracks = tab === "online" ? results : tab === "local" ? filteredLocalTracks : playlistTracks;
-  const trackWindow = useVirtualList(trackListRef, visibleTracks.length, 60, active, `${tab}:${tab === "local" ? localSearchTerm : searchTerm}`);
+  const trackWindow = useVirtualList(trackListRef, visibleTracks.length, musicRowHeight, active, `${tab}:${tab === "local" ? localSearchTerm : searchTerm}`);
   const searching = tab === "online" && busy;
   const currentTrackIndex = searching ? -1 : visibleTracks.findIndex(track => track.id === current?.id);
   const pendingLocalLocate = useRef<string | null>(null);
@@ -565,7 +568,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     const viewport = lyricViewport.current;
     if (!viewport) return;
     // 仅滚动歌词容器，避免连带移动外层曲库或整个页面。
-    viewport.scrollTo({ top: Math.max(0, lyricIndex) * 32,
+    viewport.scrollTo({ top: Math.max(0, lyricIndex) * lyricLineHeight,
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }, [lyricsOpen, lyricIndex, lyricLines]);
 
@@ -617,8 +620,8 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
         <div className="music-section-label px-2">曲库</div>
         <button type="button" className={`music-nav-item ${tab === "online" ? "is-active" : ""}`} onClick={() => setTab("online")}><Search size={15} /><span>在线搜索</span></button>
         <button type="button" className={`music-nav-item ${tab === "local" ? "is-active" : ""}`} onClick={() => setTab("local")}><ListMusic size={15} /><span>本地音乐</span><span className="music-count">{localTracks.length}</span></button>
-        <div className="music-section-label pl-2 mt-5 flex items-center justify-between">歌单 <button type="button" title="新建歌单" aria-label="新建歌单" className="px-2 py-1 ml-auto shrink-0 hover:bg-white/10 rounded-sm flex items-center justify-center" onClick={() => setPlaylistDialogOpen(true)}><Plus size={14} /></button></div>
-        {playlists.map(playlist => <ContextMenu.Root key={playlist.id}><ContextMenu.Trigger asChild><button type="button" className={`music-nav-item ${tab === `playlist:${playlist.id}` ? "is-active" : ""}`} onClick={() => { setTab(`playlist:${playlist.id}`); setQuery(""); }}><ListMusic size={15} /><span className="truncate">{playlist.name}</span><span className="music-count">{playlist.trackIds.length}</span></button></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content data-panel-menu className="music-context-menu"><ContextMenu.Item className="music-context-item is-danger" onSelect={() => setConfirmDialog({ kind: "playlist", playlist })}><Trash2 size={14} />删除歌单</ContextMenu.Item></ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>)}
+        <div className="music-section-label pl-2 mt-5 flex items-center justify-between">歌单 <button type="button" title="新建歌单" aria-label="新建歌单" className="px-2 py-1 ml-auto shrink-0 hover:bg-ide-hover rounded-sm flex items-center justify-center" onClick={() => setPlaylistDialogOpen(true)}><Plus size={14} /></button></div>
+        {playlists.map(playlist => <ContextMenu.Root key={playlist.id}><ContextMenu.Trigger asChild><button type="button" className={`music-nav-item ${tab === `playlist:${playlist.id}` ? "is-active" : ""}`} onClick={() => { setTab(`playlist:${playlist.id}`); setQuery(""); }}><ListMusic size={15} /><span className="truncate">{playlist.name}</span><span className="music-count">{playlist.trackIds.length}</span></button></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content data-panel-menu className="ide-menu music-context-menu"><ContextMenu.Item className="music-context-item is-danger" onSelect={() => setConfirmDialog({ kind: "playlist", playlist })}><Trash2 size={14} />删除歌单</ContextMenu.Item></ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>)}
       </aside>
 
       <section className="music-results flex min-h-0 min-w-0 flex-1 flex-col">
@@ -649,7 +652,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
         </div>
         {error && <div role="alert" className="music-message is-error">{error}</div>}
         {notice && <div role="status" className="music-message">{notice}</div>}
-        <div ref={trackListRef} tabIndex={0} aria-label="歌曲列表（上下键选择，回车播放或暂停）" className="music-track-list min-h-0 flex-1 overflow-y-auto" onScroll={event => {
+        <div ref={trackListRef} tabIndex={0} aria-label="歌曲列表（上下键选择，回车播放或暂停）" className="music-track-list min-h-0 flex-1 overflow-y-auto" style={{ "--music-row-height": `${musicRowHeight}px` } as React.CSSProperties} onScroll={event => {
           const element = event.currentTarget;
           if (!pageError && element.scrollHeight - element.scrollTop - element.clientHeight < 240) void loadMore();
         }}>
@@ -663,7 +666,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
             const isDownloading = downloading.has(track.id);
             const downloadLabel = isDownloaded ? "已下载" : isDownloading ? "正在下载" : "下载歌曲";
             const missing = tab.startsWith("playlist:") && !isDownloaded;
-            return <div key={`${track.id}-${index}`} className="media-virtual-row" style={{ height: 60, transform: `translateY(${index * 60}px)` }}><ContextMenu.Root>
+            return <div key={`${track.id}-${index}`} className="media-virtual-row" style={{ transform: `translateY(${index * musicRowHeight}px)` }}><ContextMenu.Root>
             <ContextMenu.Trigger asChild><div className={`music-track-row ${isLocal ? "has-local-actions" : ""} ${isCurrent ? "is-current" : ""} ${isCurrent && playing ? "is-playing" : ""} ${selectedTrack?.id === track.id ? "is-selected" : ""} ${missing ? "is-missing" : ""}`} onClick={event => {
               if (missing || (event.target as Element).closest(".music-row-action")) return;
               setSelection({ tab, id: track.id });
@@ -688,13 +691,13 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
                 </button>
               )}
             </div></ContextMenu.Trigger>
-            {(selectedPlaylist || (downloadedIds.has(track.id) && playlists.length > 0)) && <ContextMenu.Portal><ContextMenu.Content data-panel-menu className="music-context-menu" sideOffset={4}>
+            {(selectedPlaylist || (downloadedIds.has(track.id) && playlists.length > 0)) && <ContextMenu.Portal><ContextMenu.Content data-panel-menu className="ide-menu music-context-menu" sideOffset={4}>
               {downloadedIds.has(track.id) && playlists.length > 0 && <><div className="music-context-label">加入歌单</div>{playlists.map(playlist => <ContextMenu.Item key={playlist.id} className="music-context-item" disabled={playlist.trackIds.includes(track.id)} onSelect={() => void addToPlaylist(track, playlist)}>{playlist.name}{playlist.trackIds.includes(track.id) ? "（已添加）" : ""}</ContextMenu.Item>)}{selectedPlaylist && <ContextMenu.Separator className="music-context-separator" />}</>}
               {selectedPlaylist && <ContextMenu.Item className="music-context-item" onSelect={() => void removeFromPlaylist(track, selectedPlaylist)}><X size={14} />{missing ? "删除记录" : "从歌单移除"}</ContextMenu.Item>}
             </ContextMenu.Content></ContextMenu.Portal>}
             </ContextMenu.Root></div>;
           })}</div>}
-          {tab === "online" && hasMore && <div ref={loadMoreRef} className="music-load-more" style={{ minHeight: 1 }} />}
+          {tab === "online" && hasMore && <div ref={loadMoreRef} className="min-h-px" />}
           {tab === "online" && pageError && <div role="alert" className="music-message is-error">{pageError} <button type="button" className="music-text-button ide-button ide-button-secondary" onClick={() => void loadMore()}>重试加载</button></div>}
           {tab === "online" && !busy && results.length > 0 && !hasMore && <div className="music-load-more">已加载全部歌曲</div>}
           {tab === "online" && loadingMore && <div className="music-load-more"><LoaderCircle size={15} className="animate-spin" />正在加载更多歌曲</div>}
@@ -705,20 +708,20 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
 
     <Dialog.Root open={playlistDialogOpen} onOpenChange={setPlaylistDialogOpen}>
       <DialogShell onOpenAutoFocus={event => { event.preventDefault(); document.getElementById("music-playlist-name")?.focus(); }}>
-        <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3"><Dialog.Title className="font-medium">新建歌单</Dialog.Title><Dialog.Close aria-label="关闭" className="rounded p-1 hover:bg-white/10"><X size={16} /></Dialog.Close></header>
-        <form className="flex flex-col gap-3 p-4" onSubmit={event => { event.preventDefault(); void createPlaylist(); }}><Dialog.Description className="text-xs text-ide-text-secondary">创建一个歌单来整理本地歌曲。</Dialog.Description><label htmlFor="music-playlist-name" className="text-xs">歌单名称</label><input id="music-playlist-name" value={playlistName} onChange={event => setPlaylistName(event.target.value)} maxLength={60} autoComplete="off" className="w-full ide-control rounded px-3 py-2" /><footer className="mt-2 flex justify-end gap-2"><Dialog.Close className="ide-button ide-button-secondary rounded px-4 py-1.5">取消</Dialog.Close><button type="submit" disabled={!playlistName.trim()} className="rounded ide-button ide-button-primary px-4 py-1.5">创建</button></footer></form>
+        <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3"><Dialog.Title className="font-medium">新建歌单</Dialog.Title><Dialog.Close aria-label="关闭" className="rounded-sm p-1 hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+        <form className="flex flex-col gap-3 p-4" onSubmit={event => { event.preventDefault(); void createPlaylist(); }}><Dialog.Description className="text-ui-sm/4 text-ide-text-secondary">创建一个歌单来整理本地歌曲。</Dialog.Description><label htmlFor="music-playlist-name" className="text-ui-sm/4">歌单名称</label><input id="music-playlist-name" value={playlistName} onChange={event => setPlaylistName(event.target.value)} maxLength={60} autoComplete="off" className="w-full ide-control rounded-sm px-3 py-2" /><footer className="mt-2 flex justify-end gap-2"><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="submit" disabled={!playlistName.trim()} className="rounded-sm ide-button ide-button-primary px-4 py-1.5">创建</button></footer></form>
       </DialogShell>
     </Dialog.Root>
     <Dialog.Root open={!!confirmDialog} onOpenChange={open => { if (!open) setConfirmDialog(null); }}>
       <DialogShell purpose="confirmation">
-        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-base">{confirmDialog?.kind === "track" ? "删除本地歌曲" : "删除歌单"}</Dialog.Title><Dialog.Close aria-label="取消" className="rounded p-1 text-ide-text-secondary hover:bg-white/10"><X size={16} /></Dialog.Close></header>
-        <div className="px-5 py-4"><Dialog.Description className="text-xs leading-6 text-ide-text-secondary">{confirmDialog?.kind === "track" ? <>将从本地曲库删除“{confirmDialog.track.title}”。歌单中对应条目会保留为失效状态。</> : <>确定删除歌单“{confirmDialog?.kind === "playlist" ? confirmDialog.playlist.name : ""}”？其中的歌曲文件不会被删除。</>}</Dialog.Description></div>
-        <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const request = confirmDialog; setConfirmDialog(null); if (request?.kind === "track") void removeTrack(request.track); else if (request?.kind === "playlist") void removePlaylist(request.playlist); }}>删除</button></footer>
+        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-ui-heading">{confirmDialog?.kind === "track" ? "删除本地歌曲" : "删除歌单"}</Dialog.Title><Dialog.Close aria-label="取消" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+        <div className="px-5 py-4"><Dialog.Description className="text-ui-sm/4 leading-6 text-ide-text-secondary">{confirmDialog?.kind === "track" ? <>将从本地曲库删除“{confirmDialog.track.title}”。歌单中对应条目会保留为失效状态。</> : <>确定删除歌单“{confirmDialog?.kind === "playlist" ? confirmDialog.playlist.name : ""}”？其中的歌曲文件不会被删除。</>}</Dialog.Description></div>
+        <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const request = confirmDialog; setConfirmDialog(null); if (request?.kind === "track") void removeTrack(request.track); else if (request?.kind === "playlist") void removePlaylist(request.playlist); }}>删除</button></footer>
       </DialogShell>
     </Dialog.Root>
 
     {lyricsOpen && <section className="music-lyrics" aria-label="歌词">
-      <div className="music-lyrics-viewport" ref={lyricViewport}>
+      <div className="music-lyrics-viewport" ref={lyricViewport} style={{ "--music-lyric-line-height": `${lyricLineHeight}px` } as React.CSSProperties}>
         <div className="music-lyrics-lines">
           {lyricLines.length ? lyricLines.map((line, index) => <p key={index}
             className={index === lyricIndex ? "is-current" : ""} aria-current={index === lyricIndex ? "true" : undefined}

@@ -19,16 +19,16 @@ export function AppDialog() {
     }}>
       <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
         <Dialog.Title className="flex items-center gap-2 font-medium"><AlertTriangle size={18} className="text-ide-status-yellow" />{request.title}</Dialog.Title>
-        <Dialog.Close aria-label="关闭提示" className="rounded p-1 hover:bg-white/10"><X size={16} /></Dialog.Close>
+        <Dialog.Close aria-label="关闭提示" className="rounded-sm p-1 hover:bg-ide-hover"><X size={16} /></Dialog.Close>
       </header>
       <Dialog.Description tabIndex={-1} data-allow-text-selection className="max-h-64 overflow-auto whitespace-pre-wrap break-words p-4 text-ide-text-primary select-text">{request.description}</Dialog.Description>
       <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-4 py-3">
-        {request.cancelLabel && <button className="ide-button ide-button-secondary rounded px-4 py-1.5" onClick={() => finish(false)}>{request.cancelLabel}</button>}
+        {request.cancelLabel && <button className="ide-button ide-button-secondary rounded-sm px-4 py-1.5" onClick={() => finish(false)}>{request.cancelLabel}</button>}
         {request.alternative && <button className="delete-confirm-action" onClick={() => {
           useDialogStore.setState(state => ({ queue: state.queue.slice(1) }));
           request.alternative?.choose();
         }}>{request.alternative.label}</button>}
-        <button className={request.cancelLabel && !request.alternative ? "delete-confirm-action" : "rounded ide-button ide-button-primary px-4 py-1.5"} onClick={() => finish(true)}>{request.confirmLabel ?? "知道了"}</button>
+        <button className={request.cancelLabel && !request.alternative ? "delete-confirm-action" : "rounded-sm ide-button ide-button-primary px-4 py-1.5"} onClick={() => finish(true)}>{request.confirmLabel ?? "知道了"}</button>
       </footer>
     </DialogShell>
   </Dialog.Root>;

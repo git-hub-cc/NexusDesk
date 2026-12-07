@@ -11,9 +11,9 @@ import { NetworkMessage } from "./NetworkMessage";
 
 const pretty = (value: unknown) => JSON.stringify(value, null, 2) ?? "";
 const buttonClass =
-  "rounded px-2 py-1 text-ide-text-secondary transition-colors hover:bg-ide-tab-hover hover:text-ide-text-on-accent aria-pressed:bg-[#244a80] aria-pressed:text-ide-text-on-accent aria-pressed:font-medium focus-visible:outline focus-visible:outline-ide-accent";
+  "rounded-sm px-2 py-1 text-ide-text-secondary transition-colors hover:bg-ide-tab-hover hover:text-ide-text-on-accent aria-pressed:bg-ide-selection aria-pressed:text-ide-text-on-accent aria-pressed:font-medium focus-visible:outline focus-visible:outline-ide-accent";
 const inputClass =
-  "min-w-0 rounded border border-ide-panel-border bg-ide-bg px-2 py-1 text-xs text-ide-text-primary outline-none focus:border-ide-accent";
+  "min-w-0 rounded-sm ide-control px-2 py-1 text-ui-sm/4";
 const messageLabels: Record<string, string> = {
   developer: "开发者", system: "系统", user: "用户", assistant: "助手",
   tool: "工具", message: "消息", reasoning: "推理", function_call: "工具调用",
@@ -28,7 +28,7 @@ function TextContent({ text }: { text: string }) {
   const long = text.length > 1600;
   return (
     <>
-      <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-ide-text-primary">
+      <pre className="whitespace-pre-wrap break-words font-mono text-ui-sm/4 leading-relaxed text-ide-text-primary">
         {long && !expanded ? `${text.slice(0, 1600)}…` : text}
       </pre>
       {long && (
@@ -71,7 +71,7 @@ function ItemCards({
   return (
     <div className="space-y-3">
       {!!items.length && (
-        <div className={`flex flex-wrap items-center gap-1 bg-ide-bg text-xs ${sticky ? "sticky -top-3 z-10 -mx-3 px-3 pt-3 pb-2" : "py-1"}`}>
+        <div className={`flex flex-wrap items-center gap-1 bg-ide-bg text-ui-sm/4 ${sticky ? "sticky -top-3 z-10 -mx-3 px-3 pt-3 pb-2" : "py-1"}`}>
           <button
             className={buttonClass}
             type="button"
@@ -96,7 +96,7 @@ function ItemCards({
       {visible.map(({ item, index }) => (
         <article
           key={index}
-          className="rounded border border-ide-panel-border overflow-hidden"
+          className="rounded-sm border border-ide-panel-border overflow-hidden"
         >
           <div className="flex items-center gap-2 border-b border-ide-panel-border bg-ide-panel-bg px-3 py-2">
             <span className="text-ide-text-muted">#{index + 1}</span>
@@ -141,7 +141,7 @@ function ItemCards({
 
 function Fields({ entries }: { entries: [string, unknown][] }) {
   return (
-    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-2 text-xs">
+    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-2 text-ui-sm/4">
       {entries
         .filter(([, value]) => value !== undefined && value !== null)
         .map(([name, value]) => (
@@ -197,8 +197,8 @@ function MessagePane({
     ["raw", "原始报文"],
   ];
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded border border-ide-panel-border">
-      <div className="flex flex-wrap items-center gap-2 border-b border-ide-panel-border bg-ide-panel-bg px-3 py-2 text-xs shrink-0">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-sm border border-ide-panel-border">
+      <div className="flex flex-wrap items-center gap-2 border-b border-ide-panel-border bg-ide-panel-bg px-3 py-2 text-ui-sm/4 shrink-0">
         <h3 className="font-semibold mr-auto">{label}</h3>
         <button
           type="button"
@@ -224,7 +224,7 @@ function MessagePane({
           复制正文
         </button>
       </div>
-      <div className="flex flex-wrap gap-1 border-b border-ide-panel-border px-2 py-1 text-xs shrink-0">
+      <div className="flex flex-wrap gap-1 border-b border-ide-panel-border px-2 py-1 text-ui-sm/4 shrink-0">
         {tabs.map(([key, title]) => (
           <button
             type="button"
@@ -278,7 +278,7 @@ function MessagePane({
           tabIndex={0}
           data-allow-text-selection
           aria-label={`${label}${view === "read" ? "阅读" : view === "headers" ? "报文头" : "事件"}`}
-          className="ide-content-surface flex-1 min-h-0 overflow-auto bg-ide-bg p-3 text-xs select-text"
+          className="ide-content-surface flex-1 min-h-0 overflow-auto bg-ide-bg p-3 text-ui-sm/4 select-text"
         >
           {view === "headers" ? (
             <>
@@ -310,7 +310,7 @@ function MessagePane({
               {events.slice(0, limit).map((event) => (
                 <details
                   key={event.index}
-                  className="rounded border border-ide-panel-border p-2"
+                  className="rounded-sm border border-ide-panel-border p-2"
                 >
                   <summary className="cursor-pointer break-all text-ide-link">
                     #{event.index + 1} · {event.type}
@@ -394,7 +394,7 @@ export function NetworkInspector({
     <div className="flex flex-1 min-h-0 flex-col gap-3">
       <nav
         aria-label="请求详情视图"
-        className="flex gap-1 border-b border-ide-panel-border pb-2 text-xs shrink-0"
+        className="flex gap-1 border-b border-ide-panel-border pb-2 text-ui-sm/4 shrink-0"
       >
         {[
           ["overview", "概览"],
@@ -414,7 +414,7 @@ export function NetworkInspector({
         ))}
       </nav>
       {tab === "overview" ? (
-        <div tabIndex={-1} data-allow-text-selection className="flex-1 min-h-0 overflow-auto space-y-4 bg-ide-bg p-4 select-text rounded border border-ide-panel-border">
+        <div tabIndex={-1} data-allow-text-selection className="flex-1 min-h-0 overflow-auto space-y-4 bg-ide-bg p-4 select-text rounded-sm border border-ide-panel-border">
           <Fields
             entries={[
               ["模型", request.json.model ?? response.response.model],
@@ -456,7 +456,7 @@ export function NetworkInspector({
           />
           {Object.keys(usage).length > 0 && (
             <section className="border-t border-ide-panel-border pt-4">
-              <h3 className="mb-3 text-xs font-semibold">Token 用量</h3>
+              <h3 className="mb-3 text-ui-sm/4 font-semibold">Token 用量</h3>
               <Fields
                 entries={[
                   ["输入", usage.input_tokens ?? usage.prompt_tokens],
@@ -477,8 +477,8 @@ export function NetworkInspector({
           {!!(
             response.response.error || response.response.incomplete_details
           ) && (
-            <section className="border border-amber-500/40 rounded p-3 text-ide-status-yellow">
-              <h3 className="mb-2 text-xs">异常信息</h3>
+            <section className="border border-ide-warning/40 rounded-sm p-3 text-ide-status-yellow">
+              <h3 className="mb-2 text-ui-sm/4">异常信息</h3>
               <TextContent
                 text={pretty(
                   response.response.error ??
@@ -489,7 +489,7 @@ export function NetworkInspector({
           )}
           {input.length > 0 && (
             <section className="border-t border-ide-panel-border pt-4">
-              <h3 className="mb-2 text-xs font-semibold">最近一条用户消息</h3>
+              <h3 className="mb-2 text-ui-sm/4 font-semibold">最近一条用户消息</h3>
               <TextContent
                 text={
                   [...input]
@@ -501,7 +501,7 @@ export function NetworkInspector({
             </section>
           )}
           <section className="border-t border-ide-panel-border pt-4">
-            <h3 className="mb-2 text-xs font-semibold">请求参数</h3>
+            <h3 className="mb-2 text-ui-sm/4 font-semibold">请求参数</h3>
             <Fields
               entries={Object.entries(request.json).filter(
                 ([key]) =>

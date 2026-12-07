@@ -109,29 +109,13 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
             ? { "aria-label": "更改后内容（可编辑）" }
             : { "aria-label": "原始内容（只读）", tabindex: "0", "data-allow-text-selection": "true" }),
           highlights[index].of([]),
-          EditorView.theme({ "&": { height: "100%", fontSize: "12px", backgroundColor: "var(--ide-bg)", color: "var(--ide-text)" },
+          EditorView.theme({ "&": { height: "100%", fontSize: "var(--ide-font-ui-sm)", backgroundColor: "var(--ide-bg)", color: "var(--ide-text)" },
             "&.cm-focused": { outline: "none" },
             ".cm-scroller": { overflow: "auto", fontFamily: "Consolas, monospace" },
             ".cm-content": { minHeight: "100%" },
-            ".cm-gutters": { backgroundColor: "var(--ide-bg)", color: "#777d88", borderRight: "1px solid #43454a" },
-            ".cm-cursor": { borderLeftColor: "#82a8ed" },
-            "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { backgroundColor: "#4060a060" },
-            ".cm-panel.cm-search": { backgroundColor: "var(--ide-panel-bg)", color: "var(--ide-fg)", padding: "8px 12px", borderBottom: "1px solid var(--ide-panel-border)", fontFamily: "inherit", fontSize: "12px", lineHeight: "28px" },
-            ".cm-panels-top": { borderBottom: "none" },
-            ".cm-search input": { backgroundColor: "var(--ide-bg)", color: "var(--ide-fg)", border: "1px solid var(--ide-panel-border)", borderRadius: "4px", padding: "4px 8px", outline: "none", fontSize: "12px", marginRight: "8px", verticalAlign: "middle" },
-            ".cm-search input:focus": { borderColor: "var(--ide-accent)" },
-            ".cm-search button": { backgroundColor: "var(--ide-bg)", backgroundImage: "none", color: "var(--ide-fg)", border: "1px solid var(--ide-panel-border)", borderRadius: "4px", padding: "4px 10px", cursor: "pointer", fontSize: "12px", transition: "all 0.2s", marginRight: "8px", verticalAlign: "middle" },
-            ".cm-search button:hover": { backgroundColor: "var(--ide-selection-inactive)" },
-            ".cm-search label": { display: "inline-flex", position: "relative", alignItems: "center", justifyContent: "center", padding: "4px", borderRadius: "4px", cursor: "pointer", fontSize: "0 !important", lineHeight: "20px", marginRight: "8px", verticalAlign: "middle" },
-            ".cm-search label::after": { fontSize: "13px" },
-            '.cm-search label:has(input[name="case"])::after': { content: '"Aa"' },
-            '.cm-search label:has(input[name="re"])::after': { content: '".*"' },
-            '.cm-search label:has(input[name="word"])::after': { content: '"Ab"' },
-            ".cm-search label:has(input:checked)": { backgroundColor: "#3574f0", color: "white" },
-            ".cm-search label:has(input:focus-visible)": { outline: "2px solid var(--ide-accent)", outlineOffset: "2px" },
-            ".cm-search input[type=checkbox]": { position: "absolute", opacity: "0", width: "1px", height: "1px", padding: "0", margin: "0", border: "none" },
-            ".cm-search [name=close]": { position: "absolute", top: "8px", right: "8px", display: "flex", alignItems: "center", justifyContent: "center", width: "28px", height: "28px", padding: "0", border: "none", fontSize: "16px", backgroundColor: "transparent", cursor: "pointer", marginRight: "0" },
-            ".cm-search [name=close]:hover": { color: "white" },
+            ".cm-gutters": { backgroundColor: "var(--ide-bg)", color: "var(--ide-text-subtle)", borderRight: "1px solid var(--ide-border)" },
+            ".cm-cursor": { borderLeftColor: "var(--ide-link)" },
+            "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { backgroundColor: "var(--ide-diff-selection-bg)" },
           }),
           EditorView.domEventHandlers({ scroll: (_event, view) => {
             if (scrolling) return;
@@ -176,10 +160,10 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
   }}>
     <div className="workspace-toolbar git-diff-toolbar"><span className="truncate">{title}</span><div className="flex shrink-0 items-center gap-3"><span className="text-ide-text-secondary">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jump(-1)} title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异">↑</button><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jump(1)} title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异">↓</button><span>左侧只读 · 右侧可编辑</span></div></div>
     <div className="git-diff-headings"><span>{labels?.[0] ?? "暂存区 · 修改前"}</span><span>{labels?.[1] ?? "工作区 · 修改后"}</span></div>
-    {ready && !saveError && saveStatus && <div role="status" className="shrink-0 px-3 py-1 text-xs text-ide-text-secondary">{saveStatus}</div>}
-    {saveError && <div role="alert" className="shrink-0 px-3 py-1 text-xs text-ide-status-red">自动保存失败：{saveError}</div>}
-    {error && <div role="alert" className="p-2 text-sm text-ide-status-red">{error}</div>}
-    {!ready && !error && <div className="p-2 text-sm">正在加载…</div>}
+    {ready && !saveError && saveStatus && <div role="status" className="shrink-0 px-3 py-1 text-ui-sm/4 text-ide-text-secondary">{saveStatus}</div>}
+    {saveError && <div role="alert" className="shrink-0 px-3 py-1 text-ui-sm/4 text-ide-status-red">自动保存失败：{saveError}</div>}
+    {error && <div role="alert" className="p-2 text-ui-title text-ide-status-red">{error}</div>}
+    {!ready && !error && <div className="p-2 text-ui-title">正在加载…</div>}
     <div className="git-diff-panes">{hosts.map((ref, i) => <div key={i} className="git-diff-side">
       <div ref={ref} className="min-w-0 h-full flex-1" />
       <DiffOverview selected={selected} onSelect={selectChange} marks={changes.map(change => ({

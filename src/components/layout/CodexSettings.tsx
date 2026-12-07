@@ -58,7 +58,7 @@ export function CodexSettings() {
   const [autoReviewPrompt, setAutoReviewPrompt] = useState(settingsStorage.getItem(AUTO_REVIEW_PROMPT_KEY) ?? DEFAULT_AUTO_REVIEW_PROMPT);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const inputClass = "w-full min-w-0 rounded border border-ide-panel-border bg-ide-bg px-2 py-1.5 outline-none focus:border-ide-accent";
+  const inputClass = "w-full min-w-0 rounded-sm ide-control px-2 py-1.5";
 
   useEffect(() => {
     let active = true;
@@ -105,9 +105,9 @@ export function CodexSettings() {
   }, [autoReview, autoReviewPrompt]);
 
   return <SettingsPage title="Codex" description="配置 Codex CLI 使用的模型、兼容 API 地址和 API Key。" onKeyDown={event => event.stopPropagation()}>
-    <fieldset disabled={!loaded} className="flex flex-col gap-4 text-sm">
+    <fieldset disabled={!loaded} className="flex flex-col gap-4 text-ui-title">
       <div className="grid gap-2">
-        <label className="grid gap-1"><span className="flex flex-wrap items-baseline gap-x-2">当前配置组<span className="text-xs text-ide-text-secondary">需要新开窗口才生效</span></span><select className={inputClass} value={activeProfileId} onChange={event => setActiveProfileId(event.target.value)}>{profiles.map((profile, index) => <option key={profile.id} value={profile.id}>{index + 1}. {profile.name || "未命名配置"}</option>)}</select></label>
+        <label className="grid gap-1"><span className="flex flex-wrap items-baseline gap-x-2">当前配置组<span className="text-ui-sm/4 text-ide-text-secondary">需要新开窗口才生效</span></span><select className={inputClass} value={activeProfileId} onChange={event => setActiveProfileId(event.target.value)}>{profiles.map((profile, index) => <option key={profile.id} value={profile.id}>{index + 1}. {profile.name || "未命名配置"}</option>)}</select></label>
         <div className="flex gap-3">
           <button type="button" onClick={() => { const id = crypto.randomUUID(); setProfiles(items => [...items, { id, name: `配置 ${items.length + 1}`, model: "", proxyUrl: "" }]); setActiveProfileId(id); }}>新增配置</button>
           <button type="button" disabled={profiles.length <= 1} className="disabled:opacity-40" onClick={() => { const remaining = profiles.filter(profile => profile.id !== activeProfileId); setProfiles(remaining); setActiveProfileId(remaining[0].id); }}>删除当前配置</button>
@@ -118,47 +118,47 @@ export function CodexSettings() {
       <label className="grid gap-1">模型<input className={inputClass} value={model} onChange={event => updateProfile({ model: event.target.value })} placeholder="例如 gpt-5-codex" spellCheck={false} /></label>
       <label className="grid gap-1">代理 / API 基础地址<input className={inputClass} value={proxyUrl} onChange={event => updateProfile({ proxyUrl: event.target.value })} placeholder="https://api.openai.com/v1（留空使用默认提供方）" spellCheck={false} /></label>
       <label className="grid gap-1">API Key<input className={inputClass} type="password" value={apiKey} onChange={event => updateProfile({ apiKey: event.target.value })} placeholder={apiKeyConfigured || apiKey.trim() ? "sk-xxxx（已配置；留空保留当前密钥）" : "sk-xxxx"} autoComplete="new-password" /></label>
-      <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={errorFallback} onChange={event => setErrorFallback(event.target.checked)} /><span>错误过多自动降级<span className="mt-0.5 block text-xs text-ide-text-secondary">同一请求在当前组发生网络错误或 HTTP 4xx/5xx 时重试，达到错误上限后按列表顺序尝试备用组，每组分别计数。已开始返回正文后不重试、不切换。</span></span></label>
-      {errorFallback && <label className="grid gap-1">错误上限（次）<input type="number" min={1} max={20} className={inputClass} value={errorLimit} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 20) setErrorLimit(value); }} /><span className="text-xs text-ide-text-secondary">默认 3 次，包含首次失败；设为 1 时首次错误即切换。到达最后一组后，失败直接返回。若同时开启超时降级，超时会直接切换，无需等待错误次数达到上限。</span></label>}
-      <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={timeoutFallback} onChange={event => setTimeoutFallback(event.target.checked)} /><span>超时自动降级<span className="mt-0.5 block text-xs text-ide-text-secondary">仅对 NexusDesk 启动的 Codex CLI 生效。先使用当前组，超时后按列表顺序尝试其余已填写模型、地址和密钥的组，超时后直接切换到下一组。已开始返回正文后不切换。</span></span></label>
-      {(timeoutFallback || errorFallback) && <label className="grid gap-1">等待响应超时（秒）<input type="number" min={1} max={3600} className={inputClass} value={timeoutSeconds} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 3600) setTimeoutSeconds(value); }} /><span className="text-xs text-ide-text-secondary">默认 60 秒，包含连接、响应头和首块正文等待时间。切换当前组后请重新启动 Codex；备用组设置在下一次请求生效。</span></label>}
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={errorFallback} onChange={event => setErrorFallback(event.target.checked)} /><span>错误过多自动降级<span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">同一请求在当前组发生网络错误或 HTTP 4xx/5xx 时重试，达到错误上限后按列表顺序尝试备用组，每组分别计数。已开始返回正文后不重试、不切换。</span></span></label>
+      {errorFallback && <label className="grid gap-1">错误上限（次）<input type="number" min={1} max={20} className={inputClass} value={errorLimit} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 20) setErrorLimit(value); }} /><span className="text-ui-sm/4 text-ide-text-secondary">默认 3 次，包含首次失败；设为 1 时首次错误即切换。到达最后一组后，失败直接返回。若同时开启超时降级，超时会直接切换，无需等待错误次数达到上限。</span></label>}
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={timeoutFallback} onChange={event => setTimeoutFallback(event.target.checked)} /><span>超时自动降级<span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">仅对 NexusDesk 启动的 Codex CLI 生效。先使用当前组，超时后按列表顺序尝试其余已填写模型、地址和密钥的组，超时后直接切换到下一组。已开始返回正文后不切换。</span></span></label>
+      {(timeoutFallback || errorFallback) && <label className="grid gap-1">等待响应超时（秒）<input type="number" min={1} max={3600} className={inputClass} value={timeoutSeconds} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 3600) setTimeoutSeconds(value); }} /><span className="text-ui-sm/4 text-ide-text-secondary">默认 60 秒，包含连接、响应头和首块正文等待时间。切换当前组后请重新启动 Codex；备用组设置在下一次请求生效。</span></label>}
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={trustMode} onChange={event => setTrustMode(event.target.checked)} />
-        <span><span className="block">信任模式</span><span className="mt-0.5 block text-xs text-ide-text-secondary">允许 Codex 不受沙箱限制地访问系统。</span></span>
+        <span><span className="block">信任模式</span><span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">允许 Codex 不受沙箱限制地访问系统。</span></span>
       </label>
       <div className="grid gap-1">
         <label className="flex items-start gap-2">
           <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={useWebscoutSearch} onChange={event => setUseWebscoutSearch(event.target.checked)} aria-describedby="codex-webscout-help" />
           <span>停用内置搜索，改用 webscout-mcp</span>
         </label>
-        <div id="codex-webscout-help" className="pl-5 text-xs text-ide-text-secondary">
+        <div id="codex-webscout-help" className="pl-5 text-ui-sm/4 text-ide-text-secondary">
           对 NexusDesk 新启动的 Codex 会话生效。首次使用前请运行 <code>python -m pip install webscout-mcp</code>。
         </div>
       </div>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={browserMcpEnabled} disabled={savingBrowserMcp} onChange={event => void changeBrowserMcp(event.target.checked)} aria-describedby="codex-browser-mcp-help" />
-        <span><span className="block">启用浏览器 MCP</span><span id="codex-browser-mcp-help" className="mt-0.5 block text-xs text-ide-text-secondary">允许 Codex 操作通过底部按钮打开的网页。两种模式共用登录状态。如果提示配置仍在使用，请关闭切换前已加载的 Codex 网页。</span>
-          {savingBrowserMcp && <span role="status" className="block text-xs text-ide-text-secondary">正在保存浏览器 MCP 设置…</span>}
-          {browserMcpError && <span role="alert" className="block text-xs text-ide-status-red">{browserMcpError}</span>}
+        <span><span className="block">启用浏览器 MCP</span><span id="codex-browser-mcp-help" className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">允许 Codex 操作通过底部按钮打开的网页。两种模式共用登录状态。如果提示配置仍在使用，请关闭切换前已加载的 Codex 网页。</span>
+          {savingBrowserMcp && <span role="status" className="block text-ui-sm/4 text-ide-text-secondary">正在保存浏览器 MCP 设置…</span>}
+          {browserMcpError && <span role="alert" className="block text-ui-sm/4 text-ide-status-red">{browserMcpError}</span>}
         </span>
       </label>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={autoReview} onChange={event => setAutoReview(event.target.checked)} />
-        <span><span className="block">自动审核模式</span><span className="mt-0.5 block text-xs text-ide-text-secondary">开启后，在底部面板点击审核按钮，提交未忽略的变更并启动一次 Codex 变更审核。</span></span>
+        <span><span className="block">自动审核模式</span><span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">开启后，在底部面板点击审核按钮，提交未忽略的变更并启动一次 Codex 变更审核。</span></span>
       </label>
       {autoReview && <label className="ml-6 grid gap-1 border-l border-ide-panel-border pl-3"><textarea aria-label="自动审核提示词" className={`${inputClass} min-h-20 resize-y`} value={autoReviewPrompt} onChange={event => setAutoReviewPrompt(event.target.value)} placeholder={DEFAULT_AUTO_REVIEW_PROMPT} spellCheck={false} />
-          <span className="text-xs text-ide-text-secondary">提交编号会自动附加在提示词前。</span>
+          <span className="text-ui-sm/4 text-ide-text-secondary">提交编号会自动附加在提示词前。</span>
         </label>}
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={showTooltips} onChange={event => setShowTooltips(event.target.checked)} />
-        <span><span className="block">显示提示信息</span><span className="mt-0.5 block text-xs text-ide-text-secondary">控制 Codex TUI 是否显示提示信息。</span></span>
+        <span><span className="block">显示提示信息</span><span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">控制 Codex TUI 是否显示提示信息。</span></span>
       </label>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={checkForUpdateOnStartup} onChange={event => setCheckForUpdateOnStartup(event.target.checked)} />
-        <span><span className="block">启动时检查新版本</span><span className="mt-0.5 block text-xs text-ide-text-secondary">控制 Codex 启动时是否显示版本更新提示。</span></span>
+        <span><span className="block">启动时检查新版本</span><span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">控制 Codex 启动时是否显示版本更新提示。</span></span>
       </label>
       {(error || saveError) && <p role="alert" className="break-all text-ide-status-red">{error || saveError}</p>}
-      {busy && <p className="text-xs text-ide-text-secondary" role="status">正在保存…</p>}
+      {busy && <p className="text-ui-sm/4 text-ide-text-secondary" role="status">正在保存…</p>}
     </fieldset>
   </SettingsPage>;
 }

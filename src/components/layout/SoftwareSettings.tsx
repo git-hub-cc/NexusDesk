@@ -10,8 +10,8 @@ const TABS = [
   { id: "installed", label: "已安装" },
   { id: "search", label: "搜索软件" },
 ] as const;
-const BUTTON = "inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded border border-ide-panel-border px-3 text-ide-fg hover:bg-white/5 disabled:opacity-50";
-const ICON_BUTTON = "flex h-8 w-8 shrink-0 items-center justify-center rounded border border-ide-panel-border text-ide-text-primary hover:bg-white/5 disabled:opacity-40";
+const BUTTON = "inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-sm ide-button ide-button-secondary px-3";
+const ICON_BUTTON = "flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-ide-panel-border text-ide-text-primary hover:bg-ide-hover disabled:opacity-40";
 
 export function SoftwareSettings() {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("installed");
@@ -151,7 +151,7 @@ export function SoftwareSettings() {
   const searchItems = results ?? (showRecommendations ? available : []);
 
   return <SettingsPage title="软件管理" description="查看已安装的软件，或通过 WinGet 搜索并安装软件。">
-    <section className="space-y-4 text-sm">
+    <section className="space-y-4 text-ui-title">
       <div className="flex items-center justify-between gap-2 border-b border-ide-panel-border">
         <div role="group" aria-label="软件管理视图" className="flex">
           {TABS.map(item => <button
@@ -176,18 +176,18 @@ export function SoftwareSettings() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-medium">{item.name}</span>
-              {item.bundled && <span className="text-xs text-ide-status-green">随包软件</span>}
+              {item.bundled && <span className="text-ui-sm/4 text-ide-status-green">随包软件</span>}
             </div>
-            <div className="flex flex-wrap gap-x-2 text-xs text-ide-text-muted">
+            <div className="flex flex-wrap gap-x-2 text-ui-sm/4 text-ide-text-muted">
               <code className="break-all">{item.id}</code>
               {item.version && <span>{item.version}</span>}
             </div>
-            {item.id === CODEX_ID && (codexLaunch || item.bundled || codexSource === "system") && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            {item.id === CODEX_ID && (codexLaunch || item.bundled || codexSource === "system") && <div className="mt-2 flex flex-wrap items-center gap-2 text-ui-sm/4">
               <label className="flex items-center gap-2">
                 默认启动来源
                 <select value={codexSource} disabled={controlsDisabled}
                   onChange={event => void changeCodexSource(event.currentTarget.value)}
-                  className="ide-control rounded border border-ide-panel-border px-2 py-1">
+                  className="ide-control rounded-sm px-2 py-1">
                   <option value="auto">优先使用随包版本</option>
                   <option value="system">使用系统版本</option>
                 </select>
@@ -208,9 +208,9 @@ export function SoftwareSettings() {
             className={ICON_BUTTON}
           >{busy === item.id ? <LoaderCircle size={15} className="animate-spin" /> : <Trash2 size={15} />}</button>}
         </div>)}
-        {loading && <p role="status" className="py-5 text-center text-xs text-ide-text-muted">正在读取软件状态…</p>}
+        {loading && <p role="status" className="py-5 text-center text-ui-sm/4 text-ide-text-muted">正在读取软件状态…</p>}
         {!loading && inventory && !installed.length && !inventory.listError &&
-          <p className="py-5 text-center text-xs text-ide-text-muted">暂无已安装的软件</p>}
+          <p className="py-5 text-center text-ui-sm/4 text-ide-text-muted">暂无已安装的软件</p>}
       </div> : <>
         <form onSubmit={event => void search(event)} className="flex gap-2">
           <input
@@ -226,7 +226,7 @@ export function SoftwareSettings() {
                 setSearchError("");
               }
             }}
-            className="ide-control h-8 min-w-0 flex-1 rounded border border-ide-panel-border px-3"
+            className="ide-control h-8 min-w-0 flex-1 rounded-sm px-3"
           />
           <button type="submit" disabled={searching} className={BUTTON}>
             {searching ? <LoaderCircle size={15} className="animate-spin" /> : <Search size={15} />}搜索
@@ -236,16 +236,16 @@ export function SoftwareSettings() {
           {busy === "msstore" && <LoaderCircle size={15} className="animate-spin" />}
           移除 Microsoft Store 源（管理员）
         </button>}
-        {sourceError && <p role="alert" className="break-words text-xs text-ide-status-red">{sourceError}</p>}
+        {sourceError && <p role="alert" className="break-words text-ui-sm/4 text-ide-status-red">{sourceError}</p>}
         {showRecommendations && available.length > 0 && <div className="flex items-center justify-between gap-2">
           <span className="text-ide-text-secondary">常用软件</span>
           <button type="button" disabled={controlsDisabled || !selected.length} onClick={() => void run(selected, "install")} className={BUTTON}>
             <Download size={15} aria-hidden="true" />安装所选软件
           </button>
         </div>}
-        {searching && <p role="status" className="py-5 text-center text-xs text-ide-text-muted">正在搜索软件…</p>}
-        {searchError && <p role="alert" className="break-words text-xs text-ide-status-red">{searchError}</p>}
-        {results?.length === 0 && <p className="py-5 text-center text-xs text-ide-text-muted">未找到匹配的软件</p>}
+        {searching && <p role="status" className="py-5 text-center text-ui-sm/4 text-ide-text-muted">正在搜索软件…</p>}
+        {searchError && <p role="alert" className="break-words text-ui-sm/4 text-ide-status-red">{searchError}</p>}
+        {results?.length === 0 && <p className="py-5 text-center text-ui-sm/4 text-ide-text-muted">未找到匹配的软件</p>}
         {searchItems.length > 0 && <div className="divide-y divide-ide-panel-border border-y border-ide-panel-border">
           {searchItems.map(item => {
             const isInstalled = installedIds.has(item.id.toLowerCase());
@@ -263,12 +263,12 @@ export function SoftwareSettings() {
               />}
               <div className="min-w-0 flex-1">
                 <div className="font-medium">{item.name}</div>
-                <div className="flex flex-wrap gap-x-2 text-xs text-ide-text-muted">
+                <div className="flex flex-wrap gap-x-2 text-ui-sm/4 text-ide-text-muted">
                   <code className="break-all">{item.id}</code>
                   {"version" in item && typeof item.version === "string" && <span>{item.version}</span>}
                 </div>
               </div>
-              {isInstalled ? <span className="inline-flex items-center gap-1 text-xs text-ide-status-green"><Check size={13} />已安装</span>
+              {isInstalled ? <span className="inline-flex items-center gap-1 text-ui-sm/4 text-ide-status-green"><Check size={13} />已安装</span>
                 : <button type="button" disabled={controlsDisabled} onClick={() => void run([item], "install")}
                   title="安装" aria-label={`安装 ${item.name}`} className={ICON_BUTTON}>
                   {busy === item.id ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />}
@@ -277,9 +277,9 @@ export function SoftwareSettings() {
           })}
         </div>}
       </>}
-      {message && <p role="status" className="text-xs text-ide-status-green">{message}</p>}
-      {error && <p role="alert" className="break-words text-xs text-ide-status-red">{error}</p>}
-      {inventory?.listError && <p role="alert" className="break-words text-xs text-ide-status-red">读取系统软件失败：{inventory.listError}</p>}
+      {message && <p role="status" className="text-ui-sm/4 text-ide-status-green">{message}</p>}
+      {error && <p role="alert" className="break-words text-ui-sm/4 text-ide-status-red">{error}</p>}
+      {inventory?.listError && <p role="alert" className="break-words text-ui-sm/4 text-ide-status-red">读取系统软件失败：{inventory.listError}</p>}
     </section>
   </SettingsPage>;
 }

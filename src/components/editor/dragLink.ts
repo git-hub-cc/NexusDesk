@@ -84,7 +84,6 @@ export function createLinkWire(x: number, y: number) {
   const path = document.createElementNS(ns, "path");
   path.setAttribute("fill", "none");
   path.setAttribute("stroke-width", "3");
-  path.style.filter = "drop-shadow(0 0 4px #60a5fa)";
   const dot = document.createElementNS(ns, "circle");
   dot.setAttribute("r", "5");
   svg.append(path, dot);
@@ -92,7 +91,8 @@ export function createLinkWire(x: number, y: number) {
   const update = (toX: number, toY: number, snapped = false) => {
     const bend = Math.max(60, Math.abs(toX - x) * 0.45);
     const direction = toX >= x ? 1 : -1;
-    const color = snapped ? "#34d399" : "#60a5fa";
+    const color = snapped ? "var(--ide-success)" : "var(--ide-link)";
+    path.style.filter = `drop-shadow(0 0 4px ${color})`;
     path.setAttribute("d", `M ${x} ${y} C ${x + bend * direction} ${y}, ${toX - bend * direction} ${toY}, ${toX} ${toY}`);
     path.setAttribute("stroke", color);
     dot.setAttribute("cx", String(toX));
