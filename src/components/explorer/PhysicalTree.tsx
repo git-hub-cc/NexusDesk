@@ -1,9 +1,8 @@
 import type { TransferOptions } from "@/utils/api";
 import type { TreeApi, NodeApi } from "react-arborist";
 import type { FileTreeEntry } from "@/utils/fileTree";
-import { isWithinPath, normalizePath, pathKey, samePath } from "@/utils/paths";
-import { openWorkspaceFile } from "@/utils/workspaceFile";
-import { canPreview, canReadAsText } from "@/utils/assets";
+import { isWithinPath, normalizePath, pathKey, samePath, topLevelPaths } from "@/utils/paths";
+import { openTreeFile } from "@/utils/workspaceFile";
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory } from "@/utils/fileOperationHistory";
 import { LocalHistoryDialog } from "@/components/editor/LocalHistoryDialog";
@@ -36,7 +35,7 @@ import { useTreeOpenState } from "./useTreeOpenState";
 import { registerLinkDirectoryTarget } from "@/utils/linkDirectoryTarget";
 import { treeStatusFor, statusLabels } from "@/utils/fileTreeAppearance";
 import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
-import { ANDROID_FILE_TYPE, downloadAndroidFiles, parseAndroidFiles, readAndroidClipboard, topLevelPaths, type AndroidFiles } from "@/utils/androidTransfer";
+import { ANDROID_FILE_TYPE, downloadAndroidFiles, parseAndroidFiles, readAndroidClipboard, type AndroidFiles } from "@/utils/androidTransfer";
 
 type PhysicalNodeRenderer = (props: NodeRendererProps<FileTreeEntry>) => React.ReactElement;
 const PhysicalNodeContext = React.createContext<PhysicalNodeRenderer | null>(null);
@@ -372,10 +371,30 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const canOperatePath = (path: string) => !rootPath || !samePath(path, rootPath);
     const operationPaths = (fallback: string) => {
         const paths: string[] = (treeRef.current?.selectedNodes ?? []).map((node: NodeApi<FileTreeEntry>) => node.data.id);
-        const candidates = (paths.includes(fallback) ? paths : [fallback]).filter(canOperatePath);
-        const normalize = pathKey;
-        // 已选中的父节点已经包含其选中的后代节点。
-        return candidates.filter(path => !candidates.some(other => other !== path && normalize(path).startsWith(normalize(other) + "/")));
+        return topLevelPaths((paths.includes(fallback) ? paths : [fallback]).filter(canOperatePath));
+    };
+    const importIntoDirectory = async (directory: string, source: AndroidFiles | File[], selectImported: boolean) => {
+        const paths: string[] = [];
+        try {
+            if (Array.isArray(source)) {
+                for (const file of source) {
+                    if (useWorkspaceStore.getState().rootPath !== rootPath) return;
+                    const name = selectImported && !file.name ? `image-${Date.now()}.png` : file.name;
+                    const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+                    paths.push(await fsApi.importFile(directory, name, bytes));
+                }
+            } else {
+                await downloadAndroidFiles(source, directory, path => paths.push(path));
+            }
+        } finally {
+            if (useWorkspaceStore.getState().rootPath === rootPath) {
+                await loadDirectory(directory, false, true);
+                if (useWorkspaceStore.getState().rootPath === rootPath) {
+                    treeRef.current?.get(directory)?.open();
+                    if (selectImported && rootPath && paths.length) setPastedSelection({ project: rootPath, directory, paths });
+                }
+            }
+        }
     };
     const paste = (directory: string, files: File[] = [], text?: string) => runOperation(async () => {
         const project = rootPath;
@@ -389,8 +408,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         const system = await fsApi.readFileClipboard();
         const android = !system.paths.length ? await readAndroidClipboard(text) : null;
         if (android) {
-            try { await downloadAndroidFiles(android, directory, path => pastedPaths.push(path)); }
-            finally { await loadDirectory(directory, false, true); treeRef.current?.get(directory)?.open(); selectPasted(); }
+            await importIntoDirectory(directory, android, true);
             return;
         }
         if (!system.paths.length) {
@@ -410,15 +428,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 if (query) { speedSearch.search(query); return; }
                 throw new Error("剪贴板中没有可搜索的文本或可粘贴的文件、目录、图片。");
             }
-            try {
-                for (const file of files) {
-                    pastedPaths.push(await fsApi.importFile(directory, file.name || `image-${Date.now()}.png`, Array.from(new Uint8Array(await file.arrayBuffer()))));
-                }
-            } finally {
-                await loadDirectory(directory, false, true);
-                treeRef.current?.get(directory)?.open();
-                selectPasted();
-            }
+            await importIntoDirectory(directory, files, true);
             return;
         }
         const remaining = [...system.paths];
@@ -468,36 +478,15 @@ export const PhysicalTree: React.FC = React.memo(() => {
         setSelectedPath(node.data.id);
         setSelectedDir(node.isLeaf ? parent(node.data.id) : node.data.id);
         if (!node.isLeaf) {
-      node.toggle();
-      return;
-    }
-
-        if (node.isLeaf) {
-            try {
-                const path = node.data.id;
-                if (!path.startsWith("android://") && !canReadAsText(path) && !canPreview(path) && !isRemotePath(path)) {
-                    await openPath(path);
-                } else {
-                    await openWorkspaceFile(path, { title: node.data.name, playMedia });
-                }
-            } catch (error) {
-                setError(`打开文件失败：${String(error)}`);
-            }
+            node.toggle();
+            return;
+        }
+        try {
+            await openTreeFile(node.data.id, node.data.name, playMedia);
+        } catch (error) {
+            setError(`打开文件失败：${String(error)}`);
         }
     };
-
-    const receiveAndroidFiles = (data: AndroidFiles, directory: string) => runOperation(async () => {
-        const project = rootPath;
-        const paths: string[] = [];
-        try { await downloadAndroidFiles(data, directory, path => paths.push(path)); }
-        finally {
-            await loadDirectory(directory, false, true);
-            if (useWorkspaceStore.getState().rootPath === project) {
-                treeRef.current?.get(directory)?.open();
-                if (paths.length) setPastedSelection({ project: project!, directory, paths });
-            }
-        }
-    });
 
     const handleDragStart = (event: React.DragEvent, node: NodeApi<FileTreeEntry>) => {
         startFileDrag(event, "physical", { path: node.data.id, file: node.isLeaf }, node.isSelected ? selection : []);
@@ -539,7 +528,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
             if (!target || remote || isSnapshot) return;
             const android = parseAndroidFiles(data.getData(ANDROID_FILE_TYPE));
             if (!android) { setError("无效的安卓文件拖拽数据"); return; }
-            void receiveAndroidFiles(android, target);
+            void runOperation(() => importIntoDirectory(target, android, true));
             return;
         }
         const kind = fileDragKind(data);
@@ -549,18 +538,14 @@ export const PhysicalTree: React.FC = React.memo(() => {
         if (!target || isSnapshot) return;
 
         if (!kind) {
-            void runOperation(async () => {
-                try {
-                    for (const file of files) await fsApi.importFile(target, file.name, Array.from(new Uint8Array(await file.arrayBuffer())));
-                } finally { await loadDirectory(target, false, true); treeRef.current?.get(target)?.open(); }
-            });
+            void runOperation(() => importIntoDirectory(target, files, false));
             return;
         }
 
         const action = kind === "physical" ? "move" : "copy";
-        const paths = readFileDrag(data);
+        const { paths } = readFileDrag(data);
         if (paths.some(path => isWithinPath(target, path))) return;
-        const transferPaths = topLevelPaths(paths, true).filter(path => canTransferTo(path, target));
+        const transferPaths = topLevelPaths(paths).filter(path => canTransferTo(path, target));
         if (transferPaths.length) void runOperation(async () => {
             for (const path of transferPaths) {
                 if (useWorkspaceStore.getState().rootPath !== rootPath) return;

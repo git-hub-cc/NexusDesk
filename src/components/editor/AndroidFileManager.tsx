@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ArrowUp, ChevronRight, FolderPlus, RefreshCw, X } from "lucide-react";
 import { Tree, type NodeRendererProps } from "react-arborist";
 import { FileIcon } from "@/components/explorer/FileIcon";
-import { fileDragKind, fileDropHighlight, startAndroidFileDrag, useFileDropTarget } from "@/components/explorer/fileDrag";
+import { fileDragKind, fileDropHighlight, readFileDrag, startAndroidFileDrag, useFileDropTarget } from "@/components/explorer/fileDrag";
 import { CreateNameDialog, validateEntryName } from "@/components/explorer/CreateNameDialog";
 import { activateTreeFile, selectTreeNode } from "@/components/explorer/treeInteraction";
 import { useDeleteConfirmation } from "@/components/explorer/useDeleteConfirmation";
@@ -12,7 +12,7 @@ import { useElementSize } from "@/hooks/useElementSize";
 import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
 import * as ContextMenu from "@/utils/nativeMenu";
-import { ANDROID_FILE_TYPE, copyAndroidFiles, localDropPaths, parseAndroidFiles, pasteToAndroid, topLevelPaths, uploadLocalFiles } from "@/utils/androidTransfer";
+import { ANDROID_FILE_TYPE, copyAndroidFiles, parseAndroidFiles, pasteToAndroid, topLevelAndroidPaths, uploadLocalFiles } from "@/utils/androidTransfer";
 
 type Entry = { name: string; path: string; is_dir: boolean };
 type FileNode = Entry & { children?: FileNode[] };
@@ -64,49 +64,88 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
+  const [browseRevision, setBrowseRevision] = useState(0);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [container, size] = useElementSize<HTMLDivElement>();
   const generation = useRef(0);
+  const directoryRequests = useRef(new Map<string, Promise<void>>()).current;
   const alive = useRef(true);
   const operationBusy = useRef(false);
   const { confirmDelete, confirmationDialog } = useDeleteConfirmation(serial);
 
+  const readDirectory = useCallback((target: string, apply: (entries: Entry[]) => void): Promise<void> => {
+    const pending = directoryRequests.get(target);
+    if (pending) return pending;
+    const isCurrent = () => alive.current && directoryRequests.get(target) === request;
+    const request = invoke<Entry[]>("mirror_list_files", { serial, path: target })
+      .then(entries => {
+        if (isCurrent()) apply(entries);
+      }, reason => {
+        if (isCurrent()) throw reason;
+      })
+      .finally(() => { if (isCurrent()) directoryRequests.delete(target); });
+    directoryRequests.set(target, request);
+    return request;
+  }, [directoryRequests, serial]);
+
   const browse = useCallback(async (target: string) => {
-    const request = ++generation.current; setLoading(true); setError("");
+    const request = ++generation.current;
+    directoryRequests.clear();
+    setLoading(true); setError(""); setRefreshError("");
     try {
-      const entries = await invoke<Entry[]>("mirror_list_files", { serial, path: target });
-      if (!alive.current || request !== generation.current) return;
-      setPath(target); setInput(target); setDirectories({ [target]: entries }); setSelection([]);
+      await readDirectory(target, entries => {
+        setPath(target); setInput(target); setDirectories({ [target]: entries }); setSelection([]);
+        setBrowseRevision(request);
+      });
     } catch (reason) { if (alive.current && request === generation.current) setError(String(reason)); }
     finally { if (alive.current && request === generation.current) setLoading(false); }
-  }, [serial]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- 清理时递增当前请求代次，使所有未完成请求失效。
-  useEffect(() => { alive.current = true; void browse("/sdcard"); return () => { alive.current = false; generation.current++; }; }, [serial, browse]);
+  }, [directoryRequests, readDirectory]);
+  useEffect(() => {
+    alive.current = true;
+    void browse("/sdcard");
+    return () => { alive.current = false; directoryRequests.clear(); };
+  }, [browse, directoryRequests]);
+
+  const loadDirectory = (target: string) => readDirectory(target, entries => {
+    setDirectories(previous => ({ ...previous, [target]: entries }));
+  });
   const expand = async (target: string) => {
-    if (directories[target]) return;
-    try { const entries = await invoke<Entry[]>("mirror_list_files", { serial, path: target }); if (alive.current) setDirectories(previous => ({ ...previous, [target]: entries })); }
+    if (loading || directories[target]) return;
+    try { await loadDirectory(target); }
     catch (reason) { if (alive.current) setError(String(reason)); }
   };
   const run = async (action: () => Promise<void>) => {
     if (operationBusy.current) return;
     operationBusy.current = true;
-    setBusy("处理中…"); setError(""); setMessage("");
+    setBusy("处理中…"); setError(""); setRefreshError(""); setMessage("");
     try { await action(); } catch (reason) { if (alive.current) setError(String(reason)); }
     finally { operationBusy.current = false; if (alive.current) setBusy(""); }
   };
   const selected = selection[0];
   const targetDirectory = selected ? (selected.is_dir ? selected.path : parentDirectory(selected.path)) : path;
-  const refreshDirectory = async (directory: string) => {
-    const entries = await invoke<Entry[]>("mirror_list_files", { serial, path: directory });
-    if (alive.current) setDirectories(previous => ({ ...previous, [directory]: entries }));
+  const refreshAfterMutation = async (directories: string[], invalidated: string[] = []) => {
+    if (!alive.current) return;
+    const affected = [...new Set(directories)];
+    const invalidates = (directory: string) => invalidated.some(source => directory === source || directory.startsWith(source + "/"));
+    for (const directory of directoryRequests.keys()) {
+      if (affected.includes(directory) || invalidates(directory)) directoryRequests.delete(directory);
+    }
+    if (invalidated.length) {
+      setSelection([]);
+      setDirectories(previous => Object.fromEntries(Object.entries(previous).filter(([directory]) => !invalidates(directory))));
+    }
+    const results = await Promise.allSettled(affected.map(loadDirectory));
+    const failures = results.flatMap((result, index) => result.status === "rejected" ? [`${affected[index]}：${String(result.reason)}`] : []);
+    if (alive.current && failures.length) setRefreshError(`目录刷新失败，请手动刷新：${failures.join("；")}`);
   };
   const createFolderFromDialog = async (name: string) => {
     if (operationBusy.current) throw new Error("Operation in progress");
     operationBusy.current = true;
-    setBusy("Processing..."); setError(""); setMessage("");
+    setBusy("Processing..."); setError(""); setRefreshError(""); setMessage("");
     try {
       await invoke("mirror_create_folder", { serial, parent: path, name });
-      await refreshDirectory(path);
+      await refreshAfterMutation([path]);
       if (alive.current) setMessage(`Created folder ${name}`);
     } finally {
       operationBusy.current = false;
@@ -122,20 +161,16 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
     try {
       const { count, renamed } = await pasteToAndroid(serial, directory);
       if (alive.current) setMessage(`已传输 ${count} 个项目${renamedSummary(renamed)}`);
-    } finally { await refreshDirectory(directory); }
+    } finally { await refreshAfterMutation([directory]); }
   });
   const remove = (entries = selection) => { if (entries.length) void run(async () => {
-    const paths = topLevelPaths(entries.map(entry => entry.path));
+    const paths = topLevelAndroidPaths(entries.map(entry => entry.path));
     if (!await confirmDelete({ title: "删除手机文件", description: `即将永久删除选中的 ${paths.length} 个项目及其全部内容，无法撤销。`, paths, permanent: true })) return;
     try {
       await invoke("mirror_delete_files", { serial, paths });
       if (alive.current) setMessage(`已删除 ${paths.length} 个项目`);
     } finally {
-      if (alive.current) {
-        setSelection([]);
-        setDirectories(previous => Object.fromEntries(Object.entries(previous).filter(([directory]) => !paths.some(deleted => directory === deleted || directory.startsWith(deleted + "/")))));
-        await Promise.all([...new Set(paths.map(parentDirectory))].map(refreshDirectory));
-      }
+      await refreshAfterMutation(paths.map(parentDirectory), paths);
     }
   }); };
   const dragOver = (event: DragEvent, directory: string) => {
@@ -155,30 +190,25 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
         if (android.paths.some(source => directory === source || directory.startsWith(source.replace(/\/+$/, "") + "/"))) {
           throw new Error("不能将目录移动到自身或子目录");
         }
-        const paths = topLevelPaths(android.paths).filter(source => parentDirectory(source) !== directory);
+        const paths = android.paths.filter(source => parentDirectory(source) !== directory);
         if (!paths.length) { setMessage("项目已在目标目录中"); return; }
         try {
           const count = await invoke<number>("mirror_move_files", { serial, paths, remoteDir: directory });
           if (alive.current) setMessage(count ? `已移动 ${count} 个项目` : "项目已在目标目录中");
         } finally {
-          if (alive.current) {
-            setSelection([]);
-            setDirectories(previous => Object.fromEntries(Object.entries(previous).filter(([cached]) => !paths.some(source => cached === source || cached.startsWith(source + "/")))));
-            const results = await Promise.allSettled([...new Set([directory, ...paths.map(parentDirectory)])].map(refreshDirectory));
-            const failure = results.find(result => result.status === "rejected");
-            if (failure) setError(`目录刷新失败，请手动刷新：${String(failure.reason)}`);
-          }
+          await refreshAfterMutation([directory, ...paths.map(parentDirectory)], paths);
         }
         return;
       }
-      const paths = localDropPaths(event.dataTransfer);
+      const { paths, invalidList } = readFileDrag(event.dataTransfer);
+      if (invalidList) throw new Error("无效的文件拖拽数据");
       if (!paths.length) return;
       await flushPendingWrites();
       try {
         const { count, renamed } = await uploadLocalFiles(serial, paths, directory);
         if (alive.current) setMessage(`已上传 ${count} 个项目${renamedSummary(renamed)}`);
       }
-      finally { await refreshDirectory(directory); }
+      finally { await refreshAfterMutation([directory]); }
     });
   };
   const preview = (entry: Entry) => run(async () => {
@@ -227,8 +257,9 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
       <button type="button" title="新建文件夹" aria-label="新建文件夹" disabled={disabled} onClick={() => { setCreatingFolder(true); setError(""); }}><FolderPlus size={14} /></button>
     </form>
     {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}
+    {refreshError && <div role="alert" className="break-words p-2 text-ide-status-red">{refreshError}</div>}
     <div ref={container} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={fileDrop.leave} onKeyDown={event => { if (disabled) return; if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
-      {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget: fileDrop.target, copy, remove, reportDragError: message => { if (alive.current) setError(message); }, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>
+      {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget: fileDrop.target, copy, remove, reportDragError: message => { if (alive.current) setError(message); }, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> key={browseRevision} data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>
         {AndroidFileNode}
       </Tree></FileTreeContext.Provider>}
       {!loading && directories[path]?.length === 0 && <p className="p-2 text-ide-text-muted">此目录为空</p>}

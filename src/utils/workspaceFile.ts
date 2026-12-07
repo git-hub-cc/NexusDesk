@@ -1,4 +1,5 @@
 import { fsApi } from "./api";
+import { openPath } from "@tauri-apps/plugin-opener";
 import { canPreview, canReadAsText, isAudio, isDatabase, isPreviewDocument, isVideo } from "./assets";
 import { normalizePath, pathName, samePath } from "./paths";
 import { isRemotePath } from "./remote";
@@ -8,6 +9,14 @@ import { useMediaPlaybackRequest } from "@/stores/mediaPlaybackRequest";
 export function findWorkspaceFile(tabs: readonly Tab[], path: string): Tab | undefined {
   return tabs.find(tab => samePath(tab.path, path) && !tab.revision && tab.diff === undefined
     && !tab.browser && !tab.reverseTree);
+}
+
+export async function openTreeFile(path: string, title: string, playMedia: boolean): Promise<void> {
+  if (!path.startsWith("android://") && !isRemotePath(path) && !canReadAsText(path) && !canPreview(path)) {
+    await openPath(path);
+    return;
+  }
+  await openWorkspaceFile(path, { title, playMedia });
 }
 
 export async function openWorkspaceFile(path: string, options: { title?: string; pane?: "left" | "right"; background?: boolean; playMedia?: boolean; readOnly?: boolean; isCurrent?: () => boolean } = {}): Promise<boolean> {

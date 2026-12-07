@@ -64,3 +64,11 @@ export function isWithinPath(path: string, root: string): boolean {
   const parent = pathKey(root);
   return candidate === parent || !!parent && candidate.startsWith(parent.endsWith("/") ? parent : `${parent}/`);
 }
+
+export function topLevelPaths(paths: readonly string[], key = pathKey): string[] {
+  const unique = new Map(paths.map(path => [key(path), path]));
+  const parents = [...unique.keys()].filter(Boolean);
+  return [...unique].filter(([path]) => !parents.some(parent =>
+    parent !== path && path.startsWith(parent.endsWith("/") ? parent : `${parent}/`)))
+    .map(([, path]) => path);
+}

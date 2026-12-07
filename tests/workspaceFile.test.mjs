@@ -4,15 +4,18 @@ import { create } from "zustand";
 import { moduleUrl, pathsUrl, assetsUrl, mediaPlaybackRequestUrl } from "./helpers/loadSource.mjs";
 
 const opened = [];
+const openedBySystem = [];
 let read = async () => "disk";
 let flush = () => {};
 const store = create(() => ({}));
 globalThis.__workspaceFileTest = {
   useWorkspaceStore: store, fsApi: { readFileSnapshot: async path => ({ content: await read(path), version: "disk-version" }) }, flushEditorContent: () => flush(),
+  openPath: async path => { openedBySystem.push(path); },
 };
-const runtime = "data:text/javascript,export const { useWorkspaceStore, fsApi, flushEditorContent } = globalThis.__workspaceFileTest;";
-const { openWorkspaceFile: open } = await import(moduleUrl("utils/workspaceFile.ts", {
+const runtime = "data:text/javascript,export const { useWorkspaceStore, fsApi, flushEditorContent, openPath } = globalThis.__workspaceFileTest;";
+const { openWorkspaceFile: open, openTreeFile } = await import(moduleUrl("utils/workspaceFile.ts", {
   "./api": runtime, "./assets": assetsUrl, "./paths": pathsUrl,
+  "@tauri-apps/plugin-opener": runtime,
   "./remote": moduleUrl("utils/remote.ts", { "@tauri-apps/api/core": "data:text/javascript,export const invoke = () => {};" }),
   "@/stores/workspaceStore": runtime,
   "@/stores/mediaPlaybackRequest": mediaPlaybackRequestUrl,
@@ -20,10 +23,21 @@ const { openWorkspaceFile: open } = await import(moduleUrl("utils/workspaceFile.
 
 function reset() {
   opened.length = 0;
+  openedBySystem.length = 0;
   read = async () => "disk";
   flush = () => {};
   store.setState({ rootPath: "C:/project", focusedPane: "left", leftTabs: [], rightTabs: [], openTab: (tab, options) => opened.push({ tab, options }) }, true);
 }
+
+test("tree opens unsupported local binaries with the system and routes supported files to the editor", async () => {
+  reset();
+  await openTreeFile("C:/project/archive.zip", "Archive", false);
+  await openTreeFile("C:/project/note.md", "Note", false);
+  await assert.rejects(openTreeFile("sftp://one/archive.zip", "Remote", false));
+  await assert.rejects(openTreeFile("android://phone/sdcard/archive.zip", "Device", false));
+  assert.deepEqual(openedBySystem, ["C:/project/archive.zip"]);
+  assert.deepEqual(opened.map(({ tab }) => tab.title), ["Note"]);
+});
 
 test("opening reuses buffered content across panes and ignores revision tabs", async () => {
   reset();

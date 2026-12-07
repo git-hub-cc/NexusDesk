@@ -120,6 +120,10 @@ export const fsApi = {
     getGraphCategories: (): Promise<GraphCategory[]> => invoke("get_graph_categories"),
     createGraphCategory: async (name: string): Promise<void> => { await invoke("create_graph_category", { name }); notifyGraphChanged(); },
     linkGraphFiles: async (category: string, paths: string[]): Promise<void> => { await invoke("link_graph_files", { category, paths }); notifyGraphChanged(); },
+    moveGraphFiles: async (category: string, paths: string[], sources: { category: string; path: string }[]): Promise<void> => {
+        await invoke("move_graph_files", { category, paths, sources });
+        notifyGraphChanged();
+    },
     getGraphSyncData: (root: string): Promise<GraphSyncData> => invoke("get_graph_sync_data", { root }),
     readBinaryFile: (path: string): Promise<number[]> => invoke("read_binary_file", { path }),
     readBinaryFileLimited: (path: string, maxSizeBytes: number): Promise<number[]> => invoke("read_binary_file_limited", { path, maxSizeBytes }),
@@ -188,8 +192,10 @@ export const fsApi = {
 
     createLogicalFolder: (name: string): Promise<void> => invoke("create_logical_folder", { name }),
 
-    updateFileFrontmatter: (path: string, newType: string): Promise<void> =>
-        invoke("update_file_frontmatter", { path, newType }),
+    setLogicalReferences: async (paths: string[], category: string, graphSources: { category: string; path: string }[]): Promise<void> => {
+        await invoke("set_logical_references", { paths, category, graphSources });
+        if (graphSources.length) notifyGraphChanged();
+    },
 
     copyFileToDir: (sourcePath: string, targetDir: string, opts?: TransferOptions): Promise<void> =>
         invoke("copy_file_to_dir", { sourcePath, targetDir, opts }),

@@ -1,5 +1,5 @@
 import { PanelMinimizeButton } from "./PanelMinimizeButton";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Folder, Tags, LocateFixed, Network } from "lucide-react";
 import { GraphView } from "@/components/relations/GraphView";
 import { PhysicalTree } from "@/components/explorer/PhysicalTree";
@@ -9,14 +9,13 @@ import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { useGraphData } from "@/hooks/useGraphData";
 import { fsApi, gitApi } from "@/utils/api";
 import { findGitTreeLocation } from "@/utils/gitTreeLocation";
-import { findLogicalFile, type HiddenLogicalFiles } from "@/utils/fileTree";
+import { findLogicalFile } from "@/utils/fileTree";
 import { findGraphFile } from "@/utils/graphData";
 import { isWithinPath, normalizePath } from "@/utils/paths";
 import { isRemotePath } from "@/utils/remote";
 import { isSnapshot } from "@/utils/snapshot";
 
 const toolClass = "pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded text-ide-text-secondary hover:bg-white/10 hover:text-ide-text-on-accent active:bg-white/15";
-const emptyHiddenFiles: HiddenLogicalFiles = [];
 
 function getFilePath(tab: Tab | undefined) {
     if (!tab || tab.browser || tab.reverseTree || tab.diffContext || tab.diff !== undefined || tab.revision) return;
@@ -25,17 +24,12 @@ function getFilePath(tab: Tab | undefined) {
 }
 
 export const Sidebar: React.FC = () => {
-    const { sidebarMode, setSidebarMode, rootPath, fileTreeData, logicalTreeData, triggerLocate } = useWorkspaceStore();
+    const { sidebarMode, setSidebarMode, rootPath, fileTreeData, logicalTreeData, hiddenLogicalFiles, triggerLocate } = useWorkspaceStore();
     const remote = isRemotePath(rootPath);
     const tab = useWorkspaceStore(state => state.focusedPane === "left"
         ? state.leftTabs.find(tab => tab.id === state.activeLeftTabId)
         : state.rightTabs.find(tab => tab.id === state.activeRightTabId));
     const graphData = useGraphData(sidebarMode === "graph" && !remote && !isSnapshot, true);
-    const [hiddenLogicalFiles, setHiddenLogicalFiles] = useState<{ root: string | null; files: HiddenLogicalFiles }>();
-    const hiddenFiles = hiddenLogicalFiles?.root === rootPath ? hiddenLogicalFiles.files : emptyHiddenFiles;
-    const updateHiddenFiles = useCallback((files: HiddenLogicalFiles) => {
-        if (useWorkspaceStore.getState().rootPath === rootPath) setHiddenLogicalFiles({ root: rootPath, files });
-    }, [rootPath]);
     const gitFile = sidebarMode === "physical" && !remote ? tab?.diffContext : undefined;
     const gitRequest = useMemo(() => rootPath && gitFile ? { file: gitFile } : undefined, [rootPath, gitFile]);
     const [gitTarget, setGitTarget] = useState<{ request: typeof gitRequest; path: string }>();
@@ -70,8 +64,7 @@ export const Sidebar: React.FC = () => {
                 : physicalTarget?.request === physicalRequest ? physicalTarget?.path : undefined;
             if (path && isWithinPath(path, rootPath)) locatePath = path;
         } else if (filePath && !isSnapshot) {
-            if (sidebarMode === "logical" && hiddenLogicalFiles?.root === rootPath
-                && findLogicalFile(logicalTreeData, filePath, hiddenFiles)) locatePath = filePath;
+            if (sidebarMode === "logical" && findLogicalFile(logicalTreeData, filePath, hiddenLogicalFiles)) locatePath = filePath;
             if (sidebarMode === "graph" && !remote
                 && graphData.categories.some(category => findGraphFile(category, filePath))) locatePath = filePath;
         }
@@ -138,7 +131,7 @@ export const Sidebar: React.FC = () => {
                     <PhysicalTree />
                 </div>
                 <div className={`absolute inset-0 ${sidebarMode === "logical" ? "block" : "hidden"}`}>
-                    <LogicalTree hiddenFiles={hiddenFiles} setHiddenFiles={updateHiddenFiles} />
+                    <LogicalTree />
                 </div>
                 <div className={`absolute inset-0 ${sidebarMode === "graph" ? "block" : "hidden"}`}>
                     {!remote && <GraphView key={rootPath} active={sidebarMode === "graph"} data={graphData} />}

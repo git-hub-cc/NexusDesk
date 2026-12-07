@@ -28,7 +28,7 @@ pub struct GraphCategory {
     pub(crate) missing_files: Vec<String>,
 }
 
-fn schema(conn: &Connection) -> Result<(), String> {
+pub(super) fn schema(conn: &Connection) -> Result<(), String> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS graph_categories (name TEXT PRIMARY KEY COLLATE NOCASE);
         CREATE TABLE IF NOT EXISTS graph_files (category TEXT NOT NULL COLLATE NOCASE, path TEXT NOT NULL, PRIMARY KEY(category, path));")
         .and_then(|()| crate::core::db::index_move_paths(conn, "graph_files"))
@@ -219,7 +219,12 @@ pub fn create_graph_category(name: String, state: State<'_, AppState>) -> Result
     Ok(())
 }
 
-fn link_files(conn: &Connection, category: &str, paths: &[String]) -> Result<(), String> {
+fn link_files(
+    conn: &Connection,
+    category: &str,
+    paths: &[String],
+    sources: &[GraphSyncFile],
+) -> Result<(), String> {
     schema(conn)?;
     let exists: bool = conn
         .query_row(
@@ -262,6 +267,7 @@ fn link_files(conn: &Connection, category: &str, paths: &[String]) -> Result<(),
         )
         .map_err(|e| e.to_string())?;
     }
+    delete_file_links(&tx, sources, Some(category))?;
     tx.commit().map_err(|e| e.to_string())
 }
 
@@ -273,7 +279,19 @@ pub fn link_graph_files(
 ) -> Result<(), String> {
     let guard = state.db_conn.lock().unwrap();
     let conn = guard.as_ref().ok_or("请先打开项目")?;
-    link_files(conn, &category, &paths)
+    link_files(conn, &category, &paths, &[])
+}
+
+#[tauri::command]
+pub fn move_graph_files(
+    category: String,
+    paths: Vec<String>,
+    sources: Vec<GraphSyncFile>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let guard = state.db_conn.lock().map_err(|error| error.to_string())?;
+    let conn = guard.as_ref().ok_or("请先打开项目")?;
+    link_files(conn, &category, &paths, &sources)
 }
 
 fn edit_category(conn: &Connection, name: &str, new_name: Option<&str>) -> Result<(), String> {
@@ -327,15 +345,25 @@ pub fn remove_graph_files(
     let conn = guard.as_ref().ok_or("请先打开项目")?;
     schema(conn)?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    {
-        let mut delete = tx
-            .prepare("DELETE FROM graph_files WHERE category=?1 AND path=?2")
-            .map_err(|e| e.to_string())?;
-        for entry in entries {
-            delete
-                .execute(params![entry.category, entry.path])
-                .map_err(|e| e.to_string())?;
-        }
-    }
+    delete_file_links(&tx, &entries, None)?;
     tx.commit().map_err(|e| e.to_string())
+}
+
+pub(super) fn delete_file_links(
+    conn: &Connection,
+    entries: &[GraphSyncFile],
+    keep_category: Option<&str>,
+) -> Result<(), String> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let mut delete = conn
+        .prepare("DELETE FROM graph_files WHERE category=?1 AND path=?2 AND (?3 IS NULL OR category<>?3)")
+        .map_err(|e| e.to_string())?;
+    for entry in entries {
+        delete
+            .execute(params![entry.category, entry.path, keep_category])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }

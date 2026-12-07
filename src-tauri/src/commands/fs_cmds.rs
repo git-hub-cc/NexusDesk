@@ -5,6 +5,8 @@ use crate::state::AppState;
 use std::path::{Path, PathBuf};
 use tauri::{Emitter, State};
 
+use super::graph_cmds::{self, GraphSyncFile};
+
 fn project_db(
     state: &AppState,
 ) -> Result<std::sync::MutexGuard<'_, Option<rusqlite::Connection>>, String> {
@@ -976,11 +978,7 @@ fn get_logical_tree_blocking(state: &AppState) -> Result<Vec<FileNode>, String> 
 }
 
 #[tauri::command]
-pub async fn create_logical_folder(
-    name: String,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+pub async fn create_logical_folder(name: String, state: State<'_, AppState>) -> Result<(), String> {
     let connection = state.db_conn.clone();
     tauri::async_runtime::spawn_blocking(move || {
         create_logical_folder_blocking(
@@ -991,10 +989,7 @@ pub async fn create_logical_folder(
         )
     })
     .await
-    .map_err(|e| e.to_string())??;
-    use tauri::Emitter;
-    let _ = app.emit("logical-tree-updated", ());
-    Ok(())
+    .map_err(|e| e.to_string())?
 }
 
 fn create_logical_folder_blocking(name: String, state: &AppState) -> Result<(), String> {
@@ -1031,10 +1026,31 @@ pub async fn update_file_frontmatter(
 }
 
 #[tauri::command]
+pub async fn set_logical_references(
+    paths: Vec<String>,
+    category: String,
+    graph_sources: Vec<GraphSyncFile>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let connection = state.db_conn.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        set_logical_references_blocking(
+            &paths,
+            &category,
+            &graph_sources,
+            &AppState {
+                db_conn: connection,
+            },
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub fn link_logical_files(
     category: String,
     paths: Vec<String>,
-    app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     if paths.is_empty()
@@ -1062,17 +1078,13 @@ pub fn link_logical_files(
         )
         .map_err(|e| e.to_string())?;
     }
-    tx.commit().map_err(|e| e.to_string())?;
-    use tauri::Emitter;
-    let _ = app.emit("logical-tree-updated", ());
-    Ok(())
+    tx.commit().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn remove_logical_file(
     path: String,
     category: String,
-    app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let guard = project_db(&state)?;
@@ -1098,10 +1110,7 @@ pub fn remove_logical_file(
         rusqlite::params![path, category],
     )
     .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())?;
-    use tauri::Emitter;
-    let _ = app.emit("logical-tree-updated", ());
-    Ok(())
+    tx.commit().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1127,23 +1136,38 @@ fn update_file_frontmatter_blocking(
     new_type: String,
     state: &AppState,
 ) -> Result<(), String> {
+    set_logical_references_blocking(&[path], &new_type, &[], state)
+}
+
+fn set_logical_references_blocking(
+    paths: &[String],
+    category: &str,
+    graph_sources: &[GraphSyncFile],
+    state: &AppState,
+) -> Result<(), String> {
+    if paths.is_empty() || paths.iter().any(|path| !Path::new(path).exists()) {
+        return Err("Source does not exist".into());
+    }
     let guard = project_db(state)?;
     let conn = guard
         .as_ref()
         .expect("project_db initializes the connection");
-    if !std::path::Path::new(&path).exists() {
-        return Err("Source does not exist".into());
+    if !graph_sources.is_empty() {
+        graph_cmds::schema(conn)?;
     }
     // 所有条目（包括 Markdown）的归属关系均保存在 .nexus/index.db 中。
     // 显式引用覆盖旧 frontmatter，且不修改用户文件。
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    tx.execute(
-        "DELETE FROM logical_hidden WHERE path=?1 AND category=?2",
-        rusqlite::params![path, new_type],
-    )
-    .map_err(|e| e.to_string())?;
-    db::insert_logical_folder(&tx, &new_type).map_err(|e| e.to_string())?;
-    tx.execute("INSERT INTO logical_refs(path, category) VALUES (?1, ?2) ON CONFLICT(path) DO UPDATE SET category=excluded.category", rusqlite::params![path, new_type]).map_err(|e| e.to_string())?;
+    db::insert_logical_folder(&tx, category).map_err(|e| e.to_string())?;
+    for path in paths {
+        tx.execute(
+            "DELETE FROM logical_hidden WHERE path=?1 AND category=?2",
+            rusqlite::params![path, category],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute("INSERT INTO logical_refs(path, category) VALUES (?1, ?2) ON CONFLICT(path) DO UPDATE SET category=excluded.category", rusqlite::params![path, category]).map_err(|e| e.to_string())?;
+    }
+    graph_cmds::delete_file_links(&tx, graph_sources, None)?;
     tx.commit().map_err(|e| e.to_string())
 }
 
@@ -1536,21 +1560,17 @@ pub fn edit_logical_folder(
     new_name: Option<String>,
     copy: bool,
     restore_frontmatter_ids: Option<Vec<i64>>,
-    app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<i64>, String> {
     let guard = state.db_conn.lock().map_err(|e| e.to_string())?;
     let conn = guard.as_ref().ok_or("数据库未初始化")?;
-    let frontmatter_ids = edit_logical_folder_in_db(
+    edit_logical_folder_in_db(
         conn,
         &name,
         new_name.as_deref(),
         copy,
         restore_frontmatter_ids.as_deref().unwrap_or_default(),
-    )?;
-    use tauri::Emitter;
-    let _ = app.emit("logical-tree-updated", ());
-    Ok(frontmatter_ids)
+    )
 }
 
 fn edit_logical_folder_in_db(

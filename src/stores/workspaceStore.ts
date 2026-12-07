@@ -1,4 +1,4 @@
-import type { FileTreeEntry } from "@/utils/fileTree";
+import type { FileTreeEntry, HiddenLogicalFiles } from "@/utils/fileTree";
 import { isWithinPath, normalizePath, pathKey, pathName, pathTitles, samePath } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory, type FileOperationHistory } from "@/utils/fileOperationHistory";
@@ -405,6 +405,7 @@ interface WorkspaceState {
   treeStatuses: Record<string, TreeFileStatus>;
   refreshTreeStatuses: () => Promise<void>;
   logicalTreeData: FileTreeEntry[];
+  hiddenLogicalFiles: HiddenLogicalFiles;
   indexRevision: number;
   sidebarMode: SidebarMode;
   recentProjects: string[];
@@ -656,7 +657,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set(state => {
           const leftTabs = state.leftTabs.filter(tab => !tab.path.startsWith(prefix));
           const rightTabs = state.rightTabs.filter(tab => !tab.path.startsWith(prefix));
-          return { rootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [],
+          return { rootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
             ...resolveSplitMode(state.isSplitMode, leftTabs, rightTabs, leftTabs[leftTabs.length - 1]?.id ?? null, rightTabs[rightTabs.length - 1]?.id ?? null, state.focusedPane, null) };
         });
         await tauriInvoke("close_remote", { id });
@@ -675,6 +676,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         } catch (error) { console.error("Failed to load tree status:", error); }
       },
       logicalTreeData: [],
+      hiddenLogicalFiles: [],
       indexRevision: 0,
       sidebarMode: "physical",
       recentProjects: [],
@@ -856,7 +858,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
         invalidateProjectRequests();
         set({
-          rootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [],
+          rootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
           searchScopePath: null, partitionSearchPaths: null, sidebarMode: "physical", pinnedTabsRestored: false,
           leftTabs: [], rightTabs: [], activeLeftTabId: null, activeRightTabId: null,
           focusedPane: "left", isSplitMode: false, navHistory: [], navIndex: -1,
@@ -910,7 +912,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             } else {
               tabs = resolveTabTitles(state.leftTabs, state.rightTabs, path);
             }
-            return { ...tabs, projectPinnedTabs, projectSessions, pinnedTabsRestored: switching ? false : state.pinnedTabsRestored, rootPath: path, searchScopePath: null, partitionSearchPaths: null, remoteLabel: isRemotePath(path) ? (settingsStorage.getItem(`sftp-label:${remotePath(path).id}`) || remotePath(path).id) : null, sidebarMode: "physical", fileTreeData: treeData, treeStatuses: {}, logicalTreeData: [], recentProjects: newRecent,
+            return { ...tabs, projectPinnedTabs, projectSessions, pinnedTabsRestored: switching ? false : state.pinnedTabsRestored, rootPath: path, searchScopePath: null, partitionSearchPaths: null, remoteLabel: isRemotePath(path) ? (settingsStorage.getItem(`sftp-label:${remotePath(path).id}`) || remotePath(path).id) : null, sidebarMode: "physical", fileTreeData: treeData, treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [], recentProjects: newRecent,
               ...(switching && { locateSignal: 0, locatePath: null, locateGitFile: null, locateSidebarMode: null }) };
           });
 
@@ -960,12 +962,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             refresh.pending = false;
             if (version !== projectVersion) return;
             const request = ++logicalTreeRequest;
-            const data = await fsApi.getLogicalTree();
+            const [data, hiddenLogicalFiles] = await Promise.all([fsApi.getLogicalTree(), fsApi.getHiddenLogicalFiles()]);
             if (version !== projectVersion || request !== logicalTreeRequest) return;
             for (const key of loadedDirectories) {
               if (key.startsWith(`${version}:true:`)) loadedDirectories.delete(key);
             }
-            set(state => ({ logicalTreeData: data, indexRevision: state.indexRevision + 1 }));
+            set(state => ({ logicalTreeData: data, hiddenLogicalFiles, indexRevision: state.indexRevision + 1 }));
             window.dispatchEvent(new Event("nexusdesk-logical-data-changed"));
           } while (refresh.pending);
         })().catch(error => console.error("Failed to fetch logical tree:", error))
@@ -975,30 +977,47 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       createLogicalFolder: async (name) => {
+        const version = projectVersion;
         await fsApi.createLogicalFolder(name);
-        await get().fetchLogicalTree();
+        if (version === projectVersion) await get().fetchLogicalTree();
       },
 
       moveLogicalNode: async (paths, newType, graphEntries = []) => {
-        const root = get().rootPath;
+        const version = projectVersion;
         try {
           await flushPendingWrites();
-          for (const path of paths) {
-            if (get().rootPath !== root) return;
-            await fsApi.updateFileFrontmatter(path, newType);
-            if (get().rootPath !== root) return;
-            const sourceEntries = graphEntries.filter(entry => samePath(entry.path, path));
-            if (sourceEntries.length) await fsApi.removeGraphFiles(sourceEntries);
-          }
-          if (get().rootPath !== root) return;
-          await refreshOpenFiles(paths);
-          get().fetchLogicalTree();
+          if (version !== projectVersion) return;
+          const targets = new Set(paths.map(pathKey));
+          const sourceEntries = graphEntries.filter(entry => targets.has(pathKey(entry.path)));
+          await fsApi.setLogicalReferences(paths, newType, sourceEntries);
+          if (version === projectVersion) await get().fetchLogicalTree();
         } catch (error) {
-          showError(`Reference failed: ${String(error)}`);
+          if (version === projectVersion) showError(`Reference failed: ${String(error)}`);
         }
       },
 
       deletePhysicalEntry: async (path) => {
+        const afterDelete = async () => {
+          const contains = (candidate: string) => isWithinPath(candidate, path);
+          for (const [key, entry] of saves) {
+            if (contains(entry.path)) {
+              entry.schedule.cancel();
+              saves.delete(key);
+            }
+          }
+          set(state => {
+            const leftTabs = state.leftTabs.filter(tab => !contains(tab.path));
+            const rightTabs = state.rightTabs.filter(tab => !contains(tab.path));
+            return {
+              ...resolveTabTitles(leftTabs, rightTabs, state.rootPath),
+              activeLeftTabId: leftTabs.some(tab => tab.id === state.activeLeftTabId) ? state.activeLeftTabId : leftTabs[leftTabs.length - 1]?.id ?? null,
+              activeRightTabId: rightTabs.some(tab => tab.id === state.activeRightTabId) ? state.activeRightTabId : rightTabs[rightTabs.length - 1]?.id ?? null,
+            };
+          });
+          loadedDirectories.clear();
+          await get().loadDirectory(parentPath(path), false, true);
+          await get().fetchLogicalTree();
+        };
         await flushPendingWrites();
         fileOperationHistory.selectProject(get().rootPath);
         if (isRemotePath(path)) {
@@ -1013,33 +1032,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             redo: async () => {
               await flushPendingWrites();
               backup = await tauriInvoke<string>("stash_entry", { path });
-              const contains = (candidate: string) => isWithinPath(candidate, path);
-              set(state => {
-                const leftTabs = state.leftTabs.filter(tab => !contains(tab.path));
-                const rightTabs = state.rightTabs.filter(tab => !contains(tab.path));
-                return { ...resolveTabTitles(leftTabs, rightTabs, state.rootPath),
-                  activeLeftTabId: leftTabs.some(tab => tab.id === state.activeLeftTabId) ? state.activeLeftTabId : leftTabs[leftTabs.length - 1]?.id ?? null,
-                  activeRightTabId: rightTabs.some(tab => tab.id === state.activeRightTabId) ? state.activeRightTabId : rightTabs[rightTabs.length - 1]?.id ?? null };
-              });
-              loadedDirectories.clear();
-              await get().loadDirectory(parentPath(path), false, true);
-              await get().fetchLogicalTree();
+              await afterDelete();
             },
           });
         }
-        const contains = (candidate: string) => isWithinPath(candidate, path);
-        for (const [key, entry] of saves) if (contains(entry.path)) { entry.schedule.cancel(); saves.delete(key); }
-        set(state => {
-          const leftTabs = state.leftTabs.filter(tab => !contains(tab.path));
-          const rightTabs = state.rightTabs.filter(tab => !contains(tab.path));
-          const resolved = resolveTabTitles(leftTabs, rightTabs, state.rootPath);
-          return { ...resolved,
-            activeLeftTabId: leftTabs.some(tab => tab.id === state.activeLeftTabId) ? state.activeLeftTabId : leftTabs[leftTabs.length - 1]?.id ?? null,
-            activeRightTabId: rightTabs.some(tab => tab.id === state.activeRightTabId) ? state.activeRightTabId : rightTabs[rightTabs.length - 1]?.id ?? null };
-        });
-        loadedDirectories.clear();
-        await get().loadDirectory(parentPath(path), false, true);
-        await get().fetchLogicalTree();
+        await afterDelete();
       },
 
       renamePhysicalEntry: (path, name, history) => get().movePhysicalEntry(path, parentPath(path), name, undefined, history),

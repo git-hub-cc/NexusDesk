@@ -48,6 +48,7 @@ globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, cl
   useTerminalStore: { getState: () => ({ sessions, removeSession: id => { removedSessions.push(id); sessions = sessions.filter(session => session.id !== id); } }) },
   persist: (creator, options) => { globalThis.__saveTest.persistOptions = options; return creator; }, fsApi: {
   writeFile: (...args) => write(...args), getLogicalTree: async () => [{ id: "updated" }],
+  getHiddenLogicalFiles: async () => [],
   textVersion: async content => `version:${content}`,
   readFileSnapshot: async path => ({ content: await globalThis.__saveTest.fsApi.readFile(path), version: "read-version" }),
   inspectFileSnapshot: (...args) => globalThis.__saveTest.fsApi.readFileSnapshot(...args),
@@ -312,6 +313,7 @@ test("category changes refresh the logical tree after a successful save", async 
 test("logical tree requests coalesce and repeat once if data changes during a read", async () => {
   const api = globalThis.__saveTest.fsApi;
   const original = api.getLogicalTree;
+  const originalHidden = api.getHiddenLogicalFiles;
   let reads = 0;
   let release;
   let started;
@@ -320,6 +322,7 @@ test("logical tree requests coalesce and repeat once if data changes during a re
     if (++reads === 1) { started(); await new Promise(resolve => { release = resolve; }); }
     return [{ id: `revision-${reads}` }];
   };
+  api.getHiddenLogicalFiles = async () => [[`file-${reads}`, "notes"]];
   try {
     const first = store.getState().fetchLogicalTree();
     const burst = store.getState().fetchLogicalTree();
@@ -330,7 +333,11 @@ test("logical tree requests coalesce and repeat once if data changes during a re
     await Promise.all([first, burst, newer]);
     assert.equal(reads, 2);
     assert.deepEqual(store.getState().logicalTreeData, [{ id: "revision-2" }]);
-  } finally { api.getLogicalTree = original; }
+    assert.deepEqual(store.getState().hiddenLogicalFiles, [["file-2", "notes"]]);
+  } finally {
+    api.getLogicalTree = original;
+    api.getHiddenLogicalFiles = originalHidden;
+  }
 });
 
 test("editor changes defer serialization and store updates, and flush before close or save", async () => {

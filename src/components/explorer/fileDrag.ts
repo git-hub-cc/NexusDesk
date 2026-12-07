@@ -3,9 +3,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
 import { showError } from "@/utils/dialogs";
 import { parseDroppedPaths } from "@/utils/jsonTypes";
-import { pathKey } from "@/utils/paths";
+import { pathKey, topLevelPaths } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
-import { ANDROID_FILE_TYPE, topLevelPaths } from "@/utils/androidTransfer";
+import { ANDROID_FILE_TYPE, topLevelAndroidPaths } from "@/utils/androidTransfer";
 import { renderFileTreeDragImage, setFileTreeDragImage } from "./FileTreeDragImage";
 
 const physicalFileType = "application/x-nexusdesk-file";
@@ -28,10 +28,11 @@ export function fileDragKind(data: DataTransfer): "physical" | "linked" | null {
   return null;
 }
 
-export function readFileDrag(data: DataTransfer): string[] {
-  const paths = parseDroppedPaths(data.getData(fileListType));
+export function readFileDrag(data: DataTransfer) {
+  const list = data.getData(fileListType);
+  const paths = parseDroppedPaths(list);
   const single = data.getData(linkedFileType) || data.getData(physicalFileType);
-  return paths ?? (single ? [single] : []);
+  return { paths: paths ?? (single ? [single] : []), invalidList: !!list && !paths };
 }
 
 export function currentFileDrag(data: DataTransfer) {
@@ -69,7 +70,7 @@ export function startAndroidFileDrag(
   reportError: (error: string) => void,
 ) {
   event.stopPropagation();
-  const paths = topLevelPaths(selection.map(entry => entry.path));
+  const paths = topLevelAndroidPaths(selection.map(entry => entry.path));
   const roots = new Set(paths);
   const preview = selection.filter(entry => roots.has(entry.path));
   const previewSource = paths.find(path => path === sourcePath || sourcePath.startsWith(`${path}/`)) ?? sourcePath;
@@ -144,7 +145,7 @@ export function startFileDrag(
           isSnapshot ? undefined : flushPendingWrites(),
         ]);
         if (activeDrag !== drag || useWorkspaceStore.getState().rootPath !== root) return;
-        await invoke("start_native_file_drag", { paths: topLevelPaths(paths, true), formats, image });
+        await invoke("start_native_file_drag", { paths: topLevelPaths(paths), formats, image });
       } catch (error) {
         if (activeDrag === drag) showError(`无法拖出文件：${String(error)}`);
       } finally {

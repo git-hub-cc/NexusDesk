@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { assetsUrl } from "./helpers/loadSource.mjs";
+import { assetsUrl, paths } from "./helpers/loadSource.mjs";
+import { isRecord, isStringArray, parseDroppedPaths } from "../src/utils/jsonTypes.ts";
 
 const { isAudio, isImage, isVideo } = await import(assetsUrl);
 
@@ -10,6 +11,11 @@ const compile = path => ts.transpileModule(readFileSync(new URL(path, import.met
   .replace(/^import .*;\r?$/gm, "").replace(/^export /gm, ""), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
 }).outputText;
+const { parseAndroidFiles, topLevelAndroidPaths } = new Function("isRecord", "isStringArray", "topLevelPaths",
+  `${compile("../src/utils/androidTransfer.ts")}\nreturn { parseAndroidFiles, topLevelAndroidPaths };`)(
+  isRecord, isStringArray, paths.topLevelPaths);
+const readFileDrag = new Function("parseDroppedPaths",
+  `${compile("../src/components/explorer/fileDrag.ts")}\nreturn readFileDrag;`)(parseDroppedPaths);
 const React = { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) };
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
   : node && typeof node === "object" ? [node, ...flatten(node.children)] : [];
@@ -29,9 +35,9 @@ function harness({ confirmed = true, failDelete = false, failMove = false } = {}
       },
       leave() {},
     }),
-    parseAndroidFiles: text => { try { return JSON.parse(text); } catch { return null; } },
+    parseAndroidFiles,
     flushPendingWrites: async () => {},
-    localDropPaths: data => JSON.parse(data.getData("application/x-nexusdesk-files") || "[]"),
+    readFileDrag,
     uploadLocalFiles: async (serial, paths, remoteDir) => {
       calls.push({ command: "upload", args: { serial, paths, remoteDir } });
       return { count: paths.length, renamed: [] };
@@ -47,7 +53,7 @@ function harness({ confirmed = true, failDelete = false, failMove = false } = {}
     useWorkspaceStore: { getState: () => ({ openTab: tab => tabs.push(tab) }) },
     CreateNameDialog: "create-name-dialog", validateEntryName: () => undefined,
     isAudio, isImage, isVideo,
-    topLevelPaths: paths => paths.filter(path => !paths.some(parent => parent !== path && path.startsWith(parent + "/"))),
+    topLevelAndroidPaths,
     invoke: async (command, args) => {
       calls.push({ command, args });
       if (command === "mirror_delete_files" && failDelete) throw new Error("permission denied");

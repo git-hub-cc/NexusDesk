@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { isRecord, isStringArray, parseDroppedPaths } from "../src/utils/jsonTypes.ts";
+import { paths } from "./helpers/loadSource.mjs";
 
-const source = readFileSync(new URL("../src/utils/androidTransfer.ts", import.meta.url), "utf8")
-  .replace(/^import .*;\r?$/gm, "").replace(/^export /gm, "");
-const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+const transpile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8")
+  .replace(/^import .*;\r?$/gm, "").replace(/^export /gm, ""), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
+}).outputText;
+const code = transpile("../src/utils/androidTransfer.ts");
 function harness({ local = [], text = "", failDownload = 0 } = {}) {
   const calls = [];
   let reads = 0, downloads = 0;
@@ -19,7 +22,7 @@ function harness({ local = [], text = "", failDownload = 0 } = {}) {
       return `${args.localDir}/${args.remotePath.split("/").pop()}`;
     }
   };
-  const api = new Function("invoke", "fsApi", "isRemotePath", "isRecord", "isStringArray", "parseDroppedPaths", `${code}\nreturn { parseAndroidFiles, topLevelPaths, copyAndroidFiles, readAndroidClipboard, downloadAndroidFiles, uploadLocalFiles, localDropPaths, pasteToAndroid };`)(invoke, { readFileClipboard: async () => ({ paths: local, cut: true }) }, path => path.startsWith("sftp:"), isRecord, isStringArray, parseDroppedPaths);
+  const api = new Function("invoke", "fsApi", "isRemotePath", "isRecord", "isStringArray", "topLevelPaths", `${code}\nreturn { parseAndroidFiles, topLevelAndroidPaths, copyAndroidFiles, readAndroidClipboard, downloadAndroidFiles, uploadLocalFiles, pasteToAndroid };`)(invoke, { readFileClipboard: async () => ({ paths: local, cut: true }) }, path => path.startsWith("sftp:"), isRecord, isStringArray, paths.topLevelPaths);
   return { ...api, calls, reads: () => reads };
 }
 
@@ -55,9 +58,17 @@ test("ordinary clipboard text does not trigger a download and malformed drag pay
   for (const value of ["{}", "null", "bad json", '{"serial":"phone","paths":["relative"]}', '{"serial":"phone","paths":[null]}']) {
     assert.equal(h.parseAndroidFiles(value), null);
   }
+});
+
+test("shared drag parsing preserves single-file fallback and reports malformed lists", () => {
+  const readFileDrag = new Function("parseDroppedPaths",
+    `${transpile("../src/components/explorer/fileDrag.ts")}\nreturn readFileDrag;`)(parseDroppedPaths);
   const data = { "application/x-nexusdesk-files": JSON.stringify(["C:/a.txt", "C:/folder"]) };
-  assert.deepEqual(h.localDropPaths({ getData: type => data[type] ?? "" }), ["C:/a.txt", "C:/folder"]);
-  assert.throws(() => h.localDropPaths({ getData: () => "[123]" }), /无效/);
+  const transfer = { getData: type => data[type] ?? "" };
+  assert.deepEqual(readFileDrag(transfer), { paths: ["C:/a.txt", "C:/folder"], invalidList: false });
+  data["application/x-nexusdesk-files"] = "[123]";
+  data["application/x-nexusdesk-logical-file"] = "C:/a.txt";
+  assert.deepEqual(readFileDrag(transfer), { paths: ["C:/a.txt"], invalidList: true });
 });
 
 test("partial downloads report completed paths so the receiving tree can refresh after a disconnect", async () => {
@@ -70,20 +81,19 @@ test("partial downloads report completed paths so the receiving tree can refresh
 
 test("selection pruning preserves case-sensitive Android paths and folds Windows paths", () => {
   const h = harness();
-  assert.deepEqual(h.topLevelPaths(["/sdcard/A", "/sdcard/a", "/sdcard/A/child", "/sdcard/AB"]), ["/sdcard/A", "/sdcard/a", "/sdcard/AB"]);
-  assert.deepEqual(h.topLevelPaths(["C:\\Notes", "c:/notes/child", "C:/notes"], true), ["C:/notes"]);
+  assert.deepEqual(h.topLevelAndroidPaths(["/sdcard/A", "/sdcard/a", "/sdcard/A/child", "/sdcard/AB", String.raw`/sdcard/A\child`]), ["/sdcard/A", "/sdcard/a", "/sdcard/AB", String.raw`/sdcard/A\child`]);
+  assert.deepEqual(paths.topLevelPaths(["C:\\Notes", "c:/notes/child", "C:/notes"]), ["C:/notes"]);
+  assert.deepEqual(paths.topLevelPaths(["//Server/Share", "//server/share/a.txt"]), ["//Server/Share"]);
+  assert.deepEqual(paths.topLevelPaths(["sftp://one/Notes", "sftp://one/Notes/child", "sftp://one/notes/child", "sftp://two/Notes/child"]),
+    ["sftp://one/Notes", "sftp://one/notes/child", "sftp://two/Notes/child"]);
 });
 
 test("Android rows select on click, activate on double click, and allow copy or move drags", () => {
-  const transpile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8")
-    .replace(/^import .*;\r?$/gm, "").replace(/^export /gm, ""), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
-  }).outputText;
   const interaction = new Function(`${transpile("../src/components/explorer/treeInteraction.ts")}\nreturn { selectTreeNode, activateTreeFile };`)();
   const previews = [];
-  const startAndroidFileDrag = new Function("isTauri", "topLevelPaths", "ANDROID_FILE_TYPE", "setFileTreeDragImage",
+  const startAndroidFileDrag = new Function("isTauri", "topLevelAndroidPaths", "ANDROID_FILE_TYPE", "setFileTreeDragImage",
     `${transpile("../src/components/explorer/fileDrag.ts")}\nreturn startAndroidFileDrag;`)(
-    () => false, harness().topLevelPaths, "application/x-nexusdesk-android-files", (_data, entries, sourcePath) => previews.push({ entries, sourcePath }));
+    () => false, harness().topLevelAndroidPaths, "application/x-nexusdesk-android-files", (_data, entries, sourcePath) => previews.push({ entries, sourcePath }));
   const React = { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) };
   const calls = [];
   const actions = { serial: "phone", disabled: false, remove: entries => calls.push(["remove", entries.map(entry => entry.path)]), dragOver: (_event, directory) => calls.push(["over", directory]), drop: (_event, directory) => calls.push(["drop", directory]) };

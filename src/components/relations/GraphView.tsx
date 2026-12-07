@@ -292,9 +292,8 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
     setError("");
     try {
       if (!paths.length || !paths.every(isTreeFile)) throw new Error("图谱分类仅接受 .tree 文件");
-      await fsApi.linkGraphFiles(name, paths);
-      if (useWorkspaceStore.getState().rootPath !== root) return;
-      if (sourceEntries.length) await fsApi.removeGraphFiles(sourceEntries);
+      if (sourceEntries.length) await fsApi.moveGraphFiles(name, paths, sourceEntries);
+      else await fsApi.linkGraphFiles(name, paths);
       if (useWorkspaceStore.getState().rootPath !== root) return;
       setExpandedCategories(previous => { const next = new Set(previous); next.add(name); return next; });
       await refresh();
@@ -332,7 +331,7 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
     if (!fileDragKind(event.dataTransfer)) return;
     event.preventDefault();
     event.stopPropagation();
-    const paths = readFileDrag(event.dataTransfer);
+    const { paths } = readFileDrag(event.dataTransfer);
     if (!paths.length) { setError("无效的文件拖拽数据"); return; }
     const drag = currentFileDrag(event.dataTransfer);
     const newPaths = newGraphLinks(category, paths, drag?.entries);

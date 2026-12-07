@@ -1,4 +1,58 @@
 #[test]
+fn moving_graph_files_to_logical_rolls_back_all_references_on_removal_failure() {
+    let folder = tempfile::tempdir().unwrap();
+    let paths: Vec<_> = ["first.tree", "second.tree"]
+        .map(|name| {
+            let path = folder.path().join(name);
+            std::fs::write(&path, "root").unwrap();
+            path.to_string_lossy().into_owned()
+        })
+        .into();
+    let conn = crate::core::db::init_db(folder.path().to_str()).unwrap();
+    super::graph_cmds::schema(&conn).unwrap();
+    conn.execute("INSERT INTO graph_categories(name) VALUES ('source')", [])
+        .unwrap();
+    conn.execute(
+        "INSERT INTO graph_files(category, path) VALUES ('source', ?1)",
+        [&paths[0]],
+    )
+    .unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER reject_removal BEFORE DELETE ON graph_files
+         BEGIN SELECT RAISE(ABORT, 'removal failed'); END;",
+    )
+    .unwrap();
+    let state = crate::state::AppState {
+        db_conn: std::sync::Arc::new(std::sync::Mutex::new(Some(conn))),
+    };
+    let sources = [super::GraphSyncFile {
+        category: "source".into(),
+        path: paths[0].clone(),
+    }];
+    assert!(super::set_logical_references_blocking(&paths, "target", &sources, &state).is_err());
+    let counts =
+        || {
+            let guard = state.db_conn.lock().unwrap();
+            guard.as_ref().unwrap().query_row(
+            "SELECT (SELECT COUNT(*) FROM logical_refs), (SELECT COUNT(*) FROM graph_files)",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        ).unwrap()
+        };
+    assert_eq!(counts(), (0, 1));
+    state
+        .db_conn
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .execute_batch("DROP TRIGGER reject_removal;")
+        .unwrap();
+    super::set_logical_references_blocking(&paths, "target", &sources, &state).unwrap();
+    assert_eq!(counts(), (2, 0));
+}
+
+#[test]
 fn markdown_membership_is_persisted_without_modifying_source() {
     let root = std::env::temp_dir().join(format!(
         "nexusdesk-membership-{}",

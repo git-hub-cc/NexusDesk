@@ -1,19 +1,15 @@
-import { isRecord, isStringArray, parseDroppedPaths } from "./jsonTypes";
+import { isRecord, isStringArray } from "./jsonTypes";
 import { invoke } from "@tauri-apps/api/core";
 import { fsApi } from "./api";
 import { isRemotePath } from "./remote";
+import { topLevelPaths } from "./paths";
 
 export const ANDROID_FILE_TYPE = "application/x-nexusdesk-android-files";
 const clipboardPrefix = "nexusdesk:android-files:";
 export type AndroidFiles = { serial: string; paths: string[] };
 
-export function topLevelPaths(paths: string[], local = false): string[] {
-  const normalize = (path: string) => {
-    const value = local ? path.replace(/\\/g, "/") : path;
-    return (local && /^[A-Za-z]:\//.test(value) ? value.toLowerCase() : value).replace(/\/+$/, "");
-  };
-  const unique = [...new Map(paths.map(path => [normalize(path), path])).values()];
-  return unique.filter(path => !unique.some(parent => parent !== path && normalize(path).startsWith(normalize(parent) + "/")));
+export function topLevelAndroidPaths(paths: readonly string[]): string[] {
+  return topLevelPaths(paths, path => path.replace(/\/+$/, "") || "/");
 }
 
 export function parseAndroidFiles(text: string): AndroidFiles | null {
@@ -21,12 +17,12 @@ export function parseAndroidFiles(text: string): AndroidFiles | null {
     const data: unknown = JSON.parse(text);
     if (!isRecord(data) || typeof data.serial !== "string" || !data.serial || !isStringArray(data.paths) || !data.paths.length
       || !data.paths.every(path => path.startsWith("/") && !path.includes("\0"))) return null;
-    return { serial: data.serial, paths: topLevelPaths(data.paths) };
+    return { serial: data.serial, paths: topLevelAndroidPaths(data.paths) };
   } catch { return null; }
 }
 
 export async function copyAndroidFiles(data: AndroidFiles) {
-  await invoke("write_text_clipboard", { text: clipboardPrefix + JSON.stringify({ ...data, paths: topLevelPaths(data.paths) }) });
+  await invoke("write_text_clipboard", { text: clipboardPrefix + JSON.stringify({ ...data, paths: topLevelAndroidPaths(data.paths) }) });
 }
 
 export async function readAndroidClipboard(text?: string): Promise<AndroidFiles | null> {
@@ -37,7 +33,7 @@ export async function readAndroidClipboard(text?: string): Promise<AndroidFiles 
 export async function downloadAndroidFiles(data: AndroidFiles, directory: string, onDownloaded?: (path: string) => void) {
   if (isRemotePath(directory)) throw new Error("请将手机文件下载到本地目录");
   const paths: string[] = [];
-  for (const remotePath of topLevelPaths(data.paths)) {
+  for (const remotePath of topLevelAndroidPaths(data.paths)) {
     const path = await invoke<string>("mirror_download_file", { serial: data.serial, remotePath, localDir: directory });
     paths.push(path); onDownloaded?.(path);
   }
@@ -45,7 +41,7 @@ export async function downloadAndroidFiles(data: AndroidFiles, directory: string
 }
 
 export async function uploadLocalFiles(serial: string, paths: string[], remoteDir: string) {
-  const files = topLevelPaths(paths, true);
+  const files = topLevelPaths(paths);
   const renamed: string[] = [];
   for (const localPath of files) {
     if (isRemotePath(localPath)) throw new Error("请从本地文件树上传文件");
@@ -53,17 +49,6 @@ export async function uploadLocalFiles(serial: string, paths: string[], remoteDi
     if (name !== null) renamed.push(name);
   }
   return { count: files.length, renamed };
-}
-
-export function localDropPaths(data: DataTransfer): string[] {
-  const multiple = data.getData("application/x-nexusdesk-files");
-  if (multiple) {
-    const paths = parseDroppedPaths(multiple);
-    if (!paths) throw new Error("无效的文件拖拽数据");
-    return paths;
-  }
-  const path = data.getData("application/x-nexusdesk-file") || data.getData("application/x-nexusdesk-logical-file");
-  return path ? [path] : [];
 }
 
 export async function pasteToAndroid(serial: string, remoteDir: string) {

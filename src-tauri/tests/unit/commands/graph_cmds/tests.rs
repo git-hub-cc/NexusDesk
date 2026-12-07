@@ -69,9 +69,9 @@ fn links_only_tree_files_to_existing_categories_without_copying() {
     let path = folder.join("sample.tree");
     std::fs::write(&path, "根节点\n  子节点").unwrap();
     let paths = vec![path.to_string_lossy().to_string()];
-    assert!(super::link_files(&conn, "", &paths).is_err());
-    super::link_files(&conn, "分类", &paths).unwrap();
-    super::link_files(&conn, "分类", &paths).unwrap();
+    assert!(super::link_files(&conn, "", &paths, &[]).is_err());
+    super::link_files(&conn, "分类", &paths, &[]).unwrap();
+    super::link_files(&conn, "分类", &paths, &[]).unwrap();
     assert_eq!(
         conn.query_row("SELECT COUNT(*) FROM graph_files", [], |row| row
             .get::<_, i64>(0))
@@ -82,6 +82,56 @@ fn links_only_tree_files_to_existing_categories_without_copying() {
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
     let invalid = folder.join("invalid.md");
     std::fs::write(&invalid, "text").unwrap();
-    assert!(super::link_files(&conn, "分类", &[invalid.to_string_lossy().to_string()]).is_err());
+    assert!(
+        super::link_files(&conn, "分类", &[invalid.to_string_lossy().to_string()], &[]).is_err()
+    );
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn moving_graph_files_rolls_back_target_links_when_removing_sources_fails() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("map.tree");
+    std::fs::write(&path, "root").unwrap();
+    let paths = vec![path.to_string_lossy().into_owned()];
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    super::schema(&conn).unwrap();
+    conn.execute(
+        "INSERT INTO graph_categories(name) VALUES ('source'), ('target')",
+        [],
+    )
+    .unwrap();
+    super::link_files(&conn, "source", &paths, &[]).unwrap();
+    let sources = vec![super::GraphSyncFile {
+        category: "source".into(),
+        path: conn
+            .query_row("SELECT path FROM graph_files", [], |row| row.get(0))
+            .unwrap(),
+    }];
+    conn.execute_batch(
+        "CREATE TRIGGER reject_removal BEFORE DELETE ON graph_files
+         BEGIN SELECT RAISE(ABORT, 'removal failed'); END;",
+    )
+    .unwrap();
+    assert!(super::link_files(&conn, "target", &paths, &sources).is_err());
+    assert!(
+        super::read_category_files(&conn, "target")
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        super::read_category_files(&conn, "source").unwrap(),
+        [sources[0].path.clone()]
+    );
+    conn.execute_batch("DROP TRIGGER reject_removal;").unwrap();
+    super::link_files(&conn, "target", &paths, &sources).unwrap();
+    assert!(
+        super::read_category_files(&conn, "source")
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        super::read_category_files(&conn, "target").unwrap(),
+        [sources[0].path.clone()]
+    );
 }
