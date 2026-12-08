@@ -70,7 +70,7 @@ EXCLUDED_DIRS = [
 
     '.svelte-kit',
 
-    'tests', 'build', 'deploy', 'output', 'build_release',
+    'tests', 'deploy', 'output', 'build_release',
   
     'QXlsx', 'lib', 'common', 'icons' , 'ocr', 'public', '.cargo', 'software', 'website'
 ]
