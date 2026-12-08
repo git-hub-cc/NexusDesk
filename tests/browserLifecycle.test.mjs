@@ -9,7 +9,7 @@ const start = source.indexOf('    let disposed = false;');
 const end = source.indexOf('  }, [tab.id', start);
 const compiled = ts.transpileModule(`(() => {${source.slice(start, end)}})()`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
+}).outputText.replaceAll('import.meta.env.APP_DEBUG', 'false').replaceAll('export {};', '');
 
 test('retrying a failed view closes it before scheduling its replacement', async () => {
   const start = source.indexOf('  const action = async');
@@ -71,7 +71,7 @@ function browserHistory(entries, index, label, native = {}) {
     setError: error => assert.equal(error, ''),
     hideBrowser: async label => calls.push([label, 'hide']),
     invoke: async (command, args) => {
-      if (command === 'browser_can_go') return native[args.forward ? 'forward' : 'back'] ?? false;
+      if (command === 'browser_history') return { back: native.back ?? false, forward: native.forward ?? false };
       calls.push([args.label, args.action]);
     },
     useWorkspaceStore: {

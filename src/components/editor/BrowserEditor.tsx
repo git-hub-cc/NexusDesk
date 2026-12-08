@@ -264,7 +264,6 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       finishBrowserOpen(tab.id, new Error("新网页已关闭。"));
     }
     const retainedLabels = historyEntries.current.filter(label => label !== BROWSER_HOME);
-    console.info("[memory] browser-editor-unmount", { tab: tab.id, retainedLabels });
     for (const label of retainedLabels) {
       void invoke("browser_action", { label, action: "close" }).catch(reason => {
         console.warn("[memory] browser-close-failed", { label, reason: String(reason) });
@@ -295,6 +294,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     const focusOnCreate = browserOpenFocusOnCreate(tab.id);
     const setupStarted = performance.now();
     const logStage = (stage: string, started: number, details = "") => {
+      if (stage !== "editor-ready") return;
       console.info("[browser]", `label=${label}`, `stage=${stage}`, `elapsed_ms=${Math.round(performance.now() - started)}`, details);
     };
     pendingView.current = undefined;
@@ -319,15 +319,13 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     }
     labelRef.current = label;
     setNativeHistory({ back: false, forward: false });
-    console.info("[browser]", `label=${label}`, "stage=open-start", `url=${browserDiagnosticUrl(tab.browser!.url)}`, `warm=${warm}`, `loaded=${loaded ?? false}`);
     const setup = async () => {
       const listenersStarted = performance.now();
+      let historyRequest = 0;
       const updateNativeHistory = () => {
-        void Promise.all([
-          invoke<boolean>("browser_can_go", { label, forward: false }),
-          invoke<boolean>("browser_can_go", { label, forward: true }),
-        ]).then(([back, forward]) => {
-          if (!disposed && labelRef.current === label) setNativeHistory({ back, forward });
+        const request = ++historyRequest;
+        void invoke<{ back: boolean; forward: boolean }>("browser_history", { label }).then(history => {
+          if (!disposed && labelRef.current === label && request === historyRequest) setNativeHistory(history);
         }).catch(() => {});
       };
       refreshNativeHistory.current = updateNativeHistory;
@@ -636,7 +634,8 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
           const steps = nativeStepsToHome.current.get(label) ?? 0;
           // 从网页打开导航页时，该网页原有的前进记录已被新的导航分支替代。
           const atHomeBoundary = forward && hasHomeAfterPage && steps === 0;
-          const available = !atHomeBoundary && await invoke<boolean>("browser_can_go", { label, forward });
+          const available = !atHomeBoundary
+            && (await invoke<{ back: boolean; forward: boolean }>("browser_history", { label }))[forward ? "forward" : "back"];
           if (available) {
             await invoke("browser_action", { label, action: name });
             if (hasHomeAfterPage) nativeStepsToHome.current.set(label, steps + (forward ? -1 : 1));

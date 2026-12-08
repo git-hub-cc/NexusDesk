@@ -793,7 +793,7 @@ pub async fn create_browser(
                 return false;
             }
             if super::browser_passwords::password_navigation(owner.get_webview(&navigation_label), url) { return false; }
-            log::info!(target: "browser", "label={navigation_label} navigation url={} allowed={}", diagnostic_url(url), allowed_browser_url(url));
+            log::debug!(target: "browser", "label={navigation_label} navigation url={} allowed={}", diagnostic_url(url), allowed_browser_url(url));
             if !allowed_browser_url(url) { return false; }
             let _ = trace_browser_result(&navigation_label, "emit-navigation", owner.emit_to(owner.label(), &event, url.as_str()));
             true
@@ -816,7 +816,7 @@ pub async fn create_browser(
                 });
                 super::browser_passwords::fill(&view, payload.url());
             }
-            log::info!(target: "browser", "label={load_label} page-load event={:?} elapsed_ms={load_elapsed_ms:?} url={}", payload.event(), diagnostic_url(payload.url()));
+                log::debug!(target: "browser", "label={load_label} page-load event={:?} elapsed_ms={load_elapsed_ms:?} url={}", payload.event(), diagnostic_url(payload.url()));
         })
         .on_new_window(move |url, features| {
             if validate_browser_session(popup_owner.label(), &popup_parent_label).is_err()
@@ -824,7 +824,7 @@ pub async fn create_browser(
             {
                 return tauri::webview::NewWindowResponse::Deny;
             }
-            log::info!(target: "browser", "label={popup_parent_label} popup-request url={} allowed={}", diagnostic_url(&url), allowed_browser_url(&url));
+            log::debug!(target: "browser", "label={popup_parent_label} popup-request url={} allowed={}", diagnostic_url(&url), allowed_browser_url(&url));
             if !allowed_browser_url(&url) {
                 return tauri::webview::NewWindowResponse::Deny;
             }
@@ -859,7 +859,7 @@ pub async fn create_browser(
                 let app = app_handle.clone();
                 move |url| {
                     if super::browser_passwords::password_navigation(app.get_webview(&label), url) { return false; }
-                    log::info!(target: "browser", "label={label} popup-navigation url={}", diagnostic_url(url));
+                    log::debug!(target: "browser", "label={label} popup-navigation url={}", diagnostic_url(url));
                     true
                 }
             })
@@ -870,7 +870,7 @@ pub async fn create_browser(
                         && let Some(webview) = view.app_handle().get_webview(view.label()) {
                             super::browser_passwords::fill(&webview, payload.url());
                         }
-                    log::info!(target: "browser", "label={label} popup-page-load event={:?} url={}", payload.event(), diagnostic_url(payload.url()));
+                    log::debug!(target: "browser", "label={label} popup-page-load event={:?} url={}", payload.event(), diagnostic_url(payload.url()));
                 }
             })
             .title("网页授权");
@@ -889,7 +889,7 @@ pub async fn create_browser(
                         if matches!(event, tauri::WindowEvent::Destroyed) {
                             close_browser_children(&parent_window, &event_label);
                         }
-                        log::info!(target: "browser", "label={event_label} popup-window event={event:?}");
+                        log::debug!(target: "browser", "label={event_label} popup-window event={event:?}");
                     });
                     tauri::webview::NewWindowResponse::Create { window }
                 },
@@ -1207,7 +1207,7 @@ pub async fn browser_action(
     if action == "close" {
         return on_window_thread(window, move |window| close_browser(&window, &label)).await;
     }
-    log::info!(target: "browser", "label={label} action={action} url={}", url.as_deref().and_then(|value| tauri::Url::parse(value).ok()).map(|url| diagnostic_url(&url)).unwrap_or_default());
+    log::debug!(target: "browser", "label={label} action={action} url={}", url.as_deref().and_then(|value| tauri::Url::parse(value).ok()).map(|url| diagnostic_url(&url)).unwrap_or_default());
     let view = trace_browser_result(&label, "action-lookup", child(&window, &label))?;
     #[cfg(target_os = "windows")]
     if matches!(action.as_str(), "navigate" | "reload") {
@@ -1279,11 +1279,10 @@ pub async fn browser_action(
 }
 
 #[tauri::command]
-pub async fn browser_can_go(
+pub async fn browser_history(
     window: tauri::Window,
     label: String,
-    forward: bool,
-) -> Result<bool, String> {
+) -> Result<BrowserHistory, String> {
     let view = child(&window, &label)?;
     #[cfg(target_os = "windows")]
     {
@@ -1291,22 +1290,30 @@ pub async fn browser_can_go(
         view.with_webview(move |platform| unsafe {
             let result = (|| {
                 let core = platform.controller().CoreWebView2()?;
-                let mut available = Default::default();
-                if forward {
-                    core.CanGoForward(&mut available)?;
-                } else {
-                    core.CanGoBack(&mut available)?;
-                }
-                Ok::<bool, windows::core::Error>(available.as_bool())
+                let mut back = Default::default();
+                let mut forward = Default::default();
+                core.CanGoBack(&mut back)?;
+                core.CanGoForward(&mut forward)?;
+                Ok::<BrowserHistory, windows::core::Error>(BrowserHistory {
+                    back: back.as_bool(),
+                    forward: forward.as_bool(),
+                })
             })();
-            let _ = tx.send(result.map_err(|e| e.to_string()));
+            let _ = tx.send(result.map_err(|error| error.to_string()));
         })
-        .map_err(|e| e.to_string())?;
-        rx.await.map_err(|e| e.to_string())?
+        .map_err(|error| error.to_string())?;
+        rx.await.map_err(|error| error.to_string())?
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (view, forward);
-        Ok(false)
+        let _ = view;
+        Ok(BrowserHistory::default())
     }
+}
+
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserHistory {
+    back: bool,
+    forward: bool,
 }

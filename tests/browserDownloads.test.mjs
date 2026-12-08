@@ -67,7 +67,7 @@ test('a one MB download closes after snapshot reconciliation when its completion
   const componentCode = ts.transpileModule(bindings + source.replace(/^import .*;\r?$/gm, ''), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React, jsxFactory: 'h', jsxFragmentFactory: 'h' },
   }).outputText;
-  const { BrowserDownloads } = await import(`data:text/javascript;base64,${Buffer.from(componentCode).toString('base64')}`);
+  const { BrowserDownloads } = await import(`data:text/javascript;base64,${Buffer.from(componentCode).toString('base64')}#lost-completion`);
   const render = () => {
     cursor = 0;
     const result = BrowserDownloads({ labels: ['browser'] });
@@ -89,6 +89,51 @@ test('a one MB download closes after snapshot reconciliation when its completion
   assert.equal(timers.size, 1);
   for (const complete of [...timers.values()]) complete();
   assert.equal(render(), null);
+  for (const slot of slots) slot?.cleanup?.();
+  assert.equal(intervals.size, 0);
+  delete globalThis.__downloadHooks;
+});
+
+test('polling tracks the initial active download and recovers missed events while idle', async () => {
+  const slots = [], effects = [], intervals = new Map();
+  let cursor = 0, nextTimer = 0;
+  const depsChanged = (before, after) => !before || after.some((value, index) => value !== before[index]);
+  let snapshot = [{ id: 'initial', label: 'browser', name: 'file.bin', path: '', received: 0, total: 100, speed: 0, connections: 1, state: 'downloading', message: '正在下载', revision: 1 }];
+  globalThis.__downloadHooks = {
+    useState(initial) { const index = cursor++; if (!(index in slots)) slots[index] = initial; return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }]; },
+    useRef(initial) { const index = cursor++; return slots[index] ??= { current: initial }; },
+    useEffect(effect, deps) {
+      const index = cursor++;
+      if (depsChanged(slots[index]?.deps, deps)) effects.push(() => { slots[index]?.cleanup?.(); slots[index] = { deps, cleanup: effect() }; });
+    },
+    invoke: async () => snapshot,
+    getCurrentWindow: () => ({ listen: async () => { throw new Error('event subscription unavailable'); } }),
+    revealItemInDir() {}, Download() {}, FolderOpen() {}, X() {},
+    h: (type, props, ...children) => ({ type, props, children }),
+    window: {
+      setTimeout() { return ++nextTimer; }, clearTimeout() {},
+      setInterval(callback, delay) { const id = ++nextTimer; intervals.set(id, { callback, delay }); return id; },
+      clearInterval(id) { intervals.delete(id); },
+    },
+  };
+  const bindings = `const { ${Object.keys(globalThis.__downloadHooks).join(', ')} } = globalThis.__downloadHooks;\n`;
+  const componentCode = ts.transpileModule(bindings + source.replace(/^import .*;\r?$/gm, ''), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React, jsxFactory: 'h', jsxFragmentFactory: 'h' },
+  }).outputText;
+  const { BrowserDownloads } = await import(`data:text/javascript;base64,${Buffer.from(componentCode).toString('base64')}#initial-active`);
+  const render = () => { cursor = 0; const result = BrowserDownloads({ labels: ['browser'] }); while (effects.length) effects.shift()(); return result; };
+  const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  render(); await settle(); render();
+  assert.deepEqual(Array.from(intervals.values(), interval => interval.delay), [500]);
+  snapshot = [{ ...snapshot[0], state: 'completed', revision: 2, received: 100 }];
+  for (const { callback } of intervals.values()) callback();
+  await settle(); render();
+  assert.deepEqual(Array.from(intervals.values(), interval => interval.delay), [5000]);
+  snapshot = [{ ...snapshot[0], id: 'missed', name: 'missed.zip', state: 'failed', message: '下载已中断', revision: 2 }];
+  for (const { callback } of intervals.values()) callback();
+  await settle();
+  assert.match(JSON.stringify(render()), /下载已中断/);
+  assert.deepEqual(Array.from(intervals.values(), interval => interval.delay), [5000]);
   for (const slot of slots) slot?.cleanup?.();
   assert.equal(intervals.size, 0);
   delete globalThis.__downloadHooks;

@@ -300,7 +300,7 @@ pub fn run() {
             commands::browser_cmds::browser_action,
             commands::browser_downloads::browser_downloads,
             commands::browser_downloads::browser_cancel_download,
-            commands::browser_cmds::browser_can_go,
+            commands::browser_cmds::browser_history,
             commands::menu_cmds::native_menu_open,
             commands::menu_cmds::native_menu_close,
             commands::browser_passwords::browser_import_passwords,

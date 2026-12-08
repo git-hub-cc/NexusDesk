@@ -174,7 +174,7 @@ pub(super) fn hide(view: &Webview) -> Result<(), String> {
             };
             let hit = WindowFromPoint(point);
             let still_hits = hit == hwnd || IsChild(hwnd, hit) != 0;
-            log::info!(target: "browser", "label={label} hidden hwnd={hwnd:p} previous_rect=({},{},{},{}) hit_hwnd={hit:p} still_hits={still_hits}", before.left, before.top, before.right, before.bottom);
+            log::debug!(target: "browser", "label={label} hidden hwnd={hwnd:p} previous_rect=({},{},{},{}) hit_hwnd={hit:p} still_hits={still_hits}", before.left, before.top, before.right, before.bottom);
             if still_hits {
                 return Err("鼠标仍命中已隐藏的浏览器子窗口".into());
             }

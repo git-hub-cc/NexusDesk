@@ -12,6 +12,8 @@ interface BrowserDownload {
 }
 
 const DIRECTORY_REVEAL_WINDOW_MS = 5 * 60 * 1000;
+const ACTIVE_DOWNLOAD_POLL_MS = 500;
+const IDLE_DOWNLOAD_POLL_MS = 5000;
 // 自动打开目录的状态必须跨组件实例共享，避免并发完成事件重复弹窗。
 const autoRevealedDownloads = new Set<string>();
 let lastAutoDirectoryRevealAt = 0;
@@ -38,14 +40,16 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
   const [items, setItems] = useState<BrowserDownload[]>([]);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [syncError, setSyncError] = useState("");
   const dismissTimers = useRef(new Map<string, number>());
-  const observedStates = useRef(new Map<string, BrowserDownload["state"]>());
+  const observedDownloads = useRef(new Map<string, BrowserDownload>());
   const [cancelling, setCancelling] = useState<string[]>([]);
   const handleDownload = (next: BrowserDownload) => {
-    const previousState = observedStates.current.get(next.id);
-    observedStates.current.set(next.id, next.state);
+    const previous = observedDownloads.current.get(next.id);
+    if (previous && previous.revision >= next.revision) return;
+    observedDownloads.current.set(next.id, next);
     const now = Date.now();
-    if (next.state === "completed" && previousState === "downloading" && next.path &&
+    if (next.state === "completed" && previous?.state === "downloading" && next.path &&
       !autoRevealedDownloads.has(next.id) && now - lastAutoDirectoryRevealAt >= DIRECTORY_REVEAL_WINDOW_MS) {
       autoRevealedDownloads.add(next.id);
       lastAutoDirectoryRevealAt = now;
@@ -65,7 +69,9 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let polling = false;
-    const synchronize = async () => {
+    let poll: number | undefined;
+    let pollDelay = 0;
+    const synchronize = async (reportFailure = false) => {
       if (disposed || polling) return;
       polling = true;
       try {
@@ -73,23 +79,42 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
         if (!disposed) {
           snapshot.forEach(handleDownload);
           setItems(items => snapshot.reduce(mergeDownload, items));
+          setSyncError("");
+          updatePolling();
         }
+      } catch (reason) {
+        if (!disposed && reportFailure) setSyncError(`无法读取下载进度：${String(reason)}`);
       } finally { polling = false; }
     };
-    // 标签页挂载或跨面板移动时，可能收到下载终态事件。
-    // 即使整个传输在两次事件之间完成，也要与后端同步状态。
-    const poll = window.setInterval(() => { void synchronize().catch(() => {}); }, 500);
+    // 空闲时补查漏收的下载事件，传输期间更频繁地核对进度和终态。
+    const updatePolling = () => {
+      const hasActiveDownload = Array.from(observedDownloads.current.values()).some(item => item.state === "downloading");
+      const delay = hasActiveDownload ? ACTIVE_DOWNLOAD_POLL_MS : IDLE_DOWNLOAD_POLL_MS;
+      if (pollDelay === delay) return;
+      if (poll !== undefined) window.clearInterval(poll);
+      pollDelay = delay;
+      poll = window.setInterval(() => { void synchronize(); }, delay);
+    };
+    updatePolling();
     void (async () => {
-      unlisten = await getCurrentWindow().listen<BrowserDownload>("browser-download", event => {
-        if (!disposed) {
+      try {
+        unlisten = await getCurrentWindow().listen<BrowserDownload>("browser-download", event => {
+          if (disposed) return;
           handleDownload(event.payload);
           setItems(items => mergeDownload(items, event.payload));
-        }
-      });
-      if (disposed) { unlisten(); return; }
-      await synchronize();
-    })().catch(reason => { if (!disposed) setError(`无法读取下载进度：${String(reason)}`); });
-    return () => { disposed = true; window.clearInterval(poll); unlisten?.(); };
+          updatePolling();
+        });
+      } catch {
+        // 订阅失败时仍可通过快照更新下载状态。
+      }
+      if (disposed) { unlisten?.(); return; }
+      await synchronize(true);
+    })();
+    return () => {
+      disposed = true;
+      if (poll !== undefined) window.clearInterval(poll);
+      unlisten?.();
+    };
   }, []);
   useEffect(() => {
     for (const item of items) {
@@ -103,9 +128,10 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
   }, [items, dismissed]);
   useEffect(() => () => { dismissTimers.current.forEach(timer => window.clearTimeout(timer)); dismissTimers.current.clear(); }, []);
   const visible = items.filter(item => labels.includes(item.label) && !dismissed.includes(item.id));
-  if (!visible.length && !error) return null;
+  if (!visible.length && !error && !syncError) return null;
   return <section aria-label="文件下载" className="max-h-48 shrink-0 overflow-y-auto border-b border-ide-panel-border bg-ide-tab-bg px-3 py-2 text-ui-sm/4 text-ide-text-primary">
     {error && <div role="status" className="mb-1 text-ide-status-red">{error}</div>}
+    {syncError && <div role="status" className="mb-1 text-ide-status-red">{syncError}</div>}
     {visible.map(item => {
       const downloading = item.state === "downloading";
       const extensionFailed = isFailedExtensionDownload(item);
