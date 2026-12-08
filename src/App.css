@@ -719,6 +719,11 @@
 .git-diff-line code[contenteditable="true"]:focus { background-color: var(--ide-selection-subtle); }
 .git-diff-removed { background: color-mix(in srgb, var(--ide-danger) 15%, transparent); color: var(--ide-diff-removed-fg); }
 .git-diff-added { background: color-mix(in srgb, var(--ide-success) 15%, transparent); color: var(--ide-success); }
+.git-diff-editor .git-diff-removed { --diff-color: var(--ide-danger); }
+.git-diff-editor .git-diff-added { --diff-color: var(--ide-success); }
+.git-diff-editor :is(.git-diff-removed, .git-diff-added) { color: var(--ide-text); }
+.git-diff-editor .git-diff-marker { color: var(--diff-color, inherit); }
+.git-diff-editor .git-diff-inline { background: color-mix(in srgb, var(--diff-color) 35%, transparent); border-radius: var(--ide-radius-xs); }
 .git-diff-placeholder { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ide-hover) 25%, transparent) 0 3px, transparent 3px 6px); }
 .git-diff-hunk { padding: 2px 12px; color: var(--ide-link); background: var(--ide-selection-subtle); white-space: pre; }
 .git-commit-message { display: -webkit-box; height: 2.8em; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.4em; }

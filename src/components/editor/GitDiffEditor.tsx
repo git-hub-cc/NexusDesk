@@ -1,5 +1,5 @@
 import { observeElementSize } from "@/utils/elementSize";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { gitApi, type DiffModel } from "@/utils/api";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import { DiffOverview } from "./DiffOverview";
@@ -97,7 +97,13 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
               <div key={i} style={diffLineStyle} className={`git-diff-line ${selected >= 0 && i >= changes[selected]?.start && i <= changes[selected]?.end ? "git-diff-current " : ""}${!cell ? "git-diff-placeholder" : cell.changed ? side === "left" ? "git-diff-removed" : "git-diff-added" : ""}`}>
                 <span className="git-diff-number">{cell?.number}</span>
                 <span className="git-diff-marker">{cell?.changed ? side === "left" ? "−" : "+" : ""}</span>
-                <code>{cell?.text ?? " "}</code>
+                <code>
+                  {cell?.inlineChanges?.map(({ from, to }, index, ranges) => <Fragment key={from}>
+                    {cell.text.slice(ranges[index - 1]?.to ?? 0, from)}
+                    <span className="git-diff-inline">{cell.text.slice(from, to)}</span>
+                  </Fragment>)}
+                  {cell ? cell.text.slice(cell.inlineChanges?.at(-1)?.to ?? 0) : " "}
+                </code>
                 {cell?.noNewline && <span className="text-ide-text-muted" title="文件末尾无换行"> ⏎̸</span>}
               </div>;
           })}</div>

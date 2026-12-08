@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, type Range } from "@codemirror/state";
 import { Decoration, EditorView, drawSelection, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
@@ -7,6 +7,8 @@ import { fsApi, gitApi, type TextSnapshot } from "@/utils/api";
 import { type DiffChange } from "@/utils/gitDiff";
 import { DiffOverview } from "./DiffOverview";
 import { useDiffSplit } from "./useDiffSplit";
+
+const inlineHighlight = Decoration.mark({ class: "git-diff-inline" });
 
 export function EditableGitDiff({ path, contents, initialContent, title, labels, onChange, onLoad, loadSnapshot, saveStatus, saveError, initialEdge, onBoundary, navigationBusy }: {
   path: string; patch: string; contents?: [string, string]; initialContent?: string; title: string;
@@ -62,20 +64,23 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
         const token = ++generation;
         const text = views[1].state.doc.toString();
         try {
-          const model = await gitApi.compareText(left, text);
+          const model = await gitApi.compareText(views[0].state.doc.toString(), text);
           if (disposed || token !== generation) return;
           const { rows, changes: blocks } = model;
           changesRef.current = blocks; setChanges(blocks);
           setLineCounts(views.map(view => view.state.doc.lines));
           views.forEach((view, index) => {
-            const numbers = new Set(rows.flatMap(row => {
+            const decorations: Range<Decoration>[] = [];
+            for (const row of rows) {
               const cell = index ? row.right : row.left;
-              return cell?.changed ? [cell.number] : [];
-            }));
-            view.dispatch({ effects: highlights[index].reconfigure(EditorView.decorations.of(Decoration.set(
-              [...numbers].sort((a, b) => a - b).filter(n => n <= view.state.doc.lines).map(n =>
-                Decoration.line({ class: index ? "git-diff-added" : "git-diff-removed" }).range(view.state.doc.line(n).from)),
-            ))) });
+              if (!cell?.changed || cell.number > view.state.doc.lines) continue;
+              const line = view.state.doc.line(cell.number);
+              decorations.push(Decoration.line({ class: index ? "git-diff-added" : "git-diff-removed" }).range(line.from));
+              for (const { from, to } of cell.inlineChanges ?? []) {
+                if (to <= line.length) decorations.push(inlineHighlight.range(line.from + from, line.from + to));
+              }
+            }
+            view.dispatch({ effects: highlights[index].reconfigure(EditorView.decorations.of(Decoration.set(decorations, true))) });
           });
           if (firstRefresh) {
             firstRefresh = false;
