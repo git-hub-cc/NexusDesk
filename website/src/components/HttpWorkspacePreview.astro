@@ -315,16 +315,13 @@ const template = '{"choices":[{"delta":{"content":"{{content}}"}}]}';
 </figure>
 
 <script>
-  import { setDemoState } from '../lib/preview-demo';
+  import { bindTimedDemo } from '../lib/preview-demo';
   document.querySelectorAll<HTMLElement>('.http-preview').forEach((preview) => {
     if (preview.dataset.ready) return;
     preview.dataset.ready = 'true';
     const button = preview.querySelector<HTMLButtonElement>('.demo-button')!;
     const message = preview.querySelector<HTMLElement>('.demo-message')!;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let elapsed = 0;
-    let started = 0;
-    const render = () => {
+    const render = (elapsed: number) => {
       const phase = elapsed < 1500 ? 1 : elapsed < 3600 ? 2 : 3;
       preview.dataset.phase = String(phase);
       message.textContent =
@@ -334,30 +331,7 @@ const template = '{"choices":[{"delta":{"content":"{{content}}"}}]}';
             ? '200 OK · 查看 SSE 响应正文。'
             : '通过模板提取内容：Hi! How can I help?';
     };
-    button.addEventListener('click', () => {
-      if (button.dataset.demoState === 'playing') {
-        elapsed += performance.now() - started;
-        clearInterval(timer);
-        setDemoState(button, 'paused');
-        return;
-      }
-      if (button.dataset.demoState !== 'paused') elapsed = 0;
-      started = performance.now();
-      setDemoState(button, 'playing');
-      render();
-      timer = setInterval(() => {
-        const previous = elapsed;
-        elapsed += performance.now() - started;
-        render();
-        if (elapsed >= 5600) {
-          clearInterval(timer);
-          setDemoState(button, 'done');
-        } else elapsed = previous;
-      }, 80);
-    });
-    document.addEventListener('astro:before-swap', () => clearInterval(timer), {
-      once: true,
-    });
+    bindTimedDemo(button, 5600, render);
   });
 </script>
 

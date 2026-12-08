@@ -17,6 +17,23 @@ export function pathName(path: string): string {
   return value.split("/").pop() || value;
 }
 
+export function parentPath(path: string): string {
+  if (path.startsWith("sftp://")) {
+    const value = normalizePath(path);
+    const rootEnd = value.indexOf("/", "sftp://".length);
+    if (rootEnd === -1) return value + "/";
+    return value.slice(0, Math.max(rootEnd + 1, value.lastIndexOf("/")));
+  }
+
+  const driveRoot = /^(?:[/\\]{2}\?[/\\])?[a-z]:[/\\]/i.exec(path);
+  const shareRoot = /^(?:[/\\]{2}\?[/\\]UNC[/\\]|[/\\]{2})[^/\\]+[/\\][^/\\]+/i.exec(path);
+  const root = driveRoot?.[0] ?? shareRoot?.[0] ?? (/^[/\\]/.test(path) ? path[0] : "");
+  const value = path.replace(/[/\\]+$/, "");
+  const end = Math.max(value.lastIndexOf("/"), value.lastIndexOf("\\"));
+  if (end < root.length) return root || ".";
+  return value.slice(0, end);
+}
+
 export function pathTitles(paths: readonly string[]): Map<string, string> {
   const unique = new Map(paths.map(path => [pathKey(path), normalizePath(path)]));
   const groups = new Map<string, { key: string; parts: string[]; keyParts: string[] }[]>();

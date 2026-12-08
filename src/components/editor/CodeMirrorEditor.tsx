@@ -1,5 +1,5 @@
 import { isRecord } from "@/utils/jsonTypes";
-import { samePath } from "@/utils/paths";
+import { parentPath, samePath } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
 import { invoke } from "@tauri-apps/api/core";
 import { openNativePopup } from "@/utils/nativePopup";
@@ -231,7 +231,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
         view.dispatch({ changes: { from: selection.from, to: selection.to, insert }, selection: { anchor: selection.from + insert.length }, userEvent: "input.paste" });
       } else if (links.length) setAssetError("资源已保存到 .asset；文档已切换，请重新插入链接。");
       importing.current = false;
-      await useWorkspaceStore.getState().loadDirectory(tab.path.replace(/[/\\][^/\\]+$/, ""), false, true);
+      await useWorkspaceStore.getState().loadDirectory(parentPath(tab.path), false, true);
     }
   };
   const cancelDrag = useRef<(() => void) | null>(null);

@@ -1,6 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
 static SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -246,20 +251,19 @@ fn read_json(path: &PathBuf) -> Result<JsonValue, String> {
     }
 }
 
-fn write_atomic(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or("配置文件路径无效")?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
-    // Windows 的 rename 不会覆盖已有文件，先删除目标再完成替换。
-    #[cfg(windows)]
-    if path.exists() {
-        fs::remove_file(path).map_err(|error| error.to_string())?;
-    }
-    if let Err(error) = fs::rename(&temporary, path) {
-        let _ = fs::remove_file(&temporary);
-        return Err(error.to_string());
-    }
+    let mut temporary =
+        tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+    temporary
+        .write_all(bytes)
+        .map_err(|error| error.to_string())?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|error| error.to_string())?;
+    temporary.persist(path).map_err(|error| error.to_string())?;
     Ok(())
 }
 

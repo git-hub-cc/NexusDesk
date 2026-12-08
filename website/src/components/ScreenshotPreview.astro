@@ -209,7 +209,7 @@ const actions = [
 </figure>
 
 <script>
-  import { setDemoState } from '../lib/preview-demo';
+  import { bindTimedDemo } from '../lib/preview-demo';
   document
     .querySelectorAll<HTMLElement>('.capture-preview')
     .forEach((preview) => {
@@ -224,38 +224,14 @@ const actions = [
         'F3：将截图置顶贴到桌面',
         '拖动贴图，在编辑器旁随时参考',
       ];
-      let timer: ReturnType<typeof setInterval>;
-      let elapsed = 0;
-      let started = 0;
-      const render = () => {
+      const render = (elapsed: number) => {
         const phase = Math.min(6, 1 + Math.floor(elapsed / 1500));
         preview.dataset.phase = String(phase);
         status.textContent = messages[phase];
-        if (phase === 6) {
-          clearInterval(timer);
-          setDemoState(button, 'done');
-        }
       };
-      button.addEventListener('click', () => {
-        if (button.dataset.demoState === 'playing') {
-          elapsed = performance.now() - started;
-          clearInterval(timer);
-          preview.classList.add('paused');
-          setDemoState(button, 'paused');
-          return;
-        }
-        if (button.dataset.demoState !== 'paused') elapsed = 0;
-        preview.classList.remove('paused');
-        started = performance.now() - elapsed;
-        setDemoState(button, 'playing');
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-          elapsed = 7500;
-        render();
-        if (elapsed < 7500)
-          timer = setInterval(() => {
-            elapsed = performance.now() - started;
-            render();
-          }, 80);
+      bindTimedDemo(button, 7500, render, {
+        reducedMotion: true,
+        onPauseChange: (paused) => preview.classList.toggle('paused', paused),
       });
     });
 </script>

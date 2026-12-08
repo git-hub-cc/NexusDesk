@@ -1,7 +1,7 @@
 import type { TransferOptions } from "@/utils/api";
 import type { TreeApi, NodeApi } from "react-arborist";
 import type { FileTreeEntry } from "@/utils/fileTree";
-import { isWithinPath, normalizePath, pathKey, samePath, topLevelPaths } from "@/utils/paths";
+import { isWithinPath, normalizePath, parentPath, pathKey, samePath, topLevelPaths } from "@/utils/paths";
 import { openTreeFile } from "@/utils/workspaceFile";
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory } from "@/utils/fileOperationHistory";
@@ -86,7 +86,6 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const speedSearch = useTreeSpeedSearch(treeRef, rootPath);
     const resetSpeedSearch = speedSearch.reset;
     const treeOpenState = useTreeOpenState(treeRef, rootPath, "physical", fileTreeData);
-    const parent = (path: string) => path.replace(/[/\\][^/\\]+$/, "").replace(/^([A-Za-z]:)$/, "$1/");
 
     useEffect(() => {
         if (!pastedSelection || pastedSelection.project !== rootPath) return;
@@ -105,7 +104,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     tree?.focus(first, { scroll: false });
                     void tree?.scrollTo(first);
                     setSelectedPath(first);
-                    setSelectedDir(nodes[0].isLeaf ? parent(first) : first);
+                    setSelectedDir(nodes[0].isLeaf ? parentPath(first) : first);
                 }
                 setPastedSelection(null);
             }
@@ -211,7 +210,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         const activeTab = tabs.find(t => t.id === activeTabId);
         const targetPath = locatePath ?? activeTab?.path;
         if (!targetPath) return;
-        const targetDir = parent(targetPath);
+        const targetDir = parentPath(targetPath);
 
         const expandParents = async () => {
             const ancestors: string[] = [];
@@ -223,7 +222,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 if (!isWithinPath(curr, rootPath)) break;
                 ancestors.unshift(curr);
                 if (normalizedCurr === normalizedRoot) break;
-                const next = parent(curr);
+                const next = parentPath(curr);
                 if (next === curr) break;
                 curr = next;
             }
@@ -281,7 +280,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         setConverting(true);
         try {
             const extension = documentExtension(sourcePath);
-            const directory = parent(sourcePath);
+            const directory = parentPath(sourcePath);
             let path: string;
             let content: string;
             if (controller) {
@@ -315,7 +314,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         setConvertingPath(sourcePath);
         try {
             await videoApi.convertMkvToMp4(sourcePath);
-            await loadDirectory(parent(sourcePath), false, true);
+            await loadDirectory(parentPath(sourcePath), false, true);
             setError("");
         } finally {
             setConverting(false);
@@ -470,13 +469,13 @@ export const PhysicalTree: React.FC = React.memo(() => {
             for (const target of paths) await useWorkspaceStore.getState().deletePhysicalEntry(target);
         } finally {
             treeRef.current?.deselectAll();
-            setSelectedPath(null); setSelectedDir(parent(path));
+            setSelectedPath(null); setSelectedDir(parentPath(path));
         }
     });
 
     const handleNodeClick = async (node: NodeApi<FileTreeEntry>, playMedia = false) => {
         setSelectedPath(node.data.id);
-        setSelectedDir(node.isLeaf ? parent(node.data.id) : node.data.id);
+        setSelectedDir(node.isLeaf ? parentPath(node.data.id) : node.data.id);
         if (!node.isLeaf) {
             node.toggle();
             return;
@@ -492,11 +491,11 @@ export const PhysicalTree: React.FC = React.memo(() => {
         startFileDrag(event, "physical", { path: node.data.id, file: node.isLeaf }, node.isSelected ? selection : []);
     };
 
-    const canTransferTo = (path: string, target: string) => !isWithinPath(target, path) && !samePath(target, parent(path));
+    const canTransferTo = (path: string, target: string) => !isWithinPath(target, path) && !samePath(target, parentPath(path));
 
     const handleDragOver = (event: React.DragEvent, node?: NodeApi<FileTreeEntry>) => {
         const data = event.dataTransfer;
-        const target = node ? (node.isLeaf ? parent(node.data.id) : node.data.id) : rootPath;
+        const target = node ? (node.isLeaf ? parentPath(node.data.id) : node.data.id) : rootPath;
         if (data.types.includes(ANDROID_FILE_TYPE)) {
             const allowed = target && !remote && !isSnapshot;
             fileDrop.over(event, allowed ? "copy" : "none", allowed ? target : null);
@@ -522,7 +521,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
 
     const handleDrop = (event: React.DragEvent, node?: NodeApi<FileTreeEntry>) => {
         const data = event.dataTransfer;
-        const target = node ? (node.isLeaf ? parent(node.data.id) : node.data.id) : rootPath;
+        const target = node ? (node.isLeaf ? parentPath(node.data.id) : node.data.id) : rootPath;
         if (data.types.includes(ANDROID_FILE_TYPE)) {
             event.preventDefault(); event.stopPropagation();
             if (!target || remote || isSnapshot) return;
@@ -590,7 +589,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     setSelectedDir(null);
                 }
                 setSelectedPath(path);
-                setSelectedDir(directory ? path : parent(path));
+                setSelectedDir(directory ? path : parentPath(path));
             }}>
                 {children}
             </ContextMenu.Trigger>
@@ -604,9 +603,9 @@ export const PhysicalTree: React.FC = React.memo(() => {
                         void (directory ? openPath(path) : revealItemInDir(path)).catch(error => setError(String(error)));
                     }}>打开所在位置</ContextMenu.Item>
                 </> : <>
-                <ContextMenu.Item className="ide-menu-item" onSelect={() => beginCreate("file", directory ? path : parent(path))}>新建文件...</ContextMenu.Item>
-                <ContextMenu.Item className="ide-menu-item" onSelect={() => beginCreate("folder", directory ? path : parent(path))}>新建文件夹...</ContextMenu.Item>
-                <ContextMenu.Item className="ide-menu-item" onSelect={() => void importFromDialog(directory ? path : parent(path))}>导入文件...</ContextMenu.Item>
+                <ContextMenu.Item className="ide-menu-item" onSelect={() => beginCreate("file", directory ? path : parentPath(path))}>新建文件...</ContextMenu.Item>
+                <ContextMenu.Item className="ide-menu-item" onSelect={() => beginCreate("folder", directory ? path : parentPath(path))}>新建文件夹...</ContextMenu.Item>
+                <ContextMenu.Item className="ide-menu-item" onSelect={() => void importFromDialog(directory ? path : parentPath(path))}>导入文件...</ContextMenu.Item>
                 {!directory && <ContextMenu.Item disabled={remote} className="ide-menu-item" onSelect={() => { void openPath(path).catch(error => setError(String(error))); }}>打开文件（系统程序）</ContextMenu.Item>}
                 {!directory && isConvertibleDocument(path) && <ContextMenu.Item disabled={remote || multiple || converting} className="ide-menu-item text-ide-accent" onSelect={() => void handleConvertToMd(path)}>提取为 Markdown...</ContextMenu.Item>}
                 {!directory && isOcrDocument(path) && <ContextMenu.Item disabled={remote || multiple || converting} className="ide-menu-item text-ide-accent" onSelect={() => void handleConvertToMd(path, true)}>提取为 Markdown（OCR）...</ContextMenu.Item>}
@@ -616,26 +615,26 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     void action.catch(error => setError(`打开目录失败：${String(error)}`));
                 }}>打开所在目录</ContextMenu.Item>
                 <ContextMenu.Item className="ide-menu-item" onSelect={() => {
-                    const dir = directory ? path : parent(path);
+                    const dir = directory ? path : parentPath(path);
                     const { profiles, createSession } = useTerminalStore.getState();
                     const profile = profiles.find(p => p.id === "shell") || { id: "shell", name: "终端", command: "" };
                     createSession(profile, dir);
                     useLayoutStore.getState().openBottomPanel("terminal");
                 }}>打开所在目录（在终端）</ContextMenu.Item>
                 {!remote && codexInstalled && <ContextMenu.Item className="ide-menu-item" onSelect={() => {
-                    const dir = directory ? path : parent(path);
+                    const dir = directory ? path : parentPath(path);
                     void useTerminalStore.getState().createSession({ id: "codex", name: "Codex", command: "codex" }, dir).then(started => {
                         if (started) useLayoutStore.getState().openBottomPanel("terminal");
                         else setError(useTerminalStore.getState().launchError);
                     });
                 }}>打开所在目录（在Codex）</ContextMenu.Item>}
-                <ContextMenu.Item className="ide-menu-item" onSelect={() => void loadDirectory(directory ? path : parent(path), false, true)}>刷新目录</ContextMenu.Item>
+                <ContextMenu.Item className="ide-menu-item" onSelect={() => void loadDirectory(directory ? path : parentPath(path), false, true)}>刷新目录</ContextMenu.Item>
                 {remote && path === rootPath && <ContextMenu.Item className="ide-menu-item" onSelect={() => void useWorkspaceStore.getState().setProject(remoteUri(remotePath(path).id, "/"))}>浏览服务器根目录</ContextMenu.Item>}
                 <ContextMenu.Separator className="h-px my-1 bg-ide-panel-border" />
                 <ContextMenu.Item disabled={multiple || !canOperatePath(path)} className="ide-menu-item" onSelect={() => beginRename(path)}>重命名... <span className="ml-auto text-ide-text-muted">F2</span></ContextMenu.Item>
                 <ContextMenu.Item disabled={!canOperatePath(path)} className="ide-menu-item" onSelect={() => void copy(path, false)}>{remote ? "复制远程路径" : "复制"} <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>
                 <ContextMenu.Item disabled={remote || !canOperatePath(path)} className="ide-menu-item" onSelect={() => void copy(path, true)}>剪切 <span className="ml-auto text-ide-text-muted">Ctrl+X</span></ContextMenu.Item>
-                <ContextMenu.Item className="ide-menu-item" onSelect={() => void paste(directory ? path : parent(path))}>粘贴 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>
+                <ContextMenu.Item className="ide-menu-item" onSelect={() => void paste(directory ? path : parentPath(path))}>粘贴 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>
                 <ContextMenu.Item disabled={!canOperatePath(path)} className="ide-menu-item" onSelect={() => { creatingFromMenu.current = true; void remove(path); }}>删除... <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>
                 {multiple && <ContextMenu.Item disabled={!comparable} className="ide-menu-item" onSelect={compareSelection}>比较文件 <span className="ml-auto text-ide-text-muted">Ctrl+D</span></ContextMenu.Item>}
                 {!directory && <>
@@ -663,7 +662,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 event.preventDefault(); event.stopPropagation();
                 if (isSnapshot) return;
                 const focused = treeRef.current?.focusedNode;
-                const directory = selectedDir ?? (focused ? (focused.isLeaf ? parent(focused.data.id) : focused.data.id) : rootPath);
+                const directory = selectedDir ?? (focused ? (focused.isLeaf ? parentPath(focused.data.id) : focused.data.id) : rootPath);
                 void paste(directory, Array.from(event.clipboardData.files), event.clipboardData.getData("text/plain"));
             }}
             onKeyDown={event => {
@@ -709,11 +708,11 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 selectBasename={treeRef.current?.get(renamePath)?.isLeaf === true}
                 validate={validateEntryName}
                 onCreate={async name => {
-                    if (await movePhysicalEntry(renamePath, parent(renamePath), name)) {
+                    if (await movePhysicalEntry(renamePath, parentPath(renamePath), name)) {
                         setError("文件已重命名，正在重试索引更新");
                     }
                     setSelectedPath(null);
-                    setSelectedDir(parent(renamePath));
+                    setSelectedDir(parentPath(renamePath));
                 }}
                 onClose={() => setRenamePath(null)}
             />}
@@ -813,7 +812,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                                     onClick={event => {
                                         selectTreeNode(event, node);
                                         setSelectedPath(node.data.id);
-                                        setSelectedDir(node.isLeaf ? parent(node.data.id) : node.data.id);
+                                        setSelectedDir(node.isLeaf ? parentPath(node.data.id) : node.data.id);
                                     }}
                                     onDoubleClick={event => activateTreeFile(event, node, () => void handleNodeClick(node, true))}
                                     draggable

@@ -327,7 +327,10 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
                 const height = Math.min(80, Math.max(15, (bounds.bottom - event.clientY) / bounds.height * 100));
                 if (bottomContainer.current) bottomContainer.current.style.height = `${height}%`;
                 updatePanelSize("bottomPanelHeight", height, setBottomPanelHeight);
-              }} onPointerUp={event => { event.currentTarget.releasePointerCapture(event.pointerId); onPanelDragging(false); }} onLostPointerCapture={() => onPanelDragging(false)} />
+              }} onPointerUp={event => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+                onPanelDragging(false);
+              }} onPointerCancel={() => onPanelDragging(false)} onLostPointerCapture={() => onPanelDragging(false)} />
               <div className="min-h-0 flex-1 overflow-hidden"><BottomPanel onOpenTerminalSettings={() => { setSettingsSection("terminal"); setSettingsOpen(true); }} /></div>
             </div>
           </div>

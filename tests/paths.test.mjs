@@ -57,6 +57,27 @@ test("containment respects directory boundaries and filesystem roots", () => {
   assert.equal(normalizePath("/"), "/");
 });
 
+test("parent paths stop at local, UNC and SFTP roots", () => {
+  for (const [path, parent] of [
+    ["/file", "/"],
+    ["/", "/"],
+    ["C:\\file", "C:\\"],
+    ["C:\\", "C:\\"],
+    ["\\\\?\\C:\\file", "\\\\?\\C:\\"],
+    ["\\\\Server\\Share\\file", "\\\\Server\\Share"],
+    ["\\\\?\\UNC\\Server\\Share\\file", "\\\\?\\UNC\\Server\\Share"],
+    ["//Server/Share/", "//Server/Share"],
+    ["//Server/Share", "//Server/Share"],
+    ["sftp://host/file", "sftp://host/"],
+    ["sftp://host/", "sftp://host/"],
+    ["sftp://host/Dir/a\\b", "sftp://host/Dir"],
+    ["notes/subdir/", "notes"],
+    ["file", "."],
+  ]) {
+    assert.equal(paths.parentPath(path), parent, path);
+  }
+});
+
 test("file capabilities distinguish editable SVG, binary previews and unsupported binaries", () => {
   assert.ok(isImage("photo.AVIF"));
   assert.ok(canPreview("photo.AVIF"));

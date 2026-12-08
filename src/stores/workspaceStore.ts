@@ -1,5 +1,5 @@
 import type { FileTreeEntry, HiddenLogicalFiles } from "@/utils/fileTree";
-import { isWithinPath, normalizePath, pathKey, pathName, pathTitles, samePath } from "@/utils/paths";
+import { isWithinPath, normalizePath, parentPath, pathKey, pathName, pathTitles, samePath } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory, type FileOperationHistory } from "@/utils/fileOperationHistory";
 import { showError } from "@/utils/dialogs";
@@ -338,14 +338,6 @@ function sortTabs(tabs: Tab[]) {
 }
 
 const isPathInProject = isWithinPath;
-const parentPath = (path: string) => {
-  if (path.startsWith("sftp://")) {
-    const { id, path: remote } = remotePath(path);
-    return `sftp://${id}${remote.slice(0, remote.lastIndexOf("/")) || "/"}`;
-  }
-  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return path.slice(0, index === 2 && path[1] === ":" ? 3 : Math.max(index, 1));
-};
 let projectVersion = 0;
 let treeStatusRequest = 0;
 let logicalTreeRequest = 0;

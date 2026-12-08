@@ -28,7 +28,7 @@ export async function openWorkspaceFile(path: string, options: { title?: string;
   if (isDatabase(path) && (path.startsWith("android://") || isRemotePath(path))) {
     throw new Error("请先将数据库保存到本地，再进行预览。");
   }
-  if (isRemotePath(path) && canPreview(path)) {
+  if (isRemotePath(path) && canPreview(path) && !canReadAsText(path)) {
     throw new Error(isPreviewDocument(path) ? "请先将文档保存到本地，再进行预览。" : "暂不支持远程媒体预览");
   }
   if (!canReadAsText(path) && !canPreview(path)) throw new Error("二进制文件暂不支持文本预览");

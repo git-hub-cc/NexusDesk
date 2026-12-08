@@ -1,5 +1,5 @@
 import { storedNumber, useGlobalPreference } from "@/hooks/usePersistentState";
-import { samePath } from "@/utils/paths";
+import { parentPath, samePath } from "@/utils/paths";
 import { useEffect, useRef, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { fsApi } from "@/utils/api";
@@ -343,7 +343,7 @@ export function ImageEditor({ path, sourceContent, sourceUrl }: { path: string; 
       const blob = await new Promise<Blob>((resolve, reject) => canvasRef.current!.toBlob(b => b ? resolve(b) : reject(new Error("图片编码失败")), mime, 0.95));
       await fsApi.writeBinaryFile(target, Array.from(new Uint8Array(await blob.arrayBuffer())));
       window.dispatchEvent(new Event("nexusdesk:image-saved"));
-      await useWorkspaceStore.getState().loadDirectory(target.replace(/[/\\][^/\\]+$/, ""), false, true);
+      await useWorkspaceStore.getState().loadDirectory(parentPath(target), false, true);
       if (target === path) {
         setDirty(false);
         const update = (tabs: ReturnType<typeof useWorkspaceStore.getState>["leftTabs"]) => tabs.map(tab => samePath(tab.path, path) && !tab.revision && tab.diff === undefined ? { ...tab, isDirty: false } : tab);

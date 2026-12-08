@@ -1,10 +1,10 @@
 use crate::core::db::with_global_db;
+use crate::core::process::hidden_async_command;
 use base64::Engine;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
-use tokio::process::Command;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(180);
@@ -92,13 +92,8 @@ pub struct SoftwareInventory {
 }
 
 async fn winget_path() -> Result<PathBuf, String> {
-    let mut command = Command::new("where.exe");
+    let mut command = hidden_async_command("where.exe");
     command.arg("winget.exe");
-    #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     let output = command.output().await;
     if let Ok(output) = output
         && output.status.success()
@@ -121,13 +116,8 @@ async fn winget_path() -> Result<PathBuf, String> {
 
 async fn winget(args: &[&str]) -> Result<String, String> {
     let path = winget_path().await?;
-    let mut command = Command::new(&path);
+    let mut command = hidden_async_command(&path);
     command.args(args).arg("--disable-interactivity");
-    #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     command.kill_on_drop(true);
     let is_status_query = matches!(
         args.first(),
@@ -171,18 +161,13 @@ async fn winget(args: &[&str]) -> Result<String, String> {
 }
 
 async fn set_user_execution_policy() -> Result<(), String> {
-    let mut command = Command::new("powershell.exe");
+    let mut command = hidden_async_command("powershell.exe");
     command.args([
         "-NoProfile",
         "-NonInteractive",
         "-Command",
         "Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force",
     ]);
-    #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     let output = command
         .output()
         .await
@@ -296,11 +281,10 @@ async fn codex_launch() -> Option<CodexLaunch> {
     } else {
         "system"
     };
-    let mut command = Command::new(invocation.path);
+    let mut command = hidden_async_command(invocation.path);
     command
         .args(invocation.arguments)
         .arg("--version")
-        .creation_flags(0x08000000)
         .kill_on_drop(true);
     let version = tokio::time::timeout(Duration::from_secs(5), command.output())
         .await
@@ -322,10 +306,8 @@ async fn run_elevated_powershell(script: &str) -> Result<bool, String> {
     let script = format!(
         "$ErrorActionPreference = 'Stop'; try {{ $p = Start-Process -FilePath \"$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile -NonInteractive -EncodedCommand {encoded}' -Wait -PassThru; exit $p.ExitCode }} catch {{ exit 1 }}"
     );
-    let mut command = Command::new("powershell.exe");
+    let mut command = hidden_async_command("powershell.exe");
     command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
     let status = command
         .status()
         .await

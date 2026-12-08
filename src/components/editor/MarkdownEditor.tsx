@@ -18,7 +18,6 @@ import { GitComparison } from "./GitComparison";
 import { MergeConflictEditor } from "./MergeConflictEditor";
 import { GitImageDiffEditor } from "./GitImageDiffEditor";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
-import { fsApi } from "@/utils/api";
 import Plyr from "plyr";
 import "plyr/dist/plyr.css";
 import { playRequestedMedia, type MediaPlaybackRequest } from "@/stores/mediaPlaybackRequest";
@@ -26,40 +25,6 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 // 将进度保留在组件外部，因为切换标签页会卸载播放器。
 const videoProgress = new Map<string, number>();
-
-/* 图片由 worker 生成的 HTML 直接渲染，双击行为在预览容器上统一处理。 */
-/*
-  const [version, setVersion] = useState(0);
-  const asset = useMemo(() => {
-    try {
-      const path = resolveAsset(note, source);
-      const url = imageUrl(path);
-      const local = !/^(https?:|data:|blob:|tauri:|asset:)/i.test(path);
-      return { path, url: local && version ? `${url}?v=${version}` : url, error: "" };
-    } catch (error) {
-      return { path: "", url: "", error: String(error) };
-    }
-  }, [note, source, version]);
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    const refresh = () => setVersion(v => Math.max(Date.now(), v + 1));
-    window.addEventListener("nexusdesk:image-saved", refresh);
-    return () => window.removeEventListener("nexusdesk:image-saved", refresh);
-  }, []);
-
-  return asset.error || failedUrl === asset.url
-    ? <span title={asset.error || "图片加载失败"}>图片加载失败: {alt || source}</span>
-    : <img src={asset.url} alt={alt} onError={() => setFailedUrl(asset.url)} onDoubleClick={async () => {
-      const path = asset.path;
-      if (!/^(https?:|data:|blob:|tauri:|asset:)/i.test(path)) {
-        try {
-          const content = await fsApi.readFile(path);
-          useWorkspaceStore.getState().openTab({ id: path, path, title: path.split(/[/\\]/).pop()!, content });
-        } catch (error) { showError(String(error)); }
-      }
-    }} title="双击编辑图片" />;
-} */
 
 export function AssetVideo({ source, note, alt, poster, fit = false, active = true, playRequest = 0, playbackRequest, tabAudioSource }: { source: string; note: string; alt?: string; poster?: string; fit?: boolean; active?: boolean; playRequest?: number; playbackRequest?: MediaPlaybackRequest; tabAudioSource?: string }) {
   const playerHostRef = useRef<HTMLDivElement>(null);
@@ -310,7 +275,12 @@ const MarkdownPreview = memo(({ content, path, pane }: { content: string; path: 
       const image = (event.target as HTMLElement).closest<HTMLImageElement>("img");
       const source = image?.getAttribute("data-markdown-src") || image?.getAttribute("src") || "";
       if (!image || /^(https?:|data:|blob:|tauri:|asset:)/i.test(source)) return;
-      try { const imagePath = resolveAsset(path, source); void fsApi.readFile(imagePath).then(fileContent => useWorkspaceStore.getState().openTab({ id: imagePath, path: imagePath, title: imagePath.split(/[/\\]/).pop() || imagePath, content: fileContent })); } catch (error) { showError(String(error)); }
+      try {
+        const imagePath = resolveAsset(path, source);
+        void openWorkspaceFile(imagePath, { pane }).catch(error => showError(String(error)));
+      } catch (error) {
+        showError(String(error));
+      }
     };
     article.addEventListener("click", click); article.addEventListener("dblclick", doubleClick);
     return () => { article.removeEventListener("click", click); article.removeEventListener("dblclick", doubleClick); };

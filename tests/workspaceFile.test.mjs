@@ -70,11 +70,15 @@ test("previews skip text reads, SVG remains editable, remote and unsupported bin
   assert.equal(reads.length, 0);
   await open("image.svg");
   assert.equal(opened.at(-1).tab.content, "<svg/>");
+  await open("sftp://one/image.svg", { pane: "right" });
+  assert.equal(opened.at(-1).tab.path, "sftp://one/image.svg");
+  assert.equal(opened.at(-1).tab.content, "<svg/>");
+  assert.equal(opened.at(-1).options.pane, "right");
   await assert.rejects(open("sftp://one/document.pdf"));
   await assert.rejects(open("sftp://one/image.png"));
   await assert.rejects(open("archive.zip"));
   await open("sftp://one/note.md");
-  assert.deepEqual(reads, ["image.svg", "sftp://one/note.md"]);
+  assert.deepEqual(reads, ["image.svg", "sftp://one/image.svg", "sftp://one/note.md"]);
 });
 
 test("pending opens cannot cross project switches, even when returning to the original project", async () => {
