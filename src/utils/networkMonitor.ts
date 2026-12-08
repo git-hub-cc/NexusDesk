@@ -1,5 +1,6 @@
 export type NetworkRequest = {
   streamState?: "receiving" | "completed" | "closed" | "error" | "unconfirmed";
+  attemptNumber?: number;
   source?: "codex"; captureMode?: "logs" | "proxy"; metricsUnavailable?: boolean; truncated?: boolean; inFlight?: boolean;
   id: number; url: string; method: string; status: number | null; timeMs: number;
   requestBytes: number; responseBytes: number; startedAt: number; failed?: boolean;

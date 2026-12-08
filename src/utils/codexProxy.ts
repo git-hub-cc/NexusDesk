@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { NetworkRequest } from "./networkMonitor";
 
 type ProxyRecord = Pick<NetworkRequest,
-  "id" | "url" | "method" | "status" | "startedAt" | "timeMs" | "failed" | "requestMessage" | "responseMessage" | "requestBytes" | "responseBytes" | "truncated" | "inFlight" | "streamState" | "archived" | "archiveError">;
+  "id" | "url" | "method" | "status" | "startedAt" | "timeMs" | "failed" | "requestMessage" | "responseMessage" | "requestBytes" | "responseBytes" | "truncated" | "inFlight" | "streamState" | "attemptNumber" | "archived" | "archiveError">;
 type ProxyUpdate = Omit<ProxyRecord, "requestMessage"> & { requestMessage?: string };
 type ProxyBatch = { cursor: number; requests: ProxyUpdate[] };
 const PROXY_ID_OFFSET = 1_000_000_000_000;

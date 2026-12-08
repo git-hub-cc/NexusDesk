@@ -16,7 +16,7 @@ async fn send_routed(
         headers,
         body,
     };
-    send_routed_traced(runtime, request, routing, None).await
+    send_routed_traced(runtime, request, routing, None, &mut 0).await
 }
 
 #[tokio::test]
@@ -174,6 +174,92 @@ async fn timeout_fallback_replaces_model_and_credentials_and_disabled_sends_once
     assert_eq!(primary_calls.lock().unwrap().len(), 2);
     primary_task.abort();
     backup_task.abort();
+}
+
+#[test]
+fn sse_ping_count_uses_complete_frames_and_resets_on_events() {
+    let mut watch = SseWatch::default();
+    assert!(!watch.inspect(b": ping\r\n\r", 2, false).unwrap());
+    assert!(!watch.inspect(b"\nevent: response.in_progress\n\n", 2, false).unwrap());
+    assert!(!watch.inspect(b"event: ping\n\ndata: {\"type\":\"pi", 2, false).unwrap());
+    assert!(watch.inspect(b"ng\"}\n\n", 2, false).is_err());
+
+    let mut watch = SseWatch::default();
+    assert!(watch
+        .inspect(b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"ping\"}\n\n", 1, true)
+        .unwrap());
+}
+
+#[tokio::test]
+async fn stalled_responses_retry_once_in_the_same_group() {
+    use super::super::codex_settings::ApiRouting;
+    use std::sync::atomic::AtomicUsize;
+
+    for prelude in [
+        "event: response.created\n\n: ping\n\nevent: ping\n\n",
+        "event: response.in_progress\n\n",
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let upstream_calls = calls.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let task = tokio::spawn(async move {
+            let app = Router::new().fallback(any(move || {
+                let first = upstream_calls.fetch_add(1, Ordering::Relaxed) == 0;
+                async move {
+                    let body = if first {
+                        Body::from_stream(
+                            stream::iter([Ok::<_, std::io::Error>(prelude)])
+                                .chain(stream::pending()),
+                        )
+                    } else {
+                        Body::from("data: {\"type\":\"response.completed\"}\n\n")
+                    };
+                    Response::builder()
+                        .header(header::CONTENT_TYPE, "text/event-stream")
+                        .body(body)
+                        .unwrap()
+                }
+            }));
+            axum::serve(listener, app).await.unwrap();
+        });
+        let runtime = ProxyRuntime {
+            browser_automation: false,
+            app: None,
+            session_id: String::new(),
+            submissions: Default::default(),
+            upstream: Some(upstream.clone()),
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            captures: Arc::default(),
+        };
+        let uri = "/responses".parse().unwrap();
+        let target = upstream_target(&upstream, &uri);
+        let request = RoutedRequest {
+            method: &axum::http::Method::POST,
+            target: &target,
+            uri: &uri,
+            headers: &HeaderMap::new(),
+            body: bytes::Bytes::from_static(b"{}"),
+        };
+        let routing = ApiRouting {
+            ping_retry_enabled: prelude.contains("ping"),
+            ping_retry_limit: 2,
+            idle_retry_enabled: !prelude.contains("ping"),
+            idle_retry_seconds: 1,
+            ..Default::default()
+        };
+        let mut attempt_number = 0;
+        let result = send_routed_traced(&runtime, request, &routing, None, &mut attempt_number)
+            .await
+            .unwrap();
+        assert_eq!(attempt_number, 2);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert_eq!(result.target, target);
+        assert_eq!(result.first_chunk.unwrap(), "data: {\"type\":\"response.completed\"}\n\n");
+        let reason = if prelude.contains("ping") { "2 次 Ping" } else { "1 秒无输出" };
+        assert!(result.attempts.contains(reason));
+        task.abort();
+    }
 }
 
 #[test]
@@ -361,6 +447,7 @@ fn dropping_capture_preserves_completion_and_reports_unconfirmed_close() {
             method: "POST".into(),
             url: "https://example.test/responses".into(),
             status: 200,
+            attempt_number: 1,
             started_at: 0,
             started: Instant::now(),
             request_bytes: 0,
@@ -556,6 +643,7 @@ fn image_request_is_shared_and_only_sent_when_changed_or_cursor_resets() {
         time_ms: 0,
         failed: false,
         stream_state: "receiving".into(),
+        attempt_number: 1,
         request_bytes: message.len() as u64,
         response_bytes: 0,
         request_message: message.clone(),

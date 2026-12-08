@@ -24,6 +24,12 @@ function restoreSettings(settings: CodexSettings, draft: Record<string, unknown>
     timeoutFallback: typeof draft.timeoutFallback === "boolean" ? draft.timeoutFallback : settings.timeoutFallback,
     timeoutSeconds: typeof draft.timeoutSeconds === "number" && Number.isFinite(draft.timeoutSeconds)
       ? draft.timeoutSeconds : settings.timeoutSeconds,
+    pingRetryEnabled: typeof draft.pingRetryEnabled === "boolean" ? draft.pingRetryEnabled : settings.pingRetryEnabled,
+    pingRetryLimit: typeof draft.pingRetryLimit === "number" && Number.isInteger(draft.pingRetryLimit)
+      && draft.pingRetryLimit >= 1 && draft.pingRetryLimit <= 100 ? draft.pingRetryLimit : settings.pingRetryLimit,
+    idleRetryEnabled: typeof draft.idleRetryEnabled === "boolean" ? draft.idleRetryEnabled : settings.idleRetryEnabled,
+    idleRetrySeconds: typeof draft.idleRetrySeconds === "number" && Number.isInteger(draft.idleRetrySeconds)
+      && draft.idleRetrySeconds >= 1 && draft.idleRetrySeconds <= 3600 ? draft.idleRetrySeconds : settings.idleRetrySeconds,
     errorFallback: typeof draft.errorFallback === "boolean" ? draft.errorFallback : settings.errorFallback,
     errorLimit: typeof draft.errorLimit === "number" && Number.isFinite(draft.errorLimit) ? draft.errorLimit : settings.errorLimit,
     trustMode: typeof draft.trustMode === "boolean" ? draft.trustMode : settings.trustMode,
@@ -39,6 +45,10 @@ export function CodexSettings() {
   const [activeProfileId, setActiveProfileId] = useState("");
   const [timeoutFallback, setTimeoutFallback] = useState(false);
   const [timeoutSeconds, setTimeoutSeconds] = useState(60);
+  const [pingRetryEnabled, setPingRetryEnabled] = useState(false);
+  const [pingRetryLimit, setPingRetryLimit] = useState(5);
+  const [idleRetryEnabled, setIdleRetryEnabled] = useState(false);
+  const [idleRetrySeconds, setIdleRetrySeconds] = useState(30);
   const [errorFallback, setErrorFallback] = useState(false);
   const [errorLimit, setErrorLimit] = useState(3);
   const selected = profiles.find(profile => profile.id === activeProfileId);
@@ -70,6 +80,10 @@ export function CodexSettings() {
       setActiveProfileId(groups.some(profile => profile.id === restored.activeProfileId) ? restored.activeProfileId : groups[0]?.id ?? "");
       setTimeoutFallback(restored.timeoutFallback ?? false);
       setTimeoutSeconds(restored.timeoutSeconds ?? 60);
+      setPingRetryEnabled(restored.pingRetryEnabled);
+      setPingRetryLimit(restored.pingRetryLimit);
+      setIdleRetryEnabled(restored.idleRetryEnabled);
+      setIdleRetrySeconds(restored.idleRetrySeconds);
       setErrorFallback(restored.errorFallback ?? false);
       setErrorLimit(restored.errorLimit ?? 3);
       setTrustMode(restored.trustMode);
@@ -81,7 +95,7 @@ export function CodexSettings() {
     return () => { active = false; };
   }, []);
 
-  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, trustMode, useWebscoutSearch, showTooltips, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
+  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, pingRetryEnabled, pingRetryLimit, idleRetryEnabled, idleRetrySeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, trustMode, useWebscoutSearch, showTooltips, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
 
   const changeBrowserMcp = async (enabled: boolean) => {
     setSavingBrowserMcp(true);
@@ -122,6 +136,10 @@ export function CodexSettings() {
       {errorFallback && <label className="grid gap-1">错误上限（次）<input type="number" min={1} max={20} className={inputClass} value={errorLimit} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 20) setErrorLimit(value); }} /><span className="text-ui-sm/4 text-ide-text-secondary">默认 3 次，包含首次失败；设为 1 时首次错误即切换。到达最后一组后，失败直接返回。若同时开启超时降级，超时会直接切换，无需等待错误次数达到上限。</span></label>}
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={timeoutFallback} onChange={event => setTimeoutFallback(event.target.checked)} /><span>超时自动降级<span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">仅对 NexusDesk 启动的 Codex CLI 生效。先使用当前组，超时后按列表顺序尝试其余已填写模型、地址和密钥的组，超时后直接切换到下一组。已开始返回正文后不切换。</span></span></label>
       {(timeoutFallback || errorFallback) && <label className="grid gap-1">等待响应超时（秒）<input type="number" min={1} max={3600} className={inputClass} value={timeoutSeconds} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 3600) setTimeoutSeconds(value); }} /><span className="text-ui-sm/4 text-ide-text-secondary">默认 60 秒，包含连接、响应头和首块正文等待时间。切换当前组后请重新启动 Codex；备用组设置在下一次请求生效。</span></label>}
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={pingRetryEnabled} onChange={event => setPingRetryEnabled(event.target.checked)} /><span>连续 Ping 重试<span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">连续收到指定次数的心跳时中断响应。</span></span></label>
+      {pingRetryEnabled && <label className="grid gap-1">连续 Ping 上限（次）<input type="number" min={1} max={100} className={inputClass} value={pingRetryLimit} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 100) setPingRetryLimit(value); }} /></label>}
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={idleRetryEnabled} onChange={event => setIdleRetryEnabled(event.target.checked)} /><span>无输出重试<span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">达到设定时间仍未收到数据时中断响应。</span></span></label>
+      {idleRetryEnabled && <label className="grid gap-1">无输出阈值（秒）<input type="number" min={1} max={3600} className={inputClass} value={idleRetrySeconds} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 3600) setIdleRetrySeconds(value); }} /></label>}
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={trustMode} onChange={event => setTrustMode(event.target.checked)} />
         <span><span className="block">信任模式</span><span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">允许 Codex 不受沙箱限制地访问系统。</span></span>

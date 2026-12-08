@@ -11,6 +11,10 @@ pub struct CodexSettings {
     active_profile_id: String,
     timeout_fallback: bool,
     timeout_seconds: u64,
+    ping_retry_enabled: bool,
+    ping_retry_limit: u32,
+    idle_retry_enabled: bool,
+    idle_retry_seconds: u64,
     error_fallback: bool,
     error_limit: u32,
     model: String,
@@ -54,6 +58,10 @@ pub(super) struct ApiRouting {
     pub active_profile_id: String,
     pub timeout_fallback: bool,
     pub timeout_seconds: u64,
+    pub ping_retry_enabled: bool,
+    pub ping_retry_limit: u32,
+    pub idle_retry_enabled: bool,
+    pub idle_retry_seconds: u64,
     pub error_fallback: bool,
     pub error_limit: u32,
     pub use_webscout_search: bool,
@@ -66,6 +74,10 @@ impl Default for ApiRouting {
             active_profile_id: String::new(),
             timeout_fallback: false,
             timeout_seconds: 60,
+            ping_retry_enabled: false,
+            ping_retry_limit: 5,
+            idle_retry_enabled: false,
+            idle_retry_seconds: 30,
             error_fallback: false,
             error_limit: 3,
             use_webscout_search: false,
@@ -75,14 +87,29 @@ impl Default for ApiRouting {
 
 pub(super) fn api_routing() -> Result<ApiRouting, String> {
     let saved = crate::core::db::read_global_value("nexusdesk.codex.saved")?;
-    saved
+    let mut routing = saved
         .map(|source| serde_json::from_str(&source).map_err(|error| error.to_string()))
-        .unwrap_or_else(|| Ok(ApiRouting::default()))
+        .unwrap_or_else(|| Ok(ApiRouting::default()))?;
+    let defaults = ApiRouting::default();
+    // 旧版使用 0 表示关闭，迁移后由独立开关控制。
+    if routing.ping_retry_limit == 0 {
+        routing.ping_retry_limit = defaults.ping_retry_limit;
+    }
+    if routing.idle_retry_seconds == 0 {
+        routing.idle_retry_seconds = defaults.idle_retry_seconds;
+    }
+    Ok(routing)
 }
 
 fn merge_routing(routing: &mut ApiRouting, previous: &ApiRouting) -> Result<(), String> {
     if !(1..=3600).contains(&routing.timeout_seconds) {
         return Err("超时时间必须为 1–3600 秒".into());
+    }
+    if !(1..=100).contains(&routing.ping_retry_limit) {
+        return Err("连续 Ping 上限必须为 1–100 次".into());
+    }
+    if !(1..=3600).contains(&routing.idle_retry_seconds) {
+        return Err("无输出重试阈值必须为 1–3600 秒".into());
     }
     if !(1..=20).contains(&routing.error_limit) {
         return Err("错误上限必须为 1–20 次".into());
@@ -350,6 +377,10 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
         active_profile_id: routing.active_profile_id,
         timeout_fallback: routing.timeout_fallback,
         timeout_seconds: routing.timeout_seconds,
+        ping_retry_enabled: routing.ping_retry_enabled,
+        ping_retry_limit: routing.ping_retry_limit,
+        idle_retry_enabled: routing.idle_retry_enabled,
+        idle_retry_seconds: routing.idle_retry_seconds,
         error_fallback: routing.error_fallback,
         error_limit: routing.error_limit,
         model: config

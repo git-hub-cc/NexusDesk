@@ -22,9 +22,12 @@ const statusColor = (item: NetworkRequest) => {
   return "text-ide-status-green";
 };
 
-const streamLabel = (item: NetworkRequest) => ({
-  receiving: "接收中", completed: "已完成", closed: "客户端关闭", error: "异常", unconfirmed: "完成未确认",
-}[item.streamState ?? (item.inFlight ? "receiving" : item.failed ? "error" : "completed")]);
+const streamLabel = (item: NetworkRequest) => {
+  const label = {
+    receiving: "接收中", completed: "已完成", closed: "客户端关闭", error: "异常", unconfirmed: "完成未确认",
+  }[item.streamState ?? (item.inFlight ? "receiving" : item.failed ? "error" : "completed")];
+  return (item.attemptNumber ?? 0) > 1 ? `${label} ${item.attemptNumber}` : label;
+};
 
 const streamColor = (item: NetworkRequest) => item.streamState === "closed" || item.streamState === "unconfirmed"
   ? "text-ide-status-yellow" : item.failed ? "text-ide-status-red" : item.inFlight ? "text-ide-accent" : "text-ide-status-green";

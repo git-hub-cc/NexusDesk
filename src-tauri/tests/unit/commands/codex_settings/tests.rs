@@ -8,6 +8,10 @@ fn routing_migrates_old_settings_and_keeps_keys_by_id() {
     }))
     .unwrap();
     assert_eq!(old.routing.timeout_seconds, 60);
+    assert_eq!(old.routing.ping_retry_limit, 5);
+    assert_eq!(old.routing.idle_retry_seconds, 30);
+    assert!(!old.routing.ping_retry_enabled);
+    assert!(!old.routing.idle_retry_enabled);
     assert!(!old.routing.timeout_fallback);
     assert_eq!(old.routing.error_limit, 3);
     assert!(!old.routing.error_fallback);
@@ -45,6 +49,12 @@ fn routing_migrates_old_settings_and_keeps_keys_by_id() {
     routing.error_limit = 21;
     assert!(merge_routing(&mut routing, &previous).is_err());
     routing.error_limit = 3;
+    routing.ping_retry_limit = 101;
+    assert!(merge_routing(&mut routing, &previous).is_err());
+    routing.ping_retry_limit = 5;
+    routing.idle_retry_seconds = 3601;
+    assert!(merge_routing(&mut routing, &previous).is_err());
+    routing.idle_retry_seconds = 30;
     routing.profiles[0].id = "a".into();
     assert!(merge_routing(&mut routing, &previous).is_err());
 }

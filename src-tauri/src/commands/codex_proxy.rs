@@ -18,7 +18,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicI64, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 use tauri::{Emitter, State as TauriState};
 
@@ -43,6 +43,7 @@ pub struct CodexProxyRequest {
     time_ms: u64,
     failed: bool,
     stream_state: String,
+    attempt_number: u32,
     request_bytes: u64,
     response_bytes: u64,
     #[serde(skip)]
@@ -415,6 +416,20 @@ fn push_capture(store: &Arc<CaptureStore>, mut request: CodexProxyRequest) -> i6
     id
 }
 
+fn publish_attempt(store: &CaptureStore, id: i64, attempt_number: u32, attempts: &str) {
+    let mut items = store
+        .requests
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(item) = items.get_mut(&id) {
+        item.attempt_number = attempt_number;
+        item.response_message = format!("[正在等待上游响应]{attempts}");
+        item.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
+        store.next_id.store(item.revision, Ordering::Relaxed);
+        store.changed.notify_one();
+    }
+}
+
 fn archive_capture(store: &Arc<CaptureStore>, request: &mut CodexProxyRequest, kind: &'static str) {
     let saved = if request.in_flight {
         None
@@ -565,6 +580,193 @@ struct ForwardedResponse {
     first_chunk: Option<bytes::Bytes>,
     target: Url,
     attempts: String,
+    watch: ResponseWatch,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ResponseWatch {
+    ping_limit: u32,
+    idle: Option<Duration>,
+}
+
+impl ResponseWatch {
+    async fn with_idle_limit<T>(self, read: impl Future<Output = T>) -> Result<T, String> {
+        match self.idle {
+            Some(idle) => tokio::time::timeout(idle, read)
+                .await
+                .map_err(|_| format!("上游连续 {} 秒无输出", idle.as_secs())),
+            None => Ok(read.await),
+        }
+    }
+}
+
+enum AttemptError {
+    Upstream { timed_out: bool, message: String },
+    Stalled(String),
+}
+
+impl From<reqwest::Error> for AttemptError {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Upstream {
+            timed_out: error.is_timeout(),
+            message: error.without_url().to_string(),
+        }
+    }
+}
+
+const MAX_SSE_PRELUDE: usize = 64 * 1024;
+
+#[derive(Default)]
+struct SseWatch {
+    frame: Vec<u8>,
+    pings: u32,
+    line_has_content: bool,
+    skip_lf: bool,
+    oversized: bool,
+}
+
+impl SseWatch {
+    fn inspect(
+        &mut self,
+        chunk: &[u8],
+        ping_limit: u32,
+        stop_on_output: bool,
+    ) -> Result<bool, String> {
+        for &byte in chunk {
+            let skip = self.skip_lf && byte == b'\n';
+            self.skip_lf = byte == b'\r';
+            if skip {
+                continue;
+            }
+            let newline = matches!(byte, b'\n' | b'\r');
+            if newline && !self.line_has_content {
+                let activity = if self.oversized {
+                    SseActivity::Output
+                } else {
+                    sse_frame_activity(&self.frame)
+                };
+                self.frame.clear();
+                self.oversized = false;
+                match activity {
+                    SseActivity::Ping => {
+                        self.pings += 1;
+                        if self.pings >= ping_limit && ping_limit > 0 {
+                            return Err(format!("上游连续发送 {} 次 Ping", self.pings));
+                        }
+                    }
+                    SseActivity::Metadata => self.pings = 0,
+                    SseActivity::Output => {
+                        self.pings = 0;
+                        if stop_on_output {
+                            return Ok(true);
+                        }
+                    }
+                    SseActivity::Empty => {}
+                }
+                continue;
+            }
+            self.line_has_content = !newline;
+            if self.frame.len() < MAX_SSE_PRELUDE {
+                self.frame.push(if newline { b'\n' } else { byte });
+            } else if !self.oversized {
+                self.oversized = true;
+                self.pings = 0;
+                if stop_on_output {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+}
+
+enum SseActivity {
+    Empty,
+    Ping,
+    Metadata,
+    Output,
+}
+
+fn sse_frame_activity(frame: &[u8]) -> SseActivity {
+    let mut event = "";
+    let mut data = Vec::new();
+    let mut comment = false;
+    for line in frame.split(|byte| *byte == b'\n') {
+        if let Some(value) = line.strip_prefix(b"event:") {
+            event = std::str::from_utf8(value).unwrap_or("").trim();
+        } else if let Some(value) = line.strip_prefix(b"data:") {
+            let value = value.strip_prefix(b" ").unwrap_or(value);
+            if !data.is_empty() {
+                data.push(b'\n');
+            }
+            data.extend_from_slice(value);
+        } else if line.starts_with(b":") {
+            comment = true;
+        }
+    }
+    let value = serde_json::from_slice::<serde_json::Value>(&data).ok();
+    let kind = value
+        .as_ref()
+        .and_then(|value| value.get("type"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(event);
+    if event.eq_ignore_ascii_case("ping")
+        || kind.eq_ignore_ascii_case("ping")
+        || data.eq_ignore_ascii_case(b"ping")
+        || (comment && event.is_empty() && data.is_empty())
+    {
+        SseActivity::Ping
+    } else if event.is_empty() && data.is_empty() {
+        SseActivity::Empty
+    } else if matches!(kind, "response.created" | "response.in_progress") {
+        SseActivity::Metadata
+    } else {
+        SseActivity::Output
+    }
+}
+
+fn watch_sse(response: &reqwest::Response) -> bool {
+    let headers = response.headers();
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"))
+        })
+        && headers
+            .get(header::CONTENT_ENCODING)
+            .is_none_or(|value| value.as_bytes().eq_ignore_ascii_case(b"identity"))
+}
+
+async fn wait_for_sse_output(
+    response: &mut reqwest::Response,
+    first_chunk: bytes::Bytes,
+    watch: ResponseWatch,
+) -> Result<bytes::Bytes, AttemptError> {
+    let mut sse = SseWatch::default();
+    let mut buffered = bytes::BytesMut::new();
+    let mut chunk = first_chunk;
+    loop {
+        let output = sse
+            .inspect(&chunk, watch.ping_limit, true)
+            .map_err(AttemptError::Stalled)?;
+        buffered.extend_from_slice(&chunk);
+        if output || buffered.len() >= MAX_SSE_PRELUDE {
+            break;
+        }
+        match watch
+            .with_idle_limit(response.chunk())
+            .await
+            .map_err(AttemptError::Stalled)??
+        {
+            Some(next) => chunk = next,
+            None => break,
+        }
+    }
+    Ok(buffered.freeze())
 }
 
 struct RoutedRequest<'a> {
@@ -579,11 +781,12 @@ async fn send_upstream(
     runtime: &ProxyRuntime,
     request: RoutedRequest<'_>,
     request_id: i64,
+    attempt_number: &mut u32,
 ) -> Result<ForwardedResponse, String> {
     let routing = tauri::async_runtime::spawn_blocking(super::codex_settings::api_routing)
         .await
         .map_err(|_| "无法读取降级设置")??;
-    send_routed_traced(runtime, request, &routing, Some(request_id)).await
+    send_routed_traced(runtime, request, &routing, Some(request_id), attempt_number).await
 }
 
 async fn send_routed_traced(
@@ -591,6 +794,7 @@ async fn send_routed_traced(
     request: RoutedRequest<'_>,
     routing: &super::codex_settings::ApiRouting,
     request_id: Option<i64>,
+    attempt_number: &mut u32,
 ) -> Result<ForwardedResponse, String> {
     let RoutedRequest {
         method,
@@ -608,6 +812,8 @@ async fn send_routed_traced(
             "requestId": request_id, "routeId": route_id, "bodyHash": body_hash, "target": safe_url(target),
             "timeoutFallback": routing.timeout_fallback, "errorFallback": routing.error_fallback,
             "timeoutSeconds": routing.timeout_seconds, "errorLimit": routing.error_limit,
+            "pingRetryEnabled": routing.ping_retry_enabled, "pingRetryLimit": routing.ping_retry_limit,
+            "idleRetryEnabled": routing.idle_retry_enabled, "idleRetrySeconds": routing.idle_retry_seconds,
         }),
     );
     let primary = routing
@@ -621,10 +827,23 @@ async fn send_routed_traced(
                 .as_ref()
                 .map_or("", |url| url.as_str().trim_end_matches('/'))
     });
-    let eligible = (routing.timeout_fallback || routing.error_fallback)
-        && method == axum::http::Method::POST
-        && uri.path().trim_end_matches('/').ends_with("/responses")
-        && managed;
+    let responses = method == axum::http::Method::POST
+        && uri.path().trim_end_matches('/').ends_with("/responses");
+    let eligible = (routing.timeout_fallback || routing.error_fallback) && responses && managed;
+    let watch = if responses {
+        ResponseWatch {
+            ping_limit: if routing.ping_retry_enabled {
+                routing.ping_retry_limit
+            } else {
+                0
+            },
+            idle: routing
+                .idle_retry_enabled
+                .then(|| Duration::from_secs(routing.idle_retry_seconds)),
+        }
+    } else {
+        ResponseWatch::default()
+    };
     let backups: Vec<_> = routing
         .profiles
         .iter()
@@ -642,6 +861,7 @@ async fn send_routed_traced(
     let mut attempts = String::new();
     let mut index = 0;
     let mut errors = 0;
+    let mut retried_stall = false;
     while index < count {
         let backup = if index > 0 {
             Some(backups[index - 1])
@@ -693,6 +913,7 @@ async fn send_routed_traced(
         for (name, value) in headers {
             if is_hop_header(name.as_str())
                 || name == header::CONTENT_LENGTH
+                || (watch.ping_limit > 0 && name == header::ACCEPT_ENCODING)
                 || (credentials.is_some()
                     && (is_secret_header(name.as_str())
                         || matches!(
@@ -711,31 +932,50 @@ async fn send_routed_traced(
         if backup.is_some() {
             outgoing = outgoing.header(header::CONTENT_TYPE, "application/json");
         }
+        if watch.ping_limit > 0 {
+            outgoing = outgoing.header(header::ACCEPT_ENCODING, "identity");
+        }
+        *attempt_number += 1;
+        if let Some(id) = request_id {
+            publish_attempt(&runtime.captures, id, *attempt_number, &attempts);
+        }
         let send = async {
-            let mut response = outgoing
-                .send()
-                .await
-                .map_err(|error| (error.is_timeout(), error.without_url().to_string()))?;
-            let first_chunk = if eligible && response.status().is_success() {
-                response
-                    .chunk()
-                    .await
-                    .map_err(|error| (error.is_timeout(), error.without_url().to_string()))?
+            let mut response = outgoing.send().await?;
+            let first_chunk = if (eligible || watch.idle.is_some() || watch.ping_limit > 0)
+                && response.status().is_success()
+            {
+                response.chunk().await?
             } else {
                 None
             };
-            Ok::<_, (bool, String)>((response, first_chunk))
+            Ok::<_, AttemptError>((response, first_chunk))
         };
-        let result = if eligible {
-            tokio::time::timeout(
-                std::time::Duration::from_secs(routing.timeout_seconds),
-                send,
-            )
-            .await
-            .unwrap_or_else(|_| Err((true, "等待上游响应超时".into())))
-        } else {
-            send.await
-        };
+        let result = async {
+            let send = async {
+                if eligible {
+                    tokio::time::timeout(Duration::from_secs(routing.timeout_seconds), send)
+                        .await
+                        .map_err(|_| AttemptError::Upstream {
+                            timed_out: true,
+                            message: "等待上游响应超时".into(),
+                        })?
+                } else {
+                    send.await
+                }
+            };
+            let (mut response, mut first_chunk) = watch
+                .with_idle_limit(send)
+                .await
+                .map_err(AttemptError::Stalled)??;
+            if (watch.idle.is_some() || watch.ping_limit > 0)
+                && watch_sse(&response)
+                && let Some(chunk) = first_chunk.take()
+            {
+                first_chunk = Some(wait_for_sse_output(&mut response, chunk, watch).await?);
+            }
+            Ok((response, first_chunk))
+        }
+        .await;
         match result {
             Ok((response, first_chunk)) => {
                 codex_diagnostics::event(
@@ -762,6 +1002,7 @@ async fn send_routed_traced(
                     if errors >= routing.error_limit {
                         index += 1;
                         errors = 0;
+                        retried_stall = false;
                     } else {
                         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                     }
@@ -786,29 +1027,41 @@ async fn send_routed_traced(
                     first_chunk,
                     target: destination,
                     attempts,
+                    watch,
                 });
             }
-            Err((timed_out, error)) => {
+            Err(failure) => {
+                let (timed_out, stalled, error) = match failure {
+                    AttemptError::Upstream { timed_out, message } => (timed_out, false, message),
+                    AttemptError::Stalled(message) => (true, true, message),
+                };
                 codex_diagnostics::event(
                     "route.failed",
                     json!({
                         "requestId": request_id, "routeId": route_id, "destination": safe_url(&destination), "backupIndex": index,
-                        "timedOut": timed_out, "error": error, "elapsedMs": attempt_started.elapsed().as_millis() as u64,
+                        "timedOut": timed_out, "stalled": stalled, "error": error,
+                        "attemptNumber": *attempt_number, "elapsedMs": attempt_started.elapsed().as_millis() as u64,
                     }),
                 );
                 attempts.push_str(&format!("\n[{}：{}]", safe_url(&destination), error));
+                if stalled && !retried_stall {
+                    retried_stall = true;
+                    continue;
+                }
                 if !eligible || index + 1 == count {
                     return Err(attempts);
                 }
                 if timed_out && routing.timeout_fallback {
                     index += 1;
                     errors = 0;
+                    retried_stall = false;
                 } else if routing.error_fallback {
                     errors += 1;
                     attempts.push_str(&format!("\n[错误 {}/{}]", errors, routing.error_limit));
                     if errors >= routing.error_limit {
                         index += 1;
                         errors = 0;
+                        retried_stall = false;
                     } else {
                         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                     }
@@ -953,6 +1206,7 @@ async fn forward_request(
             time_ms: 0,
             failed: false,
             stream_state: "receiving".into(),
+            attempt_number: 0,
             request_bytes,
             response_bytes: 0,
             request_message: request_message.clone(),
@@ -979,7 +1233,8 @@ async fn forward_request(
         headers: &headers,
         body,
     };
-    let forwarded = match send_upstream(&runtime, request, request_id).await {
+    let mut attempt_number = 0;
+    let forwarded = match send_upstream(&runtime, request, request_id, &mut attempt_number).await {
         Ok(response) => response,
         Err(error) => {
             let elapsed = started.elapsed().as_millis() as u64;
@@ -997,6 +1252,7 @@ async fn forward_request(
                     time_ms: elapsed,
                     failed: true,
                     stream_state: "error".into(),
+                    attempt_number,
                     request_bytes,
                     response_bytes: 0,
                     request_message,
@@ -1017,8 +1273,13 @@ async fn forward_request(
         Arc::make_mut(&mut request_message).push_str(&forwarded.attempts);
     }
     let response = forwarded.response;
+    let mut watch = forwarded.watch;
 
     let status = response.status();
+    if !status.is_success() {
+        watch = ResponseWatch::default();
+    }
+    let sse = (watch.ping_limit > 0 && watch_sse(&response)).then(SseWatch::default);
     let response_headers = response.headers().clone();
     let response_header_text = display_headers(&response_headers);
     let response_stream: Pin<Box<dyn Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>> =
@@ -1032,6 +1293,7 @@ async fn forward_request(
         method: method_text,
         url: shown_url,
         status: status.as_u16(),
+        attempt_number,
         started_at,
         started,
         request_bytes,
@@ -1048,61 +1310,61 @@ async fn forward_request(
         published_at: Instant::now(),
     };
     capture.publish(None);
-    let output = stream::unfold(capture, |mut state| async move {
-        if state.finished {
-            return None;
-        }
-        let next = loop {
-            match tokio::time::timeout(std::time::Duration::from_secs(15), state.stream.next())
-                .await
-            {
-                Ok(next) => break next,
-                Err(_) => {
-                    codex_diagnostics::event(
-                        "stream.waiting",
-                        json!({
-                            "requestId": state.id, "elapsedMs": state.started.elapsed().as_millis() as u64,
-                            "responseBytes": state.response_bytes,
-                        }),
-                    );
+    let output = stream::unfold(
+        (capture, sse, None::<String>),
+        move |(mut state, mut sse, stalled)| async move {
+            if state.finished {
+                return None;
+            }
+            let next = match stalled {
+                Some(error) => Err(error),
+                None => watch
+                    .with_idle_limit(state.next_chunk())
+                    .await
+                    .and_then(std::convert::identity),
+            };
+            match next {
+                Ok(Some(chunk)) => {
+                    let stalled = sse
+                        .as_mut()
+                        .and_then(|sse| sse.inspect(&chunk, watch.ping_limit, false).err());
+                    if stalled.is_some() {
+                        state.stream = Box::pin(stream::empty());
+                    }
+                    if state.response_bytes == 0 {
+                        codex_diagnostics::event(
+                            "stream.first_chunk",
+                            json!({
+                                "requestId": state.id, "elapsedMs": state.started.elapsed().as_millis() as u64,
+                                "bytes": chunk.len(),
+                            }),
+                        );
+                    }
+                    state.response_bytes += chunk.len() as u64;
+                    let remaining = MAX_CAPTURE_BYTES.saturating_sub(state.response_body.len());
+                    let keep = remaining.min(chunk.len());
+                    state.response_body.extend_from_slice(&chunk[..keep]);
+                    if keep < chunk.len() {
+                        state.truncated = true;
+                    }
+                    if state.published_at.elapsed() >= std::time::Duration::from_secs(1) {
+                        state.publish(None);
+                        state.published_at = Instant::now();
+                    }
+                    Some((Ok::<_, std::io::Error>(chunk), (state, sse, stalled)))
+                }
+                Err(error_text) => {
+                    state.stream = Box::pin(stream::empty());
+                    state.complete(Some(&error_text));
+                    Some((Err(std::io::Error::other(error_text)), (state, sse, None)))
+                }
+                Ok(None) => {
+                    state.complete(None);
+                    None
                 }
             }
-        };
-        match next {
-            Some(Ok(chunk)) => {
-                if state.response_bytes == 0 {
-                    codex_diagnostics::event(
-                        "stream.first_chunk",
-                        json!({
-                            "requestId": state.id, "elapsedMs": state.started.elapsed().as_millis() as u64,
-                            "bytes": chunk.len(),
-                        }),
-                    );
-                }
-                state.response_bytes += chunk.len() as u64;
-                let remaining = MAX_CAPTURE_BYTES.saturating_sub(state.response_body.len());
-                let keep = remaining.min(chunk.len());
-                state.response_body.extend_from_slice(&chunk[..keep]);
-                if keep < chunk.len() {
-                    state.truncated = true;
-                }
-                if state.published_at.elapsed() >= std::time::Duration::from_secs(1) {
-                    state.publish(None);
-                    state.published_at = Instant::now();
-                }
-                Some((Ok::<_, std::io::Error>(chunk), state))
-            }
-            Some(Err(error)) => {
-                let error_text = error.without_url().to_string();
-                state.complete(Some(&error_text));
-                Some((Err(std::io::Error::other(error_text)), state))
-            }
-            None => {
-                state.complete(None);
-                None
-            }
-        }
-    });
+        },
+    );
     let mut outgoing = Response::new(Body::from_stream(output));
     *outgoing.status_mut() = status;
     for (name, value) in response_headers.iter() {
@@ -1123,6 +1385,7 @@ struct ResponseCapture {
     method: String,
     url: String,
     status: u16,
+    attempt_number: u32,
     started_at: i64,
     started: Instant,
     request_bytes: u64,
@@ -1190,6 +1453,25 @@ fn response_state(
 }
 
 impl ResponseCapture {
+    async fn next_chunk(&mut self) -> Result<Option<bytes::Bytes>, String> {
+        loop {
+            if let Ok(next) =
+                tokio::time::timeout(Duration::from_secs(15), self.stream.next()).await
+            {
+                return next
+                    .transpose()
+                    .map_err(|error| error.without_url().to_string());
+            }
+            codex_diagnostics::event(
+                "stream.waiting",
+                json!({
+                    "requestId": self.id, "elapsedMs": self.started.elapsed().as_millis() as u64,
+                    "responseBytes": self.response_bytes,
+                }),
+            );
+        }
+    }
+
     fn complete(&mut self, error: Option<&str>) {
         codex_diagnostics::event(
             "stream.finished",
@@ -1243,6 +1525,7 @@ impl ResponseCapture {
                 time_ms: self.started.elapsed().as_millis() as u64,
                 failed: stream_state == "error",
                 stream_state: stream_state.into(),
+                attempt_number: self.attempt_number,
                 request_bytes: self.request_bytes,
                 response_bytes: self.response_bytes,
                 request_message: self.request_message.clone(),
@@ -1538,6 +1821,7 @@ mod submission_tests {
                         time_ms: 2,
                         failed: false,
                         stream_state: "completed".into(),
+                        attempt_number: 1,
                         request_bytes: 1,
                         response_bytes: 0,
                         request_message: Arc::new("x".into()),
@@ -1582,6 +1866,7 @@ mod submission_tests {
                     time_ms: 2,
                     failed: false,
                     stream_state: "completed".into(),
+                    attempt_number: 1,
                     request_bytes: 7,
                     response_bytes: 8,
                     request_message: Arc::new("request".into()),
