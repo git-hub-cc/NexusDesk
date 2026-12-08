@@ -136,7 +136,7 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
                                                                          placeholder={recent ? "搜索最近文件…" : "搜索文件名、路径或正文…"} aria-label={recent ? "搜索最近文件" : "搜索文件名、路径或正文"}
                                                                          role="combobox" aria-expanded={results.length > 0} aria-controls="search-results"
                                                                          aria-autocomplete="list" aria-activedescendant={results[selected] ? `search-result-${selected}` : undefined}
-                                                                         onChange={event => setQuery(event.target.value)} />{recent && <kbd>Ctrl / Cmd + E</kbd>}</div>
+                                                                         onChange={event => setQuery(event.target.value)} />{recent && <kbd>Ctrl + E</kbd>}</div>
                 {!recent && <div className="search-options">
                     <input className="ide-control" aria-label="限制文件后缀" placeholder="文件后缀：.md, .ts, .tsx" value={options.extensions}
                            onChange={event => setOptions(value => ({ ...value, extensions: event.target.value }))} />
