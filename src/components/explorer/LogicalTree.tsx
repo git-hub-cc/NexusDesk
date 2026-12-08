@@ -393,12 +393,11 @@ export const LogicalTree = React.memo(function LogicalTree() {
             const category = logicalTreeData.find(entry => node.id.startsWith(`${entry.id}:`));
             const dropCategory = isCategory ? node.data.name : category?.name;
             const isDirectChild = !isCategory && category && node.parent?.id === category.id;
-            const isLinkedDirectory = isDirectChild && !node.isLeaf;
-            const showLinkBadge = isLinkedDirectory || (isDirectChild && node.data.missing);
+            const showLinkBadge = isDirectChild;
             const LinkIcon = node.data.missing ? Unlink : Link2;
             const pathTitle = displayPath(node.data.id);
             const title = node.data.missing ? `文件或目录不存在 · 关联已保留，可取消关联\n${pathTitle}`
-              : isLinkedDirectory ? `关联目录 · 可取消关联\n${pathTitle}` : pathTitle;
+              : isDirectChild ? `${node.isLeaf ? "关联文件" : "关联目录"} · 可取消关联\n${pathTitle}` : pathTitle;
             const row = (
               <div
                 style={style}
