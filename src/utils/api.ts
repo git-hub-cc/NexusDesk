@@ -34,6 +34,7 @@ export interface SearchResult {
     path: string;
     title: string;
     relativePath: string;
+    pathMatchRange?: [number, number] | null;
     snippet: string;
     score: number;
     matchStart?: number | null;

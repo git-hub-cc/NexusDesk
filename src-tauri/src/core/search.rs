@@ -16,6 +16,7 @@ pub struct SearchResult {
     path: String,
     title: String,
     relative_path: String,
+    path_match_range: Option<[usize; 2]>,
     snippet: String,
     score: f32,
     match_start: Option<usize>,
@@ -87,11 +88,27 @@ fn editor_offset(content: &str, byte_offset: usize) -> usize {
 
 fn search(
     root: &Path,
+    project_root: Option<&Path>,
     query: &str,
     options: &SearchOptions,
     cancelled: &AtomicBool,
 ) -> Result<Vec<SearchResult>, String> {
     let pattern = matcher(query, options)?;
+    let path_query = if options.regex {
+        query.strip_prefix('^').unwrap_or(query)
+    } else {
+        query
+    };
+    let absolute_path_query = Path::new(path_query).is_absolute();
+    let native_path_query =
+        cfg!(windows) && absolute_path_query && !options.regex && query.contains('\\');
+    let path_pattern = if native_path_query {
+        Some(matcher(&query.replace('\\', "/"), options)?)
+    } else if query.contains('/') && !query.trim_matches('/').is_empty() {
+        Some(pattern.clone())
+    } else {
+        None
+    };
     let extensions: Vec<String> = options
         .extensions
         .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
@@ -118,6 +135,7 @@ fn search(
     walker.run(|| {
         // 每个工作线程拥有独立的正则表达式临时空间。
         let pattern = pattern.clone();
+        let path_pattern = path_pattern.clone();
         let results = &results;
         let error = &error;
         let extensions = &extensions;
@@ -144,10 +162,31 @@ fn search(
             {
                 return ignore::WalkState::Continue;
             }
+            let relative_path = project_root
+                .and_then(|project_root| path.strip_prefix(project_root).ok())
+                .or_else(|| path.strip_prefix(root).ok())
+                .filter(|relative| !relative.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new(entry.file_name()));
+            let path_match = path_pattern.as_ref().and_then(|pattern| {
+                let display_path = if absolute_path_query {
+                    super::fs::transfer_path(path)
+                } else {
+                    relative_path.to_string_lossy().into_owned()
+                }
+                .replace(std::path::MAIN_SEPARATOR, "/");
+                let matched = pattern
+                    .find_iter(&display_path)
+                    .find(|matched| !matched.is_empty())?;
+                let start = display_path[..matched.start()].encode_utf16().count();
+                let end = start + matched.as_str().encode_utf16().count();
+                Some((display_path, [start, end]))
+            });
             let title_match = pattern.is_match(&title);
             // 分块读取以便取消操作中断大文件处理，并跳过二进制内容。
             let mut bytes = Vec::new();
-            if let Ok(mut file) = std::fs::File::open(path) {
+            if path_match.is_none()
+                && let Ok(mut file) = std::fs::File::open(path)
+            {
                 let mut chunk = [0u8; 64 * 1024];
                 loop {
                     if cancelled.load(Ordering::Relaxed) {
@@ -166,22 +205,33 @@ fn search(
                 }
             }
             let content = std::str::from_utf8(&bytes).unwrap_or_default();
-            if title_match || pattern.is_match(content) {
-                let raw_path = path.to_string_lossy();
-                let found = pattern.find(content);
+            let found = if path_match.is_some() {
+                None
+            } else {
+                pattern.find(content)
+            };
+            if path_match.is_some() || title_match || found.is_some() {
+                let path_match_range = path_match.as_ref().map(|(_, range)| *range);
                 let result = SearchResult {
-                    path: raw_path
-                        .strip_prefix(r"\\?\")
-                        .unwrap_or(&raw_path)
-                        .to_string(),
+                    path: super::fs::transfer_path(path),
                     title,
-                    relative_path: path
-                        .strip_prefix(root)
-                        .unwrap_or(path)
-                        .to_string_lossy()
-                        .to_string(),
-                    snippet: matching_snippet(content, &pattern),
-                    score: if title_match { 20.0 } else { 1.0 },
+                    relative_path: path_match.map_or_else(
+                        || relative_path.to_string_lossy().into_owned(),
+                        |(display_path, _)| display_path,
+                    ),
+                    path_match_range,
+                    snippet: if found.is_some() {
+                        matching_snippet(content, &pattern)
+                    } else {
+                        String::new()
+                    },
+                    score: if path_match_range.is_some() {
+                        30.0
+                    } else if title_match {
+                        20.0
+                    } else {
+                        1.0
+                    },
                     match_start: found.map(|matched| editor_offset(content, matched.start())),
                     match_end: found.map(|matched| editor_offset(content, matched.end())),
                 };
@@ -243,19 +293,20 @@ pub async fn search_everywhere(
         .map_err(|e| e.to_string())?
         .insert(request_id.clone(), token.clone());
     let result = tauri::async_runtime::spawn_blocking(move || {
+        let project_root = Path::new(&root).canonicalize().ok();
         let mut results = Vec::new();
         for path in paths.unwrap_or_else(|| vec![root]) {
             if token.load(Ordering::Relaxed) {
                 return Ok(Vec::new());
             }
             let path = Path::new(&path).canonicalize().map_err(|e| e.to_string())?;
-            let mut matches = search(&path, &query, &options, &token)?;
-            if path.is_file() {
-                for result in &mut matches {
-                    result.relative_path = result.path.clone();
-                }
-            }
-            results.extend(matches);
+            results.extend(search(
+                &path,
+                project_root.as_deref(),
+                &query,
+                &options,
+                &token,
+            )?);
         }
         results.sort_by(|a, b| {
             b.score

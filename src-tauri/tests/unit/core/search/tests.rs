@@ -92,6 +92,7 @@ fn parallel_search_keeps_deterministic_top_50() {
     for _ in 0..3 {
         let results = search(
             &root,
+            None,
             "needle",
             &SearchOptions::default(),
             &AtomicBool::new(false),
@@ -108,6 +109,173 @@ fn parallel_search_keeps_deterministic_top_50() {
         assert!(results[10..].iter().all(|r| r.score == 1.0));
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn partial_paths_rank_before_content_and_open_at_file_level() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("src/components/search");
+    let target = folder.join("SearchEverywhere.tsx");
+    let query = "components/search/sear";
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&target, query).unwrap();
+    std::fs::write(root.path().join("a-reference.md"), query).unwrap();
+
+    let cancelled = AtomicBool::new(false);
+    let options = SearchOptions::default();
+    let results = search(root.path(), Some(root.path()), query, &options, &cancelled).unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].title, "SearchEverywhere.tsx");
+    assert_eq!(results[0].match_start, None);
+    assert_eq!(results[0].match_end, None);
+    assert_eq!(results[1].title, "a-reference.md");
+    assert_eq!(results[1].match_start, Some(0));
+
+    for scope in [&folder, &target] {
+        let results = search(scope, Some(root.path()), query, &options, &cancelled).unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].title, "SearchEverywhere.tsx");
+        assert_eq!(
+            results[0].relative_path,
+            "src/components/search/SearchEverywhere.tsx"
+        );
+        assert_eq!(results[0].path_match_range, Some([4, 4 + query.len()]));
+        assert_eq!(results[0].match_start, None);
+    }
+    let case_sensitive = SearchOptions {
+        case_sensitive: true,
+        ..options
+    };
+    let results = search(
+        root.path(),
+        Some(root.path()),
+        query,
+        &case_sensitive,
+        &cancelled,
+    )
+    .unwrap();
+    assert!(results.iter().all(|result| result.match_start.is_some()));
+}
+
+#[test]
+fn project_ancestors_do_not_displace_content_matches() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("clients/acme/project");
+    std::fs::create_dir_all(&root).unwrap();
+    for index in 0..55 {
+        std::fs::write(root.join(format!("a-{index:02}.md")), "unrelated").unwrap();
+    }
+    std::fs::write(root.join("z-reference.md"), "find clients/acme here").unwrap();
+
+    let results = search(
+        &root,
+        Some(&root),
+        "clients/acme",
+        &SearchOptions::default(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].title, "z-reference.md");
+    assert_eq!(results[0].match_start, Some(5));
+}
+
+#[test]
+fn external_scopes_match_relative_paths_and_explicit_absolute_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = temp.path().join("project");
+    let scope = temp.path().join("external/library");
+    let folder = scope.join("docs");
+    let file = folder.join("guide.md");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&file, "").unwrap();
+    let options = SearchOptions::default();
+    let cancelled = AtomicBool::new(false);
+    let find = |scope: &Path, query: &str| {
+        search(scope, Some(&project), query, &options, &cancelled).unwrap()
+    };
+
+    assert!(find(&scope, "external/library").is_empty());
+    let results = find(&scope, "docs/guide");
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].relative_path, "docs/guide.md");
+    assert!(find(&file, "docs/guide").is_empty());
+    assert_eq!(find(&file, "guide.md")[0].relative_path, "guide.md");
+
+    let absolute = super::super::fs::transfer_path(&file).replace(std::path::MAIN_SEPARATOR, "/");
+    let results = find(&scope, &absolute);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].relative_path, absolute);
+    assert_eq!(
+        results[0].path_match_range,
+        Some([0, absolute.encode_utf16().count()])
+    );
+    #[cfg(windows)]
+    assert_eq!(
+        find(&scope, &file.to_string_lossy())[0].relative_path,
+        absolute
+    );
+}
+
+#[test]
+fn path_matching_uses_search_options_and_reports_utf16_highlight() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("😀/src");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("foo.tsx"), "").unwrap();
+    std::fs::write(folder.join("file[1].txt"), "").unwrap();
+    let cancelled = AtomicBool::new(false);
+    let find = |query, options: &SearchOptions| {
+        search(root.path(), Some(root.path()), query, options, &cancelled).unwrap()
+    };
+    let whole_word = SearchOptions {
+        whole_word: true,
+        ..Default::default()
+    };
+    assert!(find("src/foo.ts", &whole_word).is_empty());
+    assert_eq!(find("src/foo.tsx", &whole_word)[0].title, "foo.tsx");
+
+    let regex = SearchOptions {
+        regex: true,
+        ..Default::default()
+    };
+    assert!(find(r"src/file[1].txt", &regex).is_empty());
+    let results = find(r"src/file\[1\]\.txt", &regex);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].relative_path, "😀/src/file[1].txt");
+    assert_eq!(results[0].path_match_range, Some([3, 18]));
+}
+
+#[test]
+fn zero_width_path_matches_do_not_displace_content_matches() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("a-folder");
+    std::fs::create_dir(&folder).unwrap();
+    for index in 0..55 {
+        let name = char::from_u32(0x4e00 + index).unwrap().to_string();
+        std::fs::write(folder.join(name), "A B C").unwrap();
+    }
+    std::fs::write(root.path().join("z-link.md"), "A https://example.com").unwrap();
+    let options = SearchOptions {
+        regex: true,
+        ..Default::default()
+    };
+
+    let results = search(
+        root.path(),
+        Some(root.path()),
+        r"https?://\S+|\B",
+        &options,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].title, "z-link.md");
+    assert_eq!(results[0].path_match_range, None);
+    assert_eq!(results[0].match_start, Some(2));
+    assert_eq!(results[0].match_end, Some(21));
 }
 
 #[test]
@@ -138,19 +306,19 @@ fn ignores_filters_and_cancels() {
         extensions: "*.md".into(),
         ..Default::default()
     };
-    let results = search(&root, "02code.md", &options, &AtomicBool::new(false)).unwrap();
+    let results = search(&root, None, "02code.md", &options, &AtomicBool::new(false)).unwrap();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].title, "02code.md");
     assert!(results[0].snippet.is_empty());
     assert_eq!(
-        search(&root, "needle", &options, &AtomicBool::new(false))
+        search(&root, None, "needle", &options, &AtomicBool::new(false))
             .unwrap()
             .len(),
         2
     );
     std::fs::write(root.join(".gitignore"), "*.md\nnested/\n").unwrap();
     assert!(
-        search(&root, "needle", &options, &AtomicBool::new(false))
+        search(&root, None, "needle", &options, &AtomicBool::new(false))
             .unwrap()
             .is_empty()
     );
@@ -160,13 +328,19 @@ fn ignores_filters_and_cancels() {
         ..Default::default()
     };
     assert_eq!(
-        search(&root, "needle", &include_ignored, &AtomicBool::new(false))
-            .unwrap()
-            .len(),
+        search(
+            &root,
+            None,
+            "needle",
+            &include_ignored,
+            &AtomicBool::new(false)
+        )
+        .unwrap()
+        .len(),
         4
     );
     assert!(
-        search(&root, "needle", &options, &AtomicBool::new(true))
+        search(&root, None, "needle", &options, &AtomicBool::new(true))
             .unwrap()
             .is_empty()
     );

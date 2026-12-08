@@ -1,16 +1,66 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
 import { showError } from "@/utils/dialogs";
 
+const SHIFT_TAP_INTERVAL = 300;
+
 export const useShortcuts = (openSearch: () => void, openRecent: () => void) => {
-  const lastShiftPress = useRef<number>(0);
+  useEffect(() => {
+    let shiftPress: { code: string; time: number } | null = null;
+    let lastShiftRelease = -Infinity;
+    const reset = () => {
+      shiftPress = null;
+      lastShiftRelease = -Infinity;
+    };
+
+    const handleShift = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey
+        || (event.target instanceof Element && event.target.closest(".dialog-shell:not([data-allow-double-shift])"))) {
+        reset();
+        return;
+      }
+      if (event.key !== "Shift") {
+        if (event.type === "keydown") reset();
+        return;
+      }
+      if (event.type === "keydown") {
+        if (event.repeat) return;
+        if (shiftPress) reset();
+        else shiftPress = { code: event.code, time: event.timeStamp };
+        return;
+      }
+
+      const press = shiftPress;
+      shiftPress = null;
+      if (!press || event.shiftKey || press.code !== event.code || event.timeStamp - press.time > SHIFT_TAP_INTERVAL) {
+        reset();
+        return;
+      }
+      if (event.timeStamp - lastShiftRelease <= SHIFT_TAP_INTERVAL) {
+        reset();
+        event.preventDefault();
+        openSearch();
+      } else {
+        lastShiftRelease = event.timeStamp;
+      }
+    };
+
+    // 终端等组件会拦截键盘事件，需在捕获阶段识别双击 Shift。
+    window.addEventListener("keydown", handleShift, true);
+    window.addEventListener("keyup", handleShift, true);
+    window.addEventListener("compositionstart", reset, true);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("keydown", handleShift, true);
+      window.removeEventListener("keyup", handleShift, true);
+      window.removeEventListener("compositionstart", reset, true);
+      window.removeEventListener("blur", reset);
+    };
+  }, [openSearch]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) {
-        lastShiftPress.current = 0;
-        return;
-      }
+      if (e.isComposing || e.keyCode === 229) return;
       const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
       const mod = isMac ? e.metaKey : e.ctrlKey;
 
@@ -18,19 +68,6 @@ export const useShortcuts = (openSearch: () => void, openRecent: () => void) => 
         e.preventDefault();
         void flushPendingWrites().catch(error => showError(String(error)));
         return;
-      }
-
-      if (e.key === "Shift" && !e.repeat && !mod && !e.altKey) {
-        const now = Date.now();
-        if (now - lastShiftPress.current < 200) {
-          e.preventDefault();
-          openSearch();
-          lastShiftPress.current = 0;
-          return;
-        }
-        lastShiftPress.current = now;
-      } else if (e.key !== "Shift") {
-        lastShiftPress.current = 0;
       }
 
       if (e.altKey && !mod && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -70,5 +107,5 @@ export const useShortcuts = (openSearch: () => void, openRecent: () => void) => 
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [openSearch, openRecent]);
+  }, [openRecent]);
 };
