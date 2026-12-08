@@ -183,7 +183,7 @@ test('consecutive delete presses route the URL value without opening the row or 
 
 test('keyed suggestion updates retain rows and scroll offset and animate gap closure', () => {
   const html = fs.readFileSync(new URL('../src/native-menu.html', import.meta.url), 'utf8');
-  const code = html.slice(html.indexOf('const updateSuggestions='), html.indexOf('window.__setMenu='));
+  const code = html.slice(html.indexOf('const updateSuggestions'), html.indexOf('window.__setMenu'));
   const animations = [];
   let list;
   const row = key => ({ dataset: { action: key }, className: '', id: key,
