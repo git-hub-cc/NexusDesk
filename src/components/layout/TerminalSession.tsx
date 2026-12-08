@@ -20,6 +20,8 @@ import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 import { matchTerminalHistory, terminalPromptInput } from "@/utils/terminalHistory";
 import { receiveCommitDraft } from "@/utils/codexCommitMessage";
 import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/utils/terminalDrop";
+import { canReadAsText } from "@/utils/assets";
+import { openWorkspaceFile } from "@/utils/workspaceFile";
 
 const RESIZE_REDRAW_GRACE_MS = 150;
 const INPUT_TRACE_DURATION_MS = 120_000;
@@ -187,6 +189,9 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
 
     const element = host.current;
     if (!element) return;
+    const launch = session.command.match(/^\s*(?:&\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;&|<>]+))(?:\s|$)/);
+    const executable = launch?.slice(1).find(value => value !== undefined) ?? "";
+    const isCodex = /(?:^|[\\/])codex(?:-[\w-]+-pc-windows-msvc)?(?:\.(?:exe|cmd|ps1))?$/i.test(executable);
     const activateUrl = (event: MouseEvent, uri: string) => {
       if (!event.ctrlKey || event.button !== 0) return;
       event.preventDefault();
@@ -377,9 +382,36 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
     element.addEventListener('mousemove', updateLinkModifier);
     const linkProvider = terminal.registerLinkProvider({
       provideLinks: (lineNumber, callback) => {
-        if (terminal.buffer.active.type === 'alternate') { callback([]); return; }
-        const urlLinks = terminalBufferUrlLinks(terminal.buffer.active, lineNumber, terminal.cols, !remoteId);
-        callback(terminalBufferFileLinks(terminal.buffer.active, lineNumber, terminal.cols, !remoteId).map(link => {
+        const buffer = terminal.buffer.active;
+        const alternate = buffer.type === 'alternate';
+        if (alternate && !isCodex) { callback([]); return; }
+        const urlLinks = alternate ? [] : terminalBufferUrlLinks(buffer, lineNumber, terminal.cols, !remoteId);
+        const fileLinks = terminalBufferFileLinks(buffer, lineNumber, terminal.cols, !remoteId, isCodex);
+        callback(fileLinks.filter(link => !alternate || link.source).map<ILink>(link => {
+          if (link.source) {
+            return {
+              text: link.text,
+              range: link.range,
+              activate: (event: MouseEvent) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                void (async () => {
+                  const state = useWorkspaceStore.getState();
+                  const cwd = remoteId ? (session.cwd ? remotePath(session.cwd).path : "/") : session.cwd ?? state.rootPath;
+                  const absolute = resolveTerminalPath(link.path, cwd);
+                  const path = remoteId ? remoteUri(remoteId, absolute) : absolute;
+                  if (!canReadAsText(path)) throw new Error("链接目标不支持文本编辑");
+                  const pane = state.isSplitMode ? state.focusedPane : "left";
+                  if (!await openWorkspaceFile(path, { pane, isCurrent: () => !disposed })) return;
+                  const current = useWorkspaceStore.getState();
+                  const tabId = pane === "left" ? current.activeLeftTabId : current.activeRightTabId;
+                  if (!tabId) return;
+                  current.setMarkdownMode(tabId, pane, "source");
+                  useWorkspaceStore.setState({ editorJump: { path, pane, line: link.line, column: link.column } });
+                })().catch(report);
+              },
+            };
+          }
           const terminalLink: ILink = {
           text: link.text,
           range: link.range,
@@ -504,9 +536,6 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       }).catch(report);
     };
     let fontsReady = false;
-    const launch = session.command.match(/^\s*(?:&\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;&|<>]+))(?:\s|$)/);
-    const executable = launch?.slice(1).find(value => value !== undefined) ?? "";
-    const isCodex = /(?:^|[\\/])codex(?:-[\w-]+-pc-windows-msvc)?(?:\.(?:exe|cmd|ps1))?$/i.test(executable);
     const dimensions = () => ({ id, cols: Math.max(1, terminal.cols), rows: Math.max(1, terminal.rows),
       pixelWidth: Math.min(65535, Math.round(element.clientWidth * (window.devicePixelRatio || 1))),
       pixelHeight: Math.min(65535, Math.round(element.clientHeight * (window.devicePixelRatio || 1))) });

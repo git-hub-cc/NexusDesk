@@ -1,7 +1,7 @@
 import type { IBuffer, ILink } from '@xterm/xterm';
 
 // 自动换行的缓冲行仍属于同一逻辑行，重排后也是如此。
-function terminalBufferMatches<T extends { start: number; length: number }>(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap: boolean, parse: (text: string) => T[]) {
+function terminalBufferMatches<T extends { start: number; length: number }>(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap: boolean, parse: (text: string) => T[], parseFilePaths = terminalFileLinks) {
   // ConPTY 可通过 CR/LF 或光标定位重绘自动换行的行，导致
   // xterm 的 isWrapped 标志丢失；仅恢复横跨整行边界的 Windows 路径和网址片段，
   // 普通硬换行和缩进输出仍保持分离。
@@ -19,7 +19,7 @@ function terminalBufferMatches<T extends { start: number; length: number }>(buff
       const before = buffer.getLine(previous);
       if (!before || !before.getCell(cols - 1)?.getChars()) break;
       prefix = before.translateToString(false, 0, cols) + prefix;
-      if (terminalFileLinks(prefix).some(link => link.start + link.length === prefix.length)) return true;
+      if (parseFilePaths(prefix).some(link => link.start + link.length === prefix.length)) return true;
       if (terminalUrlLinks(prefix).some(link => link.start + link.length === prefix.length)) return true;
       if (/\s/.test(before.getCell(0)?.getChars() ?? '')) break;
     }
@@ -64,8 +64,9 @@ function terminalBufferMatches<T extends { start: number; length: number }>(buff
   });
 }
 
-export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap = false) {
-  return terminalBufferMatches(buffer, lineNumber, cols, recoverWindowsWrap, terminalFileLinks);
+export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap = false, includeSourcePaths = false) {
+  const parse = (text: string) => terminalFileLinks(text, includeSourcePaths);
+  return terminalBufferMatches(buffer, lineNumber, cols, recoverWindowsWrap, parse, parse);
 }
 
 export function terminalBufferUrlLinks(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap = false) {
@@ -85,12 +86,14 @@ export interface TerminalFileLink {
   path: string;
   line: number;
   column: number;
+  source?: boolean;
 }
 
-export function terminalFileLinks(text: string): TerminalFileLink[] {
+export function terminalFileLinks(text: string, includeSourcePaths = false): TerminalFileLink[] {
   const links: TerminalFileLink[] = [];
   const urls = terminalUrlLinks(text);
   const overlapsUrl = (start: number, length: number) => urls.some(url => start < url.start + url.length && start + length > url.start);
+  const overlapsFile = (start: number, length: number) => links.some(link => start < link.start + link.length && start + length > link.start);
   const patterns = [
     /File "([A-Za-z]:[/\\][^"]+)", line (\d+)/g,
     /(?<![\w/\\:])([A-Za-z]:[/\\][^"<>|\r\n]*?\.[\w]+)(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s*(\d+))?\)|:line (\d+))/g,
@@ -98,12 +101,20 @@ export function terminalFileLinks(text: string): TerminalFileLink[] {
   for (const [index, pattern] of patterns.entries()) {
     for (const match of text.matchAll(pattern)) {
       const start = match.index!;
-      const end = start + match[0].length;
-      if (overlapsUrl(start, match[0].length)) continue;
-      if (links.some(link => start < link.start + link.length && end > link.start)) continue;
-      links.push({ start, length: match[0].length, path: match[1],
+      const length = match[0].length;
+      if (overlapsUrl(start, length) || overlapsFile(start, length)) continue;
+      links.push({ start, length, path: match[1], ...(includeSourcePaths ? { source: true } : {}),
         line: Number(index === 0 ? match[2] : match[2] || match[4] || match[6]),
         column: Number(index === 0 ? 1 : match[3] || match[5] || 1) });
+    }
+  }
+  if (includeSourcePaths) {
+    const sourcePaths = /(?<![\p{L}\p{N}_@./\\:-])([/\\]*(?:[\p{L}\p{N}_@.-]+[/\\])*[\p{L}\p{N}_@.-]*\.[\p{L}\p{N}_-]+):(\d+)(?::(\d+))?(?![\p{L}\p{N}_:])/gu;
+    for (const match of text.matchAll(sourcePaths)) {
+      const start = match.index!;
+      const length = match[0].length;
+      if (overlapsUrl(start, length) || overlapsFile(start, length)) continue;
+      links.push({ start, length, path: match[1], line: Number(match[2]), column: Number(match[3] ?? 1), source: true });
     }
   }
   const paths = /"([^"\r\n]+)"|'([^'\r\n]+)'|(?:file:\/\/\/|(?<![\w/\\:])[A-Za-z]:[/\\]|\\\\|\.{1,2}[/\\]|\/)[^\s"'<>|()]+|[\w@.-]+(?:[/\\][\w@.-]+)+|[\w@-]+\.[A-Za-z][\w]*/g;
@@ -112,12 +123,13 @@ export function terminalFileLinks(text: string): TerminalFileLink[] {
     if (!/^(?:file:\/\/\/|\/)?[A-Za-z]:[/\\]/.test(path)) continue;
     const start = match.index! + (match[1] !== undefined || match[2] !== undefined ? 1 : 0);
     if (overlapsUrl(start, path.length)) continue;
-    if (links.some(link => start < link.start + link.length && start + path.length > link.start)) continue;
+    if (overlapsFile(start, path.length)) continue;
     // 无效的源码位置不应转换为普通文件链接。
     if (/[:(]\d/.test(path)) continue;
     links.push({ start, length: path.length, path, line: 1, column: 1 });
   }
-  return links.filter(link => link.line > 0 && link.column > 0).sort((a, b) => a.start - b.start);
+  return links.filter(link => Number.isSafeInteger(link.line) && link.line > 0
+    && Number.isSafeInteger(link.column) && link.column > 0).sort((a, b) => a.start - b.start);
 }
 
 export function resolveTerminalPath(path: string, cwd: string | null): string {

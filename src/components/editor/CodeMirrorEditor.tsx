@@ -857,8 +857,9 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     const view = viewRef.current;
     if (!navigationEnabled || !view || !editorJump || !samePath(editorJump.path, activeTab?.path ?? "") || editorJump.pane !== pane) return;
     const line = view.state.doc.line(Math.max(1, Math.min(editorJump.line, view.state.doc.lines)));
-    const from = Math.max(0, Math.min(editorJump.from ?? line.from, view.state.doc.length));
-    const to = Math.max(from, Math.min(editorJump.to ?? line.to, view.state.doc.length));
+    const point = editorJump.column === undefined ? undefined : Math.min(line.from + editorJump.column - 1, line.to);
+    const from = Math.max(0, Math.min(editorJump.from ?? point ?? line.from, view.state.doc.length));
+    const to = Math.max(from, Math.min(editorJump.to ?? point ?? line.to, view.state.doc.length));
     view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
     view.focus();
     if (useWorkspaceStore.getState().editorJump === editorJump) useWorkspaceStore.setState({ editorJump: null });

@@ -159,6 +159,29 @@ test('resolves relative paths without losing Windows drives or UNC roots', () =>
   assert.throws(() => resolveTerminalPath('app.ts', null));
 });
 
+test('Codex source locations keep their full relative path through terminal wrapping', () => {
+  const path = 'src-tauri/src/commands/browser_downloads.rs';
+  const text = '  - ' + path + ':727:4';
+  assert.equal(terminalFileLinks(text).length, 0);
+  assert.equal(terminalFileLinks('https://example.test/src/main.rs:27', true).length, 0);
+  assert.equal(terminalFileLinks('src/main.rs:0 src/main.rs:1:0', true).length, 0);
+  for (const cols of [16, 32, 80]) {
+    const buffer = wrappedBuffer(text, cols);
+    for (let row = 1; row <= buffer.length; row++) {
+      const links = context.exports.terminalBufferFileLinks(buffer, row, cols, false, true);
+      assert.equal(links.length, 1);
+      assert.equal(links[0].path, path);
+      assert.equal(links[0].line, 727);
+      assert.equal(links[0].column, 4);
+      assert.equal(links[0].source, true);
+    }
+  }
+  const [link] = terminalFileLinks(path + ':727', true);
+  assert.equal(link.line, 727);
+  assert.equal(link.column, 1);
+  assert.equal(resolveTerminalPath(link.path, 'C:/work/NexusDesk'), 'C:/work/NexusDesk/' + path);
+});
+
 test('ignores ordinary output and invalid line numbers', () => {
   assert.equal(terminalFileLinks('listening on localhost:3000').length, 0);
   assert.equal(terminalFileLinks('C:/src/app.ts:0').length, 0);

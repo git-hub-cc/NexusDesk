@@ -420,7 +420,7 @@ interface WorkspaceState {
   locatePath: string | null;
   locateGitFile: { root: string; path: string } | null;
   locateSidebarMode: SidebarMode | null;
-  editorJump: { path: string; line: number; pane: PaneType; from?: number; to?: number } | null;
+  editorJump: { path: string; line: number; pane: PaneType; from?: number; to?: number; column?: number } | null;
   graphLocation: { path: string; line: number; pane: PaneType } | null;
   locateGraph: (path: string, line: number, pane: PaneType) => void;
   triggerLocate: (path?: string, gitFile?: { root: string; path: string }, mode?: SidebarMode) => void;

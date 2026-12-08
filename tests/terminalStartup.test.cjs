@@ -156,6 +156,16 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: effect => effects.push(effect) },
     '@/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
+    '@/utils/terminalLinks': {
+      terminalBufferFileLinks: (_buffer, line, _cols, _recoverWindowsWrap, includeSourcePaths) => {
+        if (line !== 2) return [];
+        const links = [{ text: 'C:/work/readme.md', range: { start: { x: 1, y: 2 }, end: { x: 17, y: 2 } } }];
+        if (includeSourcePaths) {
+          links.push({ text: 'src/main.ts:20:3', source: true, range: { start: { x: 19, y: 2 }, end: { x: 34, y: 2 } } });
+        }
+        return links;
+      },
+    },
     '@/utils/speechTarget': { getSpeechTarget: () => null, setSpeechTarget() {} },
     'react/jsx-runtime': { jsx() {}, jsxs() {} },
     '@tauri-apps/api/core': {
@@ -299,6 +309,8 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   let links;
   terminal.links.provideLinks(1, value => { links = value; });
   assert.equal(links.length, 0);
+  terminal.links.provideLinks(2, value => { links = value; });
+  assert.deepEqual(Array.from(links, link => link.text), ['src/main.ts:20:3'], 'the Codex alternate screen only exposes source links');
   const before = sizes.length;
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal(sizes.length, before, 'output never triggers artificial PTY resizes');
