@@ -40,7 +40,7 @@ function harness(mode, busy = false, messages = []) {
     value => { state[key] = typeof value === "function" ? value(state[key]) : value; },
   ]));
   const context = {
-    ...state, ...setters, mode, composerRevision: revision, imageImportLock: { current: false },
+    ...state, ...setters, mode, composerRevision: revision, composerHistory: { current: null }, imageImportLock: { current: false },
     canSend: true, ensureImageSummary: async () => "图片摘要",
     setTextAttachments: setters.setAttachments,
     setActiveHistoryId() {}, setStage() {}, composer: { current: { focus() {} } },

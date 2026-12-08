@@ -100,6 +100,7 @@ export function ChatEditor({ active }: { active: boolean }) {
   const conversation = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const composerRevision = useRef(0);
+  const composerHistory = useRef<{ index: number; draft: string } | null>(null);
   const { conversationScroll, following, jumpToBottom } = useChatAutoScroll(conversation, messages, busy);
   const activeRequest = useRef<{ id: string; cancelled: boolean; ready: boolean } | null>(null);
   const [textRequest, setTextRequest] = useState(false);
@@ -215,6 +216,7 @@ export function ChatEditor({ active }: { active: boolean }) {
       if (!text) return;
       const from = target.value === value ? start : target.selectionStart;
       const to = target.value === value ? end : target.selectionEnd;
+      composerHistory.current = null;
       composerRevision.current += 1;
       setInput(current => current.slice(0, from) + text + current.slice(to));
       requestAnimationFrame(() => target.setSelectionRange(from + text.length, from + text.length));
@@ -308,9 +310,15 @@ export function ChatEditor({ active }: { active: boolean }) {
     void updateHistory(current => current.map(item => item.id === renameTarget ? { ...item, title } : item));
     setRenameTarget(null);
   };
+  const restoreComposerDraft = () => {
+    const cursor = composerHistory.current;
+    if (cursor) setInput(cursor.draft);
+    composerHistory.current = null;
+  };
   const deleteConversation = async (item: SavedConversation) => {
     if (!await updateHistory(current => current.filter(entry => entry.id !== item.id))) return;
     if (activeHistoryId === item.id) {
+      restoreComposerDraft();
       setMessages([]);
       setActiveHistoryId(null);
       setError("");
@@ -328,6 +336,7 @@ export function ChatEditor({ active }: { active: boolean }) {
     setMessages(messages.slice(0, index + 1));
     setActiveHistoryId(null);
     setError("");
+    composerHistory.current = null;
     setInput("");
     setNotice("已基于此回复创建分支");
     composer.current?.focus();
@@ -360,6 +369,7 @@ export function ChatEditor({ active }: { active: boolean }) {
     event.preventDefault();
     const content = input.trim();
     if (!canSend || busy || imageImportLock.current) return;
+    composerHistory.current = null;
     jumpToBottom();
     const sentRevision = composerRevision.current;
     if (mode === "image") {
@@ -453,6 +463,46 @@ export function ChatEditor({ active }: { active: boolean }) {
     }
   };
 
+  const handleComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    const target = event.currentTarget;
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      target.form?.requestSubmit();
+      return;
+    }
+    const older = event.key === "ArrowUp";
+    if ((!older && event.key !== "ArrowDown") || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+
+    const cursor = composerHistory.current;
+    const { value, selectionStart, selectionEnd } = target;
+    if (selectionStart !== selectionEnd || (!older && !cursor)) return;
+    // 回填后光标在末尾，可继续浏览。移动光标后，保留多行文本的方向键行为。
+    if (!cursor || selectionStart !== value.length) {
+      const adjacentText = older ? value.slice(0, selectionStart) : value.slice(selectionEnd);
+      if (adjacentText.includes("\n")) return;
+    }
+
+    const position = cursor?.index ?? messages.length;
+    const step = older ? -1 : 1;
+    for (let index = position + step; index >= 0 && index < messages.length; index += step) {
+      const message = messages[index];
+      if (message.role !== "user" || !message.content.trim()) continue;
+      event.preventDefault();
+      composerHistory.current = { index, draft: cursor?.draft ?? value };
+      composerRevision.current += 1;
+      target.setSelectionRange(value.length, value.length);
+      setInput(message.content);
+      return;
+    }
+    if (!cursor) return;
+    event.preventDefault();
+    if (!older) {
+      composerRevision.current += 1;
+      restoreComposerDraft();
+    }
+  };
+
   const modelLabel = requestOverrides.model || settings?.model || "使用 Codex 设置中的模型";
 
   const openSelectionMenu = (event: MouseEvent<HTMLElement>) => {
@@ -471,7 +521,7 @@ export function ChatEditor({ active }: { active: boolean }) {
   return <div className={`chat-page absolute inset-0 flex bg-ide-bg text-ide-text-primary ${active ? "" : "hidden"}`}>
     <aside className="chat-history" aria-label="保存的对话">
       <div className="chat-history-heading workspace-toolbar"><strong>历史记录</strong></div>
-      <div className="chat-history-list">{history.map(item => <div className={`chat-history-row ${activeHistoryId === item.id ? "is-active" : ""}`} key={item.id}><button type="button" className="chat-history-item" disabled={busy || readingImages} title={item.title} onClick={() => { clearAttachments(); setMessages(item.messages); setActiveHistoryId(item.id); setError(""); setNotice(""); }}><span>{item.title}</span><small>{new Date(item.savedAt).toLocaleString()}</small></button><button type="button" className="chat-icon-button chat-history-rename" title="重命名对话" aria-label={`重命名对话：${item.title}`} onClick={() => openRenameDialog(item)}><Pencil size={13} /></button><button type="button" className="chat-icon-button chat-history-delete" title="删除对话" aria-label={`删除对话：${item.title}`} disabled={busy || readingImages} onClick={() => void deleteConversation(item)}><Trash2 size={13} /></button></div>)}{!history.length && <p className="chat-history-empty">保存或创建分支后，对话会显示在这里。</p>}</div>
+      <div className="chat-history-list">{history.map(item => <div className={`chat-history-row ${activeHistoryId === item.id ? "is-active" : ""}`} key={item.id}><button type="button" className="chat-history-item" disabled={busy || readingImages} title={item.title} onClick={() => { restoreComposerDraft(); clearAttachments(); setMessages(item.messages); setActiveHistoryId(item.id); setError(""); setNotice(""); }}><span>{item.title}</span><small>{new Date(item.savedAt).toLocaleString()}</small></button><button type="button" className="chat-icon-button chat-history-rename" title="重命名对话" aria-label={`重命名对话：${item.title}`} onClick={() => openRenameDialog(item)}><Pencil size={13} /></button><button type="button" className="chat-icon-button chat-history-delete" title="删除对话" aria-label={`删除对话：${item.title}`} disabled={busy || readingImages} onClick={() => void deleteConversation(item)}><Trash2 size={13} /></button></div>)}{!history.length && <p className="chat-history-empty">保存或创建分支后，对话会显示在这里。</p>}</div>
     </aside>
     <section className="chat-workspace">
       <header className="chat-header workspace-toolbar">
@@ -480,7 +530,7 @@ export function ChatEditor({ active }: { active: boolean }) {
           <h2>对话</h2>
           <p title={modelLabel}>{modelLabel}</p>
         </div>
-        <div className="chat-header-actions"><span className={`chat-config-state ${settings ? "is-ready" : ""}`}><span />{settings ? "配置已读取" : "读取配置中"}</span><button type="button" className="chat-icon-button" title="对话设置" aria-label="对话设置" onClick={() => setShowConfig(value => !value)}><Settings2 size={16} /></button><button type="button" className="chat-icon-button" title="新对话" aria-label="新对话" disabled={(!messages.length && !textAttachments.length && !imageAttachments.length) || busy || readingImages} onClick={() => { clearAttachments(); setMessages([]); setActiveHistoryId(null); setError(""); setNotice(""); composer.current?.focus(); }}><Plus size={16} /></button></div>
+        <div className="chat-header-actions"><span className={`chat-config-state ${settings ? "is-ready" : ""}`}><span />{settings ? "配置已读取" : "读取配置中"}</span><button type="button" className="chat-icon-button" title="对话设置" aria-label="对话设置" onClick={() => setShowConfig(value => !value)}><Settings2 size={16} /></button><button type="button" className="chat-icon-button" title="新对话" aria-label="新对话" disabled={(!messages.length && !textAttachments.length && !imageAttachments.length) || busy || readingImages} onClick={() => { restoreComposerDraft(); clearAttachments(); setMessages([]); setActiveHistoryId(null); setError(""); setNotice(""); composer.current?.focus(); }}><Plus size={16} /></button></div>
       </header>
       {showConfig && <section className="chat-config-panel" aria-label="对话请求设置"><div className="chat-config-title"><strong>请求设置</strong><button type="button" className="chat-icon-button" title="关闭" aria-label="关闭" onClick={() => setShowConfig(false)}><X size={15} /></button></div><label>API 地址<input className="ide-control" value={requestOverrides.api ?? ""} onChange={event => updateOverride("api", event.target.value)} placeholder={settings?.proxyUrl || "留空使用当前 API 地址"} spellCheck={false} /></label><label>API Key<input className="ide-control" type="password" value={requestOverrides.key ?? ""} onChange={event => updateOverride("key", event.target.value)} placeholder="sk-xxxx" autoComplete="new-password" /></label><label>模型<input className="ide-control" value={requestOverrides.model ?? ""} onChange={event => updateOverride("model", event.target.value)} placeholder={settings?.model || "留空使用当前模型"} spellCheck={false} /></label>{mode === "text" && <label>参数格式<select data-allow-native-focus className="ide-control" value={overrides.format ?? "responses"} onChange={event => updateOverride("format", event.target.value)}><option value="responses">Responses（input）</option><option value="chat">Chat Completions（messages）</option></select></label>}{mode === "image" && <label>图片尺寸<select data-allow-native-focus className="ide-control" value={imageSize} onChange={event => setImageSize(event.target.value)}><option value="1024x1024">1024 × 1024（方图）</option><option value="1536x1024">1536 × 1024（横图）</option><option value="1024x1536">1024 × 1536（竖图）</option><option value="auto">自动</option></select></label>}<p className="chat-config-hint">{mode === "image" ? "留空的地址和 Key 使用 Codex 配置。可填写基础地址或完整图片接口地址；支持的尺寸以提供方为准。" : "参数格式仅对后续消息生效。"}</p></section>}
       <div className="chat-conversation-area">
@@ -530,7 +580,7 @@ export function ChatEditor({ active }: { active: boolean }) {
           {readingImages ? <LoaderCircle size={16} className="animate-spin" /> : <ImagePlus size={16} />}
         </button><span>支持粘贴或拖入{attachmentLabel}（最多 4 张）</span></div>
         {!!attachments.length && <div className="chat-attachments">{attachments.map((image, index) => <div key={index}><button type="button" title={`查看${attachmentLabel}`} onClick={() => setPreview(image)}><img src={image.url} alt={image.name} /></button><button type="button" className="chat-icon-button" aria-label={`移除${attachmentLabel}：${image.name}`} disabled={readingImages} onClick={() => { composerRevision.current += 1; setAttachments(current => current.filter((_, itemIndex) => itemIndex !== index)); }}><X size={12} /></button></div>)}</div>}
-        <textarea id="chat-message-input" ref={composer} onPaste={pasteImages} value={input} onChange={event => { composerRevision.current += 1; setInput(event.target.value); }} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={mode === "image" ? (attachments.length ? "描述如何修改参考图片…" : "描述要生成的图片…") : "发送消息…"} aria-label="消息内容" rows={3} /><div className="chat-composer-footer"><span>Shift + Enter 换行</span><button type="button" className="chat-composer-toggle" aria-expanded={composerExpanded} aria-controls="chat-message-input" onClick={() => setComposerExpanded(value => !value)}>{composerExpanded ? "折叠" : "展开"}</button><button className="ide-button ide-button-primary" type="submit" title="发送消息" aria-label="发送消息" disabled={busy || readingImages || !canSend}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}</button></div></form>
+        <textarea id="chat-message-input" ref={composer} onPaste={pasteImages} value={input} onChange={event => { composerHistory.current = null; composerRevision.current += 1; setInput(event.target.value); }} onKeyDown={handleComposerKeyDown} placeholder={mode === "image" ? (attachments.length ? "描述如何修改参考图片…" : "描述要生成的图片…") : "发送消息…"} aria-label="消息内容" rows={3} /><div className="chat-composer-footer"><span>Shift + Enter 换行{messages.some(message => message.role === "user" && message.content.trim()) && " · ↑ / ↓ 历史输入"}</span><button type="button" className="chat-composer-toggle" aria-expanded={composerExpanded} aria-controls="chat-message-input" onClick={() => setComposerExpanded(value => !value)}>{composerExpanded ? "折叠" : "展开"}</button><button className="ide-button ide-button-primary" type="submit" title="发送消息" aria-label="发送消息" disabled={busy || readingImages || !canSend}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}</button></div></form>
     </section>
     <Dialog.Root open={preview !== null} onOpenChange={open => { if (!open) setPreview(null); }}><DialogShell wide className="chat-image-dialog"><header><Dialog.Title>{preview?.name || "图片预览"}</Dialog.Title><Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close></header><Dialog.Description className="sr-only">查看对话中的图片</Dialog.Description>{preview && <img src={preview.url} alt={preview.name} />}</DialogShell></Dialog.Root>
     <Dialog.Root open={saveOpen} onOpenChange={setSaveOpen}><DialogShell wide className="chat-save-dialog">
