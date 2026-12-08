@@ -15,7 +15,7 @@ export function HighlightedText({ text, query, options }: { text: string; query:
     let offset = 0;
     for (const match of matches) {
         parts.push(text.slice(offset, match.index));
-        parts.push(<mark key={match.index}>{match[0]}</mark>);
+        parts.push(<mark key={match.index} className="font-semibold">{match[0]}</mark>);
         offset = match.index! + match[0].length;
     }
     parts.push(text.slice(offset));

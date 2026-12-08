@@ -28,7 +28,7 @@ export function MergeConflictEditor({ tab }: { tab: Tab }) {
   const remoteConflict = new Set([...remoteChanged].filter(index => localChanged.has(index) && remote[index] !== local[index]));
   const localConflict = new Set([...localChanged].filter(index => remoteChanged.has(index) && remote[index] !== local[index]));
   return <div className="absolute inset-0 flex min-h-0 flex-col">
-    <div className="workspace-toolbar flex flex-wrap items-center gap-2 border-b border-ide-panel-border px-3 py-2 text-ui-sm/4">
+    <div className="workspace-toolbar flex flex-wrap gap-2 border-b border-ide-panel-border px-3 py-2 text-ui-sm/4">
       <strong className="min-w-0 flex-1 truncate">合并冲突 · {tab.path}</strong>
       <button className="ide-button ide-button-secondary rounded-sm px-2 py-1" onClick={() => accept(conflict.theirs)}>全部采用远程</button>
       <button className="ide-button ide-button-secondary rounded-sm px-2 py-1" onClick={() => accept(conflict.ours)}>全部采用本地</button>

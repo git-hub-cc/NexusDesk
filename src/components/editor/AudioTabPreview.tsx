@@ -79,7 +79,7 @@ export function AudioTabPreview({ tab, active, playbackRequest }: { tab: Tab; ac
   return (
     <div className="absolute inset-0 flex flex-col bg-ide-bg select-none" hidden={!active}
       style={{ display: active ? undefined : "none" }}>
-      <div className="workspace-toolbar markdown-toolbar flex justify-between gap-2 px-4 border-b border-ide-panel-border text-ui-sm/4 text-ide-text-secondary">
+      <div className="workspace-toolbar markdown-toolbar justify-between gap-2 px-4 border-ide-panel-border text-ui-sm/4 text-ide-text-secondary">
         <span className="truncate" title={tab.path}>{tab.path}</span>
         <span className="shrink-0">音频预览</span>
       </div>

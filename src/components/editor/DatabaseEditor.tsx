@@ -383,7 +383,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
 
   return <div className="flex h-full min-h-0 text-ui-sm/4">
     <aside aria-label="数据库表" className="flex w-40 max-w-[40%] shrink-0 flex-col border-r border-ide-panel-border bg-ide-panel-bg">
-      <div className="workspace-toolbar flex shrink-0 items-center gap-2 border-b border-ide-panel-border px-3 py-2">
+      <div className="workspace-toolbar flex gap-2 border-b border-ide-panel-border px-3 py-2">
         <Database size={14} />表
       </div>
       <div className="min-h-0 flex-1 overflow-auto py-1">
@@ -395,7 +395,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
       </div>
     </aside>
     <section aria-label="表数据" className="flex min-w-0 flex-1 flex-col">
-      <header className="workspace-toolbar flex shrink-0 items-center gap-2 border-b border-ide-panel-border px-3 py-1">
+      <header className="workspace-toolbar flex gap-2 border-b border-ide-panel-border px-3 py-1">
         <span title={table ?? undefined} className="min-w-0 flex-1 truncate font-medium">{sqlView ? "SQL 会话" : table}</span>
         {!sqlView && data && !data.columns.some(column => column.editable) && <span className="shrink-0 text-ide-text-secondary">只读</span>}
         <button className={toolbarButton} disabled={busy} aria-pressed={sqlView} onClick={openSql}>SQL 会话</button>
@@ -563,7 +563,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
       {sqlView && queryResult && <footer role="status" className="border-t border-ide-panel-border px-3 py-2 text-ide-text-secondary">
         {queryResult.columns.length ? `返回 ${queryResult.rows.length} 条${queryResult.truncated ? "（仅显示前 1000 条）" : ""}` : `执行成功，影响 ${queryResult.affected} 条记录`}
       </footer>}
-      {!sqlView && data && <footer className="workspace-toolbar flex shrink-0 flex-wrap items-center gap-2 border-t border-ide-panel-border px-3 py-1.5 tabular-nums">
+      {!sqlView && data && <footer className="workspace-toolbar flex flex-wrap gap-2 border-t border-ide-panel-border px-3 py-1.5 tabular-nums">
         <span className="mr-auto text-ide-text-secondary">共 {data.total.toLocaleString()} 条</span>
         <button className={toolbarButton} aria-label="上一页" disabled={busy || data.page <= 1} onClick={() => jump(data.page - 1)}><ChevronLeft size={14} /></button>
         <form className="flex items-center gap-1.5" onSubmit={event => { event.preventDefault(); jump(Number(pageInput)); }}>

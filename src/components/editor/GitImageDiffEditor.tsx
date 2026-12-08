@@ -28,7 +28,7 @@ export function GitImageDiffEditor({ tab }: { tab: Tab }) {
   }, [tab.path, comparison.repoPath, comparison.staged, comparison.commitId]);
   const labels = tab.diffLabels ?? (comparison.staged ? ["HEAD · 修改前", "暂存区 · 修改后"] : ["暂存区 · 修改前", "工作区 · 修改后"]);
   return <div ref={splitContainerRef} tabIndex={-1} style={splitStyle} className="git-image-diff-editor absolute inset-0 flex min-h-0 flex-col outline-none focus:outline-none">
-    <div className="workspace-toolbar flex items-center border-b border-ide-panel-border px-3 py-2 text-ui-sm/4 text-ide-text-secondary truncate" title={tab.path}>{tab.title}</div>
+    <div className="workspace-toolbar flex border-b border-ide-panel-border px-3 py-2 text-ui-sm/4 text-ide-text-secondary truncate" title={tab.path}>{tab.title}</div>
     {error ? <div role="alert" className="p-4 text-ide-status-red text-ui-title">{error}</div>
       : !images ? <div role="status" className="p-4 text-ide-text-secondary text-ui-title">正在加载图片对比…</div>
       : <div className="git-diff-panes">

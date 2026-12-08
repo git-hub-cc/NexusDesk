@@ -361,7 +361,7 @@ export function EditorTabList({ pane }: EditorTabsProps) {
                 {tabs.map(tab => (
                     <DropdownMenu.Item
                         key={tab.id}
-                        className={`ide-menu-item flex items-center justify-between ${tab.id === activeTabId ? 'bg-ide-selection/30 text-ide-text-on-accent' : ''}`}
+                        className={`ide-menu-item justify-between ${tab.id === activeTabId ? 'bg-ide-selection/30 text-ide-text-on-accent' : ''}`}
                         onSelect={() => {
                           if (!tab.isPinned) {
                             const index = tabs.findIndex(item => item.id === tab.id);

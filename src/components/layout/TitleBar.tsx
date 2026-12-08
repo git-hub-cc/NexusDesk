@@ -179,7 +179,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
                         key={path}
                         disabled={!!snapshotCommit}
                         onSelect={() => void handleRecentSelect(path)}
-                        className={`ide-menu-item flex min-w-0 flex-1 flex-col items-start rounded-sm ${isCurrent ? 'bg-ide-selection/30' : ''} ${missingProjects[path] ? 'recent-project-missing' : ''}`}
+                        className={`ide-menu-item min-w-0 flex-1 flex-col items-start rounded-sm ${isCurrent ? 'bg-ide-selection/30' : ''} ${missingProjects[path] ? 'recent-project-missing' : ''}`}
                         title={missingProjects[path] ? `目录不存在：${path}` : path}
                       >
                         <div className="flex min-w-0 w-full items-center justify-between gap-2">

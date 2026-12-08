@@ -865,9 +865,9 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
 
   return (
     <>
-      <div data-terminal-drop-target data-session-id={session.id} style={{ display: active ? "flex" : "none" }} className="terminal-pane relative h-full w-full min-h-0 flex-col p-2">
+      <div data-terminal-drop-target data-session-id={session.id} style={{ display: active ? "flex" : "none" }} className="terminal-pane w-full flex-col p-2">
         {draggingFiles && <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-ide-accent bg-ide-bg/80" role="status">松开后将文件完整路径插入终端</div>}
-        <div ref={host} onKeyDown={event => event.stopPropagation()} className="terminal-host min-h-0 flex-1 w-full overflow-hidden" />
+        <div ref={host} onKeyDown={event => event.stopPropagation()} className="terminal-host flex-1 w-full overflow-hidden" />
         {matches.length > 0 && <div className="terminal-history-surface terminal-history-candidates flex flex-col" style={{ "--terminal-history-transparency": `${historyTransparency}%` } as React.CSSProperties} aria-label="命令历史候选">
           <div className="mb-1 flex shrink-0 justify-between text-ui-2xs text-ide-text-primary"><span>命令历史 · 单击回填，双击执行</span><span>{matches.length} 条</span></div>
           <div className="min-h-0 max-h-36 overflow-y-auto">

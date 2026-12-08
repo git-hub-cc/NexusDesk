@@ -50,7 +50,7 @@ export const RelationalView: React.FC = () => {
   );
   return <div className="group/panel flex h-full w-full min-h-0 flex-col bg-ide-panel-bg">
     <section className={`flex min-h-0 flex-col ${relationsOpen ? (captureOpen ? "max-h-[50%] shrink" : "flex-1") : "shrink-0"}`}>
-      <header className="workspace-toolbar flex items-center gap-1 border-b border-ide-panel-border px-2 text-ui-sm/4 font-semibold">
+      <header className="workspace-toolbar flex gap-1 border-b border-ide-panel-border px-2 text-ui-sm/4 font-semibold">
         <button type="button" onClick={() => setRelationsOpen(value => !value)} aria-expanded={relationsOpen} className="flex items-center gap-1 text-ide-text-primary hover:text-ide-text-on-accent">
           {relationsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<Link size={14} />关联
         </button>

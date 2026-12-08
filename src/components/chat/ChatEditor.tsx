@@ -664,7 +664,7 @@ export function ChatEditor({ active }: { active: boolean }) {
           {readingImages ? <LoaderCircle size={16} className="animate-spin" /> : <ImagePlus size={16} />}
         </button><button type="button" className="chat-icon-button" title="预存提示词" aria-label="预存提示词" onClick={() => setPromptDialogOpen(true)}><TextCursorInput size={16} /></button><span>支持粘贴或拖入{attachmentLabel}（最多 4 张）</span></div>
         {!!attachments.length && <div className="chat-attachments">{attachments.map((image, index) => <div key={index}><button type="button" title={`查看${attachmentLabel}`} onClick={() => setPreview(image)}><img src={image.url} alt={image.name} /></button><button type="button" className="chat-icon-button" aria-label={`移除${attachmentLabel}：${image.name}`} disabled={readingImages} onClick={() => { composerRevision.current += 1; setAttachments(current => current.filter((_, itemIndex) => itemIndex !== index)); }}><X size={12} /></button></div>)}</div>}
-        {matches.length > 0 && <div id="chat-prompt-options" role="listbox" aria-label="匹配的提示词" className="ide-menu max-h-36 overflow-y-auto">
+        {matches.length > 0 && <div id="chat-prompt-options" role="listbox" aria-label="匹配的提示词" className="ide-menu max-h-36">
           {matches.map((match, index) => <button type="button" role="option" tabIndex={-1} key={match.name} id={`chat-prompt-option-${index}`}
             className="ide-menu-item chat-prompt-option w-full" aria-selected={selectedPromptIndex === index}
             onMouseDown={event => event.preventDefault()} onClick={() => fillPrompt(match.name)}><span>/{renderPromptMatch(match)}</span></button>)}

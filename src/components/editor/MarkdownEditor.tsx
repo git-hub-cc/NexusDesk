@@ -198,7 +198,7 @@ export function VideoTabPreview({ tab, active, playbackRequest }: { tab: Tab; ac
   if (!visited.current) return null;
   return <div className="absolute inset-0 flex flex-col bg-ide-bg outline-none select-none"
     style={{ visibility: active ? "visible" : "hidden", opacity: active ? 1 : 0, pointerEvents: active ? "auto" : "none" }} aria-hidden={!active} inert={!active}>
-    <div className="workspace-toolbar markdown-toolbar px-4 border-b border-ide-panel-border text-ui-sm/4 text-ide-text-secondary">
+    <div className="workspace-toolbar markdown-toolbar px-4 border-ide-panel-border text-ui-sm/4 text-ide-text-secondary">
       <span className="min-w-0 truncate" title={tab.path}>{tab.path}</span>
       <span className="ml-auto flex w-16 shrink-0 flex-col whitespace-nowrap text-right leading-tight">
         <span>视频预览</span>
@@ -387,7 +387,7 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
   if (tab?.mergeConflict) return <MergeConflictEditor key={tab.id} tab={tab} />;
   if (tab?.diff !== undefined) return <GitComparison key={`${tab.id}:${tab.diffEntry?.token ?? 0}`} tab={tab} pane={pane} onChange={handleDiffChange} />;
   if (tab?.revision) return <div className="absolute inset-0 flex flex-col bg-ide-bg select-text">
-    <div className="workspace-toolbar flex items-center px-2 text-ui-sm/4 border-b border-ide-panel-border text-ide-link">{tab.path} · {tab.revision.slice(0, 8)} · 历史快照（只读）</div>
+    <div className="workspace-toolbar flex px-2 text-ui-sm/4 border-b border-ide-panel-border text-ide-link">{tab.path} · {tab.revision.slice(0, 8)} · 历史快照（只读）</div>
     <div className="flex-1 overflow-auto"><pre className="text-ui-sm/4 py-2 min-w-max">{(tab.content ?? "").split("\n").map((line, i) => <div key={i} className="flex leading-5"><span className="w-14 shrink-0 text-right pr-3 text-ide-text-muted select-none">{i + 1}</span><code className="pr-4">{line || " "}</code></div>)}</pre></div>
   </div>;
   if (tab && /\.html?$/i.test(tab.path)) return <HtmlEditor key={tab.id} tab={tab} pane={pane} active={active} />;
