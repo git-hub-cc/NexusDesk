@@ -85,7 +85,7 @@ async fn mock_upstream(
 }
 
 #[tokio::test]
-async fn timeout_fallback_replaces_model_and_credentials_and_disabled_sends_once() {
+async fn timeout_fallback_replaces_model_and_credentials_only_when_enabled() {
     use super::super::codex_settings::{ApiProfile, ApiRouting};
     let primary_calls = Arc::new(Mutex::new(Vec::new()));
     let backup_calls = Arc::new(Mutex::new(Vec::new()));
@@ -157,21 +157,30 @@ async fn timeout_fallback_replaces_model_and_credentials_and_disabled_sends_once
         assert_eq!(value["input"], "hello");
     }
     routing.timeout_fallback = false;
-    let result = send_routed(
-        &runtime,
-        &axum::http::Method::POST,
-        &target,
-        &uri,
-        &headers,
-        body,
-        &routing,
-    )
-    .await
-    .unwrap();
-    assert!(result.first_chunk.is_none());
-    assert_eq!(result.response.text().await.unwrap(), "success");
+    routing.error_limit = 1;
+    for error_fallback in [false, true] {
+        routing.error_fallback = error_fallback;
+        let result = send_routed(
+            &runtime,
+            &axum::http::Method::POST,
+            &target,
+            &uri,
+            &headers,
+            body.clone(),
+            &routing,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.target, target);
+        assert_eq!(result.first_chunk.is_some(), error_fallback);
+        if let Some(chunk) = result.first_chunk {
+            assert_eq!(chunk, "success");
+        } else {
+            assert_eq!(result.response.text().await.unwrap(), "success");
+        }
+    }
     assert_eq!(backup_calls.lock().unwrap().len(), 1);
-    assert_eq!(primary_calls.lock().unwrap().len(), 2);
+    assert_eq!(primary_calls.lock().unwrap().len(), 3);
     primary_task.abort();
     backup_task.abort();
 }

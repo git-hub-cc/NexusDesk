@@ -952,7 +952,7 @@ async fn send_routed_traced(
         };
         let result = async {
             let send = async {
-                if eligible {
+                if eligible && routing.timeout_fallback {
                     tokio::time::timeout(Duration::from_secs(routing.timeout_seconds), send)
                         .await
                         .map_err(|_| AttemptError::Upstream {

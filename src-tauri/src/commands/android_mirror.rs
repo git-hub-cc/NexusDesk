@@ -1415,9 +1415,7 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
                                 && !serial.eq_ignore_ascii_case("unknown")
                                 && !serial.chars().any(char::is_whitespace)
                         });
-                        if physical_serial.is_none() {
-                            return None;
-                        }
+                        physical_serial.as_ref()?;
                         device.physical_serial = physical_serial;
                     }
                     device.transport_id.map(|_| device.clone())
