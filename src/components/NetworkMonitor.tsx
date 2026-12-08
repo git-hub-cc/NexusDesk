@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Archive, Copy, FileDown, LoaderCircle, Trash2, X } from "lucide-react";
+import { Copy, FileDown, LoaderCircle, Trash2, X } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -198,19 +198,19 @@ export const NetworkMonitor: React.FC = () => {
     <div className="pl-6 pr-2 py-1 border-b border-ide-panel-border text-ui-sm/4 font-semibold">
       <div ref={toolbarRef} className="network-monitor-toolbar flex h-6 items-center gap-1 whitespace-nowrap">
         <span className="network-monitor-title shrink-0">请求记录</span>
-        <span className="shrink-0 text-ide-text-muted font-normal">({items.length})</span>
-        <button
+        <span className="mr-auto shrink-0 text-ide-text-muted font-normal">({items.length})</span>
+        {items.length > 0 && <button
           type="button"
           title="导出当前记录为 Markdown，按用户请求整理并去除重复历史"
           aria-label="导出请求"
           aria-busy={exporting}
-          disabled={!items.length || exporting || exportingLogs}
+          disabled={exporting || exportingLogs}
           onClick={() => void exportRequests()}
-          className="ml-auto flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
+          className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
         >
           {exporting ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
           <span className="network-monitor-export-label">{exporting ? "导出中…" : "导出请求"}</span>
-        </button>
+        </button>}
         <button
           type="button"
           title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP"
@@ -220,7 +220,7 @@ export const NetworkMonitor: React.FC = () => {
           onClick={() => void exportLogs()}
           className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {exportingLogs ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <Archive size={13} aria-hidden="true" />}
+          {exportingLogs ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
           <span className="network-monitor-export-label">{exportingLogs ? "汇总中…" : "导出日志"}</span>
         </button>
         <button type="button" title="清空面板记录，保留已落盘的诊断日志" onClick={clearRequests} className="shrink-0 p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={13} /></button>

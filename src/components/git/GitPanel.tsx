@@ -540,8 +540,8 @@ function RepositoryPanel({ root }: { root: string }) {
                 </div>
             </div>
             {renderSeparator(1, "调整提交说明与提交历史宽度")}
-            <div className="group/history flex-1 min-w-[16rem] shrink-0 min-h-0 flex flex-col p-2">
-                <div className="mb-2 flex h-6 shrink-0 items-center justify-between">
+            <div className="flex-1 min-w-[16rem] shrink-0 min-h-0 flex flex-col p-2">
+                <div className="group/history mb-2 flex h-6 shrink-0 items-center justify-between">
                     <span>提交历史</span>
                     {historyScrolled && <button
                         type="button"
