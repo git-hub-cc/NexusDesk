@@ -1,6 +1,7 @@
 import { isRecord } from "@/utils/jsonTypes";
 import { ReplyCopyButton } from "./ReplyCopyButton";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { ChatPromptDialog, readChatPrompts } from "./ChatPromptDialog";
 import { useChatAutoScroll } from "./useChatAutoScroll";
 import { summarizeImage } from "./imageSummary";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
@@ -8,7 +9,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import { DialogShell } from "@/components/DialogShell";
 import { OperationProgress } from "@/components/OperationProgress";
-import { ArrowDownToLine, Check, GitBranch, ImagePlus, LoaderCircle, MessageCircle, Pencil, Plus, Save, Send, Settings2, Square, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, Check, GitBranch, ImagePlus, LoaderCircle, MessageCircle, Pencil, Plus, Save, Send, Settings2, Square, Trash2, X, TextCursorInput } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { chatApi, codexSettingsApi, fsApi, type ChatImage, type ChatOverrides, type CodexSettings } from "@/utils/api";
 import { flushGlobalSettings, settingsStorage } from "@/utils/globalSettings";
@@ -60,6 +61,46 @@ function conversationTitle(messages: Message[]) {
   return first?.content.slice(0, 48) || first?.images?.[0]?.name || "未命名对话";
 }
 
+function matchPrompt(name: string, query: string) {
+  const value = name.toLowerCase();
+  const ranges: { start: number; end: number }[] = [];
+  const start = value.indexOf(query);
+  if (start >= 0) {
+    if (query) ranges.push({ start, end: start + query.length });
+    const rank = value === query ? 0 : start === 0 ? 1 : 2;
+    return { name, rank, ranges };
+  }
+
+  let offset = 0;
+  for (const character of query) {
+    const index = value.indexOf(character, offset);
+    if (index < 0) return null;
+    offset = index + character.length;
+    ranges.push({ start: index, end: offset });
+  }
+  return { name, rank: 3, ranges };
+}
+
+function renderPromptMatch({ name, ranges }: NonNullable<ReturnType<typeof matchPrompt>>) {
+  if (!ranges.length) return name;
+
+  const parts: { text: string; matched: boolean }[] = [];
+  let offset = 0;
+  let rangeIndex = 0;
+  for (const character of name) {
+    const end = offset + character.toLowerCase().length;
+    while (rangeIndex < ranges.length && ranges[rangeIndex].end <= offset) rangeIndex++;
+    const matched = rangeIndex < ranges.length && ranges[rangeIndex].start < end;
+    const previous = parts.at(-1);
+    if (previous?.matched === matched) previous.text += character;
+    else parts.push({ text: character, matched });
+    offset = end;
+  }
+  return parts.map(({ text, matched }, index) => matched
+    ? <mark key={index} className="ide-search-match">{text}</mark>
+    : text);
+}
+
 export function ChatEditor({ active }: { active: boolean }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [history, setHistory] = useState<SavedConversation[]>(readHistory);
@@ -68,6 +109,18 @@ export function ChatEditor({ active }: { active: boolean }) {
   const completedImageSummaries = useRef(new Map<string, string>());
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [prompts, setPrompts] = useState(readChatPrompts);
+  const [promptDialogOpen, setPromptDialogOpen] = useState(false);
+  const [promptMenuOpen, setPromptMenuOpen] = useState(false);
+  const [promptIndex, setPromptIndex] = useState(0);
+  const query = input.slice(1).toLowerCase();
+  const matches = promptMenuOpen && input.startsWith("/") && !input.includes("\n")
+    ? Array.from(prompts.keys(), name => matchPrompt(name, query))
+      .filter(match => match !== null)
+      .sort((first, second) => first.rank - second.rank)
+    : [];
+  const selectedPromptIndex = Math.min(promptIndex, matches.length - 1);
+  const selectedPrompt = matches[selectedPromptIndex]?.name;
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [settings, setSettings] = useState<CodexSettings | null>(null);
   const [overrides, setOverrides] = useState<ChatOverrides>({ format: "responses" });
@@ -127,6 +180,7 @@ export function ChatEditor({ active }: { active: boolean }) {
   }, [active]);
   useEffect(() => {
     const syncHistory = () => {
+      setPrompts(readChatPrompts());
       const latest = readHistory();
       historyRef.current = latest;
       setHistory(latest);
@@ -463,9 +517,39 @@ export function ChatEditor({ active }: { active: boolean }) {
     }
   };
 
+  const fillPrompt = (name: string) => {
+    const content = prompts.get(name);
+    if (content === undefined) return;
+    composerRevision.current += 1;
+    composerHistory.current = null;
+    setInput(content);
+    setPromptMenuOpen(false);
+    composer.current?.focus();
+  };
+
   const handleComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const target = event.currentTarget;
+    if (selectedPrompt && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        fillPrompt(selectedPrompt);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPromptMenuOpen(false);
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        const index = (selectedPromptIndex + step + matches.length) % matches.length;
+        setPromptIndex(index);
+        document.getElementById(`chat-prompt-option-${index}`)?.scrollIntoView({ block: "nearest" });
+        return;
+      }
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       target.form?.requestSubmit();
@@ -578,10 +662,16 @@ export function ChatEditor({ active }: { active: boolean }) {
         {draggingImages && <p className="chat-drop-hint" role="status">松开以添加{attachmentLabel}</p>}
         <div className="chat-composer-tools"><select data-allow-native-focus className="ide-control" aria-label="对话模式" value={mode} disabled={readingImages} onChange={event => { composerRevision.current += 1; setMode(event.target.value as "text" | "image"); }}><option value="text">文字对话</option><option value="image">图片生成 / 修改</option></select><input ref={fileInput} type="file" accept={IMAGE_TYPES.join(",")} multiple hidden onChange={event => { void addImages(Array.from(event.target.files ?? [])); event.target.value = ""; }} /><button type="button" className="chat-icon-button" title={`添加${attachmentLabel}`} aria-label={`添加${attachmentLabel}`} disabled={readingImages || attachments.length >= 4} onClick={() => fileInput.current?.click()}>
           {readingImages ? <LoaderCircle size={16} className="animate-spin" /> : <ImagePlus size={16} />}
-        </button><span>支持粘贴或拖入{attachmentLabel}（最多 4 张）</span></div>
+        </button><button type="button" className="chat-icon-button" title="预存提示词" aria-label="预存提示词" onClick={() => setPromptDialogOpen(true)}><TextCursorInput size={16} /></button><span>支持粘贴或拖入{attachmentLabel}（最多 4 张）</span></div>
         {!!attachments.length && <div className="chat-attachments">{attachments.map((image, index) => <div key={index}><button type="button" title={`查看${attachmentLabel}`} onClick={() => setPreview(image)}><img src={image.url} alt={image.name} /></button><button type="button" className="chat-icon-button" aria-label={`移除${attachmentLabel}：${image.name}`} disabled={readingImages} onClick={() => { composerRevision.current += 1; setAttachments(current => current.filter((_, itemIndex) => itemIndex !== index)); }}><X size={12} /></button></div>)}</div>}
-        <textarea id="chat-message-input" ref={composer} onPaste={pasteImages} value={input} onChange={event => { composerHistory.current = null; composerRevision.current += 1; setInput(event.target.value); }} onKeyDown={handleComposerKeyDown} placeholder={mode === "image" ? (attachments.length ? "描述如何修改参考图片…" : "描述要生成的图片…") : "发送消息…"} aria-label="消息内容" rows={3} /><div className="chat-composer-footer"><span>Shift + Enter 换行{messages.some(message => message.role === "user" && message.content.trim()) && " · ↑ / ↓ 历史输入"}</span><button type="button" className="chat-composer-toggle" aria-expanded={composerExpanded} aria-controls="chat-message-input" onClick={() => setComposerExpanded(value => !value)}>{composerExpanded ? "折叠" : "展开"}</button><button className="ide-button ide-button-primary" type="submit" title="发送消息" aria-label="发送消息" disabled={busy || readingImages || !canSend}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}</button></div></form>
+        {matches.length > 0 && <div id="chat-prompt-options" role="listbox" aria-label="匹配的提示词" className="ide-menu max-h-36 overflow-y-auto">
+          {matches.map((match, index) => <button type="button" role="option" tabIndex={-1} key={match.name} id={`chat-prompt-option-${index}`}
+            className="ide-menu-item chat-prompt-option w-full" aria-selected={selectedPromptIndex === index}
+            onMouseDown={event => event.preventDefault()} onClick={() => fillPrompt(match.name)}><span>/{renderPromptMatch(match)}</span></button>)}
+        </div>}
+        <textarea id="chat-message-input" ref={composer} aria-autocomplete="list" aria-controls={selectedPrompt ? "chat-prompt-options" : undefined} aria-activedescendant={selectedPrompt ? `chat-prompt-option-${selectedPromptIndex}` : undefined} onBlur={() => setPromptMenuOpen(false)} onFocus={() => setPromptMenuOpen(true)} onPaste={pasteImages} value={input} onChange={event => { composerHistory.current = null; composerRevision.current += 1; setPromptIndex(0); setPromptMenuOpen(true); setInput(event.target.value); }} onKeyDown={handleComposerKeyDown} placeholder={mode === "image" ? (attachments.length ? "描述如何修改参考图片…" : "描述要生成的图片…") : "发送消息…"} aria-label="消息内容" rows={3} /><div className="chat-composer-footer"><span>/ 选择提示词 · Shift + Enter 换行{messages.some(message => message.role === "user" && message.content.trim()) && " · ↑ / ↓ 历史输入"}</span><button type="button" className="chat-composer-toggle" aria-expanded={composerExpanded} aria-controls="chat-message-input" onClick={() => setComposerExpanded(value => !value)}>{composerExpanded ? "折叠" : "展开"}</button><button className="ide-button ide-button-primary" type="submit" title="发送消息" aria-label="发送消息" disabled={busy || readingImages || !canSend}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}</button></div></form>
     </section>
+    {promptDialogOpen && <ChatPromptDialog prompts={prompts} onChange={setPrompts} onClose={() => setPromptDialogOpen(false)} />}
     <Dialog.Root open={preview !== null} onOpenChange={open => { if (!open) setPreview(null); }}><DialogShell wide className="chat-image-dialog"><header><Dialog.Title>{preview?.name || "图片预览"}</Dialog.Title><Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close></header><Dialog.Description className="sr-only">查看对话中的图片</Dialog.Description>{preview && <img src={preview.url} alt={preview.name} />}</DialogShell></Dialog.Root>
     <Dialog.Root open={saveOpen} onOpenChange={setSaveOpen}><DialogShell wide className="chat-save-dialog">
         <header><div><Dialog.Title>保存对话</Dialog.Title><Dialog.Description>选择要保存的对话内容</Dialog.Description></div><Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close></header>
