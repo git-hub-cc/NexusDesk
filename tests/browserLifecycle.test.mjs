@@ -239,3 +239,165 @@ for (const loaded of [false, true]) {
     assert.deepEqual(errors, []);
   });
 }
+
+const pageUpdateStart = source.indexOf('function updateBrowserTabs');
+const pageUpdateEnd = source.indexOf('export function BrowserEditor', pageUpdateStart);
+const pageUpdate = ts.transpileModule(source.slice(pageUpdateStart, pageUpdateEnd), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022 },
+}).outputText;
+const toolbarCanReload = source.match(/canReload=\{([^}]+)\}/)[1];
+
+function browserRestore(url = 'https://saved.example/') {
+  const creation = Promise.withResolvers();
+  const listeners = new Map();
+  const calls = [];
+  const label = 'restored';
+  let tab = { id: 'tab', title: 'Saved', browser: { url } };
+  let address = url === 'about:blank' ? '' : url;
+  const context = vm.createContext({
+    URL, pane: 'left', ready: false, error: '', isHome: false, initialUrl: url, tab,
+    BROWSER_HOME: 'nexusdesk:nav', codexProfile: undefined, automation: undefined,
+    switching: {}, homeTransitioning: {}, movingHistory: {}, pendingView: {},
+    historyEntries: { current: [] }, historyIndex: {}, labelRef: {},
+    viewPages: { current: new Map() }, nativeStepsToHome: { current: new Map() },
+    currentUrl: { current: url }, editingRef: {}, syncLayout: {}, refreshNativeHistory: {}, host: {},
+    reserveBrowser: () => ({ label, warm: false }),
+    browserOpenFocusOnCreate: () => undefined,
+    browserDiagnosticUrl: value => value, performance: { now: () => 0 },
+    getCurrentWindow: () => ({
+      listen: async (name, listener) => {
+        listeners.set(name, listener);
+        return () => listeners.delete(name);
+      },
+      onFocusChanged: async () => () => {},
+    }),
+    invoke: async (command, args) => {
+      calls.push({ command, ...args });
+      if (command === 'create_browser') await creation.promise;
+    },
+    setNativeHistory: () => {}, finishBrowserOpen: () => {}, hideBrowser: async () => {},
+    setViewGeneration: () => {},
+    setReady: value => { context.ready = value; },
+    setError: value => { context.error = value; },
+    setAddress: value => { address = value; },
+    useWorkspaceStore: { setState: update => {
+      [tab] = update({ leftTabs: [tab], rightTabs: [] }).leftTabs;
+    } },
+    window: { addEventListener() {}, removeEventListener() {}, setTimeout() {}, clearTimeout() {} },
+    document: { addEventListener() {}, removeEventListener() {} },
+    ResizeObserver: class { disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+  });
+  vm.runInContext(pageUpdate, context);
+  const cleanup = vm.runInContext(compiled, context);
+  const { action } = vm.runInContext(historyActions, context);
+  return {
+    action, cleanup,
+    finishCreation: async () => { creation.resolve(); await new Promise(setImmediate); },
+    failCreation: async () => { creation.reject(new Error('Create failed')); await new Promise(setImmediate); },
+    emit: (name, payload) => listeners.get(`browser-${name}-${label}`)({ payload }),
+    get canReload() { return vm.runInContext(toolbarCanReload, context); },
+    get replacementUrl() { return context.pendingView.current?.url; },
+    get address() { return address; },
+    get tab() { return tab; },
+    get error() { return context.error; },
+    get actions() { return calls.filter(call => call.command === 'browser_action').map(({ action, url }) => [action, url]); },
+  };
+}
+
+test('refresh during view creation retries the saved URL once and commits only a successful document', async t => {
+  const original = 'https://saved.example/';
+  const redirected = 'https://redirected.example/';
+  const browser = browserRestore(original);
+  t.after(browser.cleanup);
+  await new Promise(setImmediate);
+  await browser.action('reload');
+  await browser.action('reload');
+  assert.deepEqual(browser.actions, []);
+  await browser.finishCreation();
+  assert.deepEqual(browser.actions, [['navigate', original]]);
+
+  browser.emit('url', 'about:blank');
+  browser.emit('title', { url: 'about:blank', title: '' });
+  browser.emit('load-result', { error: '', loadedUrl: 'about:blank' });
+  browser.emit('url', redirected);
+  browser.emit('load-result', { error: 'Navigation failed' });
+  assert.equal(browser.address, original);
+  assert.equal(browser.tab.browser.url, original);
+  assert.equal(browser.tab.title, 'Saved');
+  assert.equal(browser.error, 'Navigation failed');
+
+  await browser.action('reload');
+  assert.deepEqual(browser.actions.at(-1), ['navigate', original]);
+  browser.emit('title', { url: redirected, title: 'Redirected' });
+  browser.emit('load-result', { error: '', loadedUrl: redirected });
+  assert.equal(browser.address, redirected);
+  assert.equal(browser.tab.browser.url, redirected);
+  assert.equal(browser.tab.title, 'Redirected');
+  await browser.action('reload');
+  assert.deepEqual(browser.actions.at(-1), ['reload', undefined]);
+});
+
+test('refresh uses the saved URL after view creation while the first navigation is still pending', async t => {
+  const original = 'https://saved.example/';
+  const browser = browserRestore(original);
+  t.after(browser.cleanup);
+  await browser.finishCreation();
+  await browser.action('reload');
+  assert.deepEqual(browser.actions, [['navigate', original]]);
+  browser.emit('url', 'about:blank');
+  assert.equal(browser.address, original);
+  assert.equal(browser.tab.browser.url, original);
+});
+
+test('a queued refresh reloads the document if navigation completes before creation returns', async t => {
+  const browser = browserRestore('https://saved.example/');
+  t.after(browser.cleanup);
+  await new Promise(setImmediate);
+  await browser.action('reload');
+  browser.emit('load-result', { error: '', loadedUrl: 'https://saved.example/' });
+  await browser.finishCreation();
+  assert.deepEqual(browser.actions, [['reload', undefined]]);
+});
+
+test('an explicitly blank tab still refreshes the blank document', async t => {
+  const browser = browserRestore('about:blank');
+  t.after(browser.cleanup);
+  await browser.finishCreation();
+  browser.emit('url', 'about:blank');
+  await browser.action('reload');
+  assert.equal(browser.address, '');
+  assert.equal(browser.tab.browser.url, 'about:blank');
+  assert.deepEqual(browser.actions, [['reload', undefined]]);
+});
+
+test('the first successful load saves the current same-document route', async t => {
+  const original = 'https://saved.example/';
+  const current = 'https://saved.example/inbox';
+  const browser = browserRestore(original);
+  t.after(browser.cleanup);
+  await browser.finishCreation();
+
+  browser.emit('url', current);
+  browser.emit('title', { url: current, title: 'Inbox' });
+  assert.equal(browser.tab.browser.url, original);
+
+  browser.emit('load-result', { error: '', loadedUrl: current });
+  assert.equal(browser.address, current);
+  assert.equal(browser.tab.browser.url, current);
+  assert.equal(browser.tab.title, 'Inbox');
+});
+
+test('refresh remains available to recreate a blank view after creation fails', async t => {
+  const browser = browserRestore('about:blank');
+  t.after(browser.cleanup);
+  assert.equal(browser.canReload, false);
+  await browser.failCreation();
+  assert.match(browser.error, /Create failed/);
+  assert.equal(browser.canReload, true);
+
+  await browser.action('reload');
+  assert.equal(browser.replacementUrl, 'about:blank');
+  assert.equal(browser.error, '');
+});

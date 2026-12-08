@@ -28,7 +28,7 @@ function monitor({ empty = false, path = "C:\\export.md", error = false, reportE
         return [state[index], value => { state[index] = typeof value === "function" ? value(state[index]) : value; }];
       },
     },
-    "lucide-react": { FileDown: "file-down", Archive: "archive", LoaderCircle: "loader-circle", Trash2: "svg", X: "svg" },
+    "lucide-react": { FileDown: "file-down", LoaderCircle: "loader-circle", Trash2: "svg", X: "svg" },
     "@tauri-apps/plugin-dialog": { save: async options => { dialogs.push(options); return path; } },
     "@tauri-apps/api/core": { isTauri: () => true, invoke: async (command, args) => {
       if (error) throw new Error("磁盘写入失败");
@@ -77,17 +77,16 @@ test("only the active export shows a loading icon until it finishes", async () =
   const view = monitor();
   const icons = () => [view.button(), view.logButton()].map(button => button.props.children[0].type);
   const request = view.export();
-  assert.deepEqual(icons(), ["loader-circle", "archive"]);
+  assert.deepEqual(icons(), ["loader-circle", "file-down"]);
   await request;
-  assert.deepEqual(icons(), ["file-down", "archive"]);
+  assert.deepEqual(icons(), ["file-down", "file-down"]);
   const logs = view.exportLogs();
   assert.deepEqual(icons(), ["file-down", "loader-circle"]);
   await logs;
-  assert.deepEqual(icons(), ["file-down", "archive"]);
+  assert.deepEqual(icons(), ["file-down", "file-down"]);
 });
 
-test("export button disables empty capture and saves Markdown through the native save dialog", async () => {
-  assert.equal(monitor({ empty: true }).button().props.disabled, true);
+test("request export saves Markdown through the native save dialog", async () => {
   const view = monitor();
   await view.export();
   assert.equal(view.dialogs[0].filters[0].extensions[0], "md");
@@ -99,8 +98,9 @@ test("export button disables empty capture and saves Markdown through the native
   assert.equal(view.button().props.disabled, false);
 });
 
-test("log export remains available with an empty panel and saves a ZIP through the backend", async () => {
+test("an empty panel hides request export and still exports logs as a ZIP", async () => {
   const view = monitor({ empty: true, path: "C:\\logs.zip" });
+  assert.equal(view.button(), undefined);
   assert.equal(view.logButton().props.disabled, false);
   await view.exportLogs();
   assert.equal(view.dialogs[0].filters[0].extensions[0], "zip");

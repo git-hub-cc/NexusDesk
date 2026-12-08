@@ -133,9 +133,18 @@ async fn on_window_thread<T: Send + 'static>(
     receive.await.map_err(|error| error.to_string())?
 }
 
-fn load_results() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+#[derive(Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserLoadResult {
+    error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    loaded_url: Option<String>,
+}
+
+fn load_results() -> &'static std::sync::Mutex<std::collections::HashMap<String, BrowserLoadResult>>
+{
     static RESULTS: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, String>>,
+        std::sync::Mutex<std::collections::HashMap<String, BrowserLoadResult>>,
     > = std::sync::OnceLock::new();
     RESULTS.get_or_init(Default::default)
 }
@@ -148,11 +157,19 @@ fn document_titles() -> &'static std::sync::Mutex<std::collections::HashMap<Stri
     TITLES.get_or_init(Default::default)
 }
 
-pub(super) fn clear_download_error(window: &tauri::Window, label: &str) {
+fn emit_browser_load_result(window: &tauri::Window, label: &str, result: BrowserLoadResult) {
     if let Ok(mut results) = load_results().lock() {
-        results.insert(label.into(), String::new());
+        results.insert(label.into(), result.clone());
     }
-    let _ = window.emit_to(window.label(), &format!("browser-load-result-{label}"), "");
+    let _ = window.emit_to(
+        window.label(),
+        &format!("browser-load-result-{label}"),
+        result,
+    );
+}
+
+pub(super) fn clear_download_error(window: &tauri::Window, label: &str) {
+    emit_browser_load_result(window, label, BrowserLoadResult::default());
 }
 
 // OAuth 查询参数和片段可能包含凭据，仅记录路由。
@@ -648,19 +665,27 @@ fn observe_browser_navigation(view: &tauri::Webview, window: tauri::Window) -> R
                         // 匹配导航 ID，确保真正的重定向错误仍能显示。
                         tauri::async_runtime::spawn(async move {
                             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                            let download = super::browser_downloads::is_download(&label, navigation);
-                            if download || latest.load(std::sync::atomic::Ordering::Relaxed) != navigation
-                                || window.get_webview(&label).is_none() {
-                                log::debug!(target: "browser", "label={label} navigation={navigation} ignored download={download}");
-                                return;
+                            if let Err(error) = on_window_thread(window, move |window| {
+                                let download = super::browser_downloads::is_download(&label, navigation);
+                                let Some(view) = window.get_webview(&label).filter(|_| {
+                                    !download && latest.load(std::sync::atomic::Ordering::Relaxed) == navigation
+                                }) else {
+                                    log::debug!(target: "browser", "label={label} navigation={navigation} ignored download={download}");
+                                    return Ok(());
+                                };
+                                let loaded_url = if success {
+                                    log::info!(target: "browser", "label={label} navigation={navigation} navigation-completed success=true status={status} elapsed_ms={} url={}", detail.0, detail.1);
+                                    // 等待下载事件期间，同文档路由可能已更新。
+                                    view.url().ok().map(|url| url.into())
+                                } else {
+                                    log::warn!(target: "browser", "label={label} navigation={navigation} navigation-completed success=false status={status} reason={} elapsed_ms={} url={}", navigation_status(status), detail.0, detail.1);
+                                    None
+                                };
+                                emit_browser_load_result(&window, &label, BrowserLoadResult { error: message, loaded_url });
+                                Ok(())
+                            }).await {
+                                log::debug!(target: "browser", "navigation={navigation} unable to report load result: {error}");
                             }
-                            if success {
-                                log::info!(target: "browser", "label={label} navigation={navigation} navigation-completed success=true status={status} elapsed_ms={} url={}", detail.0, detail.1);
-                            } else {
-                                log::warn!(target: "browser", "label={label} navigation={navigation} navigation-completed success=false status={status} reason={} elapsed_ms={} url={}", navigation_status(status), detail.0, detail.1);
-                            }
-                            if let Ok(mut results) = load_results().lock() { results.insert(label.clone(), message.clone()); }
-                            let _ = window.emit_to(window.label(), &format!("browser-load-result-{label}"), message);
                         });
                     }
                     Ok(())
@@ -776,8 +801,7 @@ pub async fn create_browser(
         .on_page_load(move |view, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 if let Ok(mut started) = load_clock.lock() { *started = Some(std::time::Instant::now()); }
-                if let Ok(mut results) = load_results().lock() { results.remove(&load_label); }
-                let _ = view.emit_to(view.window().label(), &format!("browser-load-result-{load_label}"), "");
+                clear_download_error(&view.window(), &load_label);
             }
             let load_elapsed_ms = if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 page_load_started.lock().ok().and_then(|mut started| started.take()).map(|started| started.elapsed().as_millis())
@@ -786,6 +810,10 @@ pub async fn create_browser(
                 // Google 可能替换路由，而不再触发导航回调。
                 let _ = view.emit_to(view.window().label(), &format!("browser-url-{load_label}"), payload.url().as_str());
                 let _ = view.emit_to(view.window().label(), &format!("browser-document-ready-{load_label}"), ());
+                #[cfg(not(windows))]
+                emit_browser_load_result(&view.window(), &load_label, BrowserLoadResult {
+                    error: String::new(), loaded_url: Some(payload.url().as_str().into()),
+                });
                 super::browser_passwords::fill(&view, payload.url());
             }
             log::info!(target: "browser", "label={load_label} page-load event={:?} elapsed_ms={load_elapsed_ms:?} url={}", payload.event(), diagnostic_url(payload.url()));
@@ -1216,14 +1244,19 @@ pub async fn browser_action(
                     )
                     .map_err(|e| e.to_string())?;
             }
-            if let Ok(results) = load_results().lock()
-                && let Some(message) = results.get(&label)
-            {
+            let cached_result = load_results()
+                .lock()
+                .ok()
+                .and_then(|results| results.get(&label).cloned());
+            if let Some(mut result) = cached_result {
+                if result.loaded_url.is_some() {
+                    result.loaded_url = Some(url.as_str().into());
+                }
                 window
                     .emit_to(
                         window.label(),
                         &format!("browser-load-result-{label}"),
-                        message,
+                        result,
                     )
                     .map_err(|e| e.to_string())?;
             }

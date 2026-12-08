@@ -16,6 +16,13 @@ import { NavigationHome } from "@/components/navigation/NavigationHome";
 
 export const BROWSER_HOME = "nexusdesk:nav";
 
+type BrowserPage = {
+  url: string;
+  title: string;
+  reloadQueued?: boolean;
+  initialNavigation?: { title?: { url: string; value: string } };
+};
+
 let layoutRevision = 0;
 
 function hideBrowser(label: string, pane: "left" | "right", reason: string) {
@@ -231,7 +238,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   // 网页在各自的原生视图中保留站内历史，导航页作为独立条目连接这些视图。
   const historyEntries = useRef<string[]>([]);
   const historyIndex = useRef(-1);
-  const viewPages = useRef(new Map<string, { url: string; title: string }>());
+  const viewPages = useRef(new Map<string, BrowserPage>());
   const nativeStepsToHome = useRef(new Map<string, number>());
   const switching = useRef(false);
   const homeTransitioning = useRef(false);
@@ -305,7 +312,10 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         historyEntries.current.splice(index, 0, label);
         historyIndex.current = index;
       }
-      viewPages.current.set(label, { url: urlToLoad, title: isHome ? tab.browser!.homeHistory!.title : tab.title });
+      viewPages.current.set(label, {
+        url: urlToLoad, title: isHome ? tab.browser!.homeHistory!.title : tab.title,
+        initialNavigation: !loaded && urlToLoad !== "about:blank" ? {} : undefined,
+      });
     }
     labelRef.current = label;
     setNativeHistory({ back: false, forward: false });
@@ -321,10 +331,20 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         }).catch(() => {});
       };
       refreshNativeHistory.current = updateNativeHistory;
-      const updatePage = (url: string, title?: string) => {
+      const updatePage = (url: string, title?: string, loaded = false) => {
         if (disposed) return;
-        const previousTitle = viewPages.current.get(label)?.title ?? tab.title;
-        viewPages.current.set(label, { url, title: title ?? previousTitle });
+        const page = viewPages.current.get(label);
+        if (page?.initialNavigation) {
+          // 初次导航完成前，保留目标地址和会话中的标题。
+          if (!loaded || url === "about:blank") {
+            if (title !== undefined && url !== "about:blank") page.initialNavigation.title = { url, value: title };
+            return;
+          }
+          const pendingTitle = page.initialNavigation.title;
+          if (pendingTitle?.url === url) title = pendingTitle.value;
+        }
+        const previousTitle = page?.title ?? tab.title;
+        viewPages.current.set(label, { url, title: title ?? previousTitle, reloadQueued: page?.reloadQueued });
         currentUrl.current = url;
         if (!editingRef.current) setAddress(url === "about:blank" ? "" : url);
         updateNativeHistory();
@@ -357,8 +377,12 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         if (!disposed) { fullscreen = event.payload; syncLayout.current(); }
       });
       if (disposed) { unlistenFullscreen(); return; }
-      unlistenLoad = await getCurrentWindow().listen<string>(`browser-load-result-${label}`, event => {
-        if (!disposed) setError(event.payload);
+      unlistenLoad = await getCurrentWindow().listen<{ error: string; loadedUrl?: string }>(`browser-load-result-${label}`, event => {
+        if (disposed) return;
+        setError(event.payload.error);
+        if (event.payload.loadedUrl && viewPages.current.get(label)?.initialNavigation) {
+          updatePage(event.payload.loadedUrl, undefined, true);
+        }
       });
       if (disposed) { unlistenLoad(); return; }
       logStage("listeners-ready", listenersStarted);
@@ -387,6 +411,14 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       finishBrowserOpen(tab.id);
       updateNativeHistory();
       logStage("editor-ready", setupStarted, `url=${browserDiagnosticUrl(tab.browser!.url)}`);
+      const page = viewPages.current.get(label);
+      if (page?.reloadQueued) {
+        page.reloadQueued = false;
+        const retryUrl = page.initialNavigation ? page.url : undefined;
+        void invoke("browser_action", { label, action: retryUrl ? "navigate" : "reload", url: retryUrl }).catch(reason => {
+          if (!disposed) setError(String(reason));
+        });
+      }
       let previousX = NaN, previousY = NaN, previousWidth = NaN, previousHeight = NaN;
       let previousVisible: boolean | undefined;
       let previousReason: string | undefined;
@@ -526,7 +558,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       historyIndex.current = index ?? previous + 1;
       const page = viewPages.current.get(label) ?? { url: currentUrl.current, title: tab.title };
       setTabPage(BROWSER_HOME, "导航", {
-        ...page,
+        url: page.url, title: page.title,
         direction: historyIndex.current < previous ? "forward" : undefined,
       });
       setError("");
@@ -560,7 +592,13 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
 
   const action = async (name: string, url?: string) => {
     try {
-      if (switching.current || homeTransitioning.current || movingHistory.current) return;
+      if (homeTransitioning.current || movingHistory.current) return;
+      const page = viewPages.current.get(labelRef.current);
+      if (name === "reload" && !ready && !error) {
+        if (page) page.reloadQueued = true;
+        return;
+      }
+      if (switching.current) return;
       if (name === "reload" && !ready && error) {
         setError("");
         switching.current = true;
@@ -622,10 +660,19 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
           setTabPage(url, title);
           return;
         }
+        if (page?.initialNavigation) {
+          page.url = url;
+          page.initialNavigation = {};
+          currentUrl.current = url;
+        }
         setTabPage(currentUrl.current, tab.title);
       }
       // 重定向失败时，原生视图可能仍停留在此前的文档。
-      const retryUrl = name === "reload" && error ? address : undefined;
+      let retryUrl: string | undefined;
+      if (name === "reload") {
+        if (page?.initialNavigation) retryUrl = page.url;
+        else if (error && currentUrl.current !== "about:blank") retryUrl = currentUrl.current;
+      }
       await invoke("browser_action", { label: labelRef.current, action: retryUrl ? "navigate" : name, url: retryUrl ?? url });
       refreshNativeHistory.current();
     } catch (reason) { setError(String(reason)); }
@@ -670,6 +717,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       canGoBack={ready && historyIndex.current > 0}
       canGoForward={ready && historyIndex.current < historyEntries.current.length - 1} />
       : <BrowserToolbar address={address} currentUrl={currentUrl.current} pageTitle={tab.title} ready getLabel={() => labelRef.current}
+        canReload={ready || Boolean(error) || initialUrl !== "about:blank"}
         onAddressChange={setAddress} onNavigate={navigate} onBack={() => void action("back")} onForward={() => void action("forward")}
         onReload={() => void action("reload")} onHome={() => { if (!movingHistory.current) void showHome(); }}
         onAutofill={async () => { await action("autofill"); }}

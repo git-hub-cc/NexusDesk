@@ -26,13 +26,14 @@ interface BrowserToolbarProps {
   onAddressBlur?: () => void;
   canGoBack?: boolean;
   canGoForward?: boolean;
+  canReload?: boolean;
 }
 
 export function BrowserToolbar({
   address, currentUrl, pageTitle = "", ready, extensionsReady = ready, extensionsFailure, onExtensionsOpenChange, getLabel,
   onAddressChange, onNavigate, onBack, onForward, onReload, onHome,
   onAutofill, onOpenExtensionUrl, onExtensionInstalled, onAddressFocus,
-  onAddressBlur, canGoBack = ready, canGoForward = ready,
+  onAddressBlur, canGoBack = ready, canGoForward = ready, canReload = ready,
 }: BrowserToolbarProps) {
   const input = useRef<HTMLInputElement>(null);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -58,7 +59,7 @@ export function BrowserToolbar({
     {([
       ["后退", ArrowLeft, onBack, canGoBack, true],
       ["前进", ArrowRight, onForward, canGoForward, true],
-      ["刷新", RotateCw, onReload, ready, false],
+      ["刷新", RotateCw, onReload, canReload, false],
     ] as const).map(([title, Icon, onClick, enabled, historyButton]) => <button key={title} type="button" title={title} aria-label={title}
       disabled={!enabled} onClick={onClick} className={`rounded-sm p-1.5 ${historyButton
         ? enabled ? "hover:bg-ide-hover hover:text-ide-text-on-accent" : "cursor-default text-ide-text-muted opacity-60"
