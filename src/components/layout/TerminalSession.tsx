@@ -185,7 +185,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       if (!disposed) { setHistory(entries); historyReady = true; }
     }).catch(error => { if (!disposed) setHistoryError(String(error)); });
 
-    if (!host.current) return;
+    const element = host.current;
+    if (!element) return;
     const activateUrl = (event: MouseEvent, uri: string) => {
       if (!event.ctrlKey || event.button !== 0) return;
       event.preventDefault();
@@ -198,7 +199,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       } catch { /* 忽略无效网址 */ }
     };
     // 限制长期运行 TUI 的滚动 cell 数量，避免 WebView renderer 内存持续增长。
-    const theme = getComputedStyle(host.current);
+    const theme = getComputedStyle(element);
     const terminal = new Terminal({
       allowProposedApi: true,
       altClickMovesCursor: false,
@@ -249,10 +250,9 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
 
     const fit = new FitAddon();
     terminal.loadAddon(fit);
-    terminal.open(host.current);
-    const hostElement = host.current;
+    terminal.open(element);
     const setAltCursor = (pressed: boolean) => {
-      hostElement?.toggleAttribute("data-alt-pressed", pressed);
+      element.toggleAttribute("data-alt-pressed", pressed);
     };
     const onAltKey = (event: KeyboardEvent) => setAltCursor(event.altKey);
     const onWindowBlur = () => setAltCursor(false);
@@ -262,7 +262,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       event.stopImmediatePropagation();
       window.dispatchEvent(new CustomEvent("nexusdesk-speech-toggle"));
     };
-    hostElement?.addEventListener("mousedown", onTerminalMouseDown, true);
+    element.addEventListener("mousedown", onTerminalMouseDown, true);
     window.addEventListener("keydown", onAltKey);
     window.addEventListener("keyup", onAltKey);
     window.addEventListener("blur", onWindowBlur);
@@ -281,8 +281,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
         requestAnimationFrame(() => { if (!disposed) terminal.focus(); });
       }
     };
-    host.current.addEventListener("compositionstart", compositionStart, true);
-    host.current.addEventListener("compositionend", compositionEnd, true);
+    element.addEventListener("compositionstart", compositionStart, true);
+    element.addEventListener("compositionend", compositionEnd, true);
     const updateAlertPreview = () => {
       const { previewTarget, previewText } = useAndroidAlertStore.getState();
       if (previewTarget?.sessionId !== session.id) return;
@@ -334,7 +334,6 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       if (disposed) return;
       terminal.writeln(`\r\n\x1b[31m${String(error)}\x1b[0m`);
     };
-    const element = host.current;
     // 即使在普通缓冲区中，鼠标报告也可能消耗滚轮事件。
     // 在 xterm 将事件作为应用输入转发给 Codex 之前捕获它们。
     const wheel = (event: WheelEvent) => {
@@ -747,22 +746,19 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
         else terminal.write(data.replace(/\r/g, "\r\n"));
         return;
       }
-      if (started && !exited) {
-        if (data === '\r' && !historySubmission) {
-          const command = readCommand();
-          if (/^\s*(?:cls|clear)\s*$/i.test(command ?? '')) clearScrollbackAfterCommand.current = true;
-          if (command?.trim()) {
-            void invoke<string[]>("save_terminal_history", { command }).then(entries => {
-              if (!disposed) { setHistory(entries); setHistoryError(''); }
-            }).catch(error => { if (!disposed) setHistoryError(String(error)); });
-          }
+      if (data === '\r' && !historySubmission) {
+        const command = readCommand();
+        if (/^\s*(?:cls|clear)\s*$/i.test(command ?? '')) clearScrollbackAfterCommand.current = true;
+        if (command?.trim()) {
+          void invoke<string[]>("save_terminal_history", { command }).then(entries => {
+            if (!disposed) { setHistory(entries); setHistoryError(''); }
+          }).catch(error => { if (!disposed) setHistoryError(String(error)); });
         }
-        if (data.includes('\r') || interrupt || data.includes('\x1b')) setQuery('');
-        // Enter 也会提交历史条目和粘贴的命令，仅靠本地按键
-        // 缓冲无法判断应用是否有命令需要执行。
-        queueInput(data);
-
       }
+      if (data.includes('\r') || interrupt || data.includes('\x1b')) setQuery('');
+      // Enter 也会提交历史条目和粘贴的命令，仅靠本地按键
+      // 缓冲无法判断应用是否有命令需要执行。
+      queueInput(data);
     });
 
     fillHistory.current = (command, execute = false) => {
@@ -807,7 +803,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       element.removeEventListener('mousemove', updateLinkModifier);
       element.removeEventListener('compositionstart', compositionStart, true);
       element.removeEventListener('compositionend', compositionEnd, true);
-      hostElement?.removeEventListener("mousedown", onTerminalMouseDown, true);
+      element.removeEventListener("mousedown", onTerminalMouseDown, true);
       window.removeEventListener("keydown", onAltKey);
       window.removeEventListener("keyup", onAltKey);
       window.removeEventListener("blur", onWindowBlur);

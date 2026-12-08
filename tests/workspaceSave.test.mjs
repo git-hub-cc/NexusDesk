@@ -340,6 +340,33 @@ test("logical tree requests coalesce and repeat once if data changes during a re
   }
 });
 
+test("logical tree refresh after publishing starts a new read", async () => {
+  const api = globalThis.__saveTest.fsApi;
+  const original = api.getLogicalTree;
+  let revision = "first";
+  let followup;
+  api.getLogicalTree = async () => [{ id: revision }];
+  const unsubscribe = store.subscribe((state, previous) => {
+    if (state.indexRevision === previous.indexRevision || state.logicalTreeData[0]?.id !== "first") return;
+    followup = (async () => {
+      // 在刷新循环结束后、旧请求从缓存移除前发起第二次刷新。
+      await Promise.resolve();
+      await Promise.resolve();
+      revision = "second";
+      await store.getState().fetchLogicalTree();
+    })();
+  });
+  try {
+    await store.getState().fetchLogicalTree();
+    assert.ok(followup);
+    await followup;
+    assert.deepEqual(store.getState().logicalTreeData, [{ id: "second" }]);
+  } finally {
+    unsubscribe();
+    api.getLogicalTree = original;
+  }
+});
+
 test("editor changes defer serialization and store updates, and flush before close or save", async () => {
   store.setState({ leftTabs: [{ id: "b", path: "b.md", title: "b", content: "initial" }], rightTabs: [], activeLeftTabId: "b" });
   let serialized = 0;

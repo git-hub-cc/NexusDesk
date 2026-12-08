@@ -883,7 +883,7 @@ pub async fn create_browser(
                         let _ = super::browser_downloads::observe(&view, popup_owner.clone(), popup_parent_label.clone(), suppress_initial_downloads);
                     }
                     log::info!(target: "browser", "label={popup_label} popup-created parent={label}");
-                    let event_label = popup_label.clone();
+                    let event_label = popup_label;
                     let parent_window = popup_owner.clone();
                     window.on_window_event(move |event| {
                         if matches!(event, tauri::WindowEvent::Destroyed) {

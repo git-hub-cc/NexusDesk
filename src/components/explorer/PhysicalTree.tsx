@@ -434,7 +434,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         const remaining = [...system.paths];
         try {
             for (const path of system.paths) {
-                if (system.cut && !remote) await handleTransferWithConflict("move", path, directory);
+                if (system.cut) await handleTransferWithConflict("move", path, directory);
                 else await handleTransferWithConflict("copy", path, directory);
                 pastedPaths.push(`${directory.replace(/[/\\]$/, "")}/${path.split(/[/\\]/).pop()}`);
                 remaining.shift();

@@ -1,7 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
-// @ts-expect-error 未安装 @types/node 时存在类型错误。
 import process from "node:process";
 
 const host = process.env.TAURI_DEV_HOST;

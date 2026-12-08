@@ -127,9 +127,4 @@ export function Content({ children, align, className, onCloseAutoFocus, ...props
 export function Item({ children, disabled, onSelect, checked, onCheckedChange, className, ...props }: Props) {
   return <button {...props} className={className} type="button" role={onCheckedChange ? "menuitemcheckbox" : "menuitem"} aria-checked={onCheckedChange ? !!checked : undefined} disabled={disabled} onClick={() => { const event = new Event("select", { cancelable: true }); onSelect?.(event); onCheckedChange?.(!checked); }}>{checked ? "✓ " : null}{children}</button>;
 }
-export const CheckboxItem = Item;
-export const ItemIndicator = (_props: Props) => null;
 export const Separator = (_props: Props) => <hr />;
-export const Sub = ({ children }: Props) => <div className="submenu">{children}</div>;
-export const SubTrigger = ({ children }: Props) => <button type="button" className="submenu-trigger">{children}</button>;
-export const SubContent = ({ children }: Props) => <div className="submenu-content">{children}</div>;

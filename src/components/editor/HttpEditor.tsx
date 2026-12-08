@@ -437,12 +437,12 @@ export function HttpEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
     position: sourceWidth, onChange: setSourceWidth, label: "调整源码与调试器宽度",
   });
 
-  const mode: NonNullable<Tab["markdownMode"]> = tab?.markdownMode ?? "split";
+  const mode: NonNullable<Tab["markdownMode"]> = tab.markdownMode ?? "split";
 
   return (
     <div className="absolute inset-0 flex min-h-0 flex-col" onFocusCapture={() => setFocusedPane(pane)} onPointerDown={() => setFocusedPane(pane)}>
       <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="HTTP 显示模式">
-        <EditorModeButtons mode={mode} onChange={id => tab && setMode(tab.id, pane, id)} />
+        <EditorModeButtons mode={mode} onChange={id => setMode(tab.id, pane, id)} />
       </div>
       <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden" style={containerStyle}>
         <div className={`relative min-w-0 ${mode === "preview" ? "hidden" : mode === "split" ? "shrink-0" : "w-full"}`}
@@ -452,7 +452,7 @@ export function HttpEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
         {mode === "split" && splitHandle}
         {mode !== "source" && (
           <div className={`ide-content-surface min-w-0 overflow-hidden ${mode === "split" ? "flex-1" : "w-full"}`} tabIndex={0}>
-            <HttpDebugger key={tab.path} filePath={tab.path} content={tab?.content ?? ""} />
+            <HttpDebugger key={tab.path} filePath={tab.path} content={tab.content ?? ""} />
           </div>
         )}
       </div>

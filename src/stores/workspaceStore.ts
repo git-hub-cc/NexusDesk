@@ -955,25 +955,28 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const version = projectVersion;
         const existing = logicalTreeRefreshes.get(version);
         if (existing) { existing.pending = true; return existing.request; }
-        const refresh = { pending: false, request: Promise.resolve() };
-        refresh.request = (async () => {
-          await new Promise(resolve => setTimeout(resolve, 40));
-          do {
-            refresh.pending = false;
-            if (version !== projectVersion) return;
-            const request = ++logicalTreeRequest;
-            const [data, hiddenLogicalFiles] = await Promise.all([fsApi.getLogicalTree(), fsApi.getHiddenLogicalFiles()]);
-            if (version !== projectVersion || request !== logicalTreeRequest) return;
-            for (const key of loadedDirectories) {
-              if (key.startsWith(`${version}:true:`)) loadedDirectories.delete(key);
-            }
-            set(state => ({ logicalTreeData: data, hiddenLogicalFiles, indexRevision: state.indexRevision + 1 }));
-            window.dispatchEvent(new Event("nexusdesk-logical-data-changed"));
-          } while (refresh.pending);
-        })().catch(error => console.error("Failed to fetch logical tree:", error))
-          .finally(() => { logicalTreeRefreshes.delete(version); });
+        const delay = new Promise<void>(resolve => setTimeout(resolve, 40));
+        const request = delay.then(async () => {
+          try {
+            do {
+              refresh.pending = false;
+              if (version !== projectVersion) return;
+              const request = ++logicalTreeRequest;
+              const [data, hiddenLogicalFiles] = await Promise.all([fsApi.getLogicalTree(), fsApi.getHiddenLogicalFiles()]);
+              if (version !== projectVersion || request !== logicalTreeRequest) return;
+              for (const key of loadedDirectories) {
+                if (key.startsWith(`${version}:true:`)) loadedDirectories.delete(key);
+              }
+              set(state => ({ logicalTreeData: data, hiddenLogicalFiles, indexRevision: state.indexRevision + 1 }));
+              window.dispatchEvent(new Event("nexusdesk-logical-data-changed"));
+            } while (refresh.pending);
+          } finally {
+            logicalTreeRefreshes.delete(version);
+          }
+        }).catch(error => console.error("Failed to fetch logical tree:", error));
+        const refresh = { pending: false, request };
         logicalTreeRefreshes.set(version, refresh);
-        return refresh.request;
+        return request;
       },
 
       createLogicalFolder: async (name) => {

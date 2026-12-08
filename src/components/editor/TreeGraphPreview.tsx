@@ -44,7 +44,7 @@ const reverseTreeChainColors = [
 const useTreeClipboard = create<{ content: string }>(() => ({ content: "" }));
 
 // 带文件标识的 ID 保留源码位置，并区分重复标签。
-export function buildTreeNetwork(content: string, path: string, color: string, counts = new Map<string, number>(), fileLinks = emptyFileLinks) {
+function buildTreeNetwork(content: string, path: string, color: string, counts = new Map<string, number>(), fileLinks = emptyFileLinks) {
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   const labels = new Map(Array.from(fileLinks, ([line, { title, files }]) =>

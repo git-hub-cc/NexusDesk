@@ -624,9 +624,8 @@ fn sync_project_index_blocking(
         let scan = Scan::begin(keys.iter().map(PathBuf::as_path));
         match try_sync_project_index(root, &scopes, connection, &scan) {
             Ok(Some(changed)) => return Ok(changed),
-            Ok(None) => {}
             Err(error) if scan.apply(|| ()).is_some() => return Err(error),
-            Err(_) => {}
+            Ok(None) | Err(_) => {}
         }
     }
 }

@@ -339,7 +339,7 @@ export const EditorTabs: React.FC<EditorTabsProps & { phoneConnected: boolean }>
   );
 };
 
-export function EditorTabList({ pane }: EditorTabsProps) {
+function EditorTabList({ pane }: EditorTabsProps) {
   const tabs = useTabMetadata(pane);
   const activeTabId = useWorkspaceStore(state => pane === "left" ? state.activeLeftTabId : state.activeRightTabId);
   const { setActiveTab, reorderTabs } = useWorkspaceStore(useShallow(state => ({ setActiveTab: state.setActiveTab, reorderTabs: state.reorderTabs })));

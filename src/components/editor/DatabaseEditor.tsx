@@ -120,7 +120,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
     const success = await run(async () => {
       const result = await databaseApi.open(tab.path, readOnly);
       if (generation !== lifetime.current) {
-        if (result.status === "ready") await databaseApi.close(result.session);
+        await databaseApi.close(result.session);
         return;
       }
       session.current = result.session;

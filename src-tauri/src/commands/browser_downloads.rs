@@ -677,7 +677,7 @@ pub fn observe(
                     if let Some(update) = update.upgrade() { update()?; }
                     Ok(())
                 })), &mut 0)?;
-                let op = operation.clone(); let p = progress.clone(); let w = window.clone();
+                let op = operation; let p = progress.clone(); let w = window.clone();
                 let m = managed.clone(); let signal = cancel.clone(); let c = cancelled.clone();
                 let update = refresh.clone(); let download_id = id.clone();
                 let popup_label = view_handle.label().to_owned(); let parent_label = event_label.clone();

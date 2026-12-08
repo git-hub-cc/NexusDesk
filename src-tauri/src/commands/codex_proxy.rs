@@ -1264,7 +1264,7 @@ async fn forward_request(
                     archive_error: None,
                 },
             );
-            return response_error(StatusCode::BAD_GATEWAY, &error.to_string());
+            return response_error(StatusCode::BAD_GATEWAY, &error);
         }
     };
 
@@ -1947,17 +1947,15 @@ mod submission_tests {
         let prompt = "Generate a concise, single-line task title of at most 36 characters and under five words where possible. Start with an imperative verb. Capitalize only the first word unless the user's language, proper nouns, acronyms, or code terms require otherwise. Preserve ticket references exactly. Write in the user's language. Do not use quotes, markdown, or trailing punctuation. Do not answer the request.\n\nUser prompt:\nwho are you";
         let user = json!({"role":"user", "content":"who are you"});
         assert_eq!(
-            user_submission(&json!({"input":[user.clone()]})).unwrap().1,
+            user_submission(&json!({"input":[user]})).unwrap().1,
             "who are you"
         );
         assert!(user_submission(&json!({"input":[{"role":"user", "content":prompt}]})).is_none());
         assert!(user_submission(&json!({"input":[{"role":"user", "content":[{"type":"input_text", "text":prompt}]}]})).is_none());
-        assert!(user_submission(&json!({"instructions":prompt, "input":[user.clone()]})).is_none());
+        assert!(user_submission(&json!({"instructions":prompt, "input":[user]})).is_none());
         assert!(
-            user_submission(
-                &json!({"messages":[{"role":"system", "content":prompt}, user.clone()]})
-            )
-            .is_none()
+            user_submission(&json!({"messages":[{"role":"system", "content":prompt}, user]}))
+                .is_none()
         );
         let next = json!({"input":[{"role":"user", "content":prompt}, user]});
         assert_eq!(user_submission(&next).unwrap().1, "who are you");

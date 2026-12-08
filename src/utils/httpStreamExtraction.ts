@@ -1,6 +1,6 @@
 type Path = (string | number)[];
 
-export function compileExtractionTemplate(template: string, marker = "{{content}}"): Path[] {
+function compileExtractionTemplate(template: string, marker = "{{content}}"): Path[] {
   const cleaned = template.trim().replace(/^data:\s*/, "");
   if (!cleaned) return [];
   const value: unknown = JSON.parse(cleaned);

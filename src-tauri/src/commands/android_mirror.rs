@@ -189,7 +189,7 @@ pub(super) fn start_audio(
             let reason = loop {
                 let packet = match read_audio_packet(&mut socket) {
                     Ok(packet) => packet,
-                    Err(error) => break error.to_string(),
+                    Err(error) => break error,
                 };
                 if channel.send(Response::new(packet)).is_err() {
                     break "desktop channel closed".into();

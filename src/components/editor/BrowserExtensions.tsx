@@ -143,5 +143,3 @@ export function BrowserExtensions({ getLabel, onOpenUrl, onInstalled, disabled =
     </DialogShell>
   </Dialog.Root>;
 }
-
-export { STORE_URL as CHROME_EXTENSION_STORE_URL };

@@ -324,11 +324,11 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
       </div>
       <div className="flex gap-1 shrink-0">
         {activeTab === "terminal" && <label title="自动适应终端面板尺寸" onMouseEnter={() => {
-          if (activeTab === "terminal" && activeSessionId && !exitedSessions[activeSessionId]) {
+          if (activeSessionId && !exitedSessions[activeSessionId]) {
             setResizeRequest(current => ({ sessionId: activeSessionId, version: current.version + 1 }));
           }
         }} className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent opacity-0 group-hover/panel:opacity-100 transition-opacity">
-          <input type="checkbox" aria-label="自动调整终端尺寸" checked={autoResizeTerminal} disabled={activeTab !== "terminal" || !activeSessionId || !!exitedSessions[activeSessionId]} onChange={event => {
+          <input type="checkbox" aria-label="自动调整终端尺寸" checked={autoResizeTerminal} disabled={!activeSessionId || !!exitedSessions[activeSessionId]} onChange={event => {
             const enabled = event.target.checked;
             setAutoResizeTerminal(enabled);
             if (enabled) setResizeRequest(current => ({ sessionId: activeSessionId, version: current.version + 1 }));

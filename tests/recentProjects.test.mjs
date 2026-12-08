@@ -27,7 +27,7 @@ function titleBar({ rootPath = null, exists = async () => true, confirmed = fals
     getCurrentWindow: () => ({}), useWorkspaceStore: store, useLayoutStore: () => ({}),
     fsApi: { projectDirectoryExists: async path => { checked.push(path); return exists(path); } },
     confirmAction: async (...args) => { prompts.push(args); return confirmed; }, showError: error => errors.push(error),
-    DropdownMenu: Object.fromEntries(['Root', 'Trigger', 'Portal', 'Content', 'Item', 'Separator', 'CheckboxItem', 'ItemIndicator'].map(key => [key, `Menu.${key}`])),
+    DropdownMenu: Object.fromEntries(['Root', 'Trigger', 'Portal', 'Content', 'Item', 'Separator'].map(key => [key, `Menu.${key}`])),
     Dialog: Object.fromEntries(['Root', 'Portal', 'Overlay', 'Content', 'Title', 'Close'].map(key => [key, `Dialog.${key}`])),
     DialogShell: 'DialogShell', CreateProjectDialog: 'CreateProjectDialog', CloneProjectDialog: 'CloneProjectDialog', SftpConnectDialog: 'SftpConnectDialog',
     ...Object.fromEntries(['Check', 'FolderTree', 'Link', 'PanelBottom', 'Minus', 'Square', 'X', 'ChevronDown', 'Trash2'].map(key => [key, key])),
