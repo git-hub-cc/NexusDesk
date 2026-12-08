@@ -3,14 +3,16 @@ import { ReplyCopyButton } from "./ReplyCopyButton";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { useChatAutoScroll } from "./useChatAutoScroll";
 import { summarizeImage } from "./imageSummary";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import * as ContextMenu from "@radix-ui/react-context-menu";
 import { DialogShell } from "@/components/DialogShell";
 import { OperationProgress } from "@/components/OperationProgress";
 import { ArrowDownToLine, Check, GitBranch, ImagePlus, LoaderCircle, MessageCircle, Pencil, Plus, Save, Send, Settings2, Square, Trash2, X } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { chatApi, codexSettingsApi, fsApi, type ChatImage, type ChatOverrides, type CodexSettings } from "@/utils/api";
 import { flushGlobalSettings, settingsStorage } from "@/utils/globalSettings";
+import { showError } from "@/utils/dialogs";
 
 type Message = { role: "user" | "assistant"; content: string; images?: ChatImage[]; mode?: "text" };
 type SavedConversation = { id: string; title: string; messages: Message[]; savedAt: number };
@@ -94,6 +96,7 @@ export function ChatEditor({ active }: { active: boolean }) {
   const [stage, setStage] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [selectedText, setSelectedText] = useState("");
   const conversation = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const composerRevision = useRef(0);
@@ -452,6 +455,19 @@ export function ChatEditor({ active }: { active: boolean }) {
 
   const modelLabel = requestOverrides.model || settings?.model || "使用 Codex 设置中的模型";
 
+  const openSelectionMenu = (event: MouseEvent<HTMLElement>) => {
+    const selection = window.getSelection();
+    const inConversation = (node: Node | null) => event.currentTarget.contains(node);
+    if (!(event.target instanceof Element) || !event.target.closest(".chat-markdown") || !selection
+      || selection.isCollapsed || !inConversation(selection.anchorNode) || !inConversation(selection.focusNode)) {
+      event.preventDefault();
+      return;
+    }
+    const text = selection.toString();
+    if (text) setSelectedText(text);
+    else event.preventDefault();
+  };
+
   return <div className={`chat-page absolute inset-0 flex bg-ide-bg text-ide-text-primary ${active ? "" : "hidden"}`}>
     <aside className="chat-history" aria-label="保存的对话">
       <div className="chat-history-heading workspace-toolbar"><strong>历史记录</strong></div>
@@ -467,7 +483,10 @@ export function ChatEditor({ active }: { active: boolean }) {
         <div className="chat-header-actions"><span className={`chat-config-state ${settings ? "is-ready" : ""}`}><span />{settings ? "配置已读取" : "读取配置中"}</span><button type="button" className="chat-icon-button" title="对话设置" aria-label="对话设置" onClick={() => setShowConfig(value => !value)}><Settings2 size={16} /></button><button type="button" className="chat-icon-button" title="新对话" aria-label="新对话" disabled={(!messages.length && !textAttachments.length && !imageAttachments.length) || busy || readingImages} onClick={() => { clearAttachments(); setMessages([]); setActiveHistoryId(null); setError(""); setNotice(""); composer.current?.focus(); }}><Plus size={16} /></button></div>
       </header>
       {showConfig && <section className="chat-config-panel" aria-label="对话请求设置"><div className="chat-config-title"><strong>请求设置</strong><button type="button" className="chat-icon-button" title="关闭" aria-label="关闭" onClick={() => setShowConfig(false)}><X size={15} /></button></div><label>API 地址<input className="ide-control" value={requestOverrides.api ?? ""} onChange={event => updateOverride("api", event.target.value)} placeholder={settings?.proxyUrl || "留空使用当前 API 地址"} spellCheck={false} /></label><label>API Key<input className="ide-control" type="password" value={requestOverrides.key ?? ""} onChange={event => updateOverride("key", event.target.value)} placeholder="sk-xxxx" autoComplete="new-password" /></label><label>模型<input className="ide-control" value={requestOverrides.model ?? ""} onChange={event => updateOverride("model", event.target.value)} placeholder={settings?.model || "留空使用当前模型"} spellCheck={false} /></label>{mode === "text" && <label>参数格式<select data-allow-native-focus className="ide-control" value={overrides.format ?? "responses"} onChange={event => updateOverride("format", event.target.value)}><option value="responses">Responses（input）</option><option value="chat">Chat Completions（messages）</option></select></label>}{mode === "image" && <label>图片尺寸<select data-allow-native-focus className="ide-control" value={imageSize} onChange={event => setImageSize(event.target.value)}><option value="1024x1024">1024 × 1024（方图）</option><option value="1536x1024">1536 × 1024（横图）</option><option value="1024x1536">1024 × 1536（竖图）</option><option value="auto">自动</option></select></label>}<p className="chat-config-hint">{mode === "image" ? "留空的地址和 Key 使用 Codex 配置。可填写基础地址或完整图片接口地址；支持的尺寸以提供方为准。" : "参数格式仅对后续消息生效。"}</p></section>}
-      <div className="chat-conversation-area"><main className="chat-conversation" ref={conversation} tabIndex={0} aria-live="polite">{!messages.length && <div className="chat-empty"><MessageCircle size={24} /><h3>开始新对话</h3><p>可发送文字和图片，也可切换图片模式生成或修改图片。请求参数可在右上角设置。</p></div>}{messages.map((message, index) => <article key={`${index}-${message.role}`} className={`chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`}><div className="chat-message-label">{message.role === "user" ? "你" : "助手"}</div>{message.content && <ChatMarkdown content={message.content} />}{!!message.images?.length && <div className="chat-images">{message.images.map((image, imageIndex) => <figure key={imageIndex}><button type="button" className="chat-image-preview" title="查看图片" onClick={() => setPreview(image)}><img src={image.url} alt={image.name} loading="lazy" onLoad={() => { const container = conversation.current; if (container && conversationScroll.current.atBottom) container.scrollTop = container.scrollHeight; }} /></button><figcaption><span>{image.name}</span><button type="button" disabled={readingImages} onClick={() => handleUseReference(image)}>用作参考图</button></figcaption></figure>)}</div>}{message.role === "assistant" && message.content && <div className="chat-message-actions"><ReplyCopyButton key={`${activeHistoryId ?? "draft"}-${index}`} content={message.content} image={message.images?.[0]} /><button type="button" className="chat-icon-button" title="保存对话" aria-label="保存对话" disabled={busy} onClick={() => openSaveDialog(index)}><Save size={14} /></button><button type="button" className="chat-icon-button" title="从此处分支" aria-label="从此处分支" disabled={busy || readingImages} onClick={() => branchAt(index)}><GitBranch size={14} /></button></div>}</article>)}{busy && (
+      <div className="chat-conversation-area">
+        <ContextMenu.Root onOpenChange={open => { if (!open) setSelectedText(""); }}>
+          <ContextMenu.Trigger asChild onContextMenu={openSelectionMenu}>
+            <main className="chat-conversation" ref={conversation} tabIndex={0} data-allow-text-selection aria-live="polite">{!messages.length && <div className="chat-empty"><MessageCircle size={24} /><h3>开始新对话</h3><p>可发送文字和图片，也可切换图片模式生成或修改图片。请求参数可在右上角设置。</p></div>}{messages.map((message, index) => <article key={`${index}-${message.role}`} className={`chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`}><div className="chat-message-label">{message.role === "user" ? "你" : "助手"}</div>{message.content && <ChatMarkdown content={message.content} />}{!!message.images?.length && <div className="chat-images">{message.images.map((image, imageIndex) => <figure key={imageIndex}><button type="button" className="chat-image-preview" title="查看图片" onClick={() => setPreview(image)}><img src={image.url} alt={image.name} loading="lazy" onLoad={() => { const container = conversation.current; if (container && conversationScroll.current.atBottom) container.scrollTop = container.scrollHeight; }} /></button><figcaption><span>{image.name}</span><button type="button" disabled={readingImages} onClick={() => handleUseReference(image)}>用作参考图</button></figcaption></figure>)}</div>}{message.role === "assistant" && message.content && <div className="chat-message-actions"><ReplyCopyButton key={`${activeHistoryId ?? "draft"}-${index}`} content={message.content} image={message.images?.[0]} /><button type="button" className="chat-icon-button" title="保存对话" aria-label="保存对话" disabled={busy} onClick={() => openSaveDialog(index)}><Save size={14} /></button><button type="button" className="chat-icon-button" title="从此处分支" aria-label="从此处分支" disabled={busy || readingImages} onClick={() => branchAt(index)}><GitBranch size={14} /></button></div>}</article>)}{busy && (
         <OperationProgress
           label={stage}
           className="chat-working"
@@ -479,6 +498,15 @@ export function ChatEditor({ active }: { active: boolean }) {
           )}
         />
       )}{(error || notice) && <p className={error ? "chat-error" : "chat-notice"} role={error ? "alert" : "status"}>{error || notice}</p>}</main>
+          </ContextMenu.Trigger>
+          {selectedText && <ContextMenu.Portal>
+            <ContextMenu.Content data-panel-menu aria-label="对话文本操作" collisionPadding={8} className="ide-menu text-ui-sm/4">
+              <ContextMenu.Item className="ide-menu-item" onSelect={() => {
+                void navigator.clipboard.writeText(selectedText).catch(() => showError("复制选中文本失败，请重试。"));
+              }}>复制选中文本</ContextMenu.Item>
+            </ContextMenu.Content>
+          </ContextMenu.Portal>}
+        </ContextMenu.Root>
       {!following && <button type="button" className="chat-jump-bottom" title="回到底部" aria-label="回到底部" onClick={jumpToBottom}><ArrowDownToLine size={18} aria-hidden="true" /></button>}</div>
       <form className={`chat-composer ide-control-shell ${composerExpanded ? "is-expanded" : ""} ${draggingImages ? "is-dragging-images" : ""}`} onSubmit={event => void send(event)}
         onDragEnter={event => {

@@ -30,14 +30,14 @@ function CodeBlock({ children, className }: ComponentProps<"code">) {
       timer.current = setTimeout(() => { setFeedback(""); timer.current = null; }, 3000);
     }
   };
-  return <div className={`chat-code-block ${expanded ? "is-expanded" : ""}`}><div className="chat-code-header"><span>{className?.replace("language-", "") || "代码"}</span><button type="button" className="chat-code-toggle" aria-expanded={expanded} aria-controls={codeId} onClick={() => setExpanded(value => !value)}>{expanded ? "折叠" : "展开"}</button><button type="button" onClick={() => void copy()}>复制代码</button><span className="chat-code-copy-feedback" role="status">{feedback}</span></div><pre id={codeId} tabIndex={0}><code className={className}>{code}</code></pre></div>;
+  return <div className={`chat-code-block ${expanded ? "is-expanded" : ""}`}><div className="chat-code-header"><span>{className?.replace("language-", "") || "代码"}</span><button type="button" className="chat-code-toggle" aria-expanded={expanded} aria-controls={codeId} onClick={() => setExpanded(value => !value)}>{expanded ? "折叠" : "展开"}</button><button type="button" onClick={() => void copy()}>复制代码</button><span className="chat-code-copy-feedback" role="status">{feedback}</span></div><pre id={codeId} tabIndex={0} data-allow-text-selection><code className={className}>{code}</code></pre></div>;
 }
 
 const components: Components = {
   pre: ({ children }) => isValidElement<ComponentProps<"code">>(children)
     ? <CodeBlock className={children.props.className}>{children.props.children}</CodeBlock>
     : <pre>{children}</pre>,
-  a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+  a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer" data-allow-text-selection>{children}</a>,
   table: ({ children }) => <div className="chat-table-scroll"><table>{children}</table></div>,
 };
 
