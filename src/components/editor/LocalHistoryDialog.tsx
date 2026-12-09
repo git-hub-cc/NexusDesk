@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
 import { DialogShell } from "@/components/DialogShell";
 import { fsApi, type LocalHistoryEntry } from "@/utils/api";
 import { flushPendingWrites, restoreLocalVersion, useWorkspaceStore } from "@/stores/workspaceStore";
@@ -78,8 +79,8 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
       <div className="flex items-center gap-4 border-b border-ide-panel-border p-3 text-ui-title">
         <Dialog.Title>本地历史</Dialog.Title>
         <span className="flex-1 truncate" title={path}>{path}</span>
-        <button disabled={selected === undefined || loading || busy} onClick={() => void restore()} className="disabled:opacity-40">恢复此版本</button>
-        <Dialog.Close disabled={busy} aria-label="关闭">×</Dialog.Close>
+        <button disabled={selected === undefined || loading || busy} onClick={() => void restore()} className="shrink-0 rounded-sm ide-button ide-button-secondary px-3 py-1.5">恢复此版本</button>
+        <Dialog.Close disabled={busy} aria-label="关闭" title="关闭" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm hover:bg-ide-hover disabled:cursor-not-allowed disabled:opacity-40"><X size={18} /></Dialog.Close>
       </div>
       <Dialog.Description id="local-history-description" className="px-3 py-2 text-ui-sm/4 text-ide-text-secondary">保留最近 30 天的保存记录。恢复时也会保留当前版本。</Dialog.Description>
       {error && <div role="alert" className="px-3 py-2 text-ide-status-red">{error}</div>}

@@ -122,10 +122,10 @@ export function CodexSettings() {
     <fieldset disabled={!loaded} className="flex flex-col gap-4 text-ui-title">
       <div className="grid gap-2">
         <label className="grid gap-1"><span className="flex flex-wrap items-baseline gap-x-2">当前配置组<span className="text-ui-sm/4 text-ide-text-secondary">需要新开窗口才生效</span></span><select className={inputClass} value={activeProfileId} onChange={event => setActiveProfileId(event.target.value)}>{profiles.map((profile, index) => <option key={profile.id} value={profile.id}>{index + 1}. {profile.name || "未命名配置"}</option>)}</select></label>
-        <div className="flex gap-3">
-          <button type="button" onClick={() => { const id = crypto.randomUUID(); setProfiles(items => [...items, { id, name: `配置 ${items.length + 1}`, model: "", proxyUrl: "" }]); setActiveProfileId(id); }}>新增配置</button>
-          <button type="button" disabled={profiles.length <= 1} className="disabled:opacity-40" onClick={() => { const remaining = profiles.filter(profile => profile.id !== activeProfileId); setProfiles(remaining); setActiveProfileId(remaining[0].id); }}>删除当前配置</button>
-          <button type="button" disabled={profiles.findIndex(profile => profile.id === activeProfileId) <= 0} className="disabled:opacity-40" onClick={() => setProfiles(items => { const next = [...items]; const index = next.findIndex(profile => profile.id === activeProfileId); if (index > 0) [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; })}>优先级上移</button>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" className="rounded-sm ide-button ide-button-secondary px-3 py-1.5" onClick={() => { const id = crypto.randomUUID(); setProfiles(items => [...items, { id, name: `配置 ${items.length + 1}`, model: "", proxyUrl: "" }]); setActiveProfileId(id); }}>新增配置</button>
+          <button type="button" disabled={profiles.length <= 1} className="rounded-sm ide-button ide-button-secondary px-3 py-1.5" onClick={() => { const remaining = profiles.filter(profile => profile.id !== activeProfileId); setProfiles(remaining); setActiveProfileId(remaining[0].id); }}>删除当前配置</button>
+          <button type="button" disabled={profiles.findIndex(profile => profile.id === activeProfileId) <= 0} className="rounded-sm ide-button ide-button-secondary px-3 py-1.5" onClick={() => setProfiles(items => { const next = [...items]; const index = next.findIndex(profile => profile.id === activeProfileId); if (index > 0) [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; })}>优先级上移</button>
         </div>
       </div>
       <label className="grid gap-1">配置名称<input className={inputClass} value={selected?.name ?? ""} onChange={event => updateProfile({ name: event.target.value })} /></label>

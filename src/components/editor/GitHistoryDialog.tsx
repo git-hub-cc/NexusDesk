@@ -4,7 +4,7 @@ import { DialogShell } from "@/components/DialogShell";
 import { gitApi } from "@/utils/api";
 import { GitDiffEditor } from "./GitDiffEditor";
 import { isBinaryAsset } from "@/utils/assets";
-import { Undo2 } from "lucide-react";
+import { Undo2, X } from "lucide-react";
 import { confirmAction } from "@/utils/dialogs";
 
 type History = Awaited<ReturnType<typeof gitApi.pathHistory>>;
@@ -69,7 +69,7 @@ export function GitHistoryDialog({ path, onClose }: { path: string; onClose: () 
         <Dialog.Title className="shrink-0">Git 历史</Dialog.Title>
         <span className="truncate flex-1" title={path}>{path}</span>
         {commit?.isHead && <button type="button" disabled={busy} onClick={() => void undoSelected()} className="flex items-center gap-1 px-2 py-1 hover:bg-ide-hover disabled:opacity-40"><Undo2 size={14} />撤销</button>}
-        <Dialog.Close aria-label="关闭">×</Dialog.Close>
+        <Dialog.Close aria-label="关闭" title="关闭" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm hover:bg-ide-hover"><X size={18} /></Dialog.Close>
       </div>
       <Dialog.Description id="git-history-description" className="px-3 py-2 text-ui-sm/4 text-ide-text-secondary">当前分支中影响所选路径的提交 · 选择提交和文件查看与父提交的差异 · F7 / Shift+F7 跳转差异</Dialog.Description>
       {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="p-3 text-ide-status-red select-text">{error}</p>}
