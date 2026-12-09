@@ -1,6 +1,8 @@
 use super::capture_cmds::{self, CaptureState};
 use super::theme_palette;
-use ab_glyph::FontArc;
+mod mark;
+use ab_glyph::{Font, FontArc};
+use mark::{COLORS, Mark, SHAPES, WIDTHS};
 use std::{
     num::NonZeroU32,
     rc::Rc,
@@ -285,9 +287,98 @@ struct Overlay {
     last_click: Option<(std::time::Instant, (u32, u32))>,
     modifiers: winit::keyboard::ModifiersState,
     decimal_color: bool,
+    marking: bool,
+    mark_shape: usize,
+    mark_color: u32,
+    mark_width: u32,
+    marks: Vec<Mark>,
+    undone_marks: Vec<Mark>,
+    draft: Option<Mark>,
+    bending: bool,
+    bend_factor: f32,
 }
+const TOOLBAR_WIDTH: u32 = 520;
+const TOOLBAR_HEIGHT: u32 = 40;
+const SUBMENU_HEIGHT: u32 = 112;
+
+fn submenu_position(rect: [u32; 4], toolbar: (u32, u32), screen: (u32, u32)) -> (u32, u32) {
+    let [rx, ry, rw, rh] = rect.map(i64::from);
+    let (tx, ty) = (i64::from(toolbar.0), i64::from(toolbar.1));
+    let (width, height) = (i64::from(TOOLBAR_WIDTH), i64::from(SUBMENU_HEIGHT));
+    let above = (tx, ty - height - 6);
+    let below = (tx, ty + i64::from(TOOLBAR_HEIGHT) + 6);
+    let vertical = if ty < ry {
+        [above, below]
+    } else {
+        [below, above]
+    };
+    let candidates = [
+        vertical[0],
+        vertical[1],
+        (rx + rw + 6, ty),
+        (rx - width - 6, ty),
+    ];
+    let overlap = |x: i64, y: i64, bounds: [i64; 4]| {
+        let [bx, by, bw, bh] = bounds;
+        (x + width).min(bx + bw).saturating_sub(x.max(bx)).max(0)
+            * (y + height).min(by + bh).saturating_sub(y.max(by)).max(0)
+    };
+    let toolbar_bounds = [tx, ty, i64::from(TOOLBAR_WIDTH), i64::from(TOOLBAR_HEIGHT)];
+    let max_x = i64::from(screen.0).saturating_sub(width).max(0);
+    let max_y = i64::from(screen.1).saturating_sub(height).max(0);
+    // 空间不足时将菜单限制在屏幕内，优先保留主工具栏可操作，再尽量减少选区遮挡。
+    candidates
+        .into_iter()
+        .map(|(x, y)| (x.clamp(0, max_x), y.clamp(0, max_y)))
+        .min_by_key(|&(x, y)| {
+            (
+                overlap(x, y, toolbar_bounds),
+                overlap(x, y, [rx, ry, rw, rh]),
+            )
+        })
+        .map(|(x, y)| (x as u32, y as u32))
+        .unwrap()
+}
+
 // 所有几何数据均以截图的物理像素为单位。
 impl Overlay {
+    fn selected_image(&self) -> Option<image::RgbaImage> {
+        let [x, y, w, h] = self.rect?;
+        let mut image = image::imageops::crop_imm(&self.frame.image, x, y, w, h).to_image();
+        for mark in self.marks.iter().chain(self.draft.iter()) {
+            mark.draw(&mut image, (x as f32, y as f32));
+        }
+        Some(image)
+    }
+
+    fn mark_point(&self) -> mark::Point {
+        let [x, y, w, h] = self.rect.unwrap_or_default();
+        (
+            self.cursor.0.clamp(x, x + w) as f32,
+            self.cursor.1.clamp(y, y + h) as f32,
+        )
+    }
+
+    fn commit_draft(&mut self) {
+        if let Some(mark) = self.draft.take() {
+            self.marks.push(mark);
+            self.undone_marks.clear();
+        }
+        self.bending = false;
+    }
+
+    fn undo_mark(&mut self, redo: bool) {
+        if self.draft.take().is_some() {
+            self.bending = false;
+        } else if redo {
+            if let Some(mark) = self.undone_marks.pop() {
+                self.marks.push(mark);
+            }
+        } else if let Some(mark) = self.marks.pop() {
+            self.undone_marks.push(mark);
+        }
+    }
+
     fn color_text(&self) -> String {
         let w = self.frame.image.width();
         let h = self.frame.image.height();
@@ -307,12 +398,19 @@ impl Overlay {
     fn toolbar(&self) -> (u32, u32) {
         let [x, y, _, h] = self.rect.unwrap_or_default();
         (
-            x.min(self.frame.image.width().saturating_sub(480)),
-            if y + h + 56 < self.frame.image.height() {
+            x.min(self.frame.image.width().saturating_sub(TOOLBAR_WIDTH)),
+            if y + h + TOOLBAR_HEIGHT + 20 < self.frame.image.height() {
                 y + h + 10
             } else {
                 y.saturating_sub(54)
             },
+        )
+    }
+    fn submenu(&self) -> (u32, u32) {
+        submenu_position(
+            self.rect.unwrap_or_default(),
+            self.toolbar(),
+            (self.frame.image.width(), self.frame.image.height()),
         )
     }
     fn button_at_cursor(&self) -> Option<u32> {
@@ -321,7 +419,29 @@ impl Overlay {
         }
         let (x, y) = self.cursor;
         let (tx, ty) = self.toolbar();
-        (x >= tx && x < tx + 480 && y >= ty && y < ty + 44).then(|| (x - tx) / 120)
+        if x >= tx && x < tx + TOOLBAR_WIDTH && y >= ty && y < ty + TOOLBAR_HEIGHT {
+            return Some((x - tx) / 104);
+        }
+        if self.marking {
+            let (sx, sy) = self.submenu();
+            if x >= sx && x < sx + TOOLBAR_WIDTH && y >= sy && y < sy + SUBMENU_HEIGHT {
+                let (dx, dy) = (x - sx, y - sy);
+                return Some(if (6..38).contains(&dy) {
+                    10 + dx / 65
+                } else if (44..76).contains(&dy) && dx < 192 {
+                    20 + dx / 32
+                } else if (44..76).contains(&dy) && (208..328).contains(&dx) {
+                    30 + (dx - 208) / 40
+                } else if (44..76).contains(&dy) && (336..416).contains(&dx) {
+                    40
+                } else if (44..76).contains(&dy) && dx >= 424 {
+                    41
+                } else {
+                    99
+                });
+            }
+        }
+        None
     }
     fn handles(&self) -> Vec<(u32, u32)> {
         self.rect
@@ -340,6 +460,9 @@ impl Overlay {
             .unwrap_or_default()
     }
     fn handle_at_cursor(&self) -> Option<usize> {
+        if self.marking {
+            return None;
+        }
         self.handles()
             .iter()
             .position(|&(x, y)| x.abs_diff(self.cursor.0) <= 6 && y.abs_diff(self.cursor.1) <= 6)
@@ -386,7 +509,16 @@ impl Overlay {
         let mut ui = Vec::new();
         if let Some([x, y, _, _]) = self.rect {
             let (tx, ty) = self.toolbar();
-            ui.push([tx.saturating_sub(12), ty.saturating_sub(12), 504, 68]);
+            ui.push([
+                tx.saturating_sub(12),
+                ty.saturating_sub(12),
+                TOOLBAR_WIDTH + 24,
+                TOOLBAR_HEIGHT + 24,
+            ]);
+            if self.marking {
+                let (sx, sy) = self.submenu();
+                ui.push([sx, sy, TOOLBAR_WIDTH, SUBMENU_HEIGHT]);
+            }
             ui.push([x.saturating_sub(8), y.saturating_sub(34), 240, 40]);
             for (hx, hy) in self.handles() {
                 ui.push([hx.saturating_sub(8), hy.saturating_sub(8), 17, 17]);
@@ -411,6 +543,14 @@ impl Overlay {
             }
         }
         if let Some([x, y, rw, rh]) = self.rect {
+            if (!self.marks.is_empty() || self.draft.is_some())
+                && let Some(image) = self.selected_image()
+            {
+                for (dx, dy, pixel) in image.enumerate_pixels() {
+                    self.canvas[((y + dy) * w + x + dx) as usize] =
+                        (pixel[0] as u32) << 16 | (pixel[1] as u32) << 8 | pixel[2] as u32;
+                }
+            }
             self.box_fill(x, y, rw, 1, 0x62a9ef);
             self.box_fill(x, y + rh, rw, 1, 0x62a9ef);
             self.box_fill(x, y, 1, rh, 0x62a9ef);
@@ -434,45 +574,71 @@ impl Overlay {
             );
             if !self.dragging {
                 let (tx, ty) = self.toolbar();
-                self.panel(tx, ty, 480, 44, 6, theme_palette::BORDER);
-                self.panel(tx + 1, ty + 1, 478, 42, 5, theme_palette::BACKGROUND);
+                self.panel(
+                    tx,
+                    ty,
+                    TOOLBAR_WIDTH,
+                    TOOLBAR_HEIGHT,
+                    6,
+                    theme_palette::BORDER,
+                );
+                self.panel(
+                    tx + 1,
+                    ty + 1,
+                    TOOLBAR_WIDTH - 2,
+                    TOOLBAR_HEIGHT - 2,
+                    5,
+                    theme_palette::BACKGROUND,
+                );
                 for (i, name) in [
                     "\u{6587}\u{5b57}\u{8bc6}\u{522b}",
                     "\u{590d}\u{5236}\u{56fe}\u{7247}",
                     "\u{4fdd}\u{5b58}\u{56fe}\u{7247}",
+                    "标记",
                     "\u{53d6}\u{6d88}",
                 ]
                 .iter()
                 .enumerate()
                 {
-                    let bx = tx + i as u32 * 120;
-                    let pressed = self.pressed == Some(i as u32);
+                    let bx = tx + i as u32 * 104;
+                    let pressed = self.pressed == Some(i as u32) || i == 3 && self.marking;
                     let hovered = self.button_at_cursor() == Some(i as u32);
-                    if hovered {
+                    if hovered || pressed {
                         self.panel(
                             bx + 4,
                             ty + 5,
-                            112,
-                            34,
+                            96,
+                            30,
                             3,
                             if pressed {
                                 theme_palette::PRESSED
                             } else {
-                                theme_palette::HOVER
+                                theme_palette::SUBTLE_HOVER
                             },
                         );
                     }
-                    let color = if hovered {
+                    let color = if pressed {
                         theme_palette::FOREGROUND_ON_ACCENT
                     } else {
                         theme_palette::FOREGROUND
                     };
-                    self.icon(bx + 12, ty + 14, i, color);
-                    self.colored_label(bx + 36, ty + 13, name, 13.0, color);
+                    self.icon(bx + 10, ty + 12, i, color);
+                    self.colored_label(bx + 32, ty + 10, name, 14.0, color);
+                    if i == 3 {
+                        // 直接绘制展开箭头，避免中文字体缺少符号字形。
+                        for offset in 0..=4 {
+                            let y = ty + 18 + if self.marking { 4 - offset } else { offset };
+                            self.box_fill(bx + 82 + offset, y, 1, 1, color);
+                            self.box_fill(bx + 90 - offset, y, 1, 1, color);
+                        }
+                    }
+                }
+                if self.marking {
+                    self.paint_submenu();
                 }
             }
         }
-        {
+        if !self.marking && self.button_at_cursor().is_none() {
             let (mx, my) = self.magnifier_position();
             self.panel(mx, my, 180, 198, 7, 0x252830);
             let (cx, cy) = self.cursor;
@@ -532,7 +698,7 @@ impl Overlay {
         let y = (self.cursor.1 + 24).min(h.saturating_sub(198));
         if self.rect.is_some() && !self.dragging {
             let (tx, ty) = self.toolbar();
-            if x < tx + 480 && x + 180 > tx && y < ty + 44 && y + 198 > ty {
+            if x < tx + TOOLBAR_WIDTH && x + 180 > tx && y < ty + TOOLBAR_HEIGHT && y + 198 > ty {
                 // 精细预览应避开操作按钮。
                 return (
                     x,
@@ -546,8 +712,109 @@ impl Overlay {
         }
         (x, y)
     }
+    fn menu_item(&mut self, bounds: [u32; 4], id: u32, label: &str, selected: bool, enabled: bool) {
+        let [x, y, w, h] = bounds;
+        let hovered = enabled && self.button_at_cursor() == Some(id);
+        if selected || hovered {
+            self.panel(
+                x,
+                y,
+                w,
+                h,
+                4,
+                if selected {
+                    theme_palette::PRESSED
+                } else {
+                    theme_palette::SUBTLE_HOVER
+                },
+            );
+        }
+        self.colored_label(
+            x + 8,
+            y + 7,
+            label,
+            12.0,
+            if selected {
+                theme_palette::FOREGROUND_ON_ACCENT
+            } else if enabled {
+                theme_palette::FOREGROUND
+            } else {
+                theme_palette::DISABLED
+            },
+        );
+    }
+
+    fn paint_submenu(&mut self) {
+        let (x, y) = self.submenu();
+        self.panel(
+            x,
+            y,
+            TOOLBAR_WIDTH,
+            SUBMENU_HEIGHT,
+            6,
+            theme_palette::BORDER,
+        );
+        self.panel(
+            x + 1,
+            y + 1,
+            TOOLBAR_WIDTH - 2,
+            SUBMENU_HEIGHT - 2,
+            5,
+            theme_palette::BACKGROUND,
+        );
+        for (i, name) in SHAPES.iter().enumerate() {
+            self.menu_item(
+                [x + i as u32 * 65 + 3, y + 6, 59, 32],
+                10 + i as u32,
+                name,
+                self.mark_shape == i,
+                true,
+            );
+        }
+        for (i, color) in COLORS.iter().enumerate() {
+            let cx = x + i as u32 * 32 + 6;
+            if self.mark_color == *color || self.button_at_cursor() == Some(20 + i as u32) {
+                self.panel(cx, y + 46, 26, 28, 4, theme_palette::FOREGROUND);
+            }
+            self.panel(cx + 3, y + 49, 20, 22, 3, *color);
+        }
+        for (i, width) in WIDTHS.iter().enumerate() {
+            self.menu_item(
+                [x + 208 + i as u32 * 40, y + 44, 38, 32],
+                30 + i as u32,
+                &format!("{width}px"),
+                self.mark_width == *width,
+                true,
+            );
+        }
+        self.menu_item(
+            [x + 336, y + 44, 76, 32],
+            40,
+            "撤销",
+            false,
+            !self.marks.is_empty() || self.draft.is_some(),
+        );
+        self.menu_item(
+            [x + 424, y + 44, 88, 32],
+            41,
+            "重做",
+            false,
+            !self.undone_marks.is_empty(),
+        );
+        let hint = if self.mark_shape == 2 {
+            if self.draft.is_some() {
+                "拖动调整弯曲 · 松开完成 · Ctrl+Z 撤销"
+            } else {
+                "先拖出直线，再拖动调整弯曲 · Ctrl+Z 撤销"
+            }
+        } else {
+            "在选区内拖动绘制 · 点击“标记”返回选区调整 · Ctrl+Z 撤销"
+        };
+        self.colored_label(x + 10, y + 86, hint, 12.0, theme_palette::FOREGROUND);
+    }
+
     fn icon(&mut self, x: u32, y: u32, kind: usize, color: u32) {
-        // 原生渲染器使用 Lucide 风格的 ScanText、Copy、Download 和 X 图标笔画。
+        // 原生渲染器沿用软件工具栏的线性图标。
         let lines: Vec<(u32, u32, u32, u32)> = match kind {
             0 => vec![
                 (0, 4, 0, 0),
@@ -576,6 +843,14 @@ impl Overlay {
                 (1, 12, 1, 16),
                 (1, 16, 15, 16),
                 (15, 16, 15, 12),
+            ],
+            3 => vec![
+                (1, 12, 12, 1),
+                (12, 1, 15, 4),
+                (15, 4, 4, 15),
+                (4, 15, 0, 16),
+                (0, 16, 1, 12),
+                (10, 3, 13, 6),
             ],
             _ => vec![(2, 2, 14, 14), (2, 14, 14, 2)],
         };
@@ -617,25 +892,32 @@ impl Overlay {
         self.colored_label(x, y, text, size, 0xe1e5ed);
     }
     fn colored_label(&mut self, x: u32, y: u32, text: &str, size: f32, color: u32) {
+        // ab_glyph 的缩放值是整行高度，需按 em 换算才能得到预期字号。
+        let scale = self
+            .font
+            .units_per_em()
+            .map_or(size, |units| size * self.font.height_unscaled() / units);
+        let top = i64::from(y) + ((size - scale) / 2.0).round() as i64;
         let mut glyphs = image::RgbaImage::new(
             (text.chars().count() as u32 * 20 + 8).min(self.frame.image.width()),
-            24,
+            scale.ceil() as u32 + 2,
         );
         imageproc::drawing::draw_text_mut(
             &mut glyphs,
             image::Rgba([225, 229, 237, 255]),
             0,
             0,
-            size,
+            scale,
             self.font.as_ref(),
             text,
         );
         let w = self.frame.image.width();
         for (dx, dy, p) in glyphs.enumerate_pixels() {
-            if x + dx >= w || y + dy >= self.frame.image.height() || p[3] == 0 {
+            let py = top + i64::from(dy);
+            if x + dx >= w || py < 0 || py >= i64::from(self.frame.image.height()) || p[3] == 0 {
                 continue;
             }
-            let target = &mut self.canvas[((y + dy) * w + x + dx) as usize];
+            let target = &mut self.canvas[(py as u32 * w + x + dx) as usize];
             let a = p[3] as u32;
             let blend = |shift: u32, c: u32| (((*target >> shift) & 255) * (255 - a) + c * a) / 255;
             *target = (blend(16, (color >> 16) & 255) << 16)
@@ -769,7 +1051,7 @@ impl CaptureApp {
     fn finish(&mut self, index: usize, action: &'static str) {
         let o = &self.overlays[index];
         if let Some([x, y, w, h]) = o.rect {
-            let image = image::imageops::crop_imm(&o.frame.image, x, y, w, h).to_image();
+            let image = o.selected_image().expect("selected region");
             let region = [
                 o.frame.x as i64 + x as i64,
                 o.frame.y as i64 + y as i64,
@@ -878,6 +1160,15 @@ impl ApplicationHandler<Message> for CaptureApp {
                             resize_edge: None,
                             modifiers: winit::keyboard::ModifiersState::empty(),
                             decimal_color: false,
+                            marking: false,
+                            mark_shape: 0,
+                            mark_color: COLORS[0],
+                            mark_width: 6,
+                            marks: Vec::new(),
+                            undone_marks: Vec::new(),
+                            draft: None,
+                            bending: false,
+                            bend_factor: 0.5,
                         };
                         overlay.paint()?;
                         self.overlays.push(overlay);
@@ -982,6 +1273,14 @@ impl ApplicationHandler<Message> for CaptureApp {
                         "c" => self.finish(index, "copy"),
                         "s" => self.finish(index, "save"),
                         "t" => self.finish(index, "ocr"),
+                        "z" => {
+                            o.undo_mark(false);
+                            o.window.request_redraw();
+                        }
+                        "y" => {
+                            o.undo_mark(true);
+                            o.window.request_redraw();
+                        }
                         _ => {}
                     }
                 }
@@ -991,7 +1290,23 @@ impl ApplicationHandler<Message> for CaptureApp {
                     position.x.max(0.0).min(o.frame.image.width() as f64) as u32,
                     position.y.max(0.0).min(o.frame.image.height() as f64) as u32,
                 );
+                let point = o.mark_point();
                 if o.dragging
+                    && let Some(draft) = o.draft.as_mut()
+                {
+                    if o.bending {
+                        // 按住直线的任意位置拖动时，端点固定，曲线经过该点的拖动位置。
+                        let (ax, ay) = o.anchor.unwrap_or(o.cursor);
+                        draft.control = Some((
+                            (draft.points[0].0 + draft.points[1].0) / 2.0
+                                + (point.0 - ax as f32) / o.bend_factor,
+                            (draft.points[0].1 + draft.points[1].1) / 2.0
+                                + (point.1 - ay as f32) / o.bend_factor,
+                        ));
+                    } else {
+                        draft.update(point);
+                    }
+                } else if o.dragging
                     && let Some((ax, ay)) = o.anchor
                 {
                     let (mut x, mut y) = o.cursor;
@@ -1030,6 +1345,41 @@ impl ApplicationHandler<Message> for CaptureApp {
                     if let Some(button) = o.button_at_cursor() {
                         o.pressed = Some(button);
                         o.window.request_redraw();
+                    } else if o.marking {
+                        if o.rect.is_some_and(|[x, y, w, h]| {
+                            o.cursor.0 >= x
+                                && o.cursor.0 < x + w
+                                && o.cursor.1 >= y
+                                && o.cursor.1 < y + h
+                        }) {
+                            o.bending = o.draft.is_some();
+                            if let Some(draft) = &o.draft {
+                                let (sx, sy) = draft.points[0];
+                                let dx = draft.points[1].0 - sx;
+                                let dy = draft.points[1].1 - sy;
+                                let length_squared = dx * dx + dy * dy;
+                                let t = if length_squared > 0.0 {
+                                    (((o.cursor.0 as f32 - sx) * dx
+                                        + (o.cursor.1 as f32 - sy) * dy)
+                                        / length_squared)
+                                        .clamp(0.15, 0.85)
+                                } else {
+                                    0.5
+                                };
+                                o.bend_factor = 2.0 * t * (1.0 - t);
+                                o.anchor = Some(o.cursor);
+                            }
+                            if o.draft.is_none() {
+                                o.draft = Some(Mark::new(
+                                    o.mark_shape,
+                                    o.mark_color,
+                                    o.mark_width,
+                                    o.mark_point(),
+                                ));
+                            }
+                            o.dragging = true;
+                            o.window.request_redraw();
+                        }
                     } else if let Some(handle) = o.handle_at_cursor() {
                         let points = o.handles();
                         o.anchor = Some(points[(handle + 4) % 8]);
@@ -1055,9 +1405,20 @@ impl ApplicationHandler<Message> for CaptureApp {
                         o.dragging = true;
                         o.resize_edge = None;
                         o.last_click = None;
+                        o.marks.clear();
+                        o.undone_marks.clear();
+                        o.draft = None;
                         o.window.request_redraw();
                     }
                 } else {
+                    if o.dragging && o.draft.is_some() {
+                        if o.mark_shape != 2 || o.bending {
+                            o.commit_draft();
+                        }
+                        o.dragging = false;
+                        o.window.request_redraw();
+                        return;
+                    }
                     if let Some(button) = o.pressed.take()
                         && o.button_at_cursor() == Some(button)
                     {
@@ -1065,7 +1426,31 @@ impl ApplicationHandler<Message> for CaptureApp {
                             0 => self.finish(index, "ocr"),
                             1 => self.finish(index, "copy"),
                             2 => self.finish(index, "save"),
-                            _ => self.cancel(),
+                            3 => {
+                                o.commit_draft();
+                                o.marking = !o.marking;
+                                o.last_click = None;
+                                o.window.request_redraw();
+                            }
+                            4 => self.cancel(),
+                            10..=17 => {
+                                o.commit_draft();
+                                o.mark_shape = (button - 10) as usize;
+                                o.window.request_redraw();
+                            }
+                            20..=25 => {
+                                o.mark_color = COLORS[(button - 20) as usize];
+                                o.window.request_redraw();
+                            }
+                            30..=32 => {
+                                o.mark_width = WIDTHS[(button - 30) as usize];
+                                o.window.request_redraw();
+                            }
+                            40 | 41 => {
+                                o.undo_mark(button == 41);
+                                o.window.request_redraw();
+                            }
+                            _ => {}
                         }
                         return;
                     }

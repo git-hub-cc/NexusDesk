@@ -240,6 +240,18 @@
     "windows": false
   },
   {
+    "source": "commands/native_capture.rs",
+    "module": "submenu_position_tests",
+    "test": "tests/unit/commands/native_capture/submenu_position_tests.rs",
+    "windows": false
+  },
+  {
+    "source": "commands/native_capture/mark.rs",
+    "module": "tests",
+    "test": "tests/unit/commands/native_capture/mark_tests.rs",
+    "windows": false
+  },
+  {
     "source": "commands/pdf_markdown.rs",
     "scope": null,
     "module": "tests",

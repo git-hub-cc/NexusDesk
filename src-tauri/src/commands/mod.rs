@@ -48,7 +48,8 @@ mod theme_palette {
     pub(super) const BORDER: u32 = 0x1e1f22;
     pub(super) const BACKGROUND: u32 = 0x2b2d30;
     pub(super) const PRESSED: u32 = 0x2f65ca;
-    pub(super) const HOVER: u32 = 0x3574f0;
+    pub(super) const SUBTLE_HOVER: u32 = 0x37393c;
+    pub(super) const DISABLED: u32 = 0x777c86;
     pub(super) const FOREGROUND: u32 = 0xa9b7c6;
     pub(super) const FOREGROUND_ON_ACCENT: u32 = 0xffffff;
 }
