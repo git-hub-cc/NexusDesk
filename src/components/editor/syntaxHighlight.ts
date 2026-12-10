@@ -6,6 +6,16 @@ import type { Extension } from "@codemirror/state";
 import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
 import { MatchDecorator, Decoration, ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 
+const editorLanguages = [
+  LanguageDescription.of({
+    name: "QML",
+    extensions: ["qml"],
+    filename: /\.qml$/i,
+    load: () => import("./qmlLanguage").then(module => module.qml()),
+  }),
+  ...languages,
+];
+
 export const editorHighlighting = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.keyword, color: "var(--ide-syntax-keyword)" },
   { tag: [tags.string, tags.regexp], color: "var(--ide-syntax-string)" },
@@ -70,11 +80,11 @@ function httpCompletion(context: CompletionContext) {
 // 按需加载解析器，包括 Markdown 中的围栏代码块。
 export async function languageForPath(path: string): Promise<Extension> {
   if (/\.(md|markdown|mdown|mkd)$/i.test(path)) {
-    return markdown({ codeLanguages: languages });
+    return markdown({ codeLanguages: editorLanguages });
   }
   if (/\.(http|rest)$/i.test(path)) {
     return autocompletion({ override: [httpCompletion] });
   }
-  const language = LanguageDescription.matchFilename(languages, path);
+  const language = LanguageDescription.matchFilename(editorLanguages, path);
   return language ? language.load() : [];
 }
