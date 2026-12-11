@@ -2,6 +2,7 @@ import { Check, Download, LoaderCircle, RefreshCw, Search, Trash2 } from "lucide
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { softwareApi, type ManagedSoftware, type SoftwareInventory, type SoftwarePackage } from "@/utils/api";
 import { flushGlobalSettings, settingsStorage } from "@/utils/globalSettings";
+import { getOutdatedSoftwareMessage } from "@/utils/outdatedSoftware";
 import { SettingsPage } from "./SettingsPage";
 
 const CODEX_SOURCE_KEY = "nexusdesk.codex.launchSource";
@@ -182,6 +183,9 @@ export function SoftwareSettings() {
               <code className="break-all">{item.id}</code>
               {item.version && <span>{item.version}</span>}
             </div>
+            {getOutdatedSoftwareMessage(item.id, item.version) && <p className="mt-1 text-ui-sm/4 text-ide-status-red">
+              {getOutdatedSoftwareMessage(item.id, item.version)}
+            </p>}
             {item.id === CODEX_ID && (codexLaunch || item.bundled || codexSource === "system") && <div className="mt-2 flex flex-wrap items-center gap-2 text-ui-sm/4">
               <label className="flex items-center gap-2">
                 默认启动来源
@@ -249,6 +253,8 @@ export function SoftwareSettings() {
         {searchItems.length > 0 && <div className="divide-y divide-ide-panel-border border-y border-ide-panel-border">
           {searchItems.map(item => {
             const isInstalled = installedIds.has(item.id.toLowerCase());
+            const outdatedMessage = getOutdatedSoftwareMessage(item.id,
+              "version" in item && typeof item.version === "string" ? item.version : undefined);
             return <div key={item.id} className="flex min-w-0 items-center gap-3 py-3">
               {showRecommendations && <input
                 type="checkbox"
@@ -267,6 +273,7 @@ export function SoftwareSettings() {
                   <code className="break-all">{item.id}</code>
                   {"version" in item && typeof item.version === "string" && <span>{item.version}</span>}
                 </div>
+                {outdatedMessage && <p className="mt-1 text-ui-sm/4 text-ide-status-red">{outdatedMessage}</p>}
               </div>
               {isInstalled ? <span className="inline-flex items-center gap-1 text-ui-sm/4 text-ide-status-green"><Check size={13} />已安装</span>
                 : <button type="button" disabled={controlsDisabled} onClick={() => void run([item], "install")}
