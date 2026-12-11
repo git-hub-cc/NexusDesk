@@ -394,7 +394,54 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
         profile.api_key = None;
     }
     let dir = codex_dir()?;
-    let config = read_config(&dir.join("config.toml"))?;
+    let path = dir.join("config.toml");
+    let mut config = read_config(&path)?;
+    // 仅首次初始化没有有效提供方的配置；已有配置只写入版本标记，不改动其数据。
+    let provider = config
+        .get("model_provider")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let has_base_url = config
+        .get("openai_base_url")
+        .and_then(toml::Value::as_str)
+        .is_some_and(|value| !value.trim().is_empty())
+        || config
+            .get("model_providers")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|providers| {
+                providers.values().any(|item| {
+                    item.get("base_url")
+                        .and_then(toml::Value::as_str)
+                        .is_some_and(|value| !value.trim().is_empty())
+                })
+            });
+    let valid_config = !provider.is_empty() || has_base_url;
+    let source = fs::read_to_string(&path).unwrap_or_default();
+    let marker = format!("# NexusDesk version: {}", env!("CARGO_PKG_VERSION"));
+    let current_marker = source.lines().next().unwrap_or_default();
+    let already_initialized = current_marker.starts_with("# NexusDesk version:");
+    let updated = if current_marker == marker {
+        source.clone()
+    } else if already_initialized || valid_config {
+        if already_initialized {
+            source.replacen(current_marker, &marker, 1)
+        } else {
+            format!("{marker}\n{source}")
+        }
+    } else {
+        config
+            .as_table_mut()
+            .ok_or("config.toml 顶层必须是表")?
+            .insert("model".into(), toml::Value::String("gpt-6.1-sol".into()));
+        format!(
+            "{marker}\n{}",
+            toml::to_string_pretty(&config).map_err(|error| error.to_string())?
+        )
+    };
+    if updated != source {
+        write_atomic(&path, updated.as_bytes())?;
+    }
     let provider = config
         .get("model_provider")
         .and_then(toml::Value::as_str)
@@ -531,6 +578,10 @@ pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> 
     update_base_url(&mut config, &proxy_url)?;
 
     let source = toml::to_string_pretty(&config).map_err(|error| error.to_string())?;
+    let source = format!(
+        "# NexusDesk version: {}\n{source}",
+        env!("CARGO_PKG_VERSION")
+    );
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     write_atomic(&path, source.as_bytes())?;
     if let Some(auth_bytes) = auth_bytes {
