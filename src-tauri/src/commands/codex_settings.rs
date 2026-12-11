@@ -125,7 +125,12 @@ fn merge_routing(routing: &mut ApiRouting, previous: &ApiRouting) -> Result<(), 
             return Err("配置组标识重复或为空".into());
         }
         profile.model = profile.model.trim().to_owned();
-        profile.proxy_url = profile.proxy_url.trim().trim_end_matches('/').to_owned();
+        profile.proxy_url = normalize_base_url(&profile.proxy_url);
+        profile.api_key = profile
+            .api_key
+            .take()
+            .map(|key| normalize_api_key(&key))
+            .filter(|key| !key.is_empty());
         if !profile.proxy_url.is_empty() {
             let url = reqwest::Url::parse(&profile.proxy_url).map_err(|_| "API 地址无效")?;
             if !matches!(url.scheme(), "http" | "https")
@@ -157,6 +162,38 @@ fn merge_routing(routing: &mut ApiRouting, previous: &ApiRouting) -> Result<(), 
     Ok(())
 }
 
+fn normalize_api_key(value: &str) -> String {
+    value
+        .trim()
+        .split_once(' ')
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("Bearer"))
+        .map(|(_, token)| token.trim())
+        .unwrap_or(value.trim())
+        .to_owned()
+}
+
+fn normalize_base_url(value: &str) -> String {
+    let value = value.trim().trim_end_matches('/');
+    if value.is_empty() {
+        return String::new();
+    }
+    match reqwest::Url::parse(value) {
+        Ok(mut url)
+            if url.query().is_none()
+                && url.fragment().is_none()
+                && url.username().is_empty()
+                && url.password().is_none() =>
+        {
+            let path = url.path().trim_end_matches('/');
+            if path != "/v1" && !path.ends_with("/v1") {
+                url.set_path(&format!("{}/v1", path));
+            }
+            url.to_string().trim_end_matches('/').to_owned()
+        }
+        _ => value.to_owned(),
+    }
+}
+
 fn codex_dir() -> Result<PathBuf, String> {
     // 桌面应用统一读取当前用户的 Codex 配置，避免继承启动进程中的 CODEX_HOME。
     dirs::home_dir()
@@ -183,6 +220,7 @@ fn non_empty_string(value: Option<&JsonValue>) -> Option<String> {
 fn auth_credentials(auth: &JsonValue) -> (Option<String>, Option<String>) {
     let tokens = auth.get("tokens");
     let api_key = non_empty_string(auth.get("OPENAI_API_KEY"))
+        .map(|key| normalize_api_key(&key))
         .or_else(|| non_empty_string(tokens.and_then(|value| value.get("access_token"))))
         .or_else(|| non_empty_string(auth.get("access_token")));
     let account_id = non_empty_string(tokens.and_then(|value| value.get("account_id")))
@@ -482,15 +520,15 @@ pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> 
         toml::Value::Boolean(input.check_for_update_on_startup),
     );
 
-    let proxy_url = input.proxy_url.trim();
+    let proxy_url = normalize_base_url(&input.proxy_url);
     if !proxy_url.is_empty() {
         let parsed =
-            reqwest::Url::parse(proxy_url).map_err(|error| format!("代理地址无效：{error}"))?;
+            reqwest::Url::parse(&proxy_url).map_err(|error| format!("代理地址无效：{error}"))?;
         if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
             return Err("代理地址必须是 HTTP 或 HTTPS URL".into());
         }
     }
-    update_base_url(&mut config, proxy_url)?;
+    update_base_url(&mut config, &proxy_url)?;
 
     let source = toml::to_string_pretty(&config).map_err(|error| error.to_string())?;
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
