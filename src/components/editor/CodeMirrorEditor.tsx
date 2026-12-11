@@ -26,6 +26,7 @@ import { readUI, writeUI, projectKey } from "@/utils/uiPersistence";
 import { getSpeechTarget, setSpeechTarget } from "@/utils/speechTarget";
 import { curlToHttp } from "@/utils/curlToHttp";
 import { markdownSourceLinks } from "./markdownSourceLinks";
+import { javaDefinitionPlugin } from "./javaDefinition";
 
 class SharedNodeCountWidget extends WidgetType {
   constructor(readonly count: number) { super(); }
@@ -189,6 +190,8 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
   activeTabIdRef.current = activeTabId;
   const syncingContent = useRef(false);
   const composing = useRef(false);
+  // editorJump 产生的选区变化属于程序导航，不应再次写入导航历史。
+  const programmaticSelection = useRef(false);
   const pendingCompositionFlush = useRef(false);
   const tabRef = useRef(activeTab);
   tabRef.current = activeTab;
@@ -440,6 +443,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
         httpHighlightCompartment.current.of(isHttp ? httpHighlightPlugin : []),
         sharedNodeCounts,
         markdownSourceLinks(() => navigationEnabledRef.current && /\.(md|markdown|mdown|mkd)$/i.test(tabRef.current?.path ?? ""), pane, setAssetError),
+        javaDefinitionPlugin(pane),
         linkTargetDecoration,
         wikiLinkCompletion(() => tabRef.current?.path),
         lineNumbers(),
@@ -633,7 +637,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
           if (update.docChanged && activeTabIdRef.current && !syncingContent.current && !update.view.composing) {
             queueEditorContent(activeTabIdRef.current, update.state.doc, pane);
           }
-          if (update.selectionSet && update.transactions.some(tr => tr.isUserEvent("select") || tr.isUserEvent("input"))) {
+          if (!programmaticSelection.current && update.selectionSet && update.transactions.some(tr => tr.isUserEvent("select") || tr.isUserEvent("input"))) {
             saveLocation(pane, activeTabIdRef.current, update.view);
             const pos = update.state.selection.main.head;
             if (tabRef.current?.path) {
@@ -860,7 +864,9 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
     const point = editorJump.column === undefined ? undefined : Math.min(line.from + editorJump.column - 1, line.to);
     const from = Math.max(0, Math.min(editorJump.from ?? point ?? line.from, view.state.doc.length));
     const to = Math.max(from, Math.min(editorJump.to ?? point ?? line.to, view.state.doc.length));
+    programmaticSelection.current = true;
     view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
+    programmaticSelection.current = false;
     view.focus();
     if (useWorkspaceStore.getState().editorJump === editorJump) useWorkspaceStore.setState({ editorJump: null });
   }, [editorJump, activeTabId, activeTab?.path, activeTab?.content, pane, navigationEnabled]);
