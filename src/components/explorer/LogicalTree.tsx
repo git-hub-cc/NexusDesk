@@ -284,7 +284,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
           })}>打开所在目录</ContextMenu.Item>}
           {filePath && rootPath && !directory && isWithinPath(filePath, rootPath) && <ContextMenu.Item className="ide-menu-item" disabled={missing || isRemotePath(filePath)} onSelect={() => {
             setSidebarMode("physical");
-            useWorkspaceStore.getState().triggerLocate(filePath);
+            useWorkspaceStore.getState().triggerLocate(filePath, undefined, "physical");
           }}>定位当前文件（物理分区）</ContextMenu.Item>}
           {filePath && <ContextMenu.Item className="ide-menu-item" disabled={missing || isRemotePath(filePath)} onSelect={() => copySelection({ path: filePath, missing })}>复制 <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>}
           {filePath && pasteCategory !== null && <ContextMenu.Item className="ide-menu-item" onSelect={() => void pasteLinks(pasteCategory)}>粘贴为关联 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>}

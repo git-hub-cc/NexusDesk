@@ -151,13 +151,15 @@ export const PhysicalTree: React.FC = React.memo(() => {
         setLocateNotice(null);
         if (locateSignal === 0 || !rootPath) return;
         let cancelled = false;
-        let timer: number | undefined;
+        let frame: number | undefined;
         const isCurrent = () => !cancelled && useWorkspaceStore.getState().rootPath === rootPath
             && useWorkspaceStore.getState().locateSignal === locateSignal;
         const select = (path: string, directory: string, revealFolder = false, done?: (selected: boolean) => void) => {
-            const attempt = (remaining: number) => {
+            const deadline = performance.now() + 5000;
+            const attempt = () => {
                 if (!isCurrent()) return;
                 const tree = treeRef.current;
+                // 等待树挂载、过滤重置及目录数据提交后，再展开并选中节点。
                 tree?.openParents(path);
                 if (tree?.get(path)) {
                     if (revealFolder) tree.open(path);
@@ -165,23 +167,30 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     setSelectedPath(path);
                     setSelectedDir(directory);
                     done?.(true);
-                } else if (remaining > 0) {
-                    timer = window.setTimeout(() => attempt(remaining - 1), 50);
+                } else if (performance.now() < deadline) {
+                    frame = requestAnimationFrame(attempt);
                 } else {
                     done?.(false);
                 }
             };
-            attempt(10);
+            frame = requestAnimationFrame(attempt);
         };
-        const cleanup = () => { cancelled = true; window.clearTimeout(timer); };
-        if (locateSidebarMode === "physical" || locateGitFile) resetSpeedSearch();
-        if (locateGitFile) {
+        const cleanup = () => {
+            cancelled = true;
+            if (frame !== undefined) cancelAnimationFrame(frame);
+        };
+        resetSpeedSearch();
+        const activeTabId = focusedPane === "left" ? activeLeftTabId : activeRightTabId;
+        const tabs = focusedPane === "left" ? leftTabs : rightTabs;
+        const activeTab = tabs.find(t => t.id === activeTabId);
+        const targetPath = locatePath ?? (locateGitFile ? undefined : activeTab?.path);
+        if (targetPath || locateGitFile) {
             const report = (message: string) => {
-                if (isCurrent()) setLocateNotice({ message, path: locateGitFile.path });
+                if (isCurrent()) setLocateNotice({ message, path: locateGitFile?.path ?? targetPath! });
             };
             void (async () => {
                 try {
-                    const path = locatePath ?? await gitApi.worktreeFilePath(locateGitFile.root, locateGitFile.path);
+                    const path = targetPath ?? await gitApi.worktreeFilePath(locateGitFile!.root, locateGitFile!.path);
                     if (!isCurrent()) return;
                     const result = await findGitTreeLocation(rootPath, path, dir => loadDirectory(dir, false, true), isCurrent);
                     if (result.kind === "file") {
@@ -203,39 +212,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     }
                 } catch (error) { report(`无法定位文件：${String(error)}`); }
             })();
-            return cleanup;
         }
-        const activeTabId = focusedPane === "left" ? activeLeftTabId : activeRightTabId;
-        const tabs = focusedPane === "left" ? leftTabs : rightTabs;
-        const activeTab = tabs.find(t => t.id === activeTabId);
-        const targetPath = locatePath ?? activeTab?.path;
-        if (!targetPath) return;
-        const targetDir = parentPath(targetPath);
-
-        const expandParents = async () => {
-            const ancestors: string[] = [];
-            let curr = targetDir;
-            const normalizedRoot = pathKey(rootPath);
-
-            while (curr) {
-                const normalizedCurr = pathKey(curr);
-                if (!isWithinPath(curr, rootPath)) break;
-                ancestors.unshift(curr);
-                if (normalizedCurr === normalizedRoot) break;
-                const next = parentPath(curr);
-                if (next === curr) break;
-                curr = next;
-            }
-
-            for (const dir of ancestors) {
-                await loadDirectory(dir);
-                if (!isCurrent()) return;
-                treeRef.current?.open(dir);
-            }
-            select(targetPath, targetDir);
-        };
-
-        void expandParents();
         return cleanup;
     }, [locateSignal, rootPath, loadDirectory, resetSpeedSearch]);
 
