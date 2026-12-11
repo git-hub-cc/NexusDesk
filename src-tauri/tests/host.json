@@ -85,6 +85,13 @@
     "windows": false
   },
   {
+    "source": "commands/clipboard_windows.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/clipboard_windows/tests.rs",
+    "windows": true
+  },
+  {
     "source": "commands/cloud_sync.rs",
     "scope": null,
     "module": "tests",

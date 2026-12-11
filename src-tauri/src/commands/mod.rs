@@ -23,6 +23,8 @@ pub mod browser_passwords;
 pub mod chat;
 pub mod chat_images;
 pub mod clipboard_cmds;
+#[cfg(windows)]
+mod clipboard_windows;
 pub mod codex_diagnostics;
 pub mod codex_export;
 pub mod codex_proxy;

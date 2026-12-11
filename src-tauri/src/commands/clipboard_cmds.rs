@@ -360,48 +360,6 @@ pub fn write_file_clipboard(
     }
     #[cfg(windows)]
     {
-        use std::ffi::c_void;
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn OpenClipboard(owner: *mut c_void) -> i32;
-            fn CloseClipboard() -> i32;
-            fn EmptyClipboard() -> i32;
-            fn SetClipboardData(format: u32, data: *mut c_void) -> *mut c_void;
-            fn RegisterClipboardFormatW(name: *const u16) -> u32;
-            fn GetClipboardSequenceNumber() -> u32;
-        }
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            fn GlobalAlloc(flags: u32, size: usize) -> *mut c_void;
-            fn GlobalLock(memory: *mut c_void) -> *mut c_void;
-            fn GlobalUnlock(memory: *mut c_void) -> i32;
-            fn GlobalFree(memory: *mut c_void) -> *mut c_void;
-        }
-        struct Memory(*mut c_void);
-        impl Drop for Memory {
-            fn drop(&mut self) {
-                if !self.0.is_null() {
-                    unsafe {
-                        GlobalFree(self.0);
-                    }
-                }
-            }
-        }
-        fn allocate(bytes: &[u8]) -> Result<Memory, String> {
-            unsafe {
-                let memory = Memory(GlobalAlloc(0x42, bytes.len()));
-                if memory.0.is_null() {
-                    return Err("Cannot allocate clipboard memory".into());
-                }
-                let data = GlobalLock(memory.0);
-                if data.is_null() {
-                    return Err("Cannot lock clipboard memory".into());
-                }
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), data as *mut u8, bytes.len());
-                GlobalUnlock(memory.0);
-                Ok(memory)
-            }
-        }
         let paths = paths
             .iter()
             .map(|path| {
@@ -413,48 +371,19 @@ pub fn write_file_clipboard(
                 Ok(path.to_string_lossy().replace('/', "\\"))
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let mut drop = allocate(&encode_file_drop(&paths)?)?;
-        let mut effect = allocate(&(if cut { 2u32 } else { 1u32 }).to_le_bytes())?;
         let owner = window.hwnd().map_err(|e| e.to_string())?.0;
-        struct Guard;
-        impl Drop for Guard {
-            fn drop(&mut self) {
-                unsafe {
-                    CloseClipboard();
-                }
-            }
-        }
-        unsafe {
-            if OpenClipboard(owner) == 0 {
-                return Err("System clipboard is busy; please retry".into());
-            }
-            let _guard = Guard;
-            if expected_sequence.is_some_and(|sequence| sequence != GetClipboardSequenceNumber()) {
-                return Ok(());
-            }
-            let name: Vec<u16> = "Preferred DropEffect"
-                .encode_utf16()
-                .chain(Some(0))
-                .collect();
-            let format = RegisterClipboardFormatW(name.as_ptr());
-            if format == 0 {
-                return Err("Cannot register clipboard format".into());
-            }
-            if EmptyClipboard() == 0 {
-                return Err("Cannot empty clipboard".into());
-            }
-            if paths.is_empty() {
-                return Ok(());
-            }
-            if SetClipboardData(15, drop.0).is_null() {
-                return Err("Cannot write file clipboard".into());
-            }
-            drop.0 = std::ptr::null_mut(); // 成功后所有权转移给 Windows。
-            if SetClipboardData(format, effect.0).is_null() {
-                return Err("Cannot write clipboard drop effect".into());
-            }
-            effect.0 = std::ptr::null_mut();
-        }
+        let formats = if paths.is_empty() {
+            Vec::new()
+        } else {
+            vec![
+                (15, encode_file_drop(&paths)?),
+                (
+                    super::clipboard_windows::register_format("Preferred DropEffect")?,
+                    (if cut { 2u32 } else { 1u32 }).to_le_bytes().to_vec(),
+                ),
+            ]
+        };
+        super::clipboard_windows::write_formats(owner, formats, expected_sequence)?;
         Ok(())
     }
     #[cfg(not(windows))]

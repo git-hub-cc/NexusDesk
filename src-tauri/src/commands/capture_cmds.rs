@@ -154,6 +154,10 @@ pub(crate) fn complete(
         serde_json::json!({"action":action}),
     );
     std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        let capture_id = uuid::Uuid::new_v4();
+        let image_hash = blake3::hash(image.as_raw()).to_hex().to_string();
+        log::info!(target: "capture::clipboard", "start id={capture_id} action={action} size={}x{} hash={image_hash}", image.width(), image.height());
         let result = (|| -> Result<Option<String>, String> {
             let state = app.state::<CaptureState>();
             let storage = state.pin_storage.lock().map_err(|e| e.to_string())?;
@@ -168,7 +172,7 @@ pub(crate) fn complete(
             let metadata = PinMetadata {
                 region,
                 monitor,
-                image_hash: blake3::hash(image.as_raw()).to_hex().to_string(),
+                image_hash: image_hash.clone(),
             };
             let temporary_metadata = path.with_extension("tmp.json");
             std::fs::write(
@@ -180,8 +184,7 @@ pub(crate) fn complete(
                 .map_err(|e| e.to_string())?;
             let clipboard_path = if matches!(action, "copy" | "copy_pin") {
                 // 独立保存剪贴板文件，避免后续截图覆盖待粘贴的内容。
-                let clipboard_path =
-                    path.with_file_name(format!("screenshot-{}.webp", uuid::Uuid::new_v4()));
+                let clipboard_path = path.with_file_name(format!("screenshot-{capture_id}.webp"));
                 std::fs::copy(&path, &clipboard_path).map_err(|e| e.to_string())?;
                 Some(clipboard_path)
             } else {
@@ -228,19 +231,26 @@ pub(crate) fn complete(
                 }
                 _ => {
                     let path = clipboard_path.ok_or("Invalid capture copy action")?;
+                    #[cfg(windows)]
+                    let sequence = super::clipboard_windows::copy_capture(&image, &path)?;
+                    #[cfg(not(windows))]
                     arboard::Clipboard::new()
-                        .and_then(|mut clipboard| clipboard.set().file_list(&[path]))
+                        .and_then(|mut clipboard| clipboard.set().file_list(&[&path]))
                         .map_err(|e| e.to_string())?;
+                    #[cfg(windows)]
+                    log::info!(target: "capture::clipboard", "copied id={capture_id} sequence={sequence} path={} hash={image_hash} elapsed_ms={}", path.display(), started.elapsed().as_millis());
                     Ok(Some(String::new()))
                 }
             }
         })();
         match result {
             Ok(text) => {
+                log::info!(target: "capture::clipboard", "complete id={capture_id} action={action} elapsed_ms={}", started.elapsed().as_millis());
                 if action == "copy_pin"
                     && let Err(error) = toggle_pin(&app)
                 {
                     report_error(&app, error);
+                    return;
                 }
                 crate::capture_service::emit(
                     &app,
@@ -248,7 +258,10 @@ pub(crate) fn complete(
                     serde_json::json!({"action": action, "cancelled": text.is_none(), "text": text.unwrap_or_default(), "region": region}),
                 );
             }
-            Err(error) => report_error(&app, error),
+            Err(error) => {
+                log::error!(target: "capture::clipboard", "failed id={capture_id} action={action} elapsed_ms={} error={error}", started.elapsed().as_millis());
+                report_error(&app, error);
+            }
         }
         app.state::<CaptureState>()
             .active
