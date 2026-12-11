@@ -197,6 +197,7 @@
 .dialog-overlay { position: fixed; inset: 0; z-index: var(--ide-z-modal-overlay); background: var(--ide-overlay); }
 .dialog-shell { --dialog-width: 440px; position: fixed; z-index: var(--ide-z-modal); top: 30dvh; left: 50%; transform: translateX(-50%); width: min(var(--dialog-width), calc(100vw - 32px)); max-height: calc(70dvh - 16px); overflow-y: auto; border: 1px solid var(--ide-panel-border); border-radius: var(--ide-radius-lg); background: var(--ide-panel-bg); color: var(--ide-fg); box-shadow: var(--ide-shadow-dialog); font-size: var(--ide-font-ui-base); }
 .dialog-shell[data-wide] { --dialog-width: 600px; }
+.dialog-shell.clone-project-dialog { top: 50%; transform: translate(-50%, -50%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; overflow: hidden; }
 .dialog-shell[data-purpose="confirmation"], .dialog-shell[data-purpose="settings"], .dialog-shell[data-purpose="detail"] { top: 50%; transform: translate(-50%, -50%); max-height: calc(100dvh - 32px); }
 .dialog-shell[data-purpose="confirmation"] { --dialog-width: 480px; }
 .dialog-shell[data-purpose="settings"], .dialog-shell[data-purpose="detail"] { display: flex; flex-direction: column; overflow: hidden; }
