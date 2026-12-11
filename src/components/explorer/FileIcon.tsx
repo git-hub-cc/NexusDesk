@@ -22,6 +22,7 @@ export function FileIcon({ name, directory = false, open = false }: { name: stri
     : ext === "tsx" ? [Braces, "var(--ide-link)"]
     : ext === "jsx" ? [Braces, "var(--ide-syntax-component)"]
     : ["ts", "mts", "cts"].includes(ext) ? [FileCode, "var(--ide-link)"]
+    : ext === "qml" ? [FileCode, "var(--ide-success)"]
     : ["sh", "bash", "zsh", "ps1", "bat", "cmd"].includes(ext) ? [FileTerminal, "var(--ide-success)"]
     : ["sql", "db", "sqlite", "sqlite3"].includes(ext) ? [Database, "var(--ide-warning)"]
     : ["csv", "tsv", "xls", "xlsx"].includes(ext) ? [FileSpreadsheet, "var(--ide-success)"]
