@@ -3,7 +3,7 @@ import { useEditorSplit } from "./useEditorSplit";
 import { EditorModeButtons } from "./EditorModeButtons";
 import { settingsStorage } from "@/utils/globalSettings";
 import { memo, useEffect, useRef, useState, useMemo } from "react";
-import { Play, Square, Clock, HardDrive, Globe, AlertTriangle, LoaderCircle } from "lucide-react";
+import { Play, Square, Clock, HardDrive, Globe, AlertTriangle, LoaderCircle, Check, Download } from "lucide-react";
 import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { extractStreamContent, extractResponseUrls } from "@/utils/httpStreamExtraction";
@@ -47,6 +47,33 @@ interface HttpResponse {
   sizeBytes: number;
   isBinary: boolean;
   truncated: boolean;
+}
+
+function Base64DownloadLink({ url, mimeType, index }: { url: string; mimeType: string; index: number }) {
+  const [started, setStarted] = useState(false);
+
+  useEffect(() => {
+    if (!started) return;
+    const timer = window.setTimeout(() => setStarted(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [started]);
+
+  const Icon = started ? Check : Download;
+  return (
+    <a
+      href={url}
+      download={`response-${index + 1}`}
+      aria-disabled={started}
+      onClick={event => {
+        if (started) event.preventDefault();
+        else setStarted(true);
+      }}
+      className={started ? "cursor-default text-ide-status-green" : "cursor-pointer hover:text-ide-link hover:underline active:brightness-75"}
+    >
+      {mimeType} · <Icon size={14} className="inline-block" aria-hidden="true" />{" "}
+      <span aria-live="polite">{started ? "已发起下载" : "下载内容"}</span>
+    </a>
+  );
 }
 
 function parseHttpFile(content: string): HttpRequest[] {
@@ -358,12 +385,12 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                       <div tabIndex={-1} data-allow-text-selection aria-label="Response Body" className="ide-content-surface flex-1 overflow-auto p-3 bg-ide-surface-active select-text">
                         {responseTab === "base64" ? (
                           <div className="flex flex-col gap-3">
-                            {extractedBase64.map(({ url, mimeType, kind }, index) => <figure key={index} className="min-w-0">
+                            {extractedBase64.map(({ url, mimeType, kind }, index) => <figure key={`${activeReq.id}-${index}`} className="min-w-0">
                               {kind === "image" && <img src={url} alt={`Base64 图片 ${index + 1}`} loading="lazy" className="max-w-full h-auto" />}
                               {kind === "video" && <video src={url} controls preload="none" className="max-w-full h-auto" />}
                               {kind === "audio" && <audio src={url} controls preload="none" className="max-w-full" />}
                               <figcaption className="mt-1 text-ui-sm/4 text-ide-accent break-all">
-                                <a href={url} download={`response-${index + 1}`} >{mimeType} · 下载内容</a>
+                                <Base64DownloadLink url={url} mimeType={mimeType} index={index} />
                               </figcaption>
                               <ResponseText content={url} className="mt-1 text-ui-sm/4 font-mono text-ide-text-secondary whitespace-pre-wrap break-all select-text" />
                             </figure>)}
