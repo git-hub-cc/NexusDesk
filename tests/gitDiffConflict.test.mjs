@@ -22,10 +22,14 @@ function visit(node) {
 visit(ast);
 assert.ok(initialization);
 
-function render(tab) {
+function render(tab, gitApi = {}) {
   const updates = [];
+  const listeners = new Map();
   const state = { leftTabs: [tab], rightTabs: [] };
   const dependencies = {
+    gitApi,
+    window: { addEventListener: (name, listener) => listeners.set(name, listener) },
+    useEffect: effect => effect(),
     isSnapshot: false,
     React: { createElement: (type, props, ...children) => ({ type, props, children }) },
     useRef: value => ({ current: value }), useState: value => [value, () => {}],
@@ -34,8 +38,20 @@ function render(tab) {
   };
   const component = new Function(...Object.keys(dependencies), `${comparisonCode}\nreturn GitComparison;`)(...Object.values(dependencies));
   const tree = component({ tab, pane: "left", onChange: text => updates.push(text) });
-  return { props: tree.children[0].props, state, updates };
+  return { props: tree.children[0].props, state, updates, listeners };
 }
+
+test("local comparisons refresh on commit and retain dirty edits", async () => {
+  const tab = { id: "diff", path: "note.md", diffContext: { root: "/project", path: "note.md" }, diff: "old patch" };
+  const { state, listeners } = render(tab, { async diff(root, path, mode) {
+    assert.equal(mode, "local");
+    return "";
+  } });
+  await listeners.get("git-comparison-refresh")(new CustomEvent("git-comparison-refresh", { detail: "/project" }));
+  assert.equal(state.leftTabs[0].diff, "");
+  const dirty = render({ ...tab, isDirty: true, content: "pending" });
+  assert.equal(dirty.listeners.size, 0);
+});
 
 async function initialize(props, disk) {
   const reads = [];

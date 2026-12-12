@@ -1169,7 +1169,15 @@ pub fn index_text(repo_path: &str, path: &str) -> Result<(String, String), Strin
     Ok((text.replace("\r\n", "\n"), entry.id.to_string()))
 }
 
-pub fn diff(repo_path: &str, path: &str, staged: bool) -> Result<String, String> {
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DiffMode {
+    Local,
+    Staged,
+    Unstaged,
+}
+
+pub fn diff(repo_path: &str, path: &str, mode: DiffMode) -> Result<String, String> {
     valid_path(path)?;
     let repo = open(repo_path)?;
     let mut opts = DiffOptions::new();
@@ -1182,10 +1190,10 @@ pub fn diff(repo_path: &str, path: &str, staged: bool) -> Result<String, String>
     opts.ignore_whitespace_eol(true);
     opts.ignore_whitespace_change(true);
     let tree = head_tree(&repo)?;
-    let diff = if staged {
-        repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts))
-    } else {
-        repo.diff_index_to_workdir(None, Some(&mut opts))
+    let diff = match mode {
+        DiffMode::Local => repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut opts)),
+        DiffMode::Staged => repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts)),
+        DiffMode::Unstaged => repo.diff_index_to_workdir(None, Some(&mut opts)),
     }
     .map_err(|e| e.to_string())?;
     let mut output = Vec::new();
@@ -1240,7 +1248,7 @@ pub type ImageDiffContents = (Option<Vec<u8>>, Option<Vec<u8>>);
 pub fn image_diff(
     repo_path: &str,
     path: &str,
-    staged: bool,
+    mode: DiffMode,
     commit_id: Option<&str>,
 ) -> Result<ImageDiffContents, String> {
     valid_path(path)?;
@@ -1266,8 +1274,14 @@ pub fn image_diff(
         let parent = parent_tree(&commit)?;
         return Ok((from_tree(parent.as_ref())?, from_tree(Some(&tree))?));
     }
-    let index = repo.index().map_err(|e| e.to_string())?;
-    let indexed = match index.get_path(Path::new(path), 0) {
+    let indexed = if mode == DiffMode::Local {
+        None
+    } else {
+        repo.index()
+            .map_err(|e| e.to_string())?
+            .get_path(Path::new(path), 0)
+    };
+    let indexed = match indexed {
         Some(entry) => Some(
             repo.find_blob(entry.id)
                 .map_err(|e| e.to_string())?
@@ -1276,7 +1290,7 @@ pub fn image_diff(
         ),
         None => None,
     };
-    if staged {
+    if mode == DiffMode::Staged {
         return Ok((from_tree(head_tree(&repo)?.as_ref())?, indexed));
     }
     let target = safe_work_path(&repo, path)?;
@@ -1292,7 +1306,12 @@ pub fn image_diff(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.to_string()),
     };
-    Ok((indexed, working))
+    let left = if mode == DiffMode::Local {
+        from_tree(head_tree(&repo)?.as_ref())?
+    } else {
+        indexed
+    };
+    Ok((left, working))
 }
 
 fn parent_tree<'repo>(commit: &git2::Commit<'repo>) -> Result<Option<git2::Tree<'repo>>, String> {

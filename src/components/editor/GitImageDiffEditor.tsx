@@ -8,6 +8,19 @@ export function GitImageDiffEditor({ tab }: { tab: Tab }) {
   const [images, setImages] = useState<(string | null)[] | null>(null);
   const [error, setError] = useState("");
   const comparison = tab.imageDiff!;
+  const [refreshToken, setRefreshToken] = useState(0);
+  useEffect(() => {
+    if (comparison.commitId) return;
+    const refresh = (event: Event) => {
+      if (!(event instanceof CustomEvent) || event.detail === comparison.repoPath) setRefreshToken(value => value + 1);
+    };
+    window.addEventListener("workspace-status-refresh", refresh);
+    window.addEventListener("git-comparison-refresh", refresh);
+    return () => {
+      window.removeEventListener("workspace-status-refresh", refresh);
+      window.removeEventListener("git-comparison-refresh", refresh);
+    };
+  }, [comparison]);
   useEffect(() => {
     let disposed = false;
     const urls: string[] = [];
@@ -15,7 +28,7 @@ export function GitImageDiffEditor({ tab }: { tab: Tab }) {
     const ext = tab.path.split(".").pop()?.toLowerCase();
     const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : `image/${ext}`;
     void invoke<[number[] | null, number[] | null]>("get_git_image_diff", {
-      repoPath: comparison.repoPath, path: tab.path, staged: comparison.staged, commitId: comparison.commitId ?? null,
+      repoPath: comparison.repoPath, path: tab.path, mode: comparison.staged ? "staged" : "local", commitId: comparison.commitId ?? null,
     }).then(pair => {
       if (disposed) return;
       setImages(pair.map(bytes => {
@@ -25,8 +38,8 @@ export function GitImageDiffEditor({ tab }: { tab: Tab }) {
       }));
     }).catch(error => { if (!disposed) setError(String(error)); });
     return () => { disposed = true; urls.forEach(url => URL.revokeObjectURL(url)); };
-  }, [tab.path, comparison.repoPath, comparison.staged, comparison.commitId]);
-  const labels = tab.diffLabels ?? (comparison.staged ? ["HEAD · 修改前", "暂存区 · 修改后"] : ["暂存区 · 修改前", "工作区 · 修改后"]);
+  }, [tab.path, comparison.repoPath, comparison.staged, comparison.commitId, tab.reloadToken, refreshToken]);
+  const labels = tab.diffLabels ?? (comparison.staged ? ["HEAD · 修改前", "暂存区 · 修改后"] : ["HEAD · 最近提交", "工作区 · 当前文件"]);
   return <div ref={splitContainerRef} tabIndex={-1} style={splitStyle} className="git-image-diff-editor absolute inset-0 flex min-h-0 flex-col outline-none focus:outline-none">
     <div className="workspace-toolbar flex border-b border-ide-panel-border px-3 py-2 text-ui-sm/4 text-ide-text-secondary truncate" title={tab.path}>{tab.title}</div>
     {error ? <div role="alert" className="p-4 text-ide-status-red text-ui-title">{error}</div>

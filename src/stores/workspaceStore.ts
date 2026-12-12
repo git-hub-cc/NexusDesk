@@ -1117,7 +1117,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
           if (exists) {
             if (tab.diff !== undefined) {
-              const updated = sortTabs([tab, ...tabs.filter(t => t.id !== tab.id)]);
+              const updated = sortTabs([{ ...tab, reloadToken: (exists.reloadToken ?? 0) + 1 }, ...tabs.filter(t => t.id !== tab.id)]);
               const nextLeft = pane === "left" ? updated : state.leftTabs;
               const nextRight = pane === "right" ? updated : state.rightTabs;
               const resolved = resolveTabTitles(nextLeft, nextRight, state.rootPath);

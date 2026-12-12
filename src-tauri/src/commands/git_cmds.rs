@@ -390,11 +390,11 @@ pub async fn get_git_status_snapshot(repo_path: String) -> Result<git::StatusSna
 pub async fn get_git_image_diff(
     repo_path: String,
     path: String,
-    staged: bool,
+    mode: git::DiffMode,
     commit_id: Option<String>,
 ) -> Result<(Option<Vec<u8>>, Option<Vec<u8>>), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        git::image_diff(&repo_path, &path, staged, commit_id.as_deref())
+        git::image_diff(&repo_path, &path, mode, commit_id.as_deref())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -432,8 +432,12 @@ pub async fn get_git_path_history(path: String, limit: usize) -> Result<git::Pat
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub async fn get_git_diff(repo_path: String, path: String, staged: bool) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || git::diff(&repo_path, &path, staged))
+pub async fn get_git_diff(
+    repo_path: String,
+    path: String,
+    mode: git::DiffMode,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::diff(&repo_path, &path, mode))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -509,10 +513,10 @@ pub async fn compare_text_model(
 pub async fn get_git_comparison_snapshot(
     repo_path: String,
     path: String,
-    staged: bool,
+    mode: git::DiffMode,
 ) -> Result<git::diff_model::ComparisonSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        git::diff_model::comparison_snapshot(&repo_path, &path, staged)
+        git::diff_model::comparison_snapshot(&repo_path, &path, mode)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -521,14 +525,14 @@ pub async fn get_git_comparison_snapshot(
 pub async fn find_git_text_diff(
     repo_path: String,
     paths: Vec<String>,
-    staged: bool,
+    mode: git::DiffMode,
     commit_id: Option<String>,
 ) -> Result<Option<(String, String)>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         for path in paths {
             let patch = match &commit_id {
                 Some(id) => git::revision_diff(&repo_path, id, &path)?,
-                None => git::diff(&repo_path, &path, staged)?,
+                None => git::diff(&repo_path, &path, mode)?,
             };
             let model = git::diff_model::analyze(&patch);
             if !model.binary && !model.changes.is_empty() {

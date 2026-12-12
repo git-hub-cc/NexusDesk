@@ -512,7 +512,13 @@ mod tests {
         let f = Fixture::new();
         f.write("first\n");
         assert!(log(f.path(), 100).unwrap().is_empty());
-        assert!(diff(f.path(), "note.md", false).unwrap().contains("+first"));
+        assert!(
+            diff(f.path(), "note.md", DiffMode::Unstaged)
+                .unwrap()
+                .contains("+first")
+        );
+        let local = diff(f.path(), "note.md", DiffMode::Local).unwrap();
+        assert!(local.contains("+first"));
         stage(f.path(), "note.md", true).unwrap();
         stage(f.path(), "note.md", false).unwrap();
         assert!(!get_status(f.path()).unwrap()[0].staged);
@@ -523,9 +529,25 @@ mod tests {
         f.write("third\n");
         let status = get_status(f.path()).unwrap();
         assert!(status[0].staged && status[0].unstaged);
-        assert!(diff(f.path(), "note.md", true).unwrap().contains("+second"));
-        assert!(diff(f.path(), "note.md", false).unwrap().contains("+third"));
+        assert!(
+            diff(f.path(), "note.md", DiffMode::Staged)
+                .unwrap()
+                .contains("+second")
+        );
+        assert!(
+            diff(f.path(), "note.md", DiffMode::Unstaged)
+                .unwrap()
+                .contains("+third")
+        );
+        let local = diff(f.path(), "note.md", DiffMode::Local).unwrap();
+        assert!(local.contains("-first") && local.contains("+third") && !local.contains("second"));
+        let snapshot =
+            diff_model::comparison_snapshot(f.path(), "note.md", DiffMode::Local).unwrap();
+        assert_eq!(snapshot.left, "first\n");
+        assert_eq!(snapshot.content, "third\n");
         commit(f.path(), "only staged").unwrap();
+        let local = diff(f.path(), "note.md", DiffMode::Local).unwrap();
+        assert!(local.contains("-second") && local.contains("+third"));
         assert!(!get_status(f.path()).unwrap()[0].staged);
         let history = log(f.path(), 100).unwrap();
         assert_eq!(history[0].parents, vec![first]);
@@ -770,51 +792,55 @@ mod tests {
         let third = vec![0, 137, 80, 78, 71, 253];
         std::fs::write(f.0.join(path), &first).unwrap();
         assert_eq!(
-            image_diff(f.path(), path, false, None).unwrap(),
+            image_diff(f.path(), path, DiffMode::Unstaged, None).unwrap(),
             (None, Some(first.clone()))
         );
         stage(f.path(), path, true).unwrap();
         assert_eq!(
-            image_diff(f.path(), path, true, None).unwrap(),
+            image_diff(f.path(), path, DiffMode::Staged, None).unwrap(),
             (None, Some(first.clone()))
         );
         let initial = commit(f.path(), "initial image").unwrap();
         assert_eq!(
-            image_diff(f.path(), path, false, Some(&initial)).unwrap(),
+            image_diff(f.path(), path, DiffMode::Unstaged, Some(&initial)).unwrap(),
             (None, Some(first.clone()))
         );
         std::fs::write(f.0.join(path), &second).unwrap();
         stage(f.path(), path, true).unwrap();
         std::fs::write(f.0.join(path), &third).unwrap();
         assert_eq!(
-            image_diff(f.path(), path, true, None).unwrap(),
+            image_diff(f.path(), path, DiffMode::Staged, None).unwrap(),
             (Some(first.clone()), Some(second.clone()))
         );
         assert_eq!(
-            image_diff(f.path(), path, false, None).unwrap(),
+            image_diff(f.path(), path, DiffMode::Local, None).unwrap(),
+            (Some(first.clone()), Some(third.clone()))
+        );
+        assert_eq!(
+            image_diff(f.path(), path, DiffMode::Unstaged, None).unwrap(),
             (Some(second.clone()), Some(third))
         );
         let changed = commit(f.path(), "changed image").unwrap();
         assert_eq!(
-            image_diff(f.path(), path, false, Some(&changed)).unwrap(),
+            image_diff(f.path(), path, DiffMode::Unstaged, Some(&changed)).unwrap(),
             (Some(first), Some(second.clone()))
         );
         std::fs::remove_file(f.0.join(path)).unwrap();
         assert_eq!(
-            image_diff(f.path(), path, false, None).unwrap(),
+            image_diff(f.path(), path, DiffMode::Unstaged, None).unwrap(),
             (Some(second.clone()), None)
         );
         stage(f.path(), path, true).unwrap();
         assert_eq!(
-            image_diff(f.path(), path, true, None).unwrap(),
+            image_diff(f.path(), path, DiffMode::Staged, None).unwrap(),
             (Some(second.clone()), None)
         );
         let deleted = commit(f.path(), "delete image").unwrap();
         assert_eq!(
-            image_diff(f.path(), path, false, Some(&deleted)).unwrap(),
+            image_diff(f.path(), path, DiffMode::Unstaged, Some(&deleted)).unwrap(),
             (Some(second), None)
         );
-        assert!(image_diff(f.path(), "../outside.png", false, None).is_err());
+        assert!(image_diff(f.path(), "../outside.png", DiffMode::Unstaged, None).is_err());
     }
     #[test]
     fn deletion_and_path_validation() {
@@ -825,7 +851,7 @@ mod tests {
         std::fs::remove_file(f.0.join("note.md")).unwrap();
         stage(f.path(), "note.md", true).unwrap();
         assert!(
-            diff(f.path(), "note.md", true)
+            diff(f.path(), "note.md", DiffMode::Staged)
                 .unwrap()
                 .contains("-content")
         );

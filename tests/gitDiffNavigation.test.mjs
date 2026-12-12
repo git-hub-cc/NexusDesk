@@ -20,7 +20,7 @@ const patch = '@@ -1 +1 @@\n-old\n+new\n';
 async function navigate({ direction = 1, staged = false, revision, current = 'a.md', failSave = false, inactive = false } = {}) {
   const calls = [], opened = [], notices = [];
   const tab = { id: 'current', diffContext: { root: '/repo', path: current }, diffStaged: staged, revision };
-  const files = ['a.md', 'b.md', 'c.md', 'd.md'].map(path => ({ path, worktreePath: `/repo/${path}`, status: '修改', unstaged: true, staged: path !== 'b.md' }));
+  const files = ['a.md', 'b.md', 'c.md', 'd.md'].map(path => ({ path, worktreePath: `/repo/${path}`, status: '修改', unstaged: path !== 'c.md', staged: path !== 'b.md' }));
   const api = {
     async status() { calls.push('status'); return files; },
     async revisionChanges(root, commit) { calls.push(['revisionChanges', root, commit]); return files; },
@@ -48,6 +48,7 @@ test('next change crosses unopened files, skipping files with no text changes af
   assert.equal(calls[0], 'save');
   assert.equal(opened[0].path, '/repo/c.md');
   assert.equal(opened[0].diffEntry.edge, 'first');
+  assert.ok(calls.some(call => Array.isArray(call) && call[0] === 'diff' && call[2] === 'local'));
   assert.deepEqual(opened[0].diffContext, { root: '/repo', path: 'c.md' });
 });
 
@@ -56,7 +57,7 @@ test('previous file opens its last change; staged comparisons retain their workt
   assert.equal(opened[0].path, '/repo/c.md');
   assert.equal(opened[0].diffStaged, true);
   assert.equal(opened[0].diffEntry.edge, 'last');
-  assert.ok(calls.some(call => Array.isArray(call) && call[0] === 'diff' && call[2] === true));
+  assert.ok(calls.some(call => Array.isArray(call) && call[0] === 'diff' && call[2] === 'staged'));
 });
 
 test('historical comparisons stay within the same commit', async () => {

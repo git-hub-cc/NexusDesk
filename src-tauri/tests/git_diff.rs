@@ -1,5 +1,5 @@
 use git2::Repository;
-use nexusdesk_lib::core::git::{diff_model::*, index_text};
+use nexusdesk_lib::core::git::{DiffMode, diff_model::*, index_text};
 use std::path::Path;
 
 mod tests {
@@ -45,10 +45,13 @@ mod tests {
     fn snapshot_reads_real_index_including_ignored_whitespace() {
         let (dir, _) = fixture();
         std::fs::write(dir.path().join("a.txt"), "base  \n").unwrap();
-        let snapshot = comparison_snapshot(dir.path().to_str().unwrap(), "a.txt", false).unwrap();
+        let snapshot =
+            comparison_snapshot(dir.path().to_str().unwrap(), "a.txt", DiffMode::Unstaged).unwrap();
         assert_eq!(snapshot.left, "base\n");
         assert_eq!(snapshot.content, "base  \n");
-        assert!(comparison_snapshot(dir.path().to_str().unwrap(), "a.txt", true).is_err());
+        assert!(
+            comparison_snapshot(dir.path().to_str().unwrap(), "a.txt", DiffMode::Staged).is_err()
+        );
     }
     #[test]
     fn saves_both_versions_and_preserves_other_index_entries() {

@@ -1,4 +1,4 @@
-use super::{head_tree, open, safe_work_path};
+use super::{DiffMode, head_tree, open, safe_work_path};
 use git2::DiffOptions;
 use serde::Serialize;
 use std::path::Path;
@@ -243,7 +243,7 @@ pub struct ComparisonSnapshot {
 pub fn comparison_snapshot(
     root: &str,
     path: &str,
-    staged: bool,
+    mode: DiffMode,
 ) -> Result<ComparisonSnapshot, String> {
     let repo = open(root)?;
     let disk = safe_work_path(&repo, path)?;
@@ -256,6 +256,7 @@ pub fn comparison_snapshot(
     let entry = index.get_path(Path::new(path), 0);
     let index_text = entry
         .as_ref()
+        .filter(|_| mode != DiffMode::Local)
         .map(|e| {
             repo.find_blob(e.id)
                 .map_err(|e| e.to_string())
@@ -263,7 +264,7 @@ pub fn comparison_snapshot(
         })
         .transpose()?
         .unwrap_or_default();
-    let left = if staged {
+    let left = if mode != DiffMode::Unstaged {
         match head_tree(&repo)?.and_then(|t| t.get_path(Path::new(path)).ok()) {
             Some(e) => String::from_utf8(
                 repo.find_blob(e.id())
@@ -299,7 +300,8 @@ pub fn comparison_snapshot(
     {
         return Err(crate::core::text_file::CONFLICT.into());
     }
-    if staged && content.replace("\r\n", "\n") != index_text.replace("\r\n", "\n") {
+    if mode == DiffMode::Staged && content.replace("\r\n", "\n") != index_text.replace("\r\n", "\n")
+    {
         return Err("暂存区与本地文件不一致，请先在工作区编辑并暂存后重新打开对比。".into());
     }
     let version = if before.is_some() {

@@ -249,17 +249,22 @@ function gitStatusSnapshot(repoPath: string): Promise<GitStatusSnapshot> {
 async function mutateGit<T>(command: string, args: Record<string, unknown>): Promise<T> {
     const repoPath = args.repoPath as string;
     invalidateGitStatus(repoPath);
-    try { return await invoke<T>(command, args); }
+    try {
+        const result = await invoke<T>(command, args);
+        window.dispatchEvent(new CustomEvent("git-comparison-refresh", { detail: repoPath }));
+        return result;
+    }
     finally { invalidateGitStatus(repoPath); }
 }
 
 export type { DiffModel } from "./gitDiff";
+export type GitDiffMode = "local" | "staged" | "unstaged";
 export interface GitComparisonSnapshot extends TextSnapshot { left: string; indexVersion?: string; path: string }
 export const gitApi = {
     analyzePatch: (patch: string) => invoke<DiffModel>("analyze_git_patch", { patch }).then(addInlineDiff),
     compareText: (left: string, right: string) => invoke<DiffModel>("compare_text_model", { left, right }).then(addInlineDiff),
-    comparisonSnapshot: (repoPath: string, path: string, staged: boolean): Promise<GitComparisonSnapshot> => invoke("get_git_comparison_snapshot", { repoPath, path, staged }),
-    findTextDiff: (repoPath: string, paths: string[], staged: boolean, commitId?: string): Promise<[string, string] | null> => invoke("find_git_text_diff", { repoPath, paths, staged, commitId }),
+    comparisonSnapshot: (repoPath: string, path: string, mode: GitDiffMode): Promise<GitComparisonSnapshot> => invoke("get_git_comparison_snapshot", { repoPath, path, mode }),
+    findTextDiff: (repoPath: string, paths: string[], mode: GitDiffMode, commitId?: string): Promise<[string, string] | null> => invoke("find_git_text_diff", { repoPath, paths, mode, commitId }),
     saveWorktreeAndIndex: (repoPath: string, path: string, content: string, expectedVersion: string, expectedIndex: string): Promise<{ version: string; indexVersion: string; logicalChanged: boolean }> => mutateGit("save_git_worktree_and_index", { repoPath, path, content, expectedVersion, expectedIndex }),
     invalidateStatus: invalidateGitStatus,
     pathHistory: (path: string, limit = 100): Promise<{ root: string; entries: { commit: GitLogEntry; changes: GitRevisionChange[] }[] }> => invoke("get_git_path_history", { path, limit }),
@@ -298,7 +303,7 @@ export const gitApi = {
     stageMany: (repoPath: string, paths: string[], staged: boolean): Promise<void> => mutateGit("stage_git_files", { repoPath, paths, staged }),
     commit: (repoPath: string, message: string): Promise<string> => mutateGit("commit_git", { repoPath, message }),
     log: (repoPath: string, limit = 100): Promise<GitLogEntry[]> => invoke("get_git_log", { repoPath, limit }),
-    diff: (repoPath: string, path: string, staged: boolean): Promise<string> => invoke("get_git_diff", { repoPath, path, staged }),
+    diff: (repoPath: string, path: string, mode: GitDiffMode): Promise<string> => invoke("get_git_diff", { repoPath, path, mode }),
 };
 
 export const codexSettingsApi = {

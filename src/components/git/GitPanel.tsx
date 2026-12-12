@@ -245,11 +245,11 @@ function RepositoryPanel({ root }: { root: string }) {
             }
         });
     }
-    async function openDiff(file: GitFileStatus, staged: boolean) {
+    async function openDiff(file: GitFileStatus, staged = false) {
         await flushPendingWrites();
-        const content = isBinaryAsset(file.path) ? "" : await gitApi.diff(root, file.path, staged);
+        const content = isBinaryAsset(file.path) ? "" : await gitApi.diff(root, file.path, staged ? "staged" : "local");
         if (!mounted.current) return;
-        useWorkspaceStore.getState().openTab({ id: `git-diff:${root}:${file.path}:${staged}`, path: isImage(file.path) ? file.path : file.worktreePath, diffContext: { root, path: file.path }, diffReadOnly: file.status === "删除", title: `${file.path.split("/").pop()} (${staged ? "已暂存" : "工作区"})`, diff: content, diffStaged: staged, imageDiff: isImage(file.path) ? { repoPath: root, staged } : undefined });
+        useWorkspaceStore.getState().openTab({ id: `git-diff:${root}:${file.path}:${staged ? "staged" : "local"}`, path: isImage(file.path) ? file.path : file.worktreePath, diffContext: { root, path: file.path }, diffReadOnly: file.status === "删除" || (staged && file.unstaged), title: `${file.path.split("/").pop()} (${staged ? "已暂存" : "本地更改"})`, diff: content, diffStaged: staged, imageDiff: isImage(file.path) ? { repoPath: root, staged } : undefined });
     }
     async function openMergeEditor(file: GitFileStatus) {
         try {
@@ -492,7 +492,7 @@ function RepositoryPanel({ root }: { root: string }) {
                     <ContextMenu.Trigger asChild><div className="flex flex-1 min-h-0 flex-col">
                     <GitFileTree rootName={root.replace(/\\/g, "/").replace(/\/$/, "").split("/").pop() || root} rootPath={root} files={files} onContextMenu={(_event, targets) => {
                         if (!operationsPending) setContextMenuTargets(targets);
-                    }} selection={{ checked: file => file.staged, eligible: file => !file.conflict, pending: file => pending.has(file.path), disabled: busy, onChange: stageMany }} renderFile={(file, name) => <div className={`flex items-center gap-2 py-1 rounded-sm cursor-pointer ${file.conflict ? "text-ide-warning" : file.status === "新增" ? "text-ide-status-green" : file.status === "删除" ? "text-ide-status-red" : "text-ide-link"}`} onClick={() => void run(() => openDiff(file, !file.unstaged), false, "正在读取文件差异")}>
+                    }} selection={{ checked: file => file.staged, eligible: file => !file.conflict, pending: file => pending.has(file.path), disabled: busy, onChange: stageMany }} renderFile={(file, name) => <div className={`flex items-center gap-2 py-1 rounded-sm cursor-pointer ${file.conflict ? "text-ide-warning" : file.status === "新增" ? "text-ide-status-green" : file.status === "删除" ? "text-ide-status-red" : "text-ide-link"}`} onClick={() => void run(() => openDiff(file), false, "正在读取文件差异")}>
                         <input type="checkbox" className={`shrink-0 accent-ide-accent ${file.conflict ? "cursor-not-allowed" : busy || pending.has(file.path) ? "cursor-wait" : "cursor-pointer"}`} onClick={event => event.stopPropagation()} aria-label={`暂存 ${file.path}`} checked={file.staged} disabled={busy || pending.has(file.path) || file.conflict} onChange={e => stageMany([file], e.currentTarget.checked)} />
                         <span className="min-w-0 flex-1 truncate" title={file.path}>{name}</span>
                         <span className="shrink-0">{file.status}</span>
