@@ -144,6 +144,26 @@ fn with_controller(
     receive.try_recv().map_err(|error| error.to_string())?
 }
 
+// Wry 仅销毁 WebView 容器；网页请求关闭时还需关闭外层弹窗。
+pub(super) fn observe_popup_close(view: &Webview, window: Window) -> Result<(), String> {
+    with_controller(view, move |controller, _| unsafe {
+        let core = controller
+            .CoreWebView2()
+            .map_err(|error| error.to_string())?;
+        let mut token = 0;
+        core.add_WindowCloseRequested(
+            &webview2_com::WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                if let Err(error) = window.close() {
+                    log::warn!(target: "browser", "label={} popup close failed: {error}", window.label());
+                }
+                Ok(())
+            })),
+            &mut token,
+        )
+        .map_err(|error| error.to_string())
+    })
+}
+
 pub(super) fn hide(view: &Webview) -> Result<(), String> {
     let label = view.label().to_owned();
     with_controller(view, move |controller, hwnd| unsafe {

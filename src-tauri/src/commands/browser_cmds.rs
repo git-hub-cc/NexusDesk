@@ -879,6 +879,14 @@ pub async fn create_browser(
             match builder.build() {
                 Ok(window) => {
                     #[cfg(windows)]
+                    if let Some(view) = app_handle.get_webview(&popup_label)
+                        && let Err(error) = super::browser_native::observe_popup_close(&view, view.window())
+                    {
+                        log::error!(target: "browser", "label={popup_label} popup-close observer failed: {error}");
+                        let _ = window.destroy();
+                        return tauri::webview::NewWindowResponse::Deny;
+                    }
+                    #[cfg(windows)]
                     if let Some(view) = app_handle.get_webview(&popup_label) {
                         let _ = super::browser_downloads::observe(&view, popup_owner.clone(), popup_parent_label.clone(), suppress_initial_downloads);
                     }
