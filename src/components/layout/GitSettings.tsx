@@ -38,7 +38,7 @@ export function GitSettings() {
           <label className="grid gap-1">访问 Token<input className={inputClass} type="password" value={token} onChange={event => setToken(event.target.value)} placeholder="留空保留已保存 Token" autoComplete="new-password" /></label>
           <p className="text-ui-sm/4 text-ide-text-secondary">远程地址保存在项目 Git 配置；Token 保存在本机应用配置，不会写入远程地址。</p>
           {(error || saveError) && <p role="alert" className="text-ide-status-red break-all">{error || saveError}</p>}
-          {root && <p className="text-ui-sm/4 text-ide-text-secondary" role="status">{busy ? "正在保存…" : "修改会自动保存并生效"}</p>}
+          {root && busy && <p className="text-ui-sm/4 text-ide-text-secondary" role="status">正在保存…</p>}
         </fieldset>
       </SettingsPage>;
 }

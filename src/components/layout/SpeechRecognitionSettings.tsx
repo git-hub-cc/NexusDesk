@@ -42,7 +42,6 @@ export function SpeechRecognitionSettings() {
         <p className="mt-2 text-ui-sm/4 leading-relaxed text-ide-text-secondary">目标位置需要支持文本粘贴；仅悬停鼠标不会建立文字插入光标。自动填入会使用系统剪贴板；向以管理员身份运行的应用输入时，需要以相同权限运行 NexusDesk。</p>
       </div>
       <label className="flex items-start gap-2"><input className="mt-1 accent-ide-accent" type="checkbox" checked={preferences.filterNoise} onChange={event => update({ ...preferences, filterNoise: event.target.checked })} /><span>过滤杂音标记<span className="mt-1 block text-ui-sm/4 text-ide-text-secondary">忽略音乐、掌声、静音等非语音标记。</span></span></label>
-      <p className="text-ui-sm/4 text-ide-text-muted">设置会立即保存，并在下次开启语音转文字时生效。</p>
     </div>
   </SettingsPage>;
 }
