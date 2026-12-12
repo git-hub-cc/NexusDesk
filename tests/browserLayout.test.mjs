@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 const source = readFileSync(new URL('../src/components/editor/BrowserEditor.tsx', import.meta.url), 'utf8');
 const start = source.indexOf('      let previousX');
-const end = source.indexOf('      const resizeObserver', start);
+const end = source.lastIndexOf('      scheduleLayout();', source.indexOf('      unlistenFocus = await', start));
 const compiled = ts.transpileModule(source.slice(start, end), {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
@@ -27,9 +27,13 @@ function harness() {
     layoutRevision: 0, homeTransitioning: { current: false }, isHomeRef: { current: false },
     host: { current: { getBoundingClientRect() { reads++; return rect; } } },
     activeRef: { current: true }, syncLayout: {},
-    document: { hidden: false, querySelectorAll: () => [] },
+    document: Object.assign(new EventTarget(), { hidden: false, fullscreenElement: null, querySelectorAll: () => [] }),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+    cleanupLayout: undefined,
     getComputedStyle: element => element.style,
     window: { innerWidth: 1920, innerHeight: 1080,
+      addEventListener() {}, removeEventListener() {},
       setTimeout: callback => { timers.set(++timerId, callback); return timerId; },
       clearTimeout: id => timers.delete(id),
     },
@@ -97,6 +101,47 @@ test('home transition and navigation page layouts keep native audio hidden until
 
   h.context.isHomeRef.current = false;
   h.resize(800); h.schedule(); h.frame();
+  assert.equal(h.calls.at(-1).visible, true);
+  await h.complete();
+});
+
+test('document fullscreen hides the browser and restores it at unchanged bounds', async () => {
+  const h = harness();
+  const changeFullscreen = element => {
+    h.context.document.fullscreenElement = element;
+    h.context.document.dispatchEvent(new Event('fullscreenchange'));
+    h.frame();
+  };
+  h.schedule(); h.frame();
+  await h.complete();
+  changeFullscreen({});
+  assert.equal(h.calls.at(-1).reason, 'document-fullscreen');
+  await h.complete();
+  changeFullscreen(null);
+  assert.deepEqual(h.calls.map(call => call.visible), [true, false, true]);
+  await h.complete();
+  changeFullscreen({});
+  await h.complete();
+  h.context.activeRef.current = false;
+  changeFullscreen(null);
+  assert.equal(h.calls.at(-1).visible, false);
+  assert.equal(h.calls.at(-1).reason, 'inactive-tab');
+  await h.complete();
+  h.context.cleanupLayout();
+  changeFullscreen({});
+  assert.equal(h.calls.length, 5);
+});
+
+test('only a visible Plyr fallback fullscreen player hides the browser', async () => {
+  const h = harness();
+  const player = { style: { visibility: 'visible', opacity: '1' }, parentElement: null,
+    getClientRects: () => [{}], classList: { contains: name => name === 'plyr--fullscreen-fallback' } };
+  h.context.document.querySelectorAll = selector => selector.includes('.plyr--fullscreen-fallback') ? [player] : [];
+  h.schedule(); h.frame();
+  assert.equal(h.calls.at(-1).visible, false);
+  await h.complete();
+  player.getClientRects = () => [];
+  h.schedule(); h.frame();
   assert.equal(h.calls.at(-1).visible, true);
   await h.complete();
 });

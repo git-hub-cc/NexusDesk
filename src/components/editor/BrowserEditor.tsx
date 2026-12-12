@@ -424,7 +424,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       let fallback: number | undefined;
       let pending = false;
       let dirty = false;
-      const overlaySelector = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-dnd-dragging="true"], [data-mirror-fullscreen="true"]';
+      const overlaySelector = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-dnd-dragging="true"], [data-mirror-fullscreen="true"], .plyr--fullscreen-fallback';
       const layout = () => {
         if (disposed) return;
         if (pending) { dirty = true; return; }
@@ -482,6 +482,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       window.addEventListener("focus", restoreLayout);
       window.addEventListener("pageshow", restoreLayout);
       document.addEventListener("visibilitychange", restoreLayout);
+      document.addEventListener("fullscreenchange", restoreLayout);
       cleanupLayout = () => {
         syncLayout.current = () => {};
         if (frame !== undefined) cancelAnimationFrame(frame);
@@ -492,6 +493,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         window.removeEventListener("focus", restoreLayout);
         window.removeEventListener("pageshow", restoreLayout);
         document.removeEventListener("visibilitychange", restoreLayout);
+        document.removeEventListener("fullscreenchange", restoreLayout);
       };
       scheduleLayout();
       unlistenFocus = await getCurrentWindow().onFocusChanged(event => {
