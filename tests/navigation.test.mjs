@@ -16,7 +16,7 @@ test('deferred IME commit cannot use a changed file path with the same tab id', 
     syncingContent: { current: false }, pendingCompositionFlush: { current: false }, pane: 'left',
     clearTimeout() {}, setTimeout: fn => { callback = fn; return 1; },
     queueEditorContent: (...args) => calls.push(args), pushNavLocation: (...args) => calls.push(args),
-    updateLinkState() {}, flushEditorContent() {}, view,
+    setCompositionRevision() {}, updateLinkState() {}, flushEditorContent() {}, view,
   };
   vm.runInNewContext('let compositionTimer; const end = (_event, view) => {' + body + '; end(null, view);', context);
   context.tabRef.current = { id: 'same-id', path: 'new.md' };

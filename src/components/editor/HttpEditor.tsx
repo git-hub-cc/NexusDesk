@@ -1,5 +1,6 @@
 import { isRecord } from "@/utils/jsonTypes";
 import { useEditorSplit } from "./useEditorSplit";
+import { useTransientFeedback } from "@/hooks/useTransientFeedback";
 import { EditorModeButtons } from "./EditorModeButtons";
 import { settingsStorage } from "@/utils/globalSettings";
 import { memo, useEffect, useRef, useState, useMemo } from "react";
@@ -245,11 +246,13 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
   };
 
   const activeResponse = activeReq ? responses[activeReq.id] : undefined;
+  const imageSaved = useTransientFeedback(activeResponse);
   const imageType = activeResponse?.headers.find(([key]) => key.toLowerCase() === "content-type")?.[1].split(";")[0].trim().toLowerCase() || "";
   const isImage = imageType.startsWith("image/");
   const saveImage = async () => {
     if (!activeResponse || activeResponse.truncated || !isImage) return;
     setSaving(true);
+    imageSaved.clear();
     setSaveError("");
     try {
       const extension = ({ "image/jpeg": "jpg", "image/svg+xml": "svg", "image/x-icon": "ico" } as Record<string, string>)[imageType] || imageType.slice(6).replace(/[^a-z0-9]/g, "") || "png";
@@ -257,6 +260,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
       if (path) {
         const bytes = Uint8Array.from(atob(activeResponse.body), char => char.charCodeAt(0));
         await invoke("write_binary_file", { path, bytes: Array.from(bytes) });
+        imageSaved.show();
       }
     } catch (error) { setSaveError(String(error)); }
     finally { setSaving(false); }
@@ -378,7 +382,10 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                         {(storageError || extraction.error) && <p role="alert" className="text-ui-sm/4 text-ide-status-yellow">{storageError || extraction.error}</p>}
                       </div>}
                       {isImage && <div className="px-3 py-2 text-ui-sm/4 border-b border-ide-panel-border">
-                        <button disabled={saving || activeResponse?.truncated} onClick={saveImage} className="text-ide-accent disabled:opacity-50">{saving ? "保存中…" : "保存图片"}</button>
+                        <button disabled={saving || activeResponse?.truncated} onClick={saveImage} aria-live="polite"
+                          className={imageSaved.visible ? "text-ide-status-green" : "text-ide-accent disabled:opacity-50"}>
+                          {saving ? "保存中…" : imageSaved.visible ? <><Check size={14} className="inline-block" aria-hidden="true" /> 已保存</> : "保存图片"}
+                        </button>
                         {activeResponse?.truncated && <span className="ml-2 text-ide-status-yellow">图片已截断，请调大截断大小后重新请求以预览和保存完整图片。</span>}
                         {saveError && <p role="alert" className="text-ide-status-red">{saveError}</p>}
                       </div>}

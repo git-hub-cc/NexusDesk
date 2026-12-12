@@ -151,6 +151,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
   queryRef.current = query;
   const [historyError, setHistoryError] = useState("");
   const [commitCaptureNotice, setCommitCaptureNotice] = useState("");
+  const [copyFailed, setCopyFailed] = useState(false);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const focusWhenReady = useRef<Promise<(() => void) | undefined> | null>(null);
   const clearScrollbackAfterCommand = useRef(false);
@@ -228,6 +229,26 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
     terminal.loadAddon(new Unicode11Addon());
     terminal.unicode.activeVersion = "11";
 
+    let copyAttempt = 0;
+    const copySelection = async () => {
+      const attempt = ++copyAttempt;
+      const selection = terminal.getSelection();
+      const range = terminal.getSelectionPosition();
+      setCopyFailed(false);
+      try {
+        await navigator.clipboard.writeText(selection);
+      } catch {
+        if (!disposed && attempt === copyAttempt) setCopyFailed(true);
+        return;
+      }
+      if (disposed || attempt !== copyAttempt) return;
+      const current = terminal.getSelectionPosition();
+      if (range && current && range.start.x === current.start.x && range.start.y === current.start.y &&
+          range.end.x === current.end.x && range.end.y === current.end.y && terminal.getSelection() === selection) {
+        terminal.clearSelection();
+      }
+    };
+
     terminal.attachCustomKeyEventHandler((e) => {
       if (e.key === 'Alt') return false;
       if (e.type === 'keydown' && e.key === 'Escape' && matchesRef.current.length > 0) {
@@ -245,8 +266,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       }
       if (e.type === 'keydown' && e.key.toLowerCase() === 'c' && e.ctrlKey) {
         if (terminal.hasSelection()) {
-          navigator.clipboard.writeText(terminal.getSelection());
-          terminal.clearSelection();
+          e.preventDefault();
+          void copySelection();
           return false;
         }
       }
@@ -893,6 +914,9 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       <div data-terminal-drop-target data-session-id={session.id} style={{ display: active ? "flex" : "none" }} className="terminal-pane w-full flex-col p-2">
         {draggingFiles && <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-ide-accent bg-ide-bg/80" role="status">松开后将文件完整路径插入终端</div>}
         <div ref={host} onKeyDown={event => event.stopPropagation()} className="terminal-host flex-1 w-full overflow-hidden" />
+        {copyFailed && <div role="alert" className="absolute bottom-3 left-3 z-10 rounded-sm bg-ide-panel-bg px-3 py-2 text-ui-sm/4 text-ide-status-red">
+          复制失败，请重试。<button type="button" className="ml-2 hover:underline" onClick={() => setCopyFailed(false)}>关闭</button>
+        </div>}
         {matches.length > 0 && <div className="terminal-history-surface terminal-history-candidates flex flex-col" style={{ "--terminal-history-transparency": `${historyTransparency}%` } as React.CSSProperties} aria-label="命令历史候选">
           <div className="mb-1 flex shrink-0 justify-between text-ui-2xs text-ide-text-primary"><span>命令历史 · 单击回填，双击执行</span><span>{matches.length} 条</span></div>
           <div className="min-h-0 max-h-36 overflow-y-auto">

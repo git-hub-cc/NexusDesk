@@ -25,6 +25,7 @@ import { fsApi, gitApi, videoApi } from "@/utils/api";
 import { findGitTreeLocation } from "@/utils/gitTreeLocation";
 import { documentExtension, isConvertibleDocument, isOcrDocument } from "@/utils/documentConverter";
 import { useElementSize } from "@/hooks/useElementSize";
+import { useTransientFeedback } from "@/hooks/useTransientFeedback";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
 
 import { FileIcon } from "./FileIcon";
@@ -50,6 +51,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const rootPath = useWorkspaceStore(state => state.rootPath);
     const setSearchScopePath = useWorkspaceStore(state => state.setSearchScopePath);
     const remote = isRemotePath(rootPath);
+    const pathCopied = useTransientFeedback(rootPath);
   const { confirmDelete, showDeletionBlocked, confirmationDialog } = useDeleteConfirmation(rootPath);
   const treeStatuses = useWorkspaceStore(state => state.treeStatuses);
   const fileTreeData = useWorkspaceStore(state => state.fileTreeData);
@@ -422,7 +424,12 @@ export const PhysicalTree: React.FC = React.memo(() => {
         }
     });
     const copy = (path: string, cut: boolean) => runOperation(async () => {
-        if (remote) { await navigator.clipboard.writeText(remotePath(path).path); return; }
+        if (remote) {
+            pathCopied.clear();
+            await navigator.clipboard.writeText(remotePath(path).path);
+            pathCopied.show();
+            return;
+        }
         const paths = operationPaths(path);
         if (!paths.length) return;
         if (!isSnapshot) await flushPendingWrites();
@@ -835,6 +842,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 ) : (
                     <div className="p-4 text-ui-sm/4 text-ide-text-muted text-center">目录为空</div>
                 )}
+                {pathCopied.visible && <div role="status" className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-sm bg-ide-panel-bg px-3 py-2 text-ui-sm/4 text-ide-status-green">已复制远程路径</div>}
             </div>
         </div>
     )}</>;

@@ -14,6 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 import { chatApi, codexSettingsApi, fsApi, type ChatImage, type ChatOverrides, type CodexSettings } from "@/utils/api";
 import { flushGlobalSettings, settingsStorage } from "@/utils/globalSettings";
 import { showError } from "@/utils/dialogs";
+import { useTransientFeedback } from "@/hooks/useTransientFeedback";
 
 type Message = { role: "user" | "assistant"; content: string; images?: ChatImage[]; mode?: "text" };
 type SavedConversation = { id: string; title: string; messages: Message[]; savedAt: number };
@@ -150,6 +151,7 @@ export function ChatEditor({ active }: { active: boolean }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [selectedText, setSelectedText] = useState("");
+  const selectionCopied = useTransientFeedback(activeHistoryId);
   const conversation = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const composerRevision = useRef(0);
@@ -635,12 +637,17 @@ export function ChatEditor({ active }: { active: boolean }) {
           </ContextMenu.Trigger>
           {selectedText && <ContextMenu.Portal>
             <ContextMenu.Content data-panel-menu aria-label="对话文本操作" collisionPadding={8} className="ide-menu text-ui-sm/4">
-              <ContextMenu.Item className="ide-menu-item" onSelect={() => {
-                void navigator.clipboard.writeText(selectedText).catch(() => showError("复制选中文本失败，请重试。"));
+              <ContextMenu.Item className="ide-menu-item" onSelect={async () => {
+                selectionCopied.clear();
+                try {
+                  await navigator.clipboard.writeText(selectedText);
+                  selectionCopied.show();
+                } catch { void showError("复制选中文本失败，请重试。"); }
               }}>复制选中文本</ContextMenu.Item>
             </ContextMenu.Content>
           </ContextMenu.Portal>}
         </ContextMenu.Root>
+      {selectionCopied.visible && <div role="status" className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-sm bg-ide-panel-bg px-3 py-2 text-ui-sm/4 text-ide-status-green">已复制</div>}
       {!following && <button type="button" className="chat-jump-bottom" title="回到底部" aria-label="回到底部" onClick={jumpToBottom}><ArrowDownToLine size={18} aria-hidden="true" /></button>}</div>
       <form className={`chat-composer ide-control-shell ${composerExpanded ? "is-expanded" : ""} ${draggingImages ? "is-dragging-images" : ""}`} onSubmit={event => void send(event)}
         onDragEnter={event => {
