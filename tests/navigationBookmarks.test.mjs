@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
-import { isRecord } from "../src/utils/jsonTypes.ts";
+import { isRecord, stableJson } from "../src/utils/jsonTypes.ts";
 
 function createNavigation(stored, bundledFiles = {}) {
   const values = new Map();
@@ -19,7 +19,7 @@ function createNavigation(stored, bundledFiles = {}) {
       setItem: (key, value) => values.set(key, value),
       removeItem: key => values.delete(key),
     },
-    require: name => name === '@/utils/jsonTypes' ? { isRecord } : name === './navigationEvents' ? { NAVIGATION_DATA_CHANGED: 'nexusdesk-navigation-data-changed' } : name === '@/utils/globalSettings'
+    require: name => name === '@/utils/jsonTypes' ? { isRecord, stableJson } : name === './navigationEvents' ? { NAVIGATION_DATA_CHANGED: 'nexusdesk-navigation-data-changed' } : name === '@/utils/globalSettings'
       ? { settingsStorage: {
         getItem: key => values.get(key) ?? null,
         setItem: (key, value) => values.set(key, value),
@@ -35,6 +35,14 @@ function createNavigation(stored, bundledFiles = {}) {
 
 const oldSite = { id: 'old', title: '已有网站', url: 'https://example.com/', desc: '' };
 const newSite = { id: 'new', title: '当前网页', url: 'https://example.com/Page?q=Hello#section', desc: '' };
+
+test('loading backend field order does not publish navigation changes', async () => {
+  const site = { desc: '', id: oldSite.id, title: oldSite.title, url: oldSite.url };
+  const { api, events } = createNavigation({ categories: [{ categoryId: 'custom-user-sites', categoryName: '我的导航', sites: [site] }] });
+  await api.loadNavigationData();
+  await api.loadNavigationData();
+  assert.equal(events.length, 0);
+});
 
 test('bookmark save prepends the full current URL and publishes the persisted navigation', async () => {
   const { api, events } = createNavigation({ categories: [{ categoryId: 'custom-user-sites', categoryName: '我的导航', sites: [oldSite] }] });

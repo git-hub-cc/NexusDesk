@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { stableJson } from '../src/utils/jsonTypes.ts';
 
 const source = readFileSync(new URL('../src/components/navigation/navigationSync.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -42,7 +43,8 @@ function harness(handler = async () => undefined, values = new Map()) {
       if (name === '@/utils/globalSettings') return { settingsStorage: storage };
       if (name === '@/utils/api') return { fsApi: { getLogicalSyncData: async () => logical } };
       if (name === '@/stores/workspaceStore') return { useWorkspaceStore: { getState: () => ({ rootPath: 'C:/project' }) } };
-      if (name === './navigationData') return { loadNavigationData: async () => data, saveNavigationData: value => { data = value; } };
+      if (name === '@/utils/jsonTypes') return { stableJson };
+      if (name === './navigationData') return { CUSTOM_CATEGORY_ID: 'custom-user-sites', loadNavigationData: async () => data, saveNavigationData: value => { data = value; } };
       throw Error(`Unexpected import: ${name}`);
     },
   });
@@ -99,6 +101,30 @@ test('local edits during sync are retained and schedule another synchronization'
   assert.equal(h.getData().categories[0].categoryName, 'new');
   await h.flush();
   assert.equal(h.calls.filter(call => call.command === 'cloud_sync_navigation').length, 2);
+});
+
+test('reordered fields leave navigation idle while changing site order syncs once', async () => {
+  const local = { categories: [{ categoryId: 'custom-user-sites', categoryName: '我的导航', sites: [
+    { id: '1', title: 'First', url: 'https://example.com', desc: '' },
+    { id: '2', title: 'Second', url: 'https://example.org' },
+  ] }] };
+  const app = harness(async (command, args) => {
+    if (command !== 'cloud_sync_navigation') return;
+    const data = JSON.parse(stableJson(args.local));
+    return { data, proxyMode: false, snapshot: { navigationData: data, preferences: { proxyMode: false } } };
+  });
+  app.setData(local);
+  await app.api.connectNavigationSync('', 'owner/repo', 'github');
+  assert.equal(app.getData(), local);
+  const requests = () => app.calls.filter(call => call.command === 'cloud_sync_navigation').length;
+  app.change('nexusdesk-navigation-data-changed');
+  await app.flush();
+  assert.equal(requests(), 1);
+  local.categories[0].sites.reverse();
+  app.change('nexusdesk-navigation-data-changed');
+  await app.flush();
+  assert.equal(requests(), 2);
+  assert.equal(app.api.getNavigationSyncState().status, 'connected');
 });
 
 test('disconnect cancels pending automatic requests', async () => {

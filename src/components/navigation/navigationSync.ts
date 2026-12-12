@@ -1,9 +1,10 @@
 import { subscribeNavigationData } from "./navigationEvents";
 import { invoke } from "@tauri-apps/api/core";
 import { settingsStorage } from "@/utils/globalSettings";
+import { stableJson } from "@/utils/jsonTypes";
 import { fsApi, type GraphSyncData, type LogicalSyncData } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { loadNavigationData, saveNavigationData, type NavigationData } from "./navigationData";
+import { CUSTOM_CATEGORY_ID, loadNavigationData, saveNavigationData, type NavigationData } from "./navigationData";
 
 export type NavigationSyncProvider = "github" | "gitlab" | "gitee";
 const REPO_KEYS: Record<NavigationSyncProvider, string> = { github: "nexusdesk.navigation.githubRepo", gitlab: "nexusdesk.navigation.gitlabRepo", gitee: "nexusdesk.navigation.giteeRepo" };
@@ -43,13 +44,11 @@ export function subscribeNavigationSync(listener: (state: NavigationSyncState) =
   return () => subscribers.delete(listener);
 }
 
-function navigationSnapshot(data: NavigationData) {
-  return {
-    navigationData: { categories: data.categories.filter(category => category.categoryId === "custom-user-sites") },
-    preferences: {
-      proxyMode: localStorage.getItem("proxy-mode-preference") === "true",
-    },
-  };
+function navigationSnapshot(data: NavigationData, proxyMode = localStorage.getItem("proxy-mode-preference") === "true") {
+  return stableJson({
+    navigationData: { categories: data.categories.filter(category => category.categoryId === CUSTOM_CATEGORY_ID) },
+    preferences: { proxyMode },
+  });
 }
 
 async function syncNavigation(mergeRemote = true) {
@@ -60,19 +59,25 @@ async function syncNavigation(mergeRemote = true) {
     provider: current.provider, repo: current.repo, branch: githubBranch, local,
     proxyMode, mergeRemote,
   });
-  if (JSON.stringify(await loadNavigationData()) !== JSON.stringify(local)
-    || proxyMode !== (localStorage.getItem("proxy-mode-preference") === "true")) {
+  const latest = await loadNavigationData();
+  const before = navigationSnapshot(local, proxyMode);
+  if (navigationSnapshot(latest) !== before) {
     queuePush("navigation");
     return;
   }
   suppressSave = true;
   try {
-    if (JSON.stringify(local) !== JSON.stringify(result.data)) saveNavigationData(result.data);
+    if (navigationSnapshot(result.data, proxyMode) !== before) {
+      saveNavigationData({ categories: [
+        ...result.data.categories.filter(category => category.categoryId === CUSTOM_CATEGORY_ID),
+        ...latest.categories.filter(category => category.categoryId !== CUSTOM_CATEGORY_ID),
+      ] });
+    }
     const changed = result.proxyMode !== (localStorage.getItem("proxy-mode-preference") === "true");
     localStorage.setItem("proxy-mode-preference", String(result.proxyMode));
     if (changed) window.dispatchEvent(new CustomEvent("nexusdesk-navigation-preferences-changed", { detail: { proxyMode: result.proxyMode } }));
   } finally { suppressSave = false; }
-  lastNavigationSnapshot = JSON.stringify(result.snapshot);
+  lastNavigationSnapshot = stableJson(result.snapshot);
 }
 
 function logicalPath(path: string) {
@@ -154,7 +159,7 @@ function queuePush(channel: SyncChannel, mergeRemote = false) {
     const action = channel === "navigation" ? () => syncNavigation(mergeRemote) : channel === "logical" ? syncLogical : syncGraph;
     void enqueue(channel, action, async () => {
       if (current.fileErrors?.[channel]) return true;
-      if (channel === "navigation") return mergeRemote || JSON.stringify(navigationSnapshot(await loadNavigationData())) !== lastNavigationSnapshot;
+      if (channel === "navigation") return mergeRemote || navigationSnapshot(await loadNavigationData()) !== lastNavigationSnapshot;
       const root = useWorkspaceStore.getState().rootPath;
       if (channel === "logical") return logicalSnapshot(await fsApi.getLogicalSyncData(root ?? "")) !== lastLogicalSnapshot;
       if (!root || root.startsWith("sftp:")) return true;

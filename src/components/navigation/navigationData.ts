@@ -1,4 +1,4 @@
-import { isRecord } from "@/utils/jsonTypes";
+import { isRecord, stableJson } from "@/utils/jsonTypes";
 import { NAVIGATION_DATA_CHANGED } from "./navigationEvents";
 import resourceDataUrl from "@/assets/navigation/data/01资源.json?url";
 import serviceDataUrl from "@/assets/navigation/data/02服务.json?url";
@@ -132,11 +132,11 @@ async function loadBundledData(): Promise<NavigationData> {
 }
 
 export async function loadNavigationData(): Promise<NavigationData> {
-  let raw: string | null = null;
+  let original: unknown;
   let stored: NavigationData | null = null;
   try {
-    raw = settingsStorage.getItem(STORAGE_KEY);
-    stored = parseData(JSON.parse(raw ?? "null"));
+    original = JSON.parse(settingsStorage.getItem(STORAGE_KEY) ?? "null");
+    stored = parseData(original);
   }
   catch { /* 损坏的配置使用内置数据。 */ }
   if (stored) {
@@ -148,7 +148,7 @@ export async function loadNavigationData(): Promise<NavigationData> {
       ...category,
       sites: category.sites.map(site => ({ ...site, id: site.id || crypto.randomUUID() })),
     })) };
-    if (JSON.stringify(normalized) !== raw) saveNavigationData(normalized);
+    if (stableJson(normalized) !== stableJson(original)) saveNavigationData(normalized);
     return normalized;
   }
 
