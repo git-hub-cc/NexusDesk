@@ -2,12 +2,156 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { EditorState } from "@codemirror/state";
 import ts from "typescript";
 import { isRecord } from "../src/utils/jsonTypes.ts";
 import { isNonLocalFilePath } from "../src/utils/paths.ts";
 
 const markdown = readFileSync(new URL("../src/components/editor/MarkdownEditor.tsx", import.meta.url), "utf8");
 const editor = readFileSync(new URL("../src/components/editor/CodeMirrorEditor.tsx", import.meta.url), "utf8");
+
+function compositionHarness(content = "original", anchor = 3) {
+  const ast = ts.createSourceFile("CodeMirrorEditor.tsx", editor, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const handlers = [];
+  const visit = node => {
+    if (ts.isPropertyAssignment(node) && ["compositionstart", "compositionend"].includes(node.name.getText(ast))) {
+      handlers.push(node.getText(ast));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+  const tab = { id: "note", path: "note.md", content };
+  const queued = [];
+  let timer;
+  let revision = 0;
+  let dispatches = 0;
+  const view = {
+    composing: false,
+    state: EditorState.create({ doc: content, selection: { anchor } }),
+    dispatch: transaction => { dispatches++; view.state = view.state.update(transaction).state; },
+  };
+  const context = {
+    composing: { current: false }, syncingContent: { current: false },
+    activeTabIdRef: { current: tab.id }, tabRef: { current: tab }, viewRef: { current: view },
+    previousTabId: { current: tab.id }, pendingCompositionFlush: { current: false },
+    activeTabId: tab.id, activeTab: tab, pane: "left", compositionRevision: 0,
+    useWorkspaceStore: { getState: () => ({ leftTabs: [tab] }) },
+    updateLinkState() {}, pushNavLocation() {}, flushEditorContent() {},
+    queueEditorContent: (_id, value) => queued.push(value.toString()),
+    hasPendingEditorContent: () => queued.length > 0,
+    setCompositionRevision: update => { revision = update(revision); },
+    setTimeout: callback => { timer = callback; return 1; }, clearTimeout: () => { timer = undefined; },
+    useEffect: callback => callback(),
+  };
+  const declarations = "let compositionTimer; let compositionStartDoc; let compositionReloadToken;";
+  vm.runInNewContext(ts.transpile(`${declarations}\nvar handlers = {${handlers.join(",")}};`), context);
+  const syncStart = editor.lastIndexOf("  useEffect(() => {", editor.indexOf("const pendingLocalEdit ="));
+  const syncEnd = editor.indexOf("\n  }, [", syncStart);
+  return {
+    tab, queued,
+    start: () => context.handlers.compositionstart(null, view),
+    end: () => context.handlers.compositionend(null, view),
+    finish: () => { const callback = timer; timer = undefined; callback(); },
+    edit: text => { view.state = EditorState.create({ doc: text, selection: { anchor } }); },
+    sync: () => vm.runInNewContext(`${editor.slice(syncStart, syncEnd)}\n  });`, context),
+    get content() { return view.state.doc.toString(); },
+    get cursor() { return view.state.selection.main.head; },
+    get revision() { return revision; },
+    get dispatches() { return dispatches; },
+  };
+}
+
+test("composition completion protects final input from stale store content", () => {
+  const harness = compositionHarness();
+  harness.start();
+  harness.edit("original中文");
+  harness.end();
+  harness.sync();
+  assert.equal(harness.dispatches, 0);
+  harness.finish();
+  harness.sync();
+  assert.deepEqual(harness.queued, ["original中文"]);
+  assert.equal(harness.content, "original中文");
+  assert.equal(harness.revision, 1);
+});
+
+test("a new composition keeps protection active until the latest completion", () => {
+  const harness = compositionHarness();
+  harness.start();
+  harness.edit("original中");
+  harness.end();
+  harness.start();
+  harness.edit("original中文");
+  harness.sync();
+  assert.equal(harness.dispatches, 0);
+  assert.equal(harness.revision, 0);
+  harness.end();
+  harness.finish();
+  harness.sync();
+  assert.deepEqual(harness.queued, ["original中文"]);
+  assert.equal(harness.content, "original中文");
+  assert.equal(harness.revision, 1);
+});
+
+test("cancelled composition preserves the cursor in a CRLF document", () => {
+  const harness = compositionHarness("abc\r\ndef", 5);
+  harness.start();
+  harness.edit("abc\nd拼ef");
+  harness.edit("abc\ndef");
+  harness.end();
+  harness.finish();
+  harness.sync();
+  assert.equal(harness.cursor, 5);
+  assert.equal(harness.dispatches, 0);
+  assert.deepEqual(harness.queued, []);
+});
+
+test("cancelled composition retries deferred external content after completion", () => {
+  const harness = compositionHarness();
+  harness.start();
+  harness.tab.content = "external update";
+  harness.end();
+  harness.sync();
+  assert.equal(harness.dispatches, 0);
+  harness.finish();
+  harness.sync();
+  assert.deepEqual(harness.queued, []);
+  assert.equal(harness.content, "external update");
+});
+
+test("explicit reload during composition takes precedence over local composition", () => {
+  const harness = compositionHarness();
+  harness.start();
+  harness.edit("original中文");
+  harness.tab.content = "reloaded";
+  harness.tab.reloadToken = 1;
+  harness.end();
+  harness.sync();
+  assert.equal(harness.dispatches, 0);
+  harness.finish();
+  harness.sync();
+  assert.deepEqual(harness.queued, []);
+  assert.equal(harness.content, "reloaded");
+});
+
+test("a consecutive composition starts from the reloaded document", () => {
+  const harness = compositionHarness("original", 4);
+  harness.start();
+  harness.edit("orig中inal");
+  harness.tab.content = "disk";
+  harness.tab.reloadToken = 1;
+  harness.sync();
+  harness.end();
+  harness.start();
+  assert.equal(harness.content, "disk");
+  assert.equal(harness.cursor, 4);
+  harness.edit(`${harness.content}文`);
+  harness.end();
+  harness.finish();
+  harness.sync();
+  assert.deepEqual(harness.queued, ["disk文"]);
+  assert.equal(harness.content, "disk文");
+});
 
 function previewHarness() {
   let cleanup;

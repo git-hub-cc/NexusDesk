@@ -203,6 +203,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
   const [tableDialogOpen, setTableDialogOpen] = useState(false);
   const [assetError, setAssetError] = useState("");
   const [initializationError, setInitializationError] = useState("");
+  const [compositionRevision, setCompositionRevision] = useState(0);
   const { counts: sharedCounts } = useGraphData(/\.tree$/i.test(activeTab?.path ?? ""));
   const importing = useRef(false);
   const isMarkdown = /\.(md|markdown|mdown|mkd)$/i.test(activeTab?.path ?? "");
@@ -427,6 +428,8 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
   // 宿主挂载时立即初始化，以便父组件在副作用中连接预览滚动。
   initializeEditorRef.current = editorHost => {
     let compositionTimer: ReturnType<typeof setTimeout> | undefined;
+    let compositionStartDoc: EditorState["doc"] | undefined;
+    let compositionReloadToken: number | undefined;
     const updateLinkState = (state: EditorState) => {
       const range = linkRangeAt(state);
       setLinkReady(range !== null);
@@ -652,14 +655,33 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
           reportError: setAssetError,
         }),
         EditorView.domEventHandlers({
-          compositionstart: () => {
+          compositionstart: (_event, view) => {
+            const consecutive = compositionTimer !== undefined;
             clearTimeout(compositionTimer);
             compositionTimer = undefined;
+            if (consecutive) {
+              const state = useWorkspaceStore.getState();
+              const tabs = pane === "left" ? state.leftTabs : state.rightTabs;
+              const latestTab = tabs.find(tab => tab.id === activeTabIdRef.current);
+              if (latestTab && latestTab.reloadToken !== compositionReloadToken) {
+                const content = view.state.toText(latestTab.content ?? "");
+                if (!view.state.doc.eq(content)) {
+                  view.dispatch({
+                    changes: { from: 0, to: view.state.doc.length, insert: content },
+                    selection: { anchor: Math.min(view.state.selection.main.head, content.length) },
+                  });
+                }
+                compositionStartDoc = view.state.doc;
+                compositionReloadToken = latestTab.reloadToken;
+              }
+            } else if (!composing.current) {
+              compositionStartDoc = view.state.doc;
+              compositionReloadToken = tabRef.current?.reloadToken;
+            }
             composing.current = true;
             return false;
           },
           compositionend: (_event, view) => {
-            composing.current = false;
             const id = activeTabIdRef.current;
             const path = tabRef.current?.path;
             const tabId = tabRef.current?.id;
@@ -667,10 +689,17 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
             clearTimeout(compositionTimer);
             compositionTimer = setTimeout(() => {
               compositionTimer = undefined;
+              composing.current = false;
+              setCompositionRevision(revision => revision + 1);
               if (viewRef.current !== view || id !== activeTabIdRef.current ||
-                  tabId !== tabRef.current?.id || path !== tabRef.current?.path || composing.current) return;
+                  tabId !== tabRef.current?.id || path !== tabRef.current?.path) return;
+              const state = useWorkspaceStore.getState();
+              const latestTab = (pane === "left" ? state.leftTabs : state.rightTabs).find(tab => tab.id === id);
               updateLinkState(view.state);
-              if (id && !syncingContent.current) queueEditorContent(id, view.state.doc, pane);
+              if (id && !syncingContent.current && latestTab?.reloadToken === compositionReloadToken &&
+                  compositionStartDoc && !view.state.doc.eq(compositionStartDoc)) {
+                queueEditorContent(id, view.state.doc, pane);
+              }
               if (path) pushNavLocation(path, view.state.selection.main.head);
               if (pendingCompositionFlush.current) {
                 pendingCompositionFlush.current = false;
@@ -802,26 +831,20 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
   // 内容更新（包括自动保存反馈）不应恢复已保存的位置。
   useEffect(() => {
     const view = viewRef.current;
-    if (view) {
-      const currentDoc = view.state.doc.toString();
-      const content = activeTab?.content ?? "";
-      const pendingLocalEdit = previousTabId.current === activeTabId && activeTabId && hasPendingEditorContent(activeTabId, pane);
-      if (currentDoc !== content && !pendingLocalEdit && !composing.current && !view.composing) {
-        syncingContent.current = true;
-        try {
-          view.dispatch({
-          changes: {
-            from: 0,
-            to: currentDoc.length,
-            insert: content
-          }
-          });
-        } finally {
-          syncingContent.current = false;
-        }
-      }
+    if (!view || composing.current || view.composing) return;
+    const pendingLocalEdit = previousTabId.current === activeTabId && activeTabId && hasPendingEditorContent(activeTabId, pane);
+    if (pendingLocalEdit) return;
+
+    const content = view.state.toText(activeTab?.content ?? "");
+    if (view.state.doc.eq(content)) return;
+
+    syncingContent.current = true;
+    try {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } });
+    } finally {
+      syncingContent.current = false;
     }
-  }, [activeTabId, activeTab?.content, pane]);
+  }, [activeTabId, activeTab?.content, pane, compositionRevision]);
 
   // 仅在切换文档且新内容同步完成后恢复位置。
   useEffect(() => {
