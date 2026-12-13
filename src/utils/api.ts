@@ -314,7 +314,7 @@ export const chatApi = {
     prepare: (requestId: string): Promise<void> => invoke("prepare_chat", { requestId }),
     cancel: (requestId: string): Promise<void> => invoke("cancel_chat", { requestId }),
     copyImage: (image: ChatImage): Promise<void> => invoke("copy_chat_image", { image }),
-    images: (prompt: string, images: ChatImage[], overrides: ChatOverrides, size: string): Promise<ChatImage[]> => invoke("chat_images", { prompt, images, overrides, size }),
+    images: (prompt: string, images: ChatImage[], overrides: ChatOverrides & { count: number; quality?: string }, size: string): Promise<ChatImage[]> => invoke("chat_images", { prompt, images, overrides, size }),
     complete: (requestId: string, messages: { role: "user" | "assistant"; content: string; imageUrls?: string[] }[], overrides?: ChatOverrides): Promise<void> => invoke("chat_completion", { requestId, messages, overrides }),
 };
 

@@ -497,6 +497,8 @@
 .chat-icon-button:hover:not(:disabled) { color: var(--ide-text-on-accent); background: var(--ide-hover); }
 .chat-icon-button:disabled { opacity: .4; }
 .chat-config-panel { position: absolute; z-index: 3; top: var(--workspace-toolbar-height); right: 18px; display: grid; width: min(360px, calc(100% - 36px)); gap: 10px; padding: 14px; color: var(--ide-text-primary); background: var(--ide-surface-raised); border: 1px solid var(--ide-border); border-radius: var(--ide-radius-md); box-shadow: var(--ide-shadow-popover); font-size: var(--ide-font-ui-xs); }
+.chat-config-panel { max-height: calc(100% - var(--workspace-toolbar-height)); overflow-y: auto; grid-template-columns: minmax(0, 1fr); }
+.chat-image-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: inherit; }
 .chat-config-panel label { display: grid; gap: 5px; color: var(--ide-text-secondary); }
 .chat-config-panel input, .chat-config-panel select { min-width: 0; padding: 7px 8px; border-radius: var(--ide-radius-sm); }
 .chat-config-title { display: flex; align-items: center; justify-content: space-between; color: var(--ide-text-primary); }
@@ -515,6 +517,10 @@
 .chat-message-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin: 5px -6px -6px 0; }
 .chat-reply-copy-feedback { order: 1; flex-basis: 100%; padding: 4px 6px 6px 0; color: var(--ide-link-muted); font-size: var(--ide-font-ui-xs); text-align: right; }
 .chat-message-actions .chat-icon-button { width: 27px; height: 27px; }
+.chat-copy-menu { width: 240px; font-size: var(--ide-font-ui-xs); text-align: center; }
+.chat-copy-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-block: 4px; }
+.chat-copy-grid .ide-menu-item { flex-direction: column; gap: 4px; padding: 6px; border-radius: var(--ide-radius-sm); }
+.chat-copy-grid img { width: 100%; height: 80px; object-fit: contain; }
 .chat-working { display: flex; align-items: center; gap: 8px; align-self: flex-start; color: var(--ide-text-secondary); font-size: var(--ide-font-ui-xs); }
 .chat-error { align-self: flex-start; color: var(--ide-danger); font-size: var(--ide-font-ui-xs); overflow-wrap: anywhere; }
 .chat-notice { align-self: flex-start; color: var(--ide-success); font-size: var(--ide-font-ui-xs); }

@@ -15,6 +15,8 @@ pub struct ImageOverrides {
     api: Option<String>,
     key: Option<String>,
     model: Option<String>,
+    count: Option<u8>,
+    quality: Option<String>,
 }
 
 fn image_endpoint(base: &str, editing: bool) -> Result<reqwest::Url, String> {
@@ -196,11 +198,23 @@ pub async fn chat_images(
     if images.len() > 4 {
         return Err("最多上传 4 张参考图片".into());
     }
-    if !matches!(
-        size.as_str(),
-        "1024x1024" | "1536x1024" | "1024x1536" | "auto"
-    ) {
-        return Err("图片尺寸无效".into());
+    if size != "auto"
+        && !size.split_once('x').is_some_and(|(width, height)| {
+            [width, height].iter().all(|side| {
+                side.bytes().all(|byte| byte.is_ascii_digit())
+                    && side.parse::<u32>().is_ok_and(|pixels| pixels > 0)
+            })
+        })
+    {
+        return Err("请输入有效的图片尺寸，例如 1024x1024".into());
+    }
+    let count = overrides.count.unwrap_or(1);
+    if !(1..=4).contains(&count) {
+        return Err("每次可生成 1 至 4 张图片".into());
+    }
+    let quality = overrides.quality.as_deref();
+    if !matches!(quality, None | Some("auto" | "low" | "medium" | "high")) {
+        return Err("图片质量无效".into());
     }
     let config = super::codex_settings::api_config().ok();
     let base = overrides
@@ -215,7 +229,7 @@ pub async fn chat_images(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or("gpt-image-2.5");
+        .unwrap_or("gpt-image-2.6-flare");
     let key = overrides
         .key
         .as_deref()
@@ -231,14 +245,23 @@ pub async fn chat_images(
         request = request.bearer_auth(key);
     }
     if images.is_empty() {
-        request = request.json(&serde_json::json!({"model": model, "prompt": prompt, "size": size, "n": 1, "response_format": "url"}));
+        let mut body = serde_json::json!({
+            "model": model, "prompt": prompt, "size": size, "n": count, "response_format": "url"
+        });
+        if let Some(quality) = quality {
+            body["quality"] = quality.into();
+        }
+        request = request.json(&body);
     } else {
         let mut form = reqwest::multipart::Form::new()
             .text("model", model.to_owned())
             .text("prompt", prompt)
             .text("size", size)
-            .text("n", "1")
+            .text("n", count.to_string())
             .text("response_format", "url");
+        if let Some(quality) = quality {
+            form = form.text("quality", quality.to_owned());
+        }
         for image in images {
             form = form.part("image", image_part(&client, image).await?);
         }
