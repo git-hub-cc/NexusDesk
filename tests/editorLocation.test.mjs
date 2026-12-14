@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { EditorState } from "@codemirror/state";
+import { EditorState, StateEffect } from "@codemirror/state";
+import { history, undo, undoDepth } from "@codemirror/commands";
+import { syncEditorContent } from "../src/components/editor/syncEditorContent.ts";
 import ts from "typescript";
 import { isRecord } from "../src/utils/jsonTypes.ts";
 import { isNonLocalFilePath } from "../src/utils/paths.ts";
@@ -27,10 +29,12 @@ function compositionHarness(content = "original", anchor = 3) {
   let dispatches = 0;
   const view = {
     composing: false,
+    scrollSnapshot: () => StateEffect.define().of(0),
     state: EditorState.create({ doc: content, selection: { anchor } }),
     dispatch: transaction => { dispatches++; view.state = view.state.update(transaction).state; },
   };
   const context = {
+    syncEditorContent,
     composing: { current: false }, syncingContent: { current: false },
     activeTabIdRef: { current: tab.id }, tabRef: { current: tab }, viewRef: { current: view },
     previousTabId: { current: tab.id }, pendingCompositionFlush: { current: false },
@@ -60,6 +64,35 @@ function compositionHarness(content = "original", anchor = 3) {
     get dispatches() { return dispatches; },
   };
 }
+
+test("external edits on both sides keep the cursor in the same paragraph", () => {
+  const harness = compositionHarness("abc\r\ndef\r\nghi", 5);
+  harness.tab.content = "abc\r\ndef\r\nghi!";
+  harness.sync();
+  assert.equal(harness.cursor, 5);
+  harness.tab.content = "标题\nabc\ndef\nghi?";
+  harness.sync();
+  assert.equal(harness.cursor, 8);
+  assert.equal(harness.content, harness.tab.content);
+});
+
+test("full replacement clamps a backwards selection and keeps sync out of undo", () => {
+  const view = {
+    state: EditorState.create({ doc: "abcdef", selection: { anchor: 5, head: 2 }, extensions: history() }),
+    scrollSnapshot: () => StateEffect.define().of(0),
+    dispatch(transaction) { this.state = this.state.update(transaction).state; },
+  };
+  const syncing = { current: false };
+  syncEditorContent(view, "中文正文", syncing);
+  assert.equal(view.state.selection.main.anchor, 4);
+  assert.equal(view.state.selection.main.head, 2);
+  assert.equal(undoDepth(view.state), 0);
+  view.dispatch({ changes: { from: 2, insert: "新" } });
+  syncEditorContent(view, "中文新正文!", syncing);
+  assert.equal(undo({ state: view.state, dispatch: transaction => { view.state = transaction.state; } }), true);
+  assert.equal(view.state.doc.toString(), "中文正文!");
+  assert.equal(syncing.current, false);
+});
 
 test("composition completion protects final input from stale store content", () => {
   const harness = compositionHarness();
