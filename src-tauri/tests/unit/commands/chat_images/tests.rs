@@ -46,6 +46,24 @@ fn accepts_url_and_base64_results() {
 }
 
 #[tokio::test]
+async fn rejects_invalid_image_count_and_quality() {
+    for (count, quality, expected) in [
+        (Some(0), None, "每次可生成 1 至 4 张图片"),
+        (Some(5), None, "每次可生成 1 至 4 张图片"),
+        (None, Some("invalid"), "图片质量无效"),
+    ] {
+        let overrides = ImageOverrides {
+            api: Some(String::new()),
+            count,
+            quality: quality.map(String::from),
+            ..Default::default()
+        };
+        let result = chat_images("测试".into(), vec![], overrides, "auto".into()).await;
+        assert_eq!(result.err().as_deref(), Some(expected));
+    }
+}
+
+#[tokio::test]
 async fn sends_generation_json_and_multiple_edit_parts() {
     use axum::{Json, Router, body::Bytes, http::HeaderMap, routing::post};
     use std::sync::{Arc, Mutex};
@@ -69,11 +87,20 @@ async fn sends_generation_json_and_multiple_edit_parts() {
         api: Some(format!("http://{address}/v1/images/generations")),
         key: Some("test-key".into()),
         model: Some("test-image-model".into()),
+        ..Default::default()
     };
     let generated = chat_images("生成测试".into(), vec![], overrides(), "1024x1024".into())
         .await
         .unwrap();
     assert_eq!(generated.len(), 1);
+    let custom = || ImageOverrides {
+        count: Some(4),
+        quality: Some("high".into()),
+        ..overrides()
+    };
+    chat_images("自定义生成".into(), vec![], custom(), "1280x720".into())
+        .await
+        .unwrap();
     let references = (0..2)
         .map(|index| ChatImage {
             name: format!("reference-{index}.png"),
@@ -83,7 +110,7 @@ async fn sends_generation_json_and_multiple_edit_parts() {
     chat_images(
         "修改测试".into(),
         references,
-        overrides(),
+        custom(),
         "1024x1024".into(),
     )
     .await
@@ -91,19 +118,27 @@ async fn sends_generation_json_and_multiple_edit_parts() {
     server.abort();
 
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.len(), 3);
     assert_eq!(requests[0].0["authorization"], "Bearer test-key");
     let payload: serde_json::Value = serde_json::from_slice(&requests[0].1).unwrap();
     assert_eq!(payload["model"], "test-image-model");
     assert_eq!(payload["prompt"], "生成测试");
     assert_eq!(payload["response_format"], "url");
+    assert_eq!(payload["n"], 1);
+    assert!(payload.get("quality").is_none());
+    let custom_payload: serde_json::Value = serde_json::from_slice(&requests[1].1).unwrap();
+    assert_eq!(custom_payload["size"], "1280x720");
+    assert_eq!(custom_payload["n"], 4);
+    assert_eq!(custom_payload["quality"], "high");
     assert!(
-        requests[1].0["content-type"]
+        requests[2].0["content-type"]
             .to_str()
             .unwrap()
             .starts_with("multipart/form-data; boundary=")
     );
-    let body = String::from_utf8_lossy(&requests[1].1);
+    let body = String::from_utf8_lossy(&requests[2].1);
+    assert!(body.contains("name=\"n\"\r\n\r\n4\r\n"));
+    assert!(body.contains("name=\"quality\"\r\n\r\nhigh\r\n"));
     assert_eq!(body.matches("name=\"image\";").count(), 2);
     assert!(body.contains("修改测试"));
     assert!(body.contains("reference-1.png"));

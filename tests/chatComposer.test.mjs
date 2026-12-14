@@ -15,7 +15,7 @@ function visit(node) {
   ts.forEachChild(node, visit);
 }
 visit(ast);
-const sendSource = ["requestOverrides", "send"].map(name => {
+const sendSource = ["model", "size", "imageError", "requestOverrides", "send"].map(name => {
   assert.ok(declarations.has(name), `Missing ChatEditor declaration: ${name}`);
   return declarations.get(name);
 }).join("\n");
@@ -23,9 +23,10 @@ const code = ts.transpileModule(sendSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function harness(mode, busy = false, messages = []) {
+function harness(mode, busy = false, messages = [], imageConfig = {}) {
   const reference = { name: "reference.png", url: "data:image/png;base64,original" };
-  const state = { input: "原始请求", attachments: [reference], messages, busy, error: "", notice: "" };
+  const state = { input: "原始请求", attachments: [reference], messages, busy, error: "", notice: "", showConfig: false };
+  let sentImage;
   let sentContext;
   const revision = { current: 0 };
   let resolveRequest;
@@ -44,14 +45,19 @@ function harness(mode, busy = false, messages = []) {
     canSend: true, ensureImageSummary: async () => "图片摘要",
     setTextAttachments: setters.setAttachments,
     setActiveHistoryId() {}, setStage() {}, composer: { current: { focus() {} } },
-    imageOverrides: {}, imageSize: "1024x1024", overrides: {},
+    imageOverrides: {}, imageModel: "test-image-model", imageSize: "1024x1024", customSize: "",
+    imageCount: 1, imageQuality: "", ...imageConfig, overrides: {},
     activeRequest, setTextRequest() {}, jumpToBottom() {},
     requestAnimationFrame: callback => { frames.set(1, callback); return 1; },
     cancelAnimationFrame: id => frames.delete(id),
     chatApi: {
       prepare: async () => {},
       cancel: async () => {},
-      images: () => { requests++; return request; },
+      images: (content, references, options, size) => {
+        sentImage = { content, references, options, size };
+        requests++;
+        return request;
+      },
       complete: (_id, messages) => { sentContext = messages; requests++; return request; },
     },
     listen: async (name, handler) => { listeners.set(name, handler); return () => listeners.delete(name); },
@@ -63,6 +69,7 @@ function harness(mode, busy = false, messages = []) {
     resolve: () => resolveRequest([{ name: "result.png", url: "data:image/png;base64,result" }]),
     reject: () => rejectRequest(new Error("请求失败")),
     requests: () => requests,
+    sentImage: () => sentImage,
     sentContext: () => sentContext,
     async ready() { for (let i = 0; i < 10; i++) await Promise.resolve(); },
     delta(text) { listeners.get(`chat-stream-${activeRequest.current.id}`)?.({ payload: text }); },
@@ -112,11 +119,37 @@ test("未收到首字时停止仍保留本轮用户消息", async () => {
   assert.equal(h.state.error, "");
 });
 
+test("图片配置无效时展开配置并保留草稿，不发送请求", async () => {
+  for (const config of [{ imageModel: "custom" }, { imageSize: "custom", customSize: "0x720" }]) {
+    const composer = harness("image", false, [], config);
+    composer.resolve();
+    await composer.send();
+    assert.equal(composer.requests(), 0);
+    assert.equal(composer.state.showConfig, true);
+    assert.equal(composer.state.input, "原始请求");
+    assert.deepEqual(composer.state.attachments, [composer.reference]);
+  }
+});
+
+test("图片请求传递自定义模型、规范化尺寸、生成数量和质量", async () => {
+  const composer = harness("image", false, [], {
+    imageModel: "custom", imageOverrides: { model: " custom-model " },
+    imageSize: "custom", customSize: " 1280 × 720 ", imageCount: 3, imageQuality: "high",
+  });
+  composer.resolve();
+  await composer.send();
+  assert.deepEqual(composer.sentImage(), {
+    content: "原始请求", references: [composer.reference], size: "1280x720",
+    options: { model: "custom-model", count: 3, quality: "high" },
+  });
+});
+
 test("图片请求完成后保留等待期间准备的文字和参考图", async () => {
   const h = harness("image");
   const pending = h.send();
   assert.equal(h.state.input, "");
   assert.deepEqual(h.state.attachments, []);
+  assert.equal(h.sentImage().options.quality, undefined);
   const images = [{ name: "next.png", url: "data:image/png;base64,next" }];
   h.edit("下一条请求", images);
   h.resolve();
