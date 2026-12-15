@@ -88,7 +88,7 @@ for (const entry of mappings) {
   write(file, source);
   if (entry.integration) {
     const integration = path.join(host, entry.integration);
-    write(integration, `${fs.readFileSync(integration, 'utf8')}\n#[path = ${JSON.stringify(file.replaceAll('\\', '/'))}]\nmod browser_native;\n`);
+    write(integration, `${fs.readFileSync(integration, 'utf8')}\n#[allow(dead_code)]\n#[path = ${JSON.stringify(file.replaceAll('\\', '/'))}]\nmod browser_native;\n`);
   }
 }
 
