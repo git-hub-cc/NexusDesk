@@ -10,6 +10,12 @@ icon: arrow
 
 前往 [GitHub Releases](https://github.com/git-hub-cc/NexusDesk/releases) 查看已发布的版本和附件。可下载的安装包以对应发布页为准；若尚未提供附件，可参考开发文档自行构建。
 
+WinGet 上架后，可用以下命令安装或更新轻量版。如果 `winget search NexusDesk` 找不到程序包，请从 GitHub Releases 下载文件名以 `-no-stt.exe` 结尾的安装包。
+
+```powershell
+winget install NexusDesk
+```
+
 ## 版本怎么选
 
 | 版本 | 文件名后缀 | 内置语音模型 | 内置 OCR 模型 | 功能依赖软件 | 适合场景 |

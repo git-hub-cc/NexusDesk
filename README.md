@@ -6,6 +6,7 @@ NexusDesk 是一个集成代码编辑、文件管理、浏览器、音乐、视�
 
 - [项目官网](https://git-hub-cc.github.io/NexusDesk/)：功能介绍与工作台预览。
 - [下载 Windows 版](https://github.com/git-hub-cc/NexusDesk/releases)：获取安装包，版本选择见[安装指南](https://git-hub-cc.github.io/NexusDesk/docs/guide/installation/)。
+- WinGet 上架后，可用 `winget install NexusDesk` 安装轻量版。
 - [快速开始](https://git-hub-cc.github.io/NexusDesk/docs/guide/quick-start/)：安装后的基本操作。
 - [常见问题](https://git-hub-cc.github.io/NexusDesk/docs/guide/faq/)：依赖、网络与使用问题。
 

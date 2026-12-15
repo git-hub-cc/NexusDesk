@@ -92,6 +92,10 @@ Full 版安装和升级时校验并部署完整 Codex 包，保留系统安装�
 
 推送到 `master` 后，GitHub Actions 会比较本次推送前后 `package.json` 的版本号。版本未变化或对应 `v版本号` Release 已存在时跳过；版本变化时构建 Windows x64 轻量版（`no-stt`）、内置语音模型版（`stt`）和包含外部软件的完整版（`full`），三个安装包全部构建成功后创建 Release 并自动生成更新说明。
 
+新增版本先在 Windows runner 验证轻量版静默安装、覆盖安装和卸载。首次上架使用 `wingetcreate new` 加上对应 Release 的 `NexusDesk-版本号-no-stt.exe` 下载地址，核对包标识 `git-hub-cc.NexusDesk`、发布者 `git-hub-cc`、x64 架构、machine 安装范围和 nullsoft 安装类型，验证清单并提交微软仓库。首次清单合并后，在 GitHub Actions secrets 配置具有 `public_repo` 权限的 `WINGET_TOKEN`，并在 Actions variables 设置 `WINGET_ENABLED=true`。后续 Release 创建成功后，固定 commit 的 `winget-releaser` 自动提交轻量版更新 PR。未启用时跳过该任务；启用后缺少令牌或提交失败将使该任务失败，已创建的 Release 会保留。PR 仍需通过 WinGet 仓库验证和审核后才会同步给用户。
+
+安装包发布者从 `user` 调整为 `git-hub-cc`，安装位置和语言设置仍使用旧的 `Software\user` 注册表路径，以兼容既有普通版及早期模型版、完整版的安装目录。卸载信息中的 Publisher 使用新的发布者。
+
 流水线自动读取固定 commit 快照中的 WinGet 清单，选择最新正式版本的 Windows x64 软件包；Git 则从 Git for Windows 的最新正式 Release 选择 PortableGit。Codex 使用下载脚本中固定的官方发行版本及 SHA256。构建时校验哈希后解压，软件目录不会提交到仓库。上游缺少兼容格式或校验值时构建失败。缓存按实际打包软件的 SHA256 组合区分，缓存命中仍验证文件哈希。
 
 每次解析生成 `release/software-lock.json`，记录实际版本、下载地址、SHA256、清单 commit 和来源，作为 Actions 的 `software-provenance` artifact 保存。该记录用于追溯构建内容，不提交到源码；手动补发时会重新解析当前软件版本。完整版仍受软件压缩包总量 1400 MiB 的限制。

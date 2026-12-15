@@ -149,6 +149,31 @@ jobs:
           name: ${{ needs.version.outputs.tag }}-windows
           path: release/*.exe
           if-no-files-found: error
+      - name: Test silent installation, reinstall and uninstall
+        if: github.event_name == 'push'
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          $installer = (Resolve-Path -LiteralPath "release/NexusDesk-$version-no-stt.exe").Path
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusDesk'
+          if (Test-Path -LiteralPath $key) { throw '测试环境已有 NexusDesk。' }
+          foreach ($operation in '安装', '重装') {
+            $process = Start-Process -FilePath $installer -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "$operation 失败，退出码 $($process.ExitCode)" }
+            $entry = Get-ItemProperty -LiteralPath $key
+            if ($entry.DisplayVersion -ne $version -or $entry.Publisher -ne 'git-hub-cc' -or $entry.DisplayName -ne 'NexusDesk') {
+              throw "$operation 后卸载注册信息不匹配。"
+            }
+            $binary = Join-Path $entry.InstallLocation.Trim('"') 'NexusDesk.exe'
+            if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw '缺少主程序。' }
+          }
+          $process = Start-Process -FilePath $entry.UninstallString.Trim('"') -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $binary)) {
+            throw '静默卸载失败。'
+          }
       - name: Publish GitHub Release
         # PowerShell 5.1 可能将含中文的 UTF-8 无 BOM 脚本按 ANSI 读取，导致解析错误。
         shell: pwsh
@@ -174,3 +199,19 @@ jobs:
           }
           gh release create $env:RELEASE_TAG @installers --target $env:GITHUB_SHA --title "NexusDesk $env:RELEASE_TAG" --generate-notes
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  winget:
+    needs: [version, release]
+    if: github.event_name == 'push' && github.repository == 'git-hub-cc/NexusDesk' && vars.WINGET_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Submit WinGet update
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54
+        with:
+          identifier: git-hub-cc.NexusDesk
+          release-tag: ${{ needs.version.outputs.tag }}
+          installers-regex: 'NexusDesk-[0-9]+\.[0-9]+\.[0-9]+-no-stt\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
