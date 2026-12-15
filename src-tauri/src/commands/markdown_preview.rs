@@ -38,8 +38,8 @@ struct Patterns {
 fn patterns() -> &'static Patterns {
     static PATTERNS: OnceLock<Patterns> = OnceLock::new();
     PATTERNS.get_or_init(|| Patterns {
-        safe_tag: Regex::new(r"(?i)&lt;(\/?)((?:table|thead|tbody|tfoot|tr|th|td|p|div|span|a|br|hr|strong|em|details|del|summary|u|kbd|sub|sup))(.*?)&gt;").unwrap(),
-        safe_attribute: Regex::new(r"(?i)\s+(id|name|class|title|href)=(?:&quot;([^&]*)&quot;|&#39;([^&]*)&#39;|([^\s>]+))").unwrap(),
+        safe_tag: Regex::new(r"(?i)&lt;(\/?)((?:h[1-6]|table|thead|tbody|tfoot|tr|th|td|p|div|span|a|img|br|hr|strong|b|em|i|details|del|s|summary|u|kbd|sub|sup|small|mark|code|pre|blockquote))(.*?)&gt;").unwrap(),
+        safe_attribute: Regex::new(r"(?i)\s+(id|name|class|title|href|src|alt|width|height)=(?:&quot;([^\n]*?)&quot;|&#39;([^\n]*?)&#39;|([^\s>/]+))").unwrap(),
         codex_image: Regex::new(r#"(?i)^\s*<image\s+name=([^>]*?)\s+path="([^"]+)"\s*>\s*$"#).unwrap(),
         image: Regex::new(r#"!\[([^\]]*)\]\((\S+?)(?:\s+(?:&quot;([^&]*?)&quot;|&#39;([^&]*?)&#39;|"([^"]*)"|'([^']*)'))?\)"#).unwrap(),
         link: Regex::new(r#"\[([^\]]+)\]\((\S+?)(?:\s+(?:&quot;([^&]*?)&quot;|&#39;([^&]*?)&#39;|"([^"]*)"|'([^']*)'))?\)"#).unwrap(),
@@ -497,7 +497,11 @@ fn restore_safe_html(value: &str) -> String {
             let slash = &tag_match[1];
             let tag = tag_match[2].to_ascii_lowercase();
             let raw_attributes = &tag_match[3];
+            if tag == "img" && !slash.is_empty() {
+                return String::new();
+            }
             let mut attributes = String::new();
+            let mut valid_image_source = false;
             for attribute in patterns().safe_attribute.captures_iter(raw_attributes) {
                 let name = attribute[1].to_ascii_lowercase();
                 let attr_value = attribute
@@ -506,18 +510,54 @@ fn restore_safe_html(value: &str) -> String {
                     .or_else(|| attribute.get(4))
                     .map(|capture| capture.as_str())
                     .unwrap_or("");
-                if (name == "href" && safe_url(attr_value, false).is_none())
+                let decoded_value = decode_html_attribute(attr_value);
+                let allowed_attribute = if tag == "img" {
+                    matches!(name.as_str(), "src" | "alt" | "title" | "width" | "height")
+                } else {
+                    matches!(name.as_str(), "id" | "name" | "class" | "title" | "href")
+                };
+                if !allowed_attribute
+                    || (name == "href" && safe_url(&decoded_value, false).is_none())
+                    || (tag == "img" && name == "src" && safe_url(&decoded_value, true).is_none())
+                    || (tag == "img"
+                        && name != "src"
+                        && !is_safe_image_attribute(&name, &decoded_value))
                     || attr_value
                         .chars()
                         .any(|character| matches!(character, '<' | '>'))
                 {
                     continue;
                 }
-                attributes.push_str(&format!(" {name}=\"{}\"", escape_html(attr_value)));
+                if tag == "img" && name == "src" {
+                    valid_image_source = true;
+                }
+                attributes.push_str(&format!(" {name}=\"{}\"", escape_html(&decoded_value)));
+            }
+            if tag == "img" && !valid_image_source {
+                return String::new();
             }
             format!("<{slash}{tag}{attributes}>")
         })
         .into_owned()
+}
+
+fn decode_html_attribute(value: &str) -> String {
+    value
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fn is_safe_image_attribute(name: &str, value: &str) -> bool {
+    match name {
+        "alt" | "title" => true,
+        "width" | "height" => {
+            !value.is_empty() && value.chars().all(|character| character.is_ascii_digit())
+        }
+        _ => false,
+    }
 }
 
 fn safe_url(value: &str, image: bool) -> Option<String> {

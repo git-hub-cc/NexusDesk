@@ -52,6 +52,30 @@ fn retains_safe_raw_html_and_embedded_raster_images() {
 }
 
 #[test]
+fn retains_common_raw_html_headings_and_emphasis_tags() {
+    let html = render(
+        "<h2 id=\"section\">Section</h2>\n\n<h3>Details</h3>\n\n<p><b>Bold</b> and <i>italic</i>, <s>struck</s>, <code>code</code>.</p>",
+    );
+    assert!(html.contains("<h2 id=\"section\">Section</h2>"));
+    assert!(html.contains("<h3>Details</h3>"));
+    assert!(html.contains("<b>Bold</b> and <i>italic</i>, <s>struck</s>, <code>code</code>.</p>"));
+}
+
+#[test]
+fn renders_safe_raw_html_images_and_rejects_unsafe_attributes() {
+    let html = render(
+        "<img src=\"https://example.com/image.png?width=180&amp;height=90\" alt=\"Sponsor\" width=\"180\" height=\"90\" onerror=\"alert(1)\" style=\"display:none\">\n\n<img src=\"javascript:alert(1)\" alt=\"unsafe\">\n\n<img alt=\"missing source\">",
+    );
+    assert!(html.contains(
+        "<img src=\"https://example.com/image.png?width=180&amp;height=90\" alt=\"Sponsor\" width=\"180\" height=\"90\">"
+    ));
+    assert!(!html.contains("onerror"));
+    assert!(!html.contains("style="));
+    assert!(!html.contains("javascript:"));
+    assert!(!html.contains("missing source"));
+}
+
+#[test]
 fn makes_external_links_open_safely_and_preserves_video_previews() {
     let html = render("[site](https://example.com)\n\n![clip](movie.mp4 \"Trailer\")");
     assert!(
