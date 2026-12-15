@@ -299,7 +299,7 @@ export const EditorTabs: React.FC<EditorTabsProps & { phoneConnected: boolean }>
     return (
         <div
             ref={setNodeRef}
-            className="h-9 min-h-9 max-h-9 bg-ide-tab-bg border-b border-ide-panel-border flex items-center cursor-pointer"
+            className="h-9 min-h-9 max-h-9 bg-ide-tab-bg border-b border-ide-panel-border flex items-center"
             onClick={() => { setFocusedPane(pane); setSpeechTarget({ kind: "editor", pane }); }}
         >
           <NewTabButtons pane={pane} />
