@@ -57,7 +57,7 @@ fn patterns() -> &'static Patterns {
         heading: Regex::new(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$").unwrap(),
         fence: Regex::new(r"^\s*```\s*([^\s]*)\s*$").unwrap(),
         quote: Regex::new(r"^\s*>\s?(.*)$").unwrap(),
-        list_item: Regex::new(r"^\s*([-+*]|\d+[.)])\s+(.+)$").unwrap(),
+        list_item: Regex::new(r"^\s*([-+*•●○▪◦]|\d+[.)])\s+(.+)$").unwrap(),
         task_item: Regex::new(r"^\[([ xX])\]\s+(.*)$").unwrap(),
         table_delimiter: Regex::new(r"^\s*:?-{3,}:?\s*$").unwrap(),
         external_link: Regex::new(r#"<a href="((?:https?://|mailto:)[^"]*)">"#).unwrap(),
@@ -692,6 +692,22 @@ fn add_external_link_attributes(html: &str) -> String {
 #[cfg(test)]
 mod codex_image_tests {
     use super::render;
+
+    #[test]
+    fn renders_unicode_bullets_as_list_items() {
+        assert_eq!(
+            render("• A\n● B\n○ C\n▪ D\n◦ E"),
+            "<ul><li>A</li><li>B</li><li>C</li><li>D</li><li>E</li></ul>"
+        );
+    }
+
+    #[test]
+    fn preserves_literal_bullets_in_text_and_code() {
+        assert_eq!(render("•A • B"), "<p>•A • B</p>");
+        let html = render("```text\n• A\n```");
+        assert!(html.contains("• A"));
+        assert!(!html.contains("<li>"));
+    }
 
     #[test]
     fn renders_codex_image_and_preserves_fenced_code() {
