@@ -69,7 +69,7 @@ fn render(markdown: &str) -> String {
     let lines: Vec<&str> = normalized.split('\n').collect();
     let mut output = Vec::new();
     let mut paragraph = Vec::new();
-    let mut list: Option<(String, Vec<String>)> = None;
+    let mut list = Vec::new();
     let mut quote = Vec::new();
     let mut code: Option<(String, Vec<String>)> = None;
     let mut table: Option<Vec<Vec<String>>> = None;
@@ -177,27 +177,39 @@ fn render(markdown: &str) -> String {
             } else {
                 "ul"
             };
-            if list.as_ref().is_some_and(|(kind, _)| kind != list_type) {
-                flush_list(&mut output, &mut list);
+            let indent = line
+                .chars()
+                .take_while(|ch| ch.is_whitespace())
+                .fold(0, |column, ch| match ch {
+                    '\t' => column + 4 - column % 4,
+                    _ => column + 1,
+                });
+            while list.last().is_some_and(|&(depth, kind)| {
+                depth > indent || (depth == indent && kind != list_type)
+            }) {
+                close_list(&mut output, &mut list);
             }
-            let current = list.get_or_insert_with(|| (list_type.to_string(), Vec::new()));
+            if list.last().is_some_and(|&(depth, _)| depth == indent) {
+                output.push("</li>".to_string());
+            } else {
+                list.push((indent, list_type));
+                output.push(format!("<{list_type}>"));
+            }
             let body = &item[2];
             let list_item = if let Some(task) = patterns().task_item.captures(body) {
                 let checked = task[1].eq_ignore_ascii_case("x");
                 format!(
-                    "<li><input type=\"checkbox\" disabled{}> {}</li>",
+                    "<li><input type=\"checkbox\" disabled{}> {}",
                     if checked { " checked" } else { "" },
                     inline(&task[2])
                 )
             } else {
-                format!("<li>{}</li>", inline(body))
+                format!("<li>{}", inline(body))
             };
-            current.1.push(list_item);
+            output.push(list_item);
             continue;
         }
-        if list.is_some() {
-            flush_list(&mut output, &mut list);
-        }
+        flush_list(&mut output, &mut list);
 
         if table.is_none()
             && line.contains('|')
@@ -242,9 +254,15 @@ fn flush_paragraph(output: &mut Vec<String>, paragraph: &mut Vec<String>) {
     }
 }
 
-fn flush_list(output: &mut Vec<String>, list: &mut Option<(String, Vec<String>)>) {
-    if let Some((kind, items)) = list.take() {
-        output.push(format!("<{kind}>{}</{kind}>", items.join("")));
+fn close_list(output: &mut Vec<String>, list: &mut Vec<(usize, &'static str)>) {
+    if let Some((_, kind)) = list.pop() {
+        output.push(format!("</li></{kind}>"));
+    }
+}
+
+fn flush_list(output: &mut Vec<String>, list: &mut Vec<(usize, &'static str)>) {
+    while !list.is_empty() {
+        close_list(output, list);
     }
 }
 
@@ -692,6 +710,29 @@ fn add_external_link_attributes(html: &str) -> String {
 #[cfg(test)]
 mod codex_image_tests {
     use super::render;
+
+    #[test]
+    fn keeps_ordered_numbering_after_indented_bullets() {
+        let html = render(concat!(
+            "1. 交互方式\n2. B 扫\n    • 按间距\n    • 按数量\n",
+            "3. C 扫\n4. 导出\n5. 其他\n    • 路径"
+        ));
+        assert_eq!(
+            html,
+            concat!(
+                "<ol><li>交互方式</li><li>B 扫<ul><li>按间距</li><li>按数量</li></ul></li>",
+                "<li>C 扫</li><li>导出</li><li>其他<ul><li>路径</li></ul></li></ol>"
+            )
+        );
+    }
+
+    #[test]
+    fn closes_multiple_nested_levels_before_a_sibling() {
+        assert_eq!(
+            render("- A\n\t- B\n\t\t1. C\n- D\n1. E"),
+            "<ul><li>A<ul><li>B<ol><li>C</li></ol></li></ul></li><li>D</li></ul><ol><li>E</li></ol>"
+        );
+    }
 
     #[test]
     fn renders_unicode_bullets_as_list_items() {
