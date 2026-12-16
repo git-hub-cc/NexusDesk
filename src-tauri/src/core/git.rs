@@ -67,6 +67,7 @@ pub fn init_repository(path: &str) -> Result<(), String> {
 }
 fn valid_path(path: &str) -> Result<(), String> {
     if path.is_empty()
+        || path.ends_with('/')
         || path.contains('\\')
         || !Path::new(path)
             .components()
@@ -198,7 +199,7 @@ pub fn status_snapshot(repo_path: &str) -> Result<StatusSnapshot, String> {
             continue;
         };
         let s = entry.status();
-        if !s.is_empty() && !s.is_ignored() {
+        if !s.is_empty() && !s.is_ignored() && !path.ends_with('/') {
             snapshot.files.push(FileStatus {
                 path: path.into(),
                 worktree_path: workdir.join(path).to_string_lossy().replace('\\', "/"),
