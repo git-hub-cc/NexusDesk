@@ -549,9 +549,9 @@
 .chat-images figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 6px; color: var(--ide-text-secondary); font-size: var(--ide-font-ui-2xs); }
 .chat-images figcaption button { color: var(--ide-link); }
 .chat-images figcaption button:disabled { opacity: .4; }
-.chat-image-dialog { display: flex; flex-direction: column; padding: 12px; }
+.chat-image-dialog { top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; max-height: calc(100dvh - 32px); overflow: hidden; padding: 12px; }
 .chat-image-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: var(--ide-font-ui-sm); }
-.chat-image-dialog > img { min-height: 0; max-width: 100%; max-height: 75vh; object-fit: contain; }
+.chat-image-dialog > img { min-height: 0; max-width: 100%; max-height: calc(100dvh - 96px); object-fit: contain; }
 .chat-save-dialog { display: flex; flex-direction: column; overflow: hidden; }
 .chat-save-dialog > header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--ide-panel-border); }
 .chat-save-dialog > header [data-radix-dialog-title] { color: var(--ide-text-primary); font-size: var(--ide-font-ui-title); font-weight: 600; }
