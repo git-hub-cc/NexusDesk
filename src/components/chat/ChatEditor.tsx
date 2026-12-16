@@ -438,20 +438,27 @@ export function ChatEditor({ active }: { active: boolean }) {
       setMessages(next); setInput(""); setBusy(true); setError(""); setNotice("");
       setAttachments([]);
       setStage(references.length ? "正在修改图片" : "正在生成图片");
+      const requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const request = { id: requestId, cancelled: false, ready: false };
+      activeRequest.current = request;
+      setTextRequest(true);
       try {
         await config.save.flush();
+        request.ready = true;
         const images = await chatApi.images(content, references, {
           profileId: config.data.image.activeId, model, count: imageCount, quality: imageQuality || undefined,
         }, size);
+        if (request.cancelled) return;
         setMessages([...next, { role: "assistant", content: references.length ? "图片修改完成" : "图片生成完成", images }]);
       } catch (reason) {
+        if (request.cancelled) { setNotice("已停止生成"); return; }
         setMessages(previousMessages);
         if (composerRevision.current === sentRevision) {
           setInput(content);
           setAttachments(references);
         }
         setError(String(reason).replace(/^Error: /, ""));
-      } finally { setBusy(false); composer.current?.focus(); }
+      } finally { activeRequest.current = null; setTextRequest(false); setBusy(false); composer.current?.focus(); }
       return;
     }
     const previousMessages = messages;
