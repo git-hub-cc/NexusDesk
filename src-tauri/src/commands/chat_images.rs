@@ -11,9 +11,9 @@ pub struct ChatImage {
 }
 
 #[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImageOverrides {
-    api: Option<String>,
-    key: Option<String>,
+    profile_id: String,
     model: Option<String>,
     count: Option<u8>,
     quality: Option<String>,
@@ -192,6 +192,19 @@ pub async fn chat_images(
     overrides: ImageOverrides,
     size: String,
 ) -> Result<Vec<ChatImage>, String> {
+    request_images(prompt, images, overrides, size, |id| {
+        super::chat_settings::resolve(id, true)
+    })
+    .await
+}
+
+async fn request_images(
+    prompt: String,
+    images: Vec<ChatImage>,
+    overrides: ImageOverrides,
+    size: String,
+    resolve: impl FnOnce(&str) -> Result<super::codex_settings::ApiConfig, String>,
+) -> Result<Vec<ChatImage>, String> {
     if prompt.trim().is_empty() || prompt.chars().count() > 32_000 {
         return Err("请输入不超过 32000 字的图片描述".into());
     }
@@ -216,26 +229,15 @@ pub async fn chat_images(
     if !matches!(quality, None | Some("auto" | "low" | "medium" | "high")) {
         return Err("图片质量无效".into());
     }
-    let config = super::codex_settings::api_config().ok();
-    let base = overrides
-        .api
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .or_else(|| config.as_ref().map(|value| value.base_url.as_str()))
-        .ok_or("请设置图片 API 地址")?;
+    let config = resolve(&overrides.profile_id)?;
+    let base = &config.base_url;
     let model = overrides
         .model
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("gpt-image-2.6-flare");
-    let key = overrides
-        .key
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .or_else(|| config.as_ref().and_then(|value| value.api_key.as_deref()));
+    let key = config.api_key.as_deref();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(600))
         .build()

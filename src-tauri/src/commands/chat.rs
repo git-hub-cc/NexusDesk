@@ -77,10 +77,7 @@ impl ChatMessage {
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatOverrides {
-    api: Option<String>,
-    key: Option<String>,
-    model: Option<String>,
-    format: Option<String>,
+    profile_id: String,
 }
 
 fn stream_delta(payload: &serde_json::Value, wire_api: &str) -> Option<String> {
@@ -171,27 +168,11 @@ async fn run_completion(
     {
         return Err("对话内容过长，请开启新对话".into());
     }
-    let config = super::codex_settings::api_config()?;
-    let overrides = overrides.unwrap_or_default();
-    let base_url = overrides
-        .api
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(&config.base_url);
-    let model = overrides
-        .model
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(&config.model);
-    let wire_api = overrides
-        .format
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(&config.wire_api);
-    let mut endpoint = reqwest::Url::parse(base_url).map_err(|_| "Codex API 地址无效")?;
+    let overrides = overrides.ok_or("请选择文字配置组")?;
+    let config = super::chat_settings::resolve(&overrides.profile_id, false)?;
+    let model = &config.model;
+    let wire_api = config.wire_api.as_str();
+    let mut endpoint = reqwest::Url::parse(&config.base_url).map_err(|_| "API 地址无效")?;
     if !matches!(endpoint.scheme(), "http" | "https") || endpoint.host_str().is_none() {
         return Err("Codex API 地址必须是 HTTP 或 HTTPS URL".into());
     }
@@ -222,14 +203,7 @@ async fn run_completion(
     let messages_key = if responses { "input" } else { "messages" };
     let request_body = json!({ "model": model, (messages_key): wire_messages, "stream": true });
     let mut request = client.post(endpoint).json(&request_body);
-    let api_key = overrides
-        .key
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .or(config.api_key);
-    if let Some(api_key) = api_key {
+    if let Some(api_key) = config.api_key {
         request = request.bearer_auth(api_key);
     }
     if let Some(account_id) = config.account_id {

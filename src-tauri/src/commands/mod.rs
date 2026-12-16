@@ -22,6 +22,7 @@ mod browser_native;
 pub mod browser_passwords;
 pub mod chat;
 pub mod chat_images;
+pub mod chat_settings;
 pub mod clipboard_cmds;
 #[cfg(windows)]
 mod clipboard_windows;

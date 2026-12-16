@@ -53,7 +53,6 @@ async fn rejects_invalid_image_count_and_quality() {
         (None, Some("invalid"), "图片质量无效"),
     ] {
         let overrides = ImageOverrides {
-            api: Some(String::new()),
             count,
             quality: quality.map(String::from),
             ..Default::default()
@@ -83,35 +82,57 @@ async fn sends_generation_json_and_multiple_edit_parts() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let resolve = |id: &str| {
+        assert_eq!(id, "image-id");
+        Ok(crate::commands::codex_settings::ApiConfig {
+            base_url: format!("http://{address}/v1/images/generations"),
+            api_key: Some("test-key".into()),
+            model: String::new(),
+            account_id: None,
+            wire_api: String::new(),
+        })
+    };
     let overrides = || ImageOverrides {
-        api: Some(format!("http://{address}/v1/images/generations")),
-        key: Some("test-key".into()),
+        profile_id: "image-id".into(),
         model: Some("test-image-model".into()),
         ..Default::default()
     };
-    let generated = chat_images("生成测试".into(), vec![], overrides(), "1024x1024".into())
-        .await
-        .unwrap();
+    let generated = request_images(
+        "生成测试".into(),
+        vec![],
+        overrides(),
+        "1024x1024".into(),
+        resolve,
+    )
+    .await
+    .unwrap();
     assert_eq!(generated.len(), 1);
     let custom = || ImageOverrides {
         count: Some(4),
         quality: Some("high".into()),
         ..overrides()
     };
-    chat_images("自定义生成".into(), vec![], custom(), "1280x720".into())
-        .await
-        .unwrap();
+    request_images(
+        "自定义生成".into(),
+        vec![],
+        custom(),
+        "1280x720".into(),
+        resolve,
+    )
+    .await
+    .unwrap();
     let references = (0..2)
         .map(|index| ChatImage {
             name: format!("reference-{index}.png"),
             url: "data:image/png;base64,aGVsbG8=".into(),
         })
         .collect();
-    chat_images(
+    request_images(
         "修改测试".into(),
         references,
         custom(),
         "1024x1024".into(),
+        resolve,
     )
     .await
     .unwrap();

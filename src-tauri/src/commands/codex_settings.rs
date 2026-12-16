@@ -12,6 +12,7 @@ static SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexSettings {
+    wire_api: String,
     profiles: Vec<ApiProfile>,
     active_profile_id: String,
     timeout_fallback: bool,
@@ -289,7 +290,7 @@ fn read_json(path: &PathBuf) -> Result<JsonValue, String> {
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or("配置文件路径无效")?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     let mut temporary =
@@ -462,6 +463,13 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
     let (api_key, _) = auth_credentials(&auth);
     let api_key_configured = api_key.is_some();
     Ok(CodexSettings {
+        wire_api: config
+            .get("model_providers")
+            .and_then(|providers| providers.get(provider))
+            .and_then(|item| item.get("wire_api"))
+            .and_then(toml::Value::as_str)
+            .unwrap_or("responses")
+            .to_owned(),
         profiles: routing.profiles,
         active_profile_id: routing.active_profile_id,
         timeout_fallback: routing.timeout_fallback,

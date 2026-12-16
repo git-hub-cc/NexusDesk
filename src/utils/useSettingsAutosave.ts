@@ -3,11 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import { settingsStorage } from "./globalSettings";
 
 const queues = new Map<string, Promise<void>>();
-const flushers = new Set<() => void>();
+const flushers = new Set<() => void | Promise<void>>();
+
+export function registerSettingsFlusher(flush: () => Promise<void>) {
+  flushers.add(flush);
+  window.addEventListener("pagehide", () => { void flush().catch(console.error); });
+}
 
 export async function flushSettingsAutosaves(): Promise<void> {
-  for (const flush of flushers) flush();
-  await Promise.all(queues.values());
+  const pending = Array.from(flushers, flush => flush());
+  await Promise.all([...pending, ...queues.values()]);
 }
 
 export function waitForSettingsSave(key: string): Promise<void> {
@@ -21,7 +26,7 @@ export function readSettingsDraft(key: string): Record<string, unknown> {
   } catch { return {}; }
 }
 
-export function useSettingsAutosave<T>(key: string, value: T, enabled: boolean, save: (value: T) => Promise<void>) {
+export function useSettingsAutosave<T>(key: string, value: T, enabled: boolean, save: (value: T) => Promise<void>, { draft = true, delay = 500 } = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const mounted = useRef(false);
@@ -47,7 +52,7 @@ export function useSettingsAutosave<T>(key: string, value: T, enabled: boolean, 
 
   useEffect(() => {
     if (!enabled) return;
-    settingsStorage.setItem(key, serialized);
+    if (draft) settingsStorage.setItem(key, serialized);
     const write = saveRef.current;
     const snapshot = structuredClone(valueRef.current);
     const flush = () => {
@@ -57,7 +62,7 @@ export function useSettingsAutosave<T>(key: string, value: T, enabled: boolean, 
       const task = (queues.get(key) || Promise.resolve()).catch(() => {}).then(() => write(snapshot));
       queues.set(key, task);
       void task.then(() => {
-        if (settingsStorage.getItem(key) === serialized) settingsStorage.setItem(key, "");
+        if (draft && settingsStorage.getItem(key) === serialized) settingsStorage.setItem(key, "");
       }).catch(reason => {
         if (mounted.current) setError(String(reason));
         console.error("设置保存失败，输入已保留：", reason);
@@ -69,9 +74,13 @@ export function useSettingsAutosave<T>(key: string, value: T, enabled: boolean, 
       });
     };
     pending.current = flush;
-    const timer = window.setTimeout(flush, 500);
+    const timer = window.setTimeout(flush, delay);
     return () => window.clearTimeout(timer);
-  }, [key, serialized, enabled]);
+  }, [key, serialized, enabled, draft, delay]);
 
-  return { busy, error };
+  const flush = async () => {
+    pending.current?.();
+    await queues.get(key);
+  };
+  return { busy, error, flush };
 }

@@ -71,6 +71,13 @@
     "windows": false
   },
   {
+    "source": "commands/chat_settings.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/chat_settings/tests.rs",
+    "windows": false
+  },
+  {
     "source": "commands/chat.rs",
     "scope": null,
     "module": "tests",

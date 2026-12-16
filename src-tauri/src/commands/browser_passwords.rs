@@ -19,7 +19,7 @@ fn path() -> Result<std::path::PathBuf, String> {
 }
 
 #[cfg(windows)]
-fn crypt(bytes: &[u8], decrypt: bool) -> Result<Vec<u8>, String> {
+pub(super) fn crypt(bytes: &[u8], decrypt: bool) -> Result<Vec<u8>, String> {
     #[repr(C)]
     struct Blob {
         len: u32,

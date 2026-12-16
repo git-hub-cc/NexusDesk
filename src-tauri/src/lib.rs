@@ -352,6 +352,8 @@ pub fn run() {
             commands::codex_settings::codex_settings_save,
             commands::codex_settings::codex_browser_mcp_enable,
             commands::chat::chat_completion,
+            commands::chat_settings::chat_settings_read,
+            commands::chat_settings::chat_settings_save,
             commands::chat::prepare_chat,
             commands::chat::cancel_chat,
             commands::chat_images::chat_images,

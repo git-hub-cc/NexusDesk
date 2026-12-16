@@ -214,7 +214,7 @@ export interface GitRevisionChange { path: string; status: string }
 export interface GitSettings { remote: string; token: string }
 export interface CodexApiProfile { id: string; name: string; model: string; proxyUrl: string; apiKey?: string; apiKeyConfigured?: boolean }
 export interface CodexRouting { profiles: CodexApiProfile[]; activeProfileId: string; timeoutFallback: boolean; timeoutSeconds: number; pingRetryEnabled: boolean; pingRetryLimit: number; idleRetryEnabled: boolean; idleRetrySeconds: number; errorFallback: boolean; errorLimit: number; useWebscoutSearch: boolean }
-export interface CodexSettings extends CodexRouting { model: string; proxyUrl: string; apiKeyConfigured: boolean; trustMode: boolean; showTooltips: boolean; checkForUpdateOnStartup: boolean }
+export interface CodexSettings extends CodexRouting { wireApi: string; model: string; proxyUrl: string; apiKeyConfigured: boolean; trustMode: boolean; showTooltips: boolean; checkForUpdateOnStartup: boolean }
 export type GitProvider = "github" | "gitlab" | "gitee";
 export interface GitRepository { name: string; fullName: string; cloneUrl: string; private: boolean }
 export interface GitCloneAuth { token: string; provider: GitProvider }
@@ -308,9 +308,14 @@ export const gitApi = {
 
 export const codexSettingsApi = {
     read: (): Promise<CodexSettings> => invoke("codex_settings_read"),
-    save: (input: CodexRouting & { model: string; proxyUrl: string; apiKey?: string; trustMode: boolean; showTooltips: boolean; checkForUpdateOnStartup: boolean }): Promise<void> => invoke("codex_settings_save", { input }),
+    save: async (input: CodexRouting & { model: string; proxyUrl: string; apiKey?: string; trustMode: boolean; showTooltips: boolean; checkForUpdateOnStartup: boolean }): Promise<void> => {
+        await invoke("codex_settings_save", { input });
+        window.dispatchEvent(new Event("codex-settings-saved"));
+    },
 };
 export const chatApi = {
+    readSettings: (): Promise<ChatSettings> => invoke("chat_settings_read"),
+    saveSettings: (input: ChatSettings): Promise<void> => invoke("chat_settings_save", { input }),
     prepare: (requestId: string): Promise<void> => invoke("prepare_chat", { requestId }),
     cancel: (requestId: string): Promise<void> => invoke("cancel_chat", { requestId }),
     copyImage: (image: ChatImage): Promise<void> => invoke("copy_chat_image", { image }),
@@ -319,10 +324,34 @@ export const chatApi = {
 };
 
 export interface ChatOverrides {
-    api?: string;
-    key?: string;
+    profileId: string;
     model?: string;
-    format?: "responses" | "chat";
+}
+
+export interface ChatProfile {
+    id: string;
+    name: string;
+    api: string;
+    key?: string;
+    keyConfigured?: boolean;
+    model: string;
+    format: string;
+    imageModel?: string | null;
+    imageSize?: string | null;
+    customSize?: string | null;
+    count?: number | null;
+    quality?: string | null;
+}
+
+export interface ChatProfileGroup {
+    activeId: string;
+    profiles: ChatProfile[];
+}
+
+export interface ChatSettings {
+    text: ChatProfileGroup;
+    image: ChatProfileGroup;
+    imageDefaults: ChatProfile;
 }
 
 export interface ChatImage {

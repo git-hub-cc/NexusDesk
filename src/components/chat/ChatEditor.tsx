@@ -11,7 +11,9 @@ import { DialogShell } from "@/components/DialogShell";
 import { OperationProgress } from "@/components/OperationProgress";
 import { ArrowDownToLine, Check, GitBranch, ImagePlus, LoaderCircle, MessageCircle, Pencil, Plus, Save, Send, Settings2, Square, Trash2, X, TextCursorInput } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
-import { chatApi, codexSettingsApi, fsApi, type ChatImage, type ChatOverrides, type CodexSettings } from "@/utils/api";
+import { chatApi, fsApi, type ChatImage } from "@/utils/api";
+import { useChatSettings } from "./useChatSettings";
+import { ChatRequestSettings, imageOptions } from "./ChatRequestSettings";
 import { flushGlobalSettings, settingsStorage } from "@/utils/globalSettings";
 import { showError } from "@/utils/dialogs";
 import { useTransientFeedback } from "@/hooks/useTransientFeedback";
@@ -19,26 +21,6 @@ import { useTransientFeedback } from "@/hooks/useTransientFeedback";
 type Message = { role: "user" | "assistant"; content: string; images?: ChatImage[]; mode?: "text" };
 type SavedConversation = { id: string; title: string; messages: Message[]; savedAt: number };
 const HISTORY_KEY = "nexusdesk-chat-history-v1";
-const IMAGE_MODELS = [
-  ["gpt-image-2.6", "由平台映射"],
-  ["gpt-image-2.6-flare", "快速迭代"],
-  ["gpt-image-2.6-sunburst", "精细创作"],
-];
-const IMAGE_SIZES = {
-  auto: "auto",
-  "1:1": "1024x1024",
-  "16:9": "1536x864",
-  "9:16": "864x1536",
-  "4:3": "1536x1152",
-  "3:4": "1152x1536",
-  "3:2": "1536x1024",
-  "2:3": "1024x1536",
-  "4:5": "1024x1280",
-  "5:4": "1280x1024",
-  "21:9": "1792x768",
-  "3:1": "1536x512",
-  "1:3": "512x1536",
-};
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const FILE_DRAG_TYPES = ["Files", "application/x-nexusdesk-files", "application/x-nexusdesk-file", "application/x-nexusdesk-logical-file"];
@@ -143,15 +125,11 @@ export function ChatEditor({ active }: { active: boolean }) {
   const selectedPromptIndex = Math.min(promptIndex, matches.length - 1);
   const selectedPrompt = matches[selectedPromptIndex]?.name;
   const [composerExpanded, setComposerExpanded] = useState(false);
-  const [settings, setSettings] = useState<CodexSettings | null>(null);
-  const [overrides, setOverrides] = useState<ChatOverrides>({ format: "responses" });
   const [mode, setMode] = useState<"text" | "image">("text");
-  const [imageOverrides, setImageOverrides] = useState<ChatOverrides>({});
-  const [imageModel, setImageModel] = useState("gpt-image-2.6-flare");
-  const [imageSize, setImageSize] = useState(IMAGE_SIZES["1:1"]);
-  const [customSize, setCustomSize] = useState("");
-  const [imageCount, setImageCount] = useState(1);
-  const [imageQuality, setImageQuality] = useState("");
+  const config = useChatSettings(mode, active);
+  const overrides = { profileId: config.data.text.activeId };
+  const imageOverrides = config.profile;
+  const { imageModel, imageSize, customSize, imageCount, imageQuality } = imageOptions(imageOverrides);
   const model = imageModel === "custom" ? imageOverrides.model?.trim() : imageModel;
   const size = imageSize === "custom" ? customSize.trim().replace(/\s*[xX×]\s*/, "x") : imageSize;
   const imageError = !model ? "请填写自定义模型 ID" : size !== "auto" && !/^[1-9]\d*x[1-9]\d*$/.test(size)
@@ -168,7 +146,6 @@ export function ChatEditor({ active }: { active: boolean }) {
   const dragDepth = useRef(0);
   const [preview, setPreview] = useState<ChatImage | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const requestOverrides = mode === "image" ? imageOverrides : overrides;
   const [showConfig, setShowConfig] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [selectedMessages, setSelectedMessages] = useState<number[]>([]);
@@ -203,12 +180,6 @@ export function ChatEditor({ active }: { active: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (!active) return;
-    let disposed = false;
-    void codexSettingsApi.read().then(value => { if (!disposed) setSettings(value); }).catch(reason => { if (!disposed) setError(String(reason)); });
-    return () => { disposed = true; };
-  }, [active]);
-  useEffect(() => {
     const syncHistory = () => {
       setPrompts(readChatPrompts());
       const latest = readHistory();
@@ -222,7 +193,6 @@ export function ChatEditor({ active }: { active: boolean }) {
       window.removeEventListener("storage", syncHistory);
     };
   }, []);
-  const updateOverride = (key: keyof ChatOverrides, value: string) => (mode === "image" ? setImageOverrides : setOverrides)(current => ({ ...current, [key]: value || undefined }));
   useEffect(() => {
     const retainedUrls = new Set([
       ...history.flatMap(item => item.messages.flatMap(message => message.images ?? [])),
@@ -453,7 +423,7 @@ export function ChatEditor({ active }: { active: boolean }) {
     event.preventDefault();
     const content = input.trim();
     if (!canSend || busy || imageImportLock.current) return;
-    if (mode === "image" && imageError) {
+    if (!config.ready || (mode === "image" && imageError)) {
       setShowConfig(true);
       return;
     }
@@ -469,8 +439,9 @@ export function ChatEditor({ active }: { active: boolean }) {
       setAttachments([]);
       setStage(references.length ? "正在修改图片" : "正在生成图片");
       try {
+        await config.save.flush();
         const images = await chatApi.images(content, references, {
-          ...imageOverrides, model, count: imageCount, quality: imageQuality || undefined,
+          profileId: config.data.image.activeId, model, count: imageCount, quality: imageQuality || undefined,
         }, size);
         setMessages([...next, { role: "assistant", content: references.length ? "图片修改完成" : "图片生成完成", images }]);
       } catch (reason) {
@@ -501,6 +472,7 @@ export function ChatEditor({ active }: { active: boolean }) {
     };
     const cleanup: (() => void)[] = [];
     try {
+      await config.save.flush();
       cleanup.push(await listen<string>(`chat-stream-${requestId}`, event => {
         if (!event.payload || request.cancelled || activeRequest.current !== request) return;
         if (!reply) setStage("正在接收回复");
@@ -623,7 +595,8 @@ export function ChatEditor({ active }: { active: boolean }) {
     }
   };
 
-  const modelLabel = mode === "image" ? model || "请填写自定义模型 ID" : overrides.model || settings?.model || "使用 Codex 设置中的模型";
+  const modelLabel = mode === "image" ? model || "请填写自定义模型 ID" : config.custom
+    ? config.profile.model || "请填写对话模型" : config.codex?.model || "使用 Codex 设置中的模型";
 
   const openSelectionMenu = (event: MouseEvent<HTMLElement>) => {
     const selection = window.getSelection();
@@ -650,39 +623,9 @@ export function ChatEditor({ active }: { active: boolean }) {
           <h2>对话</h2>
           <p title={modelLabel}>{modelLabel}</p>
         </div>
-        <div className="chat-header-actions"><span className={`chat-config-state ${settings ? "is-ready" : ""}`}><span />{settings ? "配置已读取" : "读取配置中"}</span><button type="button" className="chat-icon-button" title="对话设置" aria-label="对话设置" onClick={() => setShowConfig(value => !value)}><Settings2 size={16} /></button><button type="button" className="chat-icon-button" title="新对话" aria-label="新对话" disabled={(!messages.length && !textAttachments.length && !imageAttachments.length) || busy || readingImages} onClick={() => { restoreComposerDraft(); clearAttachments(); setMessages([]); setActiveHistoryId(null); setError(""); setNotice(""); composer.current?.focus(); }}><Plus size={16} /></button></div>
+        <div className="chat-header-actions"><span className={`chat-config-state ${config.ready && !(mode === "image" && imageError) ? "is-ready" : ""}`}><span />{mode === "image" && imageError ? "配置未完成" : config.label}</span><button type="button" className="chat-icon-button" title="对话设置" aria-label="对话设置" onClick={() => setShowConfig(value => !value)}><Settings2 size={16} /></button><button type="button" className="chat-icon-button" title="新对话" aria-label="新对话" disabled={(!messages.length && !textAttachments.length && !imageAttachments.length) || busy || readingImages} onClick={() => { restoreComposerDraft(); clearAttachments(); setMessages([]); setActiveHistoryId(null); setError(""); setNotice(""); composer.current?.focus(); }}><Plus size={16} /></button></div>
       </header>
-      {showConfig && <section className="chat-config-panel" aria-label="对话请求设置">
-        <div className="chat-config-title"><strong>请求设置</strong><button type="button" className="chat-icon-button" title="关闭" aria-label="关闭" onClick={() => setShowConfig(false)}><X size={15} /></button></div>
-        <label>API 地址<input className="ide-control" value={requestOverrides.api ?? ""} onChange={event => updateOverride("api", event.target.value)} placeholder={settings?.proxyUrl || "留空使用当前 API 地址"} spellCheck={false} /></label>
-        <label>API Key<input className="ide-control" type="password" value={requestOverrides.key ?? ""} onChange={event => updateOverride("key", event.target.value)} placeholder="sk-xxxx" autoComplete="new-password" /></label>
-        {mode === "image" ? <>
-          <label>图片模型<select data-allow-native-focus className="ide-control" value={imageModel} onChange={event => setImageModel(event.target.value)}>
-            {IMAGE_MODELS.map(([id, description]) => <option key={id} value={id}>{id}（{description}）</option>)}
-            <option value="custom">自定义模型</option>
-          </select></label>
-          {imageModel === "custom" && <label>模型 ID<input className="ide-control" value={imageOverrides.model ?? ""} onChange={event => updateOverride("model", event.target.value)} placeholder="填写平台提供的模型 ID" spellCheck={false} /></label>}
-          <label>图片尺寸<select data-allow-native-focus className="ide-control" value={imageSize} onChange={event => setImageSize(event.target.value)}>
-            {Object.entries(IMAGE_SIZES).map(([ratio, pixels]) => <option key={ratio} value={pixels}>{ratio === "auto" ? "自动" : `${ratio}（${pixels.replace("x", " × ")}）`}</option>)}
-            <option value="custom">自定义尺寸</option>
-          </select></label>
-          {imageSize === "custom" && <label>宽 × 高（像素）<input className="ide-control" value={customSize} onChange={event => setCustomSize(event.target.value)} placeholder="1280x720" /></label>}
-          <div className="chat-image-options">
-            <label>生成数量<select data-allow-native-focus className="ide-control" value={imageCount} onChange={event => setImageCount(Number(event.target.value))}>
-              {[1, 2, 3, 4].map(count => <option key={count} value={count}>{count} 张</option>)}
-            </select></label>
-            <label>图片质量<select data-allow-native-focus className="ide-control" value={imageQuality} onChange={event => setImageQuality(event.target.value)}>
-              <option value="">平台默认</option><option value="auto">自动</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option>
-            </select></label>
-          </div>
-          {imageError && <p role="alert" className="chat-config-hint">{imageError}</p>}
-          <p className="chat-config-hint">地址和 Key 留空使用 Codex 配置。可填写基础地址或完整图片接口地址。模型和参数支持情况以平台为准。</p>
-        </> : <>
-          <label>模型<input className="ide-control" value={overrides.model ?? ""} onChange={event => updateOverride("model", event.target.value)} placeholder={settings?.model || "留空使用当前模型"} spellCheck={false} /></label>
-          <label>参数格式<select data-allow-native-focus className="ide-control" value={overrides.format ?? "responses"} onChange={event => updateOverride("format", event.target.value)}><option value="responses">Responses（input）</option><option value="chat">Chat Completions（messages）</option></select></label>
-          <p className="chat-config-hint">参数格式仅对后续消息生效。</p>
-        </>}
-      </section>}
+      {showConfig && <ChatRequestSettings config={config} mode={mode} imageError={imageError} onClose={() => setShowConfig(false)} />}
       <div className="chat-conversation-area">
         <ContextMenu.Root onOpenChange={open => { if (!open) setSelectedText(""); }}>
           <ContextMenu.Trigger asChild onContextMenu={openSelectionMenu}>

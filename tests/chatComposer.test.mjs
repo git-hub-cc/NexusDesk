@@ -15,7 +15,7 @@ function visit(node) {
   ts.forEachChild(node, visit);
 }
 visit(ast);
-const sendSource = ["model", "size", "imageError", "requestOverrides", "send"].map(name => {
+const sendSource = ["model", "size", "imageError", "overrides", "send"].map(name => {
   assert.ok(declarations.has(name), `Missing ChatEditor declaration: ${name}`);
   return declarations.get(name);
 }).join("\n");
@@ -46,7 +46,8 @@ function harness(mode, busy = false, messages = [], imageConfig = {}) {
     setTextAttachments: setters.setAttachments,
     setActiveHistoryId() {}, setStage() {}, composer: { current: { focus() {} } },
     imageOverrides: {}, imageModel: "test-image-model", imageSize: "1024x1024", customSize: "",
-    imageCount: 1, imageQuality: "", ...imageConfig, overrides: {},
+    config: { ready: true, save: { flush: async () => {} }, data: { text: { activeId: "text-id" }, image: { activeId: "image-id" } } },
+    imageCount: 1, imageQuality: "", ...imageConfig,
     activeRequest, setTextRequest() {}, jumpToBottom() {},
     requestAnimationFrame: callback => { frames.set(1, callback); return 1; },
     cancelAnimationFrame: id => frames.delete(id),
@@ -58,7 +59,7 @@ function harness(mode, busy = false, messages = [], imageConfig = {}) {
         requests++;
         return request;
       },
-      complete: (_id, messages) => { sentContext = messages; requests++; return request; },
+      complete: (_id, messages, options) => { assert.deepEqual(options, { profileId: "text-id" }); sentContext = messages; requests++; return request; },
     },
     listen: async (name, handler) => { listeners.set(name, handler); return () => listeners.delete(name); },
   };
@@ -140,7 +141,7 @@ test("图片请求传递自定义模型、规范化尺寸、生成数量和质�
   await composer.send();
   assert.deepEqual(composer.sentImage(), {
     content: "原始请求", references: [composer.reference], size: "1280x720",
-    options: { model: "custom-model", count: 3, quality: "high" },
+    options: { profileId: "image-id", model: "custom-model", count: 3, quality: "high" },
   });
 });
 
@@ -149,6 +150,7 @@ test("图片请求完成后保留等待期间准备的文字和参考图", async
   const pending = h.send();
   assert.equal(h.state.input, "");
   assert.deepEqual(h.state.attachments, []);
+  await h.ready();
   assert.equal(h.sentImage().options.quality, undefined);
   const images = [{ name: "next.png", url: "data:image/png;base64,next" }];
   h.edit("下一条请求", images);
