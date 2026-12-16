@@ -200,6 +200,83 @@ pub async fn delete_local_video(path: String) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+pub async fn rename_local_video(path: String, name: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let video = PathBuf::from(path);
+        let metadata = std::fs::symlink_metadata(&video).map_err(|error| error.to_string())?;
+        if !metadata.is_file() {
+            return Err("视频文件不存在或无法访问".into());
+        }
+        if name.is_empty() || name.contains(['/', '\\']) || name.ends_with(['.', ' ']) {
+            return Err("无效的视频文件名".into());
+        }
+        let target = video.with_file_name(&name);
+        if target == video {
+            return Ok(video.to_string_lossy().into_owned());
+        }
+        if target.exists() {
+            return Err("目标文件已存在".into());
+        }
+        let old_stem = video
+            .file_stem()
+            .ok_or("无效的视频文件路径")?
+            .to_string_lossy();
+        let new_stem = target
+            .file_stem()
+            .ok_or("无效的视频文件名")?
+            .to_string_lossy();
+        let mut pairs = vec![(video.clone(), target.clone())];
+        let info = video.with_file_name(format!("{old_stem}.info.json"));
+        if info.exists() {
+            pairs.push((info, video.with_file_name(format!("{new_stem}.info.json"))));
+        }
+        for cover in attached_video_covers(&video).chain(
+            ["jpg", "jpeg", "png", "webp", "gif", "bmp", "avif"]
+                .iter()
+                .map(|extension| video.with_extension(extension)),
+        ) {
+            if cover.exists() {
+                let extension = cover.extension().ok_or("无效的封面文件名")?;
+                let destination = if cover
+                    .to_string_lossy()
+                    .starts_with(&format!("{}.", video.to_string_lossy()))
+                {
+                    PathBuf::from(format!(
+                        "{}.cover.{}",
+                        target.to_string_lossy(),
+                        extension.to_string_lossy()
+                    ))
+                } else {
+                    target.with_extension(extension)
+                };
+                if !pairs.iter().any(|(source, _)| source == &cover) {
+                    pairs.push((cover, destination));
+                }
+            }
+        }
+        if pairs
+            .iter()
+            .any(|(source, destination)| destination.exists() && destination != source)
+        {
+            return Err("视频或配套文件的目标名称已存在".into());
+        }
+        let mut moved = Vec::new();
+        for (source, destination) in &pairs {
+            if let Err(error) = std::fs::rename(source, destination) {
+                for (old, new) in moved.into_iter().rev() {
+                    let _ = std::fs::rename(new, old);
+                }
+                return Err(error.to_string());
+            }
+            moved.push((source.clone(), destination.clone()));
+        }
+        Ok(target.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 fn downloaded_video_path(output: &[u8]) -> Option<PathBuf> {
     String::from_utf8_lossy(output)
         .lines()

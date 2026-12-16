@@ -4,8 +4,9 @@ import { listen } from "@tauri-apps/api/event";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, Download, FolderOpen, Import, LoaderCircle, LocateFixed, Maximize, Minimize, Search, Trash2, Video, X } from "lucide-react";
+import { AlertTriangle, Download, FolderOpen, Import, LoaderCircle, LocateFixed, Maximize, Minimize, Pencil, Search, Trash2, Video, X } from "lucide-react";
 import { DialogShell } from "@/components/DialogShell";
+import { CreateNameDialog, validateEntryName } from "@/components/explorer/CreateNameDialog";
 import { importMedia, importSummary } from "@/utils/mediaImport";
 import { fsApi, videoApi, type LocalVideo, type VideoToolStatus } from "@/utils/api";
 import { AssetVideo } from "@/components/editor/MarkdownEditor";
@@ -63,6 +64,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
   const [videos, setVideos] = useState<LocalVideo[]>([]);
   const [current, setCurrent] = useState<LocalVideo | null>(null);
   const [confirmVideo, setConfirmVideo] = useState<LocalVideo | null>(null);
+  const [renameVideoTarget, setRenameVideoTarget] = useState<LocalVideo | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -219,6 +221,21 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
       setMessage(String(reason).replace(/^Error: /, "")); setError(true);
     }
   };
+  const renameVideo = async (video: LocalVideo, name: string) => {
+    const extensionIndex = video.name.lastIndexOf(".");
+    const extension = extensionIndex > 0 ? video.name.slice(extensionIndex) : "";
+    const currentName = extension ? video.name.slice(0, extensionIndex) : video.name;
+    if (name === currentName) return;
+    try {
+      const newPath = await videoApi.rename(video.path, `${name}${extension}`);
+      if (current?.path === video.path) setCurrent({ ...video, path: newPath, name: `${name}${extension}` });
+      if (selection === video.path) setSelection(newPath);
+      setMessage(`已重命名为：${name}${extension}`); setError(false);
+      await refresh();
+    } catch (reason) {
+      setMessage(String(reason).replace(/^Error: /, "")); setError(true);
+    }
+  };
   const importFiles = async () => {
     if (importInFlight.current) return;
     importInFlight.current = true;
@@ -266,6 +283,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
             <span className="video-list-copy"><strong title={video.name}>{video.name}</strong><small>{size(video.size)}</small></span>
             </button>
             <button type="button" title="打开所在目录并选中视频文件" aria-label={`打开 ${video.name} 所在目录并选中视频文件`} className="video-row-action video-row-reveal" onClick={() => { void revealItemInDir(video.path).catch(reason => { setMessage(String(reason)); setError(true); }); }}><FolderOpen size={14} /></button>
+            <button type="button" title={`重命名 ${video.name}`} aria-label={`重命名 ${video.name}`} className="video-row-action" onClick={() => setRenameVideoTarget(video)}><Pencil size={14} /></button>
             <button type="button" title={`删除 ${video.name}`} aria-label={`删除 ${video.name}`} className="video-row-action video-row-delete" onClick={() => setConfirmVideo(video)}><Trash2 size={14} /></button>
           </div></div>)}
           </div>
@@ -315,5 +333,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
         <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const video = confirmVideo; setConfirmVideo(null); if (video) void deleteVideo(video); }}>删除</button></footer>
       </DialogShell>
     </Dialog.Root>
+    {renameVideoTarget && <CreateNameDialog title="重命名视频" description={`位置：${renameVideoTarget.path}`} label="新名称" initialName={renameVideoTarget.name.slice(0, renameVideoTarget.name.lastIndexOf(".") > 0 ? renameVideoTarget.name.lastIndexOf(".") : undefined)}
+      onClose={() => setRenameVideoTarget(null)} onCreate={name => renameVideo(renameVideoTarget, name)} validate={validateEntryName} />}
   </div>;
 }
