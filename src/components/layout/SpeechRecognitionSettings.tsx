@@ -36,11 +36,6 @@ export function SpeechRecognitionSettings() {
         <label className="grid gap-1">最少识别字符数<input className={selectClass} type="number" min="1" max="20" step="1" value={preferences.minTextLength} onChange={event => updateNumber("minTextLength", event.currentTarget.valueAsNumber)} /><span className="text-ui-sm/4 text-ide-text-secondary">识别结果不足此长度时会丢弃。</span></label>
       </div>
       <p className="text-ui-sm/4 text-ide-text-secondary">内置模型版安装包可直接离线识别；轻量版首次使用时会下载模型。当前使用 CPU 推理。</p>
-      <div className="rounded-sm border border-ide-panel-border bg-ide-bg p-3">
-        <h3 className="font-medium">全局跨应用语音输入（Windows）</h3>
-        <p className="mt-2 text-ui-sm/4 leading-relaxed text-ide-text-secondary">按住 Alt 并点击鼠标左键即可开启或关闭语音识别，也可点击左侧边栏的语音转文字按钮。悬浮窗显示录音状态，每段转写完成后自动填入当前输入光标处；切换输入框可继续输入。</p>
-        <p className="mt-2 text-ui-sm/4 leading-relaxed text-ide-text-secondary">目标位置需要支持文本粘贴；仅悬停鼠标不会建立文字插入光标。自动填入会使用系统剪贴板；向以管理员身份运行的应用输入时，需要以相同权限运行 NexusDesk。</p>
-      </div>
       <label className="flex items-start gap-2"><input className="mt-1 accent-ide-accent" type="checkbox" checked={preferences.filterNoise} onChange={event => update({ ...preferences, filterNoise: event.target.checked })} /><span>过滤杂音标记<span className="mt-1 block text-ui-sm/4 text-ide-text-secondary">忽略音乐、掌声、静音等非语音标记。</span></span></label>
     </div>
   </SettingsPage>;
