@@ -1,18 +1,10 @@
 use super::*;
 
-fn metadata(x: i64, y: i64) -> capture_cmds::PinMetadata {
-    capture_cmds::PinMetadata {
-        region: [x, y, 200, 100],
-        monitor: [-1920, 0, 1920, 1080],
-        image_hash: String::new(),
-    }
-}
-
 #[test]
 fn offsets_in_physical_pixels_on_negative_monitor() {
     assert_eq!(
         pin_position(
-            Some(&metadata(-1500, 100)),
+            Some([-1500, 100, 200, 100]),
             200,
             100,
             [-1920, 0, 1920, 1040],
@@ -26,7 +18,7 @@ fn offsets_in_physical_pixels_on_negative_monitor() {
 fn reverses_offset_near_work_area_edge() {
     assert_eq!(
         pin_position(
-            Some(&metadata(-200, 940)),
+            Some([-200, 940, 200, 100]),
             200,
             100,
             [-1920, 0, 1920, 1040],
@@ -41,7 +33,7 @@ fn keeps_source_when_neither_offset_fits() {
     for scale in [1.0, 1.5, 2.0] {
         assert_eq!(
             pin_position(
-                Some(&metadata(-1915, 45)),
+                Some([-1915, 45, 200, 100]),
                 1910,
                 990,
                 [-1920, 40, 1920, 1000],
@@ -55,11 +47,11 @@ fn keeps_source_when_neither_offset_fits() {
 #[test]
 fn offsets_only_the_axis_with_enough_space() {
     assert_eq!(
-        pin_position(Some(&metadata(5, 100)), 1910, 100, [0, 0, 1920, 1040], 1.0),
+        pin_position(Some([5, 100, 200, 100]), 1910, 100, [0, 0, 1920, 1040], 1.0),
         PhysicalPosition::new(5, 112)
     );
     assert_eq!(
-        pin_position(Some(&metadata(100, 5)), 200, 1030, [0, 0, 1920, 1040], 1.0),
+        pin_position(Some([100, 5, 200, 100]), 200, 1030, [0, 0, 1920, 1040], 1.0),
         PhysicalPosition::new(112, 5)
     );
 }
@@ -71,7 +63,7 @@ fn centers_without_metadata_and_clamps_full_size_image() {
         PhysicalPosition::new(860, 490)
     );
     assert_eq!(
-        pin_position(Some(&metadata(0, 0)), 1920, 1000, [0, 40, 1920, 1000], 1.0),
+        pin_position(Some([0, 0, 200, 100]), 1920, 1000, [0, 40, 1920, 1000], 1.0),
         PhysicalPosition::new(0, 40)
     );
 }
@@ -84,7 +76,7 @@ fn fullscreen_keeps_physical_size_and_original_position() {
     for scale in [1.0, 1.5, 2.0] {
         assert_eq!(
             pin_position(
-                Some(&metadata(-3840, -100)),
+                Some([-3840, -100, 3840, 2160]),
                 size.width,
                 size.height,
                 area,

@@ -4,21 +4,14 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use tauri::Manager;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 #[derive(Default)]
 pub struct CaptureState {
-    pub(crate) pin_storage: Mutex<()>,
     ocr: Mutex<Option<crate::core::ocr::Ocr>>,
     pub shortcut_error: Mutex<Option<String>>,
     pub(crate) active: AtomicBool,
     pub(crate) proxy: OnceLock<winit::event_loop::EventLoopProxy<super::native_capture::Message>>,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-pub(crate) struct PinMetadata {
-    pub region: [i64; 4],
-    pub monitor: [i64; 4],
-    pub image_hash: String,
 }
 
 impl CaptureState {
@@ -105,28 +98,39 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
     });
     Ok(())
 }
-pub(crate) fn pin_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("captures/latest.webp"))
-}
-
-pub(crate) fn toggle_pin(app: &tauri::AppHandle) -> Result<(), String> {
+pub(crate) fn pin_selection(app: &tauri::AppHandle) -> Result<(), String> {
     app.state::<CaptureState>()
         .proxy
         .get()
         .ok_or("Native capture is unavailable")?
-        .send_event(super::native_capture::Message::TogglePin)
+        .send_event(super::native_capture::Message::PinSelection)
         .map_err(|e| e.to_string())
 }
 pub(crate) fn report_error(app: &tauri::AppHandle, error: String) {
     app.state::<CaptureState>()
         .active
         .store(false, Ordering::SeqCst);
+    emit_error(app, error);
+}
+pub(crate) fn emit_error(app: &tauri::AppHandle, error: String) {
     log::error!("Screenshot: {error}");
     crate::capture_service::emit(app, "capture-error", serde_json::json!(error));
+}
+
+pub(crate) fn screenshot_save_dialog(app: &tauri::AppHandle) -> FileDialogBuilder<tauri::Wry> {
+    app.dialog()
+        .file()
+        .set_file_name("screenshot.webp")
+        .add_filter("WebP", &["webp"])
+}
+
+pub(crate) fn save_screenshot(image: &RgbaImage, path: FilePath) -> Result<(), String> {
+    image
+        .save_with_format(
+            path.into_path().map_err(|e| e.to_string())?,
+            image::ImageFormat::WebP,
+        )
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub async fn capture_start(app: tauri::AppHandle) -> Result<(), String> {
@@ -159,43 +163,6 @@ pub(crate) fn complete(
         let image_hash = blake3::hash(image.as_raw()).to_hex().to_string();
         log::info!(target: "capture::clipboard", "start id={capture_id} action={action} size={}x{} hash={image_hash}", image.width(), image.height());
         let result = (|| -> Result<Option<String>, String> {
-            let state = app.state::<CaptureState>();
-            let storage = state.pin_storage.lock().map_err(|e| e.to_string())?;
-            let path = pin_path(&app)?;
-            std::fs::create_dir_all(path.parent().ok_or("Invalid capture path")?)
-                .map_err(|e| e.to_string())?;
-            let temporary = path.with_extension("tmp.webp");
-            image
-                .save_with_format(&temporary, image::ImageFormat::WebP)
-                .map_err(|e| e.to_string())?;
-            std::fs::rename(&temporary, &path).map_err(|e| e.to_string())?;
-            let metadata = PinMetadata {
-                region,
-                monitor,
-                image_hash: image_hash.clone(),
-            };
-            let temporary_metadata = path.with_extension("tmp.json");
-            std::fs::write(
-                &temporary_metadata,
-                serde_json::to_vec(&metadata).map_err(|e| e.to_string())?,
-            )
-            .map_err(|e| e.to_string())?;
-            std::fs::rename(&temporary_metadata, path.with_extension("json"))
-                .map_err(|e| e.to_string())?;
-            let clipboard_path = if matches!(action, "copy" | "copy_pin") {
-                // 独立保存剪贴板文件，避免后续截图覆盖待粘贴的内容。
-                let clipboard_path = path.with_file_name(format!("screenshot-{capture_id}.webp"));
-                std::fs::copy(&path, &clipboard_path).map_err(|e| e.to_string())?;
-                Some(clipboard_path)
-            } else {
-                None
-            };
-            let _ = app
-                .state::<CaptureState>()
-                .proxy
-                .get()
-                .map(|proxy| proxy.send_event(super::native_capture::Message::RefreshPin));
-            drop(storage);
             match action {
                 "ocr" => {
                     let state = app.state::<CaptureState>();
@@ -210,27 +177,24 @@ pub(crate) fn complete(
                     Ok(Some(text))
                 }
                 "save" => {
-                    use tauri_plugin_dialog::DialogExt;
-                    if let Some(path) = app
-                        .dialog()
-                        .file()
-                        .set_file_name("screenshot.webp")
-                        .add_filter("WebP", &["webp"])
-                        .blocking_save_file()
-                    {
-                        image
-                            .save_with_format(
-                                path.into_path().map_err(|e| e.to_string())?,
-                                image::ImageFormat::WebP,
-                            )
-                            .map_err(|e| e.to_string())?;
+                    if let Some(path) = screenshot_save_dialog(&app).blocking_save_file() {
+                        save_screenshot(&image, path)?;
                     } else {
                         return Ok(None);
                     }
                     Ok(Some(String::new()))
                 }
-                _ => {
-                    let path = clipboard_path.ok_or("Invalid capture copy action")?;
+                "copy" | "copy_pin" => {
+                    let directory = app
+                        .path()
+                        .app_data_dir()
+                        .map_err(|e| e.to_string())?
+                        .join("captures");
+                    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+                    let path = directory.join(format!("screenshot-{capture_id}.webp"));
+                    image
+                        .save_with_format(&path, image::ImageFormat::WebP)
+                        .map_err(|e| e.to_string())?;
                     #[cfg(windows)]
                     let sequence = super::clipboard_windows::copy_capture(&image, &path)?;
                     #[cfg(not(windows))]
@@ -239,19 +203,26 @@ pub(crate) fn complete(
                         .map_err(|e| e.to_string())?;
                     #[cfg(windows)]
                     log::info!(target: "capture::clipboard", "copied id={capture_id} sequence={sequence} path={} hash={image_hash} elapsed_ms={}", path.display(), started.elapsed().as_millis());
+                    if action == "copy_pin" {
+                        app.state::<CaptureState>()
+                            .proxy
+                            .get()
+                            .ok_or("Native capture is unavailable")?
+                            .send_event(super::native_capture::Message::AddPin {
+                                image,
+                                region,
+                                monitor,
+                            })
+                            .map_err(|e| e.to_string())?;
+                    }
                     Ok(Some(String::new()))
                 }
+                _ => Err("Invalid capture action".into()),
             }
         })();
         match result {
             Ok(text) => {
                 log::info!(target: "capture::clipboard", "complete id={capture_id} action={action} elapsed_ms={}", started.elapsed().as_millis());
-                if action == "copy_pin"
-                    && let Err(error) = toggle_pin(&app)
-                {
-                    report_error(&app, error);
-                    return;
-                }
                 crate::capture_service::emit(
                     &app,
                     "capture-complete",

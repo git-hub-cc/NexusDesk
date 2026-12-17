@@ -4,9 +4,10 @@ mod mark;
 use ab_glyph::{Font, FontArc};
 use mark::{COLORS, Mark, SHAPES, WIDTHS};
 use std::{
+    collections::HashMap,
     num::NonZeroU32,
     rc::Rc,
-    sync::atomic::Ordering,
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 use tauri::Manager;
@@ -15,6 +16,7 @@ use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop},
+    keyboard::{Key, ModifiersState, NamedKey},
     window::{Window, WindowId, WindowLevel},
 };
 
@@ -116,14 +118,20 @@ pub(crate) struct Frame {
 pub(crate) enum Message {
     Start(Vec<Frame>),
     Cancel,
-    TogglePin,
-    RefreshPin,
+    PinSelection,
+    AddPin {
+        image: image::RgbaImage,
+        region: [i64; 4],
+        monitor: [i64; 4],
+    },
+    PinSaveFinished,
     Shutdown,
 }
 struct Pin {
     surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
     window: Rc<Window>,
-    image: image::RgbaImage,
+    image: Arc<image::RgbaImage>,
+    modifiers: ModifiersState,
     cache: PinPixels,
     surface_size: Option<PhysicalSize<u32>>,
     paint_frames: u64,
@@ -131,7 +139,6 @@ struct Pin {
     paint_totals: [Duration; 3],
     paint_max: Duration,
     paint_reported: Instant,
-    visible: bool,
 }
 
 #[derive(Default)]
@@ -182,14 +189,8 @@ fn pin_size(width: u32, height: u32, area: [i64; 4], original_monitor: bool) -> 
     )
 }
 
-fn read_pin_metadata(app: &tauri::AppHandle) -> Option<capture_cmds::PinMetadata> {
-    let path = capture_cmds::pin_path(app).ok()?.with_extension("json");
-    let bytes = std::fs::read(path).ok()?;
-    serde_json::from_slice(&bytes).ok()
-}
-
 fn pin_position(
-    metadata: Option<&capture_cmds::PinMetadata>,
+    region: Option<[i64; 4]>,
     width: u32,
     height: u32,
     area: [i64; 4],
@@ -216,13 +217,13 @@ fn pin_position(
             area[0],
             area[2],
             width as i64,
-            metadata.map(|m| m.region[0]),
+            region.map(|region| region[0]),
         ),
         axis(
             area[1],
             area[3],
             height as i64,
-            metadata.map(|m| m.region[1]),
+            region.map(|region| region[1]),
         ),
     )
 }
@@ -930,49 +931,23 @@ struct CaptureApp {
     app: tauri::AppHandle,
     overlays: Vec<Overlay>,
     font: Rc<FontArc>,
-    pin: Option<Pin>,
+    pins: HashMap<WindowId, Pin>,
+    pin_save_parent: Option<Rc<Window>>,
 }
 impl CaptureApp {
-    fn toggle_pin(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        if !self.overlays.is_empty() {
-            return Ok(());
-        }
-        if let Some(pin) = &mut self.pin {
-            pin.visible = !pin.visible;
-            pin.window.set_visible(pin.visible);
-            if pin.visible {
-                pin.window.request_redraw();
-            }
-            return Ok(());
-        }
-        let path = capture_cmds::pin_path(&self.app)?;
-        let path = if path.exists() {
-            path
-        } else {
-            path.with_extension("png")
-        };
-        if !path.exists() {
-            return Ok(());
-        }
-        let state = self.app.state::<CaptureState>();
-        let storage = state.pin_storage.lock().map_err(|e| e.to_string())?;
-        let image = image::open(path).map_err(|e| e.to_string())?.to_rgba8();
-        // 哈希校验确保异常退出后不会把旧坐标应用到新图片。
-        let metadata = read_pin_metadata(&self.app).filter(|m| {
-            m.image_hash == blake3::hash(image.as_raw()).to_hex().as_str()
-                && m.region[2] == image.width() as i64
-                && m.region[3] == image.height() as i64
-        });
-        drop(storage);
-        let source_monitor = metadata.as_ref().and_then(|m| {
-            event_loop.available_monitors().find(|monitor| {
-                let p = monitor.position();
-                let s = monitor.size();
-                m.monitor == [p.x as i64, p.y as i64, s.width as i64, s.height as i64]
-            })
+    fn add_pin(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        image: image::RgbaImage,
+        region: [i64; 4],
+        captured_monitor: [i64; 4],
+    ) -> Result<(), String> {
+        let source_monitor = event_loop.available_monitors().find(|monitor| {
+            let p = monitor.position();
+            let s = monitor.size();
+            captured_monitor == [p.x as i64, p.y as i64, s.width as i64, s.height as i64]
         });
         let original_monitor = source_monitor.is_some();
-        let metadata = metadata.filter(|_| original_monitor);
         let monitor = source_monitor
             .or_else(|| event_loop.primary_monitor())
             .or_else(|| event_loop.available_monitors().next());
@@ -994,13 +969,13 @@ impl CaptureApp {
         let PhysicalSize { width, height } =
             pin_size(image.width(), image.height(), area, original_monitor);
         let mut attributes = Window::default_attributes()
-            .with_title("贴图 · F3 隐藏 · 拖动移动 · 右键关闭")
+            .with_title("贴图 · Ctrl+S 保存 · Esc 关闭 · 拖动移动")
             .with_decorations(false)
             .with_window_level(WindowLevel::AlwaysOnTop)
             .with_visible(false)
             .with_inner_size(PhysicalSize::new(width, height));
         let position = pin_position(
-            metadata.as_ref(),
+            original_monitor.then_some(region),
             width,
             height,
             area,
@@ -1025,7 +1000,8 @@ impl CaptureApp {
         let mut pin = Pin {
             surface,
             window,
-            image,
+            image: Arc::new(image),
+            modifiers: ModifiersState::empty(),
             cache: PinPixels::default(),
             surface_size: None,
             paint_frames: 0,
@@ -1033,13 +1009,40 @@ impl CaptureApp {
             paint_totals: [Duration::ZERO; 3],
             paint_max: Duration::ZERO,
             paint_reported: Instant::now(),
-            visible: true,
         };
         pin.paint()?;
         pin.window.set_visible(true);
+        if self.overlays.is_empty() {
+            pin.window.focus_window();
+        }
         pin.window.request_redraw();
-        self.pin = Some(pin);
+        self.pins.insert(pin.window.id(), pin);
         Ok(())
+    }
+    fn save_pin(&mut self, id: WindowId) {
+        let Some(pin) = self.pins.get(&id) else {
+            return;
+        };
+        if self.pin_save_parent.is_some() {
+            return;
+        }
+        let Some(proxy) = self.app.state::<CaptureState>().proxy.get().cloned() else {
+            return;
+        };
+        let app = self.app.clone();
+        let image = Arc::clone(&pin.image);
+        // 保存对话框关闭前需保留父窗口，即使用户已关闭对应贴图。
+        self.pin_save_parent = Some(Rc::clone(&pin.window));
+        capture_cmds::screenshot_save_dialog(&self.app)
+            .set_parent(pin.window.as_ref())
+            .save_file(move |path| {
+                if let Some(path) = path
+                    && let Err(error) = capture_cmds::save_screenshot(&image, path)
+                {
+                    capture_cmds::emit_error(&app, error);
+                }
+                let _ = proxy.send_event(Message::PinSaveFinished);
+            });
     }
     fn cancel(&mut self) {
         self.overlays.clear();
@@ -1076,23 +1079,31 @@ impl ApplicationHandler<Message> for CaptureApp {
     fn resumed(&mut self, _: &ActiveEventLoop) {}
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Message) {
         match event {
-            Message::TogglePin => {
-                if !self.overlays.is_empty() {
-                    if let Some(index) = self
-                        .overlays
-                        .iter()
-                        .position(|o| o.rect.is_some() && !o.dragging)
-                    {
-                        self.finish(index, "copy_pin");
-                    }
-                    return;
-                }
-                if let Err(error) = self.toggle_pin(event_loop) {
-                    capture_cmds::report_error(&self.app, error);
+            Message::PinSelection => {
+                if let Some(index) = self
+                    .overlays
+                    .iter()
+                    .position(|o| o.rect.is_some() && !o.dragging)
+                {
+                    self.finish(index, "copy_pin");
                 }
             }
-            Message::RefreshPin => {
-                self.pin = None;
+            Message::AddPin {
+                image,
+                region,
+                monitor,
+            } => {
+                if let Err(error) = self.add_pin(event_loop, image, region, monitor) {
+                    capture_cmds::emit_error(&self.app, error);
+                }
+            }
+            Message::PinSaveFinished => {
+                if let Some(parent) = self.pin_save_parent.take()
+                    && self.pins.contains_key(&parent.id())
+                    && self.overlays.is_empty()
+                {
+                    parent.focus_window();
+                }
             }
             Message::Shutdown => {
                 self.cancel();
@@ -1195,24 +1206,33 @@ impl ApplicationHandler<Message> for CaptureApp {
         }
     }
     fn window_event(&mut self, _: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        if let Some(pin) = self.pin.as_mut().filter(|pin| pin.window.id() == id) {
+        if let Some(pin) = self.pins.get_mut(&id) {
             match event {
-                WindowEvent::CloseRequested
-                | WindowEvent::MouseInput {
-                    state: ElementState::Pressed,
-                    button: MouseButton::Right,
-                    ..
-                } => {
-                    pin.visible = false;
+                WindowEvent::ModifiersChanged(modifiers) => pin.modifiers = modifiers.state(),
+                WindowEvent::Focused(false) => pin.modifiers = ModifiersState::empty(),
+                WindowEvent::CloseRequested => {
                     pin.window.set_visible(false);
+                    self.pins.remove(&id);
+                }
+                WindowEvent::KeyboardInput {
+                    event,
+                    is_synthetic: false,
+                    ..
+                } if event.state == ElementState::Pressed
+                    && !event.repeat
+                    && pin.window.has_focus()
+                    && event.logical_key == Key::Named(NamedKey::Escape) =>
+                {
+                    pin.window.set_visible(false);
+                    self.pins.remove(&id);
                 }
                 WindowEvent::KeyboardInput { event, .. }
                     if event.state == ElementState::Pressed
-                        && event.logical_key
-                            == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) =>
+                        && !event.repeat
+                        && pin.modifiers == ModifiersState::CONTROL
+                        && matches!(&event.logical_key, Key::Character(key) if key.eq_ignore_ascii_case("s")) =>
                 {
-                    pin.visible = false;
-                    pin.window.set_visible(false);
+                    self.save_pin(id);
                 }
                 WindowEvent::MouseInput {
                     state: ElementState::Pressed,
@@ -1242,7 +1262,6 @@ impl ApplicationHandler<Message> for CaptureApp {
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed && !event.repeat =>
             {
-                use winit::keyboard::{Key, NamedKey};
                 if event.logical_key == Key::Named(NamedKey::Escape) {
                     self.cancel();
                 } else if event.logical_key == Key::Named(NamedKey::Shift) {
@@ -1515,7 +1534,8 @@ pub(crate) fn init(app: tauri::AppHandle) -> Result<(), String> {
                         app: app.clone(),
                         overlays: Vec::new(),
                         font: Rc::new(font),
-                        pin: None,
+                        pins: HashMap::new(),
+                        pin_save_parent: None,
                     };
                     if let Err(error) = event_loop.run_app(&mut handler) {
                         capture_cmds::report_error(&app, error.to_string());

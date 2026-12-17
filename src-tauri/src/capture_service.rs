@@ -457,7 +457,7 @@ pub fn run() {
                             return;
                         }
                         if shortcut.key == tauri_plugin_global_shortcut::Code::F3 {
-                            if let Err(error) = capture_cmds::toggle_pin(app) {
+                            if let Err(error) = capture_cmds::pin_selection(app) {
                                 capture_cmds::report_error(app, error);
                             }
                         } else {
