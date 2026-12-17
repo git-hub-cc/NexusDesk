@@ -3,11 +3,12 @@ import { EXIT_MIRROR_FULLSCREEN, type ExitMirrorFullscreenEvent } from "@/hooks/
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Minimize, FolderOpen } from "lucide-react";
+import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Minimize, FolderOpen, Package } from "lucide-react";
 import { registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
 import { AndroidFileManager } from "./AndroidFileManager";
+import { AndroidAppManager } from "./AndroidAppManager";
 
 type Device = AndroidDevice;
 const emptyDevices: Device[] = [];
@@ -68,6 +69,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const gesture = useRef<Gesture | null>(null);
   const gestureCooldown = useRef(0);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [appsOpen, setAppsOpen] = useState(false);
   const [fps, setFps] = useState(0);
   const frameRate = useRef({ frames: 0, started: 0 });
   const fullscreenRequested = useRef(false);
@@ -957,7 +959,8 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       }}><Power size={14} /></button>
 
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
-      <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => setFilesOpen(!filesOpen)}><FolderOpen size={14} aria-hidden="true" /></button>
+      <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => { setFilesOpen(open => !open); setAppsOpen(false); }}><FolderOpen size={14} aria-hidden="true" /></button>
+      <button aria-label="应用管理" title="应用管理" aria-pressed={appsOpen} disabled={!serial} onClick={() => { setAppsOpen(open => !open); setFilesOpen(false); }}><Package size={14} aria-hidden="true" /></button>
     </div>
     {fullscreen && <button aria-label="退出投屏全屏" title="退出全屏（Esc）" className="absolute right-4 top-4 z-10 rounded-sm bg-ide-video-bg/60 p-2 text-ide-text-on-accent opacity-40 hover:opacity-100 focus:opacity-100" onClick={toggleFullscreen}><Minimize size={20} /></button>}
     {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-sm bg-ide-video-bg/60 px-3 py-2 text-ui-sm/4 text-ide-text-on-accent">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
@@ -1126,6 +1129,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       </div>}
     </div>
     {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} onClose={() => setFilesOpen(false)} /></div>}
+    {appsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidAppManager key={serial} serial={serial} onClose={() => setAppsOpen(false)} /></div>}
     </div>
     <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-ui-xs text-ide-text-muted`} role="status">
       {connected ? `${serial} · ${dimensions.width} × ${dimensions.height} · 自适应` : status === "stopping" ? "正在断开连接" : status === "connecting" ? "正在启动 scrcpy" : "未连接"}

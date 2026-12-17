@@ -248,6 +248,10 @@ pub fn run() {
             let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool> = Box::new(tauri::generate_handler![
             commands::terminal_drop::enable_terminal_file_drop,
             commands::android_mirror::mirror_devices,
+            commands::android_mirror::android_list_apps,
+            commands::android_mirror::android_launch_app,
+            commands::android_mirror::android_force_stop_app,
+            commands::android_mirror::android_uninstall_app,
             commands::android_mirror::android_play_alert,
             commands::android_tab_audio::android_tab_audio_start,
             commands::android_tab_audio::android_tab_music_update,

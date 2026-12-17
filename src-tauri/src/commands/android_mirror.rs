@@ -1440,6 +1440,114 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
     .map_err(|e| e.to_string())?
 }
 
+#[derive(serde::Serialize, Clone)]
+pub struct AndroidApp {
+    pub package_name: String,
+    pub apk_path: Option<String>,
+    pub system: bool,
+    pub enabled: bool,
+}
+
+fn valid_package(package: &str) -> bool {
+    !package.is_empty()
+        && package.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        })
+}
+
+#[tauri::command]
+pub async fn android_list_apps(serial: String) -> Result<Vec<AndroidApp>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
+        let mut command = adb();
+        command.args(["-s", &serial, "shell", "pm", "list", "packages", "-f"]);
+        let text = output(command)?;
+        let mut system_command = adb();
+        system_command.args(["-s", &serial, "shell", "pm", "list", "packages", "-s"]);
+        let system_text = output(system_command)?;
+        let system_packages = system_text.lines()
+            .filter_map(|line| line.trim().strip_prefix("package:"))
+            .map(str::to_owned)
+            .collect::<std::collections::HashSet<_>>();
+        let mut apps = Vec::new();
+        for line in text.lines() {
+            let Some(value) = line.trim().strip_prefix("package:") else {
+                continue;
+            };
+            let Some((apk, package)) = value.rsplit_once('=') else {
+                continue;
+            };
+            if !valid_package(package) {
+                continue;
+            }
+            let system = system_packages.contains(package)
+                || apk.starts_with("/system/")
+                || apk.starts_with("/product/")
+                || apk.starts_with("/vendor/");
+            apps.push(AndroidApp {
+                package_name: package.to_string(),
+                apk_path: Some(apk.to_string()),
+                system,
+                enabled: true,
+            });
+        }
+        apps.sort_by(|a, b| a.package_name.cmp(&b.package_name));
+        Ok(apps)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn app_command(serial: &str, package: &str, args: &[&str]) -> Result<String, String> {
+    if !valid_package(package) {
+        return Err("无效的应用包名".into());
+    }
+    let mut command = adb();
+    command
+        .args(["-s", serial, "shell"])
+        .args(args)
+        .arg(package);
+    output(command)
+}
+
+#[tauri::command]
+pub async fn android_launch_app(serial: String, package: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
+        if !valid_package(&package) {
+            return Err("无效的应用包名".into());
+        }
+        let mut command = adb();
+        command.args(["-s", &serial, "shell", "monkey", "-p", &package, "1"]);
+        output(command).map(|_| ())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn android_force_stop_app(serial: String, package: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
+        app_command(&serial, &package, &["am", "force-stop"]).map(|_| ())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn android_uninstall_app(serial: String, package: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
+        app_command(&serial, &package, &["pm", "uninstall", "--user", "0"]).map(|_| ())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn android_play_alert(serial: String, volume_percent: Option<f64>) -> Result<(), String> {
     let volume_percent = volume_percent.unwrap_or(1.0);
