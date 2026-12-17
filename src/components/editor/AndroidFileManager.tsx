@@ -1,6 +1,6 @@
 import { createContext, useContext, useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowUp, ChevronRight, FolderPlus, RefreshCw, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Copy, FolderPlus, RefreshCw, X } from "lucide-react";
 import { Tree, type NodeRendererProps } from "react-arborist";
 import { FileIcon } from "@/components/explorer/FileIcon";
 import { fileDragKind, fileDropHighlight, readFileDrag, startAndroidFileDrag, useFileDropTarget } from "@/components/explorer/fileDrag";
@@ -59,6 +59,7 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
   const [input, setInput] = useState(path);
   const [directories, setDirectories] = useState<Record<string, Entry[]>>({});
   const [selection, setSelection] = useState<Entry[]>([]);
+  const [newFiles, setNewFiles] = useState<Entry[]>([]);
   const fileDrop = useFileDropTarget();
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState("");
@@ -95,7 +96,7 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
     setLoading(true); setError(""); setRefreshError("");
     try {
       await readDirectory(target, entries => {
-        setPath(target); setInput(target); setDirectories({ [target]: entries }); setSelection([]);
+        setPath(target); setInput(target); setDirectories({ [target]: entries }); setSelection([]); setNewFiles([]);
         setBrowseRevision(request);
       });
     } catch (reason) { if (alive.current && request === generation.current) setError(String(reason)); }
@@ -113,6 +114,13 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
     const targets = Object.keys(directories);
     const results = await Promise.allSettled(targets.map(target => readDirectory(target, entries => {
       if (alive.current && generation.current === request) {
+        const previousEntries = directories[target] ?? [];
+        const previousPaths = new Set(previousEntries.map(entry => entry.path));
+        const additions = entries.filter(entry => !entry.is_dir && !previousPaths.has(entry.path));
+        if (additions.length) setNewFiles(previous => {
+          const addedPaths = new Set(additions.map(entry => entry.path));
+          return [...previous.filter(entry => !addedPaths.has(entry.path)), ...additions];
+        });
         setDirectories(previous => ({ ...previous, [target]: entries }));
       }
     })));
@@ -181,6 +189,12 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
     await copyAndroidFiles({ serial, paths: entries.map(entry => entry.path) });
     if (alive.current) setMessage(`已复制 ${entries.length} 个项目，可在本地文件树粘贴下载`);
   }); };
+  const copyNewFiles = () => run(async () => {
+    const entries = newFiles;
+    if (!entries.length) return;
+    await copyAndroidFiles({ serial, paths: entries.map(entry => entry.path) });
+    if (alive.current) { setMessage(`已复制 ${entries.length} 个新增文件，可在左侧文件树粘贴下载`); setNewFiles([]); }
+  });
   const paste = (directory = targetDirectory) => run(async () => {
     await flushPendingWrites();
     try {
@@ -271,7 +285,7 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
   });
   const nodes = (directory: string): FileNode[] => (directories[directory] ?? []).map(entry => ({ ...entry, ...(entry.is_dir ? { children: nodes(entry.path) } : {}) }));
   const disabled = loading || !!busy;
-  return <aside aria-label="手机文件管理" className="flex h-full w-80 max-w-[55%] shrink-0 flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
+  return <aside aria-label="手机文件管理" className="relative flex h-full w-80 max-w-[55%] shrink-0 flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
     {confirmationDialog}
     {creatingFolder && <CreateNameDialog key={`${serial}:${path}:folder`} title="新建文件夹" description={`位置：${path}`} label="文件夹名称" validate={validateEntryName} onCreate={createFolderFromDialog} onClose={() => setCreatingFolder(false)} />}
     <div className="flex items-center gap-2 border-b border-ide-panel-border p-2"><span className="flex-1 font-medium">文件管理</span><button title="关闭文件管理" aria-label="关闭文件管理" onClick={onClose}><X size={14} /></button></div>
@@ -284,6 +298,7 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
     {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}
     {refreshError && <div role="alert" className="break-words p-2 text-ide-status-red">{refreshError}</div>}
     <div ref={container} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={fileDrop.leave} onKeyDown={event => { if (disabled) return; if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
+      {newFiles.length > 0 && <button type="button" disabled={!!busy} className="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded bg-ide-accent px-2 py-1 text-ide-text-on-accent shadow" onClick={() => void copyNewFiles()}><Copy size={13} />复制新增文件（{newFiles.length}）</button>}
       {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget: fileDrop.target, copy, remove, reportDragError: message => { if (alive.current) setError(message); }, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> key={browseRevision} data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>
         {AndroidFileNode}
       </Tree></FileTreeContext.Provider>}
