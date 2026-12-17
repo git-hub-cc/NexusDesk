@@ -96,6 +96,26 @@ export function useWorkspaceWatcher() {
       if (!disposed) window.dispatchEvent(new Event("nexusdesk-graph-data-changed"));
     });
 
+    let refreshingDirectories = false;
+    const refreshLocalDirectories = async () => {
+      const state = useWorkspaceStore.getState();
+      const root = state.rootPath;
+      if (disposed || refreshingDirectories || !root || isNonLocalFilePath(root)) return;
+      refreshingDirectories = true;
+      try {
+        const projectKey = root.replace(/\\/g, "/").replace(/\/$/, "");
+        const openDirectories = state.projectTreeOpenState[projectKey]?.physical ?? {};
+        const directories = [root, ...Object.keys(openDirectories).filter(path => openDirectories[path] && isWithinPath(path, root))];
+        console.debug("[file-tree] polling directories", { root, directories });
+        for (const directory of directories) {
+          if (disposed || useWorkspaceStore.getState().rootPath !== root) break;
+          await state.loadDirectory(directory, false, true, true);
+        }
+      } catch (error) { console.error(error); }
+      finally { refreshingDirectories = false; }
+    };
+    const directoryRefreshTimer = window.setInterval(() => { void refreshLocalDirectories(); }, 5000);
+
     let checkingProjectFiles = false;
     const checkProjectFiles = async (root: string) => {
       if (checkingProjectFiles) return;
@@ -156,6 +176,7 @@ export function useWorkspaceWatcher() {
     const openFileTimer = setInterval(checkOpenFiles, 2000);
     const onFocus = () => {
       checkOpenFiles();
+      void refreshLocalDirectories();
       refreshStatus();
       void useWorkspaceStore.getState().fetchLogicalTree();
     };
@@ -165,6 +186,7 @@ export function useWorkspaceWatcher() {
       flush.cancel();
       refreshStatus.cancel();
       clearInterval(openFileTimer);
+      clearInterval(directoryRefreshTimer);
       stopWatchingTabs();
       for (const cancel of externalChecks.values()) cancel();
       externalMetadata.clear();

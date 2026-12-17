@@ -107,6 +107,31 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
     return () => { alive.current = false; directoryRequests.clear(); };
   }, [browse, directoryRequests]);
 
+  const refreshLoadedDirectories = useCallback(async () => {
+    if (!alive.current || loading || operationBusy.current) return;
+    const request = generation.current;
+    const targets = Object.keys(directories);
+    const results = await Promise.allSettled(targets.map(target => readDirectory(target, entries => {
+      if (alive.current && generation.current === request) {
+        setDirectories(previous => ({ ...previous, [target]: entries }));
+      }
+    })));
+    if (!alive.current || generation.current !== request) return;
+    const failures = results.flatMap((result, index) => result.status === "rejected"
+      ? [`${targets[index]}：${String(result.reason)}`] : []);
+    setRefreshError(failures.length ? `目录刷新失败：${failures.join("；")}` : "");
+  }, [directories, loading, readDirectory]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => { void refreshLoadedDirectories(); }, 5000);
+    const onFocus = () => { void refreshLoadedDirectories(); };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refreshLoadedDirectories]);
+
   const loadDirectory = (target: string) => readDirectory(target, entries => {
     setDirectories(previous => ({ ...previous, [target]: entries }));
   });
