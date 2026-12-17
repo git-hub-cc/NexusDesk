@@ -826,6 +826,83 @@ pub async fn video_tool_status() -> VideoToolStatus {
 }
 
 #[tauri::command]
+pub async fn transcode_video_for_preview(path: String) -> Result<String, String> {
+    let source = PathBuf::from(&path)
+        .canonicalize()
+        .map_err(|_| "视频文件不存在或无法访问")?;
+    if !source.is_file() {
+        return Err("视频文件不存在或无法访问".into());
+    }
+    let ffmpeg = find_ffmpeg(None)
+        .await
+        .ok_or("未检测到 FFmpeg，无法播放此编码的视频")?;
+    let metadata = std::fs::metadata(&source).map_err(|error| error.to_string())?;
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |duration| duration.as_nanos());
+    let key = blake3::hash(
+        format!(
+            "h264-aac-normalized-v4:{}:{}:{}",
+            source.display(),
+            metadata.len(),
+            modified
+        )
+        .as_bytes(),
+    );
+    let cache_dir = dirs::home_dir()
+        .ok_or("无法确定用户缓存目录")?
+        .join(".nexus/video");
+    std::fs::create_dir_all(&cache_dir)
+        .map_err(|error| format!("创建视频缓存目录失败：{error}"))?;
+    let target = cache_dir.join(format!("nexusdesk-preview-{}.mp4", key.to_hex()));
+    if target.is_file() {
+        return Ok(target.to_string_lossy().into_owned());
+    }
+    let mut command = video_tool_command(&ffmpeg);
+    command
+        .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+        .arg(&source)
+        .args([
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-af",
+            "aresample=async=1:first_pts=0",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(&target);
+    let output = command
+        .output()
+        .await
+        .map_err(|error| format!("启动 FFmpeg 失败：{error}"))?;
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&target);
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "视频兼容转换失败：{}",
+            detail.lines().last().unwrap_or("未知错误")
+        ));
+    }
+    Ok(target.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 pub async fn convert_mkv_to_mp4(path: String) -> Result<String, String> {
     let source = PathBuf::from(&path)
         .canonicalize()

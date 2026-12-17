@@ -92,7 +92,30 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
       saveProgress();
       loaded();
     };
-    const failed = () => setError(video.error?.message || "无法解码或读取视频");
+    let fallbackAttempted = false;
+    const tryH264Fallback = () => {
+      if (fallbackAttempted || !/\.mp4(?:$|[?#])/i.test(asset.url)) return false;
+      fallbackAttempted = true;
+      setError("");
+      void invoke<string>("transcode_video_for_preview", { path: resolveAsset(note, source) })
+        .then(convertedPath => {
+          if (video.isConnected) {
+            video.pause();
+            video.removeAttribute("src");
+            video.load();
+            video.src = convertFileSrc(convertedPath);
+            void video.load();
+          }
+        })
+        .catch(() => {
+          if (video.isConnected) setError("无法解码或读取视频");
+        });
+      return true;
+    };
+    const failed = () => {
+      if (tryH264Fallback()) return;
+      setError(video.error?.message || "无法解码或读取视频");
+    };
     const pauseWhenHidden = () => {
       if (!activeRef.current && document.pictureInPictureElement !== video) video.pause();
     };
@@ -108,8 +131,15 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) restoreProgress();
     loaded();
     if (video.error) failed();
-    // 播放器和进度监听器就绪后再设置媒体源。
-    video.src = asset.url;
+    // WebView2 通常不带 HEVC 解码器。检测到不支持时用内置 FFmpeg
+    // 转成 H.264，保留原文件并缓存转换结果供后续打开复用。
+    const hevcUnsupported = /\.mp4(?:$|[?#])/i.test(asset.url)
+      && video.canPlayType('video/mp4; codecs="hvc1"') === "";
+    if (hevcUnsupported) {
+      tryH264Fallback();
+    } else {
+      video.src = asset.url;
+    }
     return () => {
       // 在 Plyr 销毁时重置媒体之前，捕获精确播放位置。
       saveProgress();
@@ -126,7 +156,7 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
       player.destroy();
       host.replaceChildren();
     };
-  }, [asset.url, poster, tabAudioSource]);
+  }, [asset.url, note, poster, source, tabAudioSource]);
 
   useEffect(() => {
     if (!playRequest || !activeRef.current) return;
