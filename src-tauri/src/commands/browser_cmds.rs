@@ -433,17 +433,24 @@ fn observe_editor_fullscreen_shortcut(
 ) -> Result<(), String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyState, VK_CONTROL, VK_F11, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+        GetKeyState, VK_CONTROL, VK_F11, VK_F12, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
     };
 
     view.with_webview(move |platform| unsafe {
+        let core = match platform.controller().CoreWebView2() {
+            Ok(core) => core,
+            Err(error) => {
+                log::warn!(target: "browser", "get shortcut webview failed: {error}");
+                return;
+            }
+        };
         let mut token = 0;
         let handler =
             webview2_com::AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut key = 0;
                 args.VirtualKey(&mut key)?;
-                if key != u32::from(VK_F11) {
+                if key != u32::from(VK_F11) && key != u32::from(VK_F12) {
                     return Ok(());
                 }
                 let mut kind = Default::default();
@@ -459,6 +466,19 @@ fn observe_editor_fullscreen_shortcut(
                 let mut status = Default::default();
                 args.PhysicalKeyStatus(&mut status)?;
                 args.SetHandled(true)?;
+                if key == u32::from(VK_F12) {
+                    if !status.WasKeyDown.as_bool() {
+                        match crate::core::db::read_global_value("nexusdesk.browser.developerTools") {
+                            Ok(Some(value)) if value == "true" => {
+                                core.Settings()?.SetAreDevToolsEnabled(true)?;
+                                core.OpenDevToolsWindow()?;
+                            }
+                            Err(error) => log::warn!(target: "browser", "read developer tools setting failed: {error}"),
+                            _ => {}
+                        }
+                    }
+                    return Ok(());
+                }
                 if !status.WasKeyDown.as_bool()
                     && let Err(error) =
                         window.emit_to(window.label(), "editor-fullscreen-shortcut", "F11")
