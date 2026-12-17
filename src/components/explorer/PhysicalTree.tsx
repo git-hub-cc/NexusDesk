@@ -1,7 +1,7 @@
 import type { TransferOptions } from "@/utils/api";
 import type { TreeApi, NodeApi } from "react-arborist";
 import type { FileTreeEntry } from "@/utils/fileTree";
-import { isWithinPath, normalizePath, parentPath, pathKey, samePath, topLevelPaths } from "@/utils/paths";
+import { displayPath, isWithinPath, normalizePath, parentPath, pathKey, samePath, topLevelPaths } from "@/utils/paths";
 import { openTreeFile } from "@/utils/workspaceFile";
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory } from "@/utils/fileOperationHistory";
@@ -541,7 +541,8 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const handleCreate = async (name: string) => {
         if (!targetDir || !isCreating) return;
         const project = rootPath;
-        const path = `${targetDir.replace(/[/\\]$/, "")}/${name}`;
+        const separator = targetDir.startsWith("\\\\?\\") ? "\\" : "/";
+        const path = `${targetDir.replace(/[/\\]$/, "")}${separator}${name}`;
         if (isCreating === "file") {
             await createPhysicalFile(path);
             if (useWorkspaceStore.getState().rootPath !== project) return;
@@ -704,7 +705,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 <CreateNameDialog
                     key={`${rootPath}:${targetDir}:${isCreating}`}
                     title={isCreating === "file" ? "新建文件" : "新建文件夹"}
-                    description={`位置：${targetDir}`}
+                    description={`位置：${displayPath(targetDir)}`}
                     label={isCreating === "file" ? "文件名称" : "文件夹名称"}
                     validate={validateEntryName}
                     onCreate={handleCreate}
