@@ -1468,7 +1468,8 @@ pub async fn android_list_apps(serial: String) -> Result<Vec<AndroidApp>, String
         let mut system_command = adb();
         system_command.args(["-s", &serial, "shell", "pm", "list", "packages", "-s"]);
         let system_text = output(system_command)?;
-        let system_packages = system_text.lines()
+        let system_packages = system_text
+            .lines()
             .filter_map(|line| line.trim().strip_prefix("package:"))
             .map(str::to_owned)
             .collect::<std::collections::HashSet<_>>();

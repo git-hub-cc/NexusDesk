@@ -22,6 +22,7 @@ type ConversionTasks = tokio::sync::Mutex<
 static CONVERSION_TASKS: OnceLock<ConversionTasks> = OnceLock::new();
 type VideoDownloadTasks = tokio::sync::Mutex<HashMap<String, oneshot::Sender<()>>>;
 static VIDEO_DOWNLOAD_TASKS: OnceLock<VideoDownloadTasks> = OnceLock::new();
+static PREVIEW_CONVERSION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn conversion_tasks() -> &'static ConversionTasks {
     CONVERSION_TASKS.get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
@@ -826,7 +827,44 @@ pub async fn video_tool_status() -> VideoToolStatus {
 }
 
 #[tauri::command]
+pub async fn prepare_video_for_preview(path: String) -> Result<String, String> {
+    let Some(ffmpeg) = find_ffmpeg(None).await else {
+        return Ok(path);
+    };
+    let Some(ffprobe) = find_ffprobe(&ffmpeg).await else {
+        return transcode_video_for_preview(path).await;
+    };
+    let output = video_tool_command(&ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_name",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(&path)
+        .output()
+        .await
+        .map_err(|error| format!("读取视频编码失败：{error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "读取视频编码失败：{}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    if String::from_utf8_lossy(&output.stdout).trim() == "hevc" {
+        return transcode_video_for_preview(path).await;
+    }
+    Ok(path)
+}
+
+#[tauri::command]
 pub async fn transcode_video_for_preview(path: String) -> Result<String, String> {
+    // 防止 StrictMode 或多个窗口同时转换并读取未写完的缓存。
+    let _guard = PREVIEW_CONVERSION_LOCK.lock().await;
     let source = PathBuf::from(&path)
         .canonicalize()
         .map_err(|_| "视频文件不存在或无法访问")?;
@@ -844,7 +882,7 @@ pub async fn transcode_video_for_preview(path: String) -> Result<String, String>
         .map_or(0, |duration| duration.as_nanos());
     let key = blake3::hash(
         format!(
-            "h264-aac-normalized-v4:{}:{}:{}",
+            "h264-aac-normalized-v5:{}:{}:{}",
             source.display(),
             metadata.len(),
             modified
@@ -860,6 +898,7 @@ pub async fn transcode_video_for_preview(path: String) -> Result<String, String>
     if target.is_file() {
         return Ok(target.to_string_lossy().into_owned());
     }
+    let staging = target.with_extension("partial.mp4");
     let mut command = video_tool_command(&ffmpeg);
     command
         .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
@@ -886,19 +925,20 @@ pub async fn transcode_video_for_preview(path: String) -> Result<String, String>
             "-movflags",
             "+faststart",
         ])
-        .arg(&target);
+        .arg(&staging);
     let output = command
         .output()
         .await
         .map_err(|error| format!("启动 FFmpeg 失败：{error}"))?;
     if !output.status.success() {
-        let _ = std::fs::remove_file(&target);
+        let _ = std::fs::remove_file(&staging);
         let detail = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
             "视频兼容转换失败：{}",
             detail.lines().last().unwrap_or("未知错误")
         ));
     }
+    std::fs::rename(&staging, &target).map_err(|error| format!("保存视频预览缓存失败：{error}"))?;
     Ok(target.to_string_lossy().into_owned())
 }
 

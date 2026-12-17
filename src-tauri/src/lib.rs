@@ -327,6 +327,7 @@ pub fn run() {
             commands::music_cmds::delete_local_music,
             commands::video_cmds::video_tool_status,
             commands::video_cmds::transcode_video_for_preview,
+            commands::video_cmds::prepare_video_for_preview,
             commands::video_cmds::convert_mkv_to_mp4,
             commands::video_cmds::cancel_mkv_to_mp4,
             commands::video_cmds::cancel_video_download,

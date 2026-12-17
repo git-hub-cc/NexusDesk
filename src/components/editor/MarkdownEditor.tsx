@@ -107,8 +107,11 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
             void video.load();
           }
         })
-        .catch(() => {
-          if (video.isConnected) setError("无法解码或读取视频");
+        .catch(error => {
+          if (video.isConnected) {
+            const detail = error instanceof Error ? error.message : String(error);
+            setError(`视频兼容转换失败：${detail}`);
+          }
         });
       return true;
     };
@@ -131,12 +134,16 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) restoreProgress();
     loaded();
     if (video.error) failed();
-    // WebView2 通常不带 HEVC 解码器。检测到不支持时用内置 FFmpeg
-    // 转成 H.264，保留原文件并缓存转换结果供后续打开复用。
-    const hevcUnsupported = /\.mp4(?:$|[?#])/i.test(asset.url)
-      && video.canPlayType('video/mp4; codecs="hvc1"') === "";
-    if (hevcUnsupported) {
-      tryH264Fallback();
+    // HEVC 的音轨可能正常加载而画面始终不可用，需要先检查实际编码。
+    const path = resolveAsset(note, source);
+    if (/\.mp4$/i.test(path) && !/^(https?:|data:|blob:|tauri:|asset:)/i.test(path)) {
+      void invoke<string>("prepare_video_for_preview", { path })
+        .then(preparedPath => {
+          if (video.isConnected) video.src = convertFileSrc(preparedPath);
+        })
+        .catch(error => {
+          if (video.isConnected) setError(error instanceof Error ? error.message : String(error));
+        });
     } else {
       video.src = asset.url;
     }
@@ -179,7 +186,7 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
   return (
     <div className={fit ? "asset-video asset-video-fit" : "asset-video my-4 rounded-sm overflow-hidden border border-ide-panel-border bg-ide-video-bg"} aria-busy={!ready && !failure}>
       {(!ready || failure) && <div className="asset-video-status" role="status" title={failure || undefined}>
-        {failure ? `视频加载失败：${alt || source}` : "视频加载中…"}
+        {failure ? `视频加载失败：${alt || source}。${failure}` : "视频加载中…"}
       </div>}
       <div ref={playerHostRef} className="asset-video-player" style={{ visibility: ready && !failure ? "visible" : "hidden" }} />
     </div>
