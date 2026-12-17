@@ -16,7 +16,7 @@ async function fixture(refreshFiles = paths => paths) {
   let cleanup;
   let poll;
   const state = {
-    rootPath: "project", fileTreeData: [], leftTabs: [], rightTabs: [],
+    rootPath: "project", fileTreeData: [], leftTabs: [], rightTabs: [], projectTreeOpenState: {},
     loadDirectory: async path => calls.push(["directory", path]),
     refreshTreeStatuses: async () => {},
     fetchLogicalTree: async () => calls.push("logical"),
@@ -55,7 +55,7 @@ async function fixture(refreshFiles = paths => paths) {
   const { useWorkspaceWatcher } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}#${Math.random()}`);
   useWorkspaceWatcher();
   return { state, setState, calls, timers, cleanup, poll: () => poll(), focus: () => windowListeners.get("focus")(),
-    emit: paths => listeners.get("workspace-changed")({ payload: { root: "project", paths } }) };
+    emit: (paths, overflow = false) => listeners.get("workspace-changed")({ payload: { root: "project", paths, overflow } }) };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 350));
 
@@ -130,6 +130,35 @@ test("matching saved content skips directory reload and duplicate indexing", asy
     f.emit(["project/own.md"]);
     await settle();
     assert.deepEqual(f.calls, [["files", ["project/own.md"]]]);
+  } finally { f.cleanup(); }
+});
+
+test("lost events refresh every directory and the index even when open files are unchanged", async () => {
+  const f = await fixture(() => []);
+  f.state.fileTreeData = [
+    { id: "project/node_modules", isLeaf: false, children: [] },
+    { id: "project/notes", isLeaf: false, children: [] },
+  ];
+  try {
+    f.emit([], true);
+    await settle();
+    assert.deepEqual(f.calls, [
+      ["files", ["project"]], ["directory", "project"],
+      ["directory", "project/node_modules"], ["directory", "project/notes"],
+      ["index", "project", undefined], "logical",
+    ]);
+  } finally { f.cleanup(); }
+});
+
+test("focus refreshes expanded local directories", async () => {
+  const f = await fixture();
+  f.state.projectTreeOpenState = { project: { physical: { "project/open": true, "project/closed": false } } };
+  try {
+    f.focus();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(f.calls.filter(call => call[0] === "directory"), [
+      ["directory", "project"], ["directory", "project/open"],
+    ]);
   } finally { f.cleanup(); }
 });
 

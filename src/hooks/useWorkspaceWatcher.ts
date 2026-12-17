@@ -45,8 +45,8 @@ export function useWorkspaceWatcher() {
           try {
             const externalPaths = await refreshOpenFiles(paths);
             if (disposed || useWorkspaceStore.getState().rootPath !== root) continue;
-            if (paths.length && !externalPaths.length) continue;
-            const affected = new Set(externalPaths.map(normalize));
+            if (!overflow && paths.length && !externalPaths.length) continue;
+            const affected = new Set((overflow ? [root] : externalPaths).map(normalize));
             const parents = new Set([...affected].map(path => path.slice(0, path.lastIndexOf("/"))));
             const loaded = new Set<string>([root]);
             const walk = (nodes: FileTreeEntry[]) => nodes.forEach(node => {
@@ -106,7 +106,6 @@ export function useWorkspaceWatcher() {
         const projectKey = root.replace(/\\/g, "/").replace(/\/$/, "");
         const openDirectories = state.projectTreeOpenState[projectKey]?.physical ?? {};
         const directories = [root, ...Object.keys(openDirectories).filter(path => openDirectories[path] && isWithinPath(path, root))];
-        console.debug("[file-tree] polling directories", { root, directories });
         for (const directory of directories) {
           if (disposed || useWorkspaceStore.getState().rootPath !== root) break;
           await state.loadDirectory(directory, false, true, true);
@@ -114,7 +113,6 @@ export function useWorkspaceWatcher() {
       } catch (error) { console.error(error); }
       finally { refreshingDirectories = false; }
     };
-    const directoryRefreshTimer = window.setInterval(() => { void refreshLocalDirectories(); }, 5000);
 
     let checkingProjectFiles = false;
     const checkProjectFiles = async (root: string) => {
@@ -186,7 +184,6 @@ export function useWorkspaceWatcher() {
       flush.cancel();
       refreshStatus.cancel();
       clearInterval(openFileTimer);
-      clearInterval(directoryRefreshTimer);
       stopWatchingTabs();
       for (const cancel of externalChecks.values()) cancel();
       externalMetadata.clear();

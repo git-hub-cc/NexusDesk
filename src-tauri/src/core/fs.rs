@@ -469,17 +469,24 @@ pub fn start_file_watcher(
                     break;
                 }
             }
-            // 每批重新载入规则，使忽略配置及 Git 索引变化及时生效。
-            let policy = WorkspacePathPolicy::new(&watched_root);
+            // 监听异常或系统丢失事件时，通知前端重新读取目录和索引。
+            let needs_rescan = events.iter().any(|event| match event {
+                Ok(event) => event.need_rescan(),
+                Err(error) => {
+                    eprintln!("Workspace watcher error: {error}");
+                    true
+                }
+            });
             let paths: std::collections::HashSet<_> = events
                 .into_iter()
                 .filter_map(Result::ok)
                 .filter(|e| !matches!(e.kind, notify::EventKind::Access(_)))
                 .flat_map(|e| e.paths)
-                .filter(|p| should_emit_workspace_path(&watched_root, p) && policy.allows(p))
+                // 物理文件树展示忽略目录，索引过滤交由索引同步处理。
+                .filter(|p| should_emit_workspace_path(&watched_root, p))
                 .collect();
-            if !paths.is_empty() {
-                let overflow = paths.len() > 2048;
+            if needs_rescan || !paths.is_empty() {
+                let overflow = needs_rescan || paths.len() > 2048;
                 let paths: Vec<_> = if overflow {
                     Vec::new()
                 } else {
