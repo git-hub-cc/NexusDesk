@@ -11,6 +11,7 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
   let requestedPlaybackEffect;
   let playbackEffect;
   let visibilityEffect;
+  const layoutEffects = [];
   const activeRef = { current: true };
   const host = { child: null, replaceChildren(child) { this.child = child; }, querySelector() { return this.child; } };
   const players = [];
@@ -39,11 +40,9 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
     useRef: initial => initial === null ? { current: host } : activeRef, useState: () => [false, () => {}],
     useEffect: fn => { playbackEffect = visibilityEffect; visibilityEffect = fn; },
     useMemo: fn => fn(),
-    useLayoutEffect: (fn, dependencies) => {
-      if (dependencies.length === 3) setup = fn;
-      else requestedPlaybackEffect = fn;
-    },
+    useLayoutEffect: fn => layoutEffects.push(fn),
     playRequestedMedia,
+    invoke: async (_command, { path }) => path,
     resolveAsset: (_note, source) => source, convertFileSrc: path => `asset:${path}`,
     Plyr: Player, document: { createElement: () => new Media() },
     HTMLMediaElement: { HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2 },
@@ -56,7 +55,13 @@ test("video progress survives StrictMode setup, tab switches and interrupted res
   ).outputText;
   // 返回的 JSX 与此生命周期测试无关，副作用使用上方的宿主。
   globalThis.React = { createElement: () => null };
-  const { AssetVideo } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+  const { AssetVideo: Component } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+  const AssetVideo = props => {
+    layoutEffects.length = 0;
+    const result = Component(props);
+    [setup, requestedPlaybackEffect] = layoutEffects;
+    return result;
+  };
   const open = source => { AssetVideo({ source, note: source }); return setup(); };
   let cleanup = open("a.mp4");
   const first = host.child;

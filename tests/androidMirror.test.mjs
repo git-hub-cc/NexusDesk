@@ -135,7 +135,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     bindings.clearTimeout = id => timeouts.delete(id);
   }
   bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
-  for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "Volume2", "VolumeX", "AndroidFileManager"]) bindings[name] = name;
+  for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "Package", "Volume2", "VolumeX", "AndroidFileManager", "AndroidAppManager"]) bindings[name] = name;
   const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
   const alertStore = Object.assign(() => ({}), { getState: () => ({}) });
   const settingsBindings = {

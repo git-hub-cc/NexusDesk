@@ -50,6 +50,9 @@ for (const entry of fs.readdirSync(production, { withFileTypes: true })) {
   else fs.copyFileSync(from, to);
 }
 linkDirectory(path.join(root, 'src'), path.join(project, 'src'));
+for (const resource of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+  fs.copyFileSync(path.join(root, resource), path.join(project, resource));
+}
 const fixtures = path.join(project, 'tests');
 // 只链接夹具，避免 Node 测试发现器重复扫描仓库的脚本测试。
 if (fs.existsSync(fixtures) && fs.lstatSync(fixtures).isSymbolicLink()) {
