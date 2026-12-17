@@ -732,7 +732,18 @@ pub async fn create_browser(
     let navigation_label = label.clone();
     let load_label = label.clone();
     let title_label = label.clone();
-    let initial_url = browser_url(&url)?;
+    let target_url = browser_url(&url)?;
+    // 先启动启用扩展的 WebView2，再发起 YouTube 的首次网络导航。
+    let prewarm = cfg!(windows)
+        && matches!(target_url.scheme(), "http" | "https")
+        && target_url.host_str().is_some_and(|host| {
+            matches!(host, "youtube.com" | "youtu.be") || host.ends_with(".youtube.com")
+        });
+    let initial_url = if prewarm {
+        browser_url("about:blank")?
+    } else {
+        target_url.clone()
+    };
     let page_load_started = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
     let load_clock = page_load_started.clone();
     let popup_parent_label = label.clone();
@@ -942,6 +953,10 @@ pub async fn create_browser(
             }
             #[cfg(not(windows))]
             trace_browser_result(view.label(), "initial-hide", view.hide())?;
+            if prewarm {
+                log::info!(target: "browser", "label={} youtube-view-prepared elapsed_ms={} url={}", view.label(), create_started.elapsed().as_millis(), diagnostic_url(&target_url));
+                trace_browser_result(view.label(), "initial-navigate", view.navigate(target_url))?;
+            }
             Ok::<_, String>(())
         })();
         if let Err(error) = setup {

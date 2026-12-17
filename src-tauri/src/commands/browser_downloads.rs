@@ -568,7 +568,14 @@ pub fn observe(
                 if let Some(args) = args {
                     let mut id = 0; args.NavigationId(&mut id)?;
                     current.store(id, Ordering::Relaxed);
-                    let _ = initial.compare_exchange(0, id, Ordering::Relaxed, Ordering::Relaxed);
+                    if suppress_initial_downloads && initial.load(Ordering::Relaxed) == 0 {
+                        let mut uri = PWSTR::null();
+                        args.Uri(&mut uri)?;
+                        // 预热用的空白页不计入首次下载保护。
+                        if take_pwstr(uri) != "about:blank" {
+                            let _ = initial.compare_exchange(0, id, Ordering::Relaxed, Ordering::Relaxed);
+                        }
+                    }
                 }
                 Ok(())
             })), &mut 0)?;
