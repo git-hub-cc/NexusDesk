@@ -9,6 +9,19 @@ pub struct BrowserExtensionInfo {
 }
 
 #[cfg(windows)]
+pub(super) async fn adguard_probe_page(
+    window: tauri::Window,
+    label: String,
+) -> Result<Option<String>, String> {
+    let items = browser_list_extensions(window, label).await?;
+    Ok(items.into_iter().find_map(|item| {
+        (item.enabled && item.name.to_ascii_lowercase().contains("adguard"))
+            .then_some(item.popup_url)
+            .flatten()
+    }))
+}
+
+#[cfg(windows)]
 mod windows_impl {
     use std::{
         io::{Cursor, Read, Write},

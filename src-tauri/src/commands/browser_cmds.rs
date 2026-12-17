@@ -717,6 +717,8 @@ pub async fn create_browser(
     let automation = automation.unwrap_or(false);
     let codex_profile = codex_profile.unwrap_or(false) || automation;
     let directory = browser_directory(window.app_handle(), codex_profile)?;
+    #[cfg(windows)]
+    let probe_directory = directory.clone();
     let owner = window.clone();
     let event = format!("browser-url-{label}");
     let app_handle = window.app_handle().clone();
@@ -924,7 +926,7 @@ pub async fn create_browser(
         .browser_extensions_enabled(true);
     // COM 创建期间可能处理窗口消息。第二次创建必须等第一次注册或回滚完成。
     let _creation = CREATION.lock().await;
-    on_window_thread(window, move |window| {
+    let created_view = on_window_thread(window.clone(), move |window| {
         validate_browser_session(window.label(), &create_label)?;
         #[cfg(windows)]
         let view = trace_browser_result(&create_label, "add-child", super::browser_native::add_child(&window, &create_label, builder)).map_err(|error| {
@@ -953,10 +955,6 @@ pub async fn create_browser(
             }
             #[cfg(not(windows))]
             trace_browser_result(view.label(), "initial-hide", view.hide())?;
-            if prewarm {
-                log::info!(target: "browser", "label={} youtube-view-prepared elapsed_ms={} url={}", view.label(), create_started.elapsed().as_millis(), diagnostic_url(&target_url));
-                trace_browser_result(view.label(), "initial-navigate", view.navigate(target_url))?;
-            }
             Ok::<_, String>(())
         })();
         if let Err(error) = setup {
@@ -964,8 +962,118 @@ pub async fn create_browser(
             return Err(error);
         }
         log::info!(target: "browser", "label={} child-created elapsed_ms={} visible=false", view.label(), create_started.elapsed().as_millis());
+        Ok(view)
+    }).await?;
+    drop(_creation);
+    if prewarm {
+        #[cfg(windows)]
+        wait_for_adguard(&window, &created_view, probe_directory, browser_args).await;
+        let navigation_label = created_view.label().to_owned();
+        on_window_thread(window, move |window| {
+            validate_browser_session(window.label(), &navigation_label)?;
+            let view = child(&window, &navigation_label)?;
+            if let Err(error) =
+                trace_browser_result(view.label(), "initial-navigate", view.navigate(target_url))
+            {
+                let _ = close_browser(&window, &navigation_label);
+                return Err(error);
+            }
+            Ok(())
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+async fn wait_for_adguard(
+    window: &tauri::Window,
+    view: &tauri::Webview,
+    directory: std::path::PathBuf,
+    browser_args: String,
+) {
+    let started = std::time::Instant::now();
+    let probe_label = format!("{}-adguard-{}", view.label(), uuid::Uuid::new_v4());
+    let label = probe_label.clone();
+    let owner = window.clone();
+    let source_label = view.label().to_owned();
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
+        let Some(page) =
+            super::browser_extensions::adguard_probe_page(owner.clone(), source_label.clone())
+                .await?
+        else {
+            return Ok::<_, String>("not-enabled");
+        };
+        let page_url = browser_url(&page)?;
+        let expected_page = page_url.clone();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let sender = std::sync::Mutex::new(Some(sender));
+        let signal = format!("nexusdesk-adguard://ready/{}", uuid::Uuid::new_v4());
+        let script = include_str!("browser_adguard_probe.js").replace(
+            "'__READY_URL__'",
+            &serde_json::to_string(&signal).map_err(|e| e.to_string())?,
+        );
+        let builder = tauri::webview::WebviewBuilder::new(
+            &label,
+            tauri::WebviewUrl::External(browser_url("about:blank")?),
+        )
+        .focused(false)
+        .disable_drag_drop_handler()
+        .data_directory(directory)
+        .incognito(false)
+        .additional_browser_args(&browser_args)
+        .browser_extensions_enabled(true)
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .on_navigation(move |url| {
+            if url.as_str() == signal {
+                if let Some(sender) = sender.lock().unwrap().take() {
+                    let _ = sender.send(());
+                }
+                return false;
+            }
+            url == &expected_page || url.as_str() == "about:blank"
+        })
+        .on_page_load(move |view, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                && payload.url() == &page_url
+                && let Err(error) = view.eval(&script)
+            {
+                log::warn!(target: "browser", "AdGuard probe script failed: {error}");
+            }
+        });
+        // 创建操作由 UI 线程串行处理，等待消息期间不持有创建锁。
+        let _creation = CREATION.lock().await;
+        on_window_thread(owner.clone(), move |window| {
+            validate_browser_session(window.label(), &source_label)?;
+            child(&window, &source_label)?;
+            let probe = super::browser_native::add_child(&window, &label, builder)?;
+            if let Err(error) = super::browser_native::hide(&probe).and_then(|()| {
+                probe
+                    .navigate(browser_url(&page)?)
+                    .map_err(|e| e.to_string())
+            }) {
+                let _ = probe.close();
+                return Err(error);
+            }
+            Ok(())
+        })
+        .await?;
+        drop(_creation);
+        receiver
+            .await
+            .map_err(|_| "AdGuard 探测回调已关闭".to_string())?;
+        Ok("ready")
+    })
+    .await;
+    // 包括超时及导航失败在内，所有退出路径都关闭临时视图。
+    let cleanup = on_window_thread(window.clone(), move |window| {
+        if let Some(probe) = window.get_webview(&probe_label) {
+            probe.close().map_err(|e| e.to_string())?;
+        }
         Ok(())
-    }).await
+    })
+    .await;
+    log::info!(target: "browser", "label={} adguard-probe result={result:?} cleanup={cleanup:?} elapsed_ms={}", view.label(), started.elapsed().as_millis());
 }
 
 // 缩小原生过滤范围，避免每张图片或脚本都触发 COM 往返调用；不要
