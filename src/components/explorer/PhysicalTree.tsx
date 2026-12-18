@@ -812,7 +812,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                     )}
                   </span>
 
-                                    <FileIcon name={node.data.name} directory={!node.isLeaf} open={node.isOpen} />
+                                    <FileIcon name={node.data.name} directory={!node.isLeaf} open={node.isOpen} ignored={status(node.data.id) === "ignored"} />
 
                                     <span className="truncate tree-entry-name" data-status={status(node.data.id)} title={status(node.data.id) ? statusLabels[status(node.data.id)!] : undefined}>{speedSearch.highlight(node.data.name)}</span>
                                 </div>

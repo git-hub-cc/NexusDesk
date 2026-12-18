@@ -1,7 +1,7 @@
-import { File, FileCode, FileJson, FileText, Image, FileArchive, FileAudio, FileVideo, Settings, Folder, FolderOpen, FileType, FolderCode, FolderCog, FolderGit2, FolderClosed, FolderCheck, FileSpreadsheet, Database, Braces, FileTerminal, Globe } from "lucide-react";
+import { File, FileCode, FileJson, FileText, Image, FileArchive, FileAudio, FileVideo, Settings, Folder, FolderOpen, FileType, FolderCode, FolderCog, FolderGit2, FolderCheck, FileSpreadsheet, Database, Braces, FileTerminal, Globe } from "lucide-react";
 import { isAudio } from "@/utils/assets";
 
-export function FileIcon({ name, directory = false, open = false }: { name: string; directory?: boolean; open?: boolean }) {
+export function FileIcon({ name, directory = false, open = false, ignored = false }: { name: string; directory?: boolean; open?: boolean; ignored?: boolean }) {
   if (directory) {
     const lower = name.toLowerCase();
     const [ClosedIcon, color] = ["src", "source", "lib", "utils", "components"].includes(lower) ? [FolderCode, "var(--ide-link)"]
@@ -9,10 +9,9 @@ export function FileIcon({ name, directory = false, open = false }: { name: stri
       : ["assets", "images", "public", "static"].includes(lower) ? [Folder, "var(--ide-syntax-type)"]
       : lower === ".git" ? [FolderGit2, "var(--ide-syntax-keyword)"]
       : [".idea", ".vscode", ".config", "config", ".nexus"].includes(lower) ? [FolderCog, "var(--ide-syntax-meta)"]
-      : ["node_modules", "vendor", "target", "dist", "build"].includes(lower) ? [FolderClosed, "color-mix(in srgb, var(--ide-syntax-keyword) 50%, var(--ide-text-muted))"]
       : [Folder, "var(--ide-warning)"];
     const Icon = open ? FolderOpen : ClosedIcon;
-    return <Icon size={14} className="shrink-0" style={{ color }} aria-hidden="true" />;
+    return <Icon size={14} className="shrink-0" style={{ color: ignored ? "var(--ide-text-muted)" : color }} aria-hidden="true" />;
   }
   const lower = name.toLowerCase();
   const ext = lower.split(".").pop() ?? "";
@@ -39,5 +38,5 @@ export function FileIcon({ name, directory = false, open = false }: { name: stri
     : ["ttf", "woff", "woff2", "otf"].includes(ext) ? [FileType, "var(--ide-syntax-meta)"]
     : ["http", "rest"].includes(ext) ? [Globe, "var(--ide-accent)"]
     : [File, "var(--ide-text-secondary)"];
-  return <Icon size={14} className="shrink-0" style={{ color }} aria-hidden="true" />;
+  return <Icon size={14} className="shrink-0" style={{ color: ignored ? "var(--ide-text-muted)" : color }} aria-hidden="true" />;
 }
