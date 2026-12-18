@@ -401,6 +401,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
             const row = (
               <div
                 style={style}
+                data-tree-path={node.data.id}
                 aria-disabled={node.data.missing || undefined}
                 title={isCategory ? undefined : title}
                 tabIndex={-1}

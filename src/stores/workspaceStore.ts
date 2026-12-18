@@ -355,7 +355,9 @@ const preserveLoadedChildren = (previous: FileTreeEntry[], incoming: FileTreeEnt
   const existing = new Map(previous.map(node => [pathKey(node.id), node]));
   const next = incoming.map(node => {
     const old = existing.get(pathKey(node.id));
-    return old?.children?.length && node.children?.length === 0
+    // 目录刷新通常只返回浅层节点，未加载的 children 可能是 undefined。
+    // 保留已加载的子节点，避免窗口重新获焦刷新时目录短暂折叠。
+    return old?.children?.length && (!node.children || node.children.length === 0)
       ? { ...node, children: old.children } : node;
   });
   return previous.length === next.length && next.every((node, i) => {
@@ -365,6 +367,32 @@ const preserveLoadedChildren = (previous: FileTreeEntry[], incoming: FileTreeEnt
         || (old.children?.length === 0 && node.children?.length === 0));
   }) ? previous : next;
 };
+
+function normalizePhysicalEntries(entries: FileTreeEntry[]): FileTreeEntry[] {
+  return entries.map(entry => ({
+    ...entry,
+    id: normalizePath(entry.id),
+    ...(entry.children && { children: normalizePhysicalEntries(entry.children) }),
+  }));
+}
+
+function migrateTreeOpenState(saved: WorkspaceState["projectTreeOpenState"]) {
+  const next: WorkspaceState["projectTreeOpenState"] = {};
+  for (const [project, { physical, logical }] of Object.entries(saved)) {
+    if (logical) next[project] = { ...next[project], logical };
+    if (!physical) continue;
+    const key = pathKey(project);
+    const nodes = next[key]?.physical ?? {};
+    for (const [id, open] of Object.entries(physical)) {
+      // 混用分隔符的旧条目可能是折叠后遗留的别名，不能据此恢复展开。
+      if (open && /^(?:[a-z]:|[/\\]{2})/i.test(id) && id.includes("/") && id.includes("\\")) continue;
+      const nodeKey = pathKey(id);
+      nodes[nodeKey] = (nodes[nodeKey] ?? true) && open;
+    }
+    next[key] = { ...next[key], physical: nodes };
+  }
+  return next;
+}
 
 // 保留未变化的分支，使刷新仅替换受影响的目录。
 const replaceChildren = (nodes: FileTreeEntry[], path: string, children: FileTreeEntry[]): FileTreeEntry[] => {
@@ -677,11 +705,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       projectTreeOpenState: {},
       setTreeNodeOpen: (project, mode, id, open) => set(state => {
         if (state.rootPath !== project) return state;
-        const key = normalizePath(project);
+        const key = mode === "physical" ? pathKey(project) : normalizePath(project);
         const projectState = state.projectTreeOpenState[key] ?? {};
         const nodes = { ...projectState[mode] };
-        if (open) nodes[id] = true;
-        else delete nodes[id];
+        const nodeKey = mode === "physical" ? pathKey(id) : id;
+        if (open) nodes[nodeKey] = true;
+        else delete nodes[nodeKey];
         return { projectTreeOpenState: { ...state.projectTreeOpenState,
           [key]: { ...projectState, [mode]: nodes } } };
       }),
@@ -819,7 +848,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (!refresh && loadedDirectories.has(key)) return;
         const request = (async () => {
           try {
-            const children = await fsApi.readDirectory(path, automatic);
+            const entries = await fsApi.readDirectory(path, automatic);
+            const children = logical ? entries : normalizePhysicalEntries(entries);
             if (version !== projectVersion) return;
             set(state => {
               const previous = logical ? state.logicalTreeData : state.fileTreeData;
@@ -872,7 +902,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         try { await flushPendingWrites(); } catch (error) { showError(String(error)); return false; }
         let version = invalidateProjectRequests();
         try {
-          const treeData = await fsApi.readDirectory(path);
+          const treeData = normalizePhysicalEntries(await fsApi.readDirectory(path));
           if (version !== projectVersion) return false;
           if (isTauri() && !isSnapshot && !isRemotePath(path)
             && !await tauriInvoke<boolean>("register_project_instance", { path })) return false;
@@ -1316,6 +1346,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: isSnapshot ? "nexusdesk-snapshot-storage" : "nexusdesk-workspace-storage",
       storage: isSnapshot ? undefined : globalJsonStorage,
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<WorkspaceState> | undefined;
+        return { ...current, ...saved,
+          projectTreeOpenState: migrateTreeOpenState(saved?.projectTreeOpenState ?? current.projectTreeOpenState) };
+      },
       partialize: (state) => ({
         recentProjects: state.recentProjects,
         projectPinnedTabs: pinnedTabsByProject(state),

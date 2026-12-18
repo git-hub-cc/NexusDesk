@@ -1,4 +1,4 @@
-import { pathDeclarations } from "./helpers/loadSource.mjs";
+import { pathDeclarations, paths } from "./helpers/loadSource.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
 import { create } from "zustand";
+import { TreeApi } from "react-arborist";
 import debounce from "lodash/debounce.js";
 import loadRemote from "./helpers/loadRemote.cjs";
 
@@ -199,7 +200,8 @@ test("tree expansion persists separately for each project and tree mode", () => 
   toggle("C:\\project-a", "physical", "stale", true);
   const saved = JSON.parse(JSON.stringify(globalThis.__saveTest.persistOptions.partialize(store.getState())));
   assert.deepEqual(saved.projectTreeOpenState, {
-    "C:/project-a": { physical: { "folder/nested": true }, logical: { "category:folder": true } },
+    "c:/project-a": { physical: { "folder/nested": true } },
+    "C:/project-a": { logical: { "category:folder": true } },
     "project-b": { physical: { other: true } },
   });
   store.setState({ rootPath: null });
@@ -866,5 +868,48 @@ test("directory refresh bursts share one follow-up and unchanged listings preser
     await Promise.all([first, ...burst]);
     assert.equal(reads, 2);
     assert.equal(store.getState().fileTreeData, before);
+  } finally { api.readDirectory = originalRead; }
+});
+
+test("legacy Windows path aliases do not reopen a collapsed directory during refresh", async () => {
+  const api = globalThis.__saveTest.fsApi;
+  const originalRead = api.readDirectory;
+  const root = "C:/tree-focus";
+  const nativeRoot = "C:\\tree-focus";
+  const date = root + "/日期";
+  const directory = date + "/1217";
+  const note = { id: directory + "/README.md", name: "README.md", isLeaf: true };
+  const cached = [{ id: date, name: "日期", isLeaf: false, children: [
+    { id: directory, name: "1217", isLeaf: false, children: [note] },
+  ] }];
+  const legacy = { [root]: { physical: {
+    [nativeRoot + "\\日期"]: true,
+    [root + "\\日期"]: true,
+    [root + "\\日期\\1217"]: true,
+  } } };
+  const { merge } = globalThis.__saveTest.persistOptions;
+  const { projectTreeOpenState: open } = merge({ projectTreeOpenState: legacy }, store.getState());
+  assert.deepEqual(open, { "c:/tree-focus": { physical: { "c:/tree-focus/日期": true } } });
+  store.setState({ rootPath: root, fileTreeData: cached, projectTreeOpenState: open });
+  api.readDirectory = async path => path === nativeRoot
+    ? [{ id: nativeRoot + "\\日期", name: "日期", isLeaf: false, children: [] }]
+    : [{ id: path + "\\1217", name: "1217", isLeaf: false, children: [] }];
+  const treeState = { nodes: { open: { unfiltered: open["c:/tree-focus"].physical } } };
+  const props = { data: cached, idAccessor: entry => paths.pathKey(entry.id), openByDefault: false };
+  const tree = new TreeApi({ getState: () => treeState }, props, { current: null }, { current: null });
+  try {
+    for (const path of [nativeRoot, root + "\\日期", nativeRoot + "\\日期"]) {
+      await store.getState().loadDirectory(path, false, true, true);
+      assert.equal(store.getState().fileTreeData, cached);
+      assert.equal(store.getState().projectTreeOpenState, open);
+      tree.update({ ...props, data: store.getState().fileTreeData });
+      assert.equal(tree.get(paths.pathKey(directory))?.isOpen, false);
+      assert.equal(tree.get(paths.pathKey(note.id)), null);
+    }
+    const toggle = store.getState().setTreeNodeOpen;
+    toggle(root, "physical", root + "\\日期\\1217", true);
+    assert.equal(store.getState().projectTreeOpenState["c:/tree-focus"].physical["c:/tree-focus/日期/1217"], true);
+    toggle(root, "physical", nativeRoot + "\\日期\\1217", false);
+    assert.deepEqual(store.getState().projectTreeOpenState, open);
   } finally { api.readDirectory = originalRead; }
 });

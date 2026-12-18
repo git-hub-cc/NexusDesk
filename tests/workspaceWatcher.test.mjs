@@ -27,6 +27,7 @@ async function fixture(refreshFiles = paths => paths) {
     onStateChange?.(state, previous);
   };
   globalThis.__watcherTest = {
+    logTreeDiagnostic() {},
     useEffect: fn => { cleanup = fn(); }, debounce,
     listen: async (name, fn) => { listeners.set(name, fn); return () => listeners.delete(name); },
     useWorkspaceStore: {
@@ -158,6 +159,22 @@ test("focus refreshes expanded local directories", async () => {
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(f.calls.filter(call => call[0] === "directory"), [
       ["directory", "project"], ["directory", "project/open"],
+    ]);
+  } finally { f.cleanup(); }
+});
+
+test("focus reads each Windows directory only once when saved paths have aliases", async () => {
+  const f = await fixture();
+  const root = "C:\\Final";
+  f.state.rootPath = root;
+  f.state.projectTreeOpenState = { "c:/final": { physical: {
+    "c:/final": true, "C:/Final\\日期": true, "c:/final/日期": true,
+  } } };
+  try {
+    f.focus();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(f.calls.filter(call => call[0] === "directory"), [
+      ["directory", root], ["directory", "C:/Final\\日期"],
     ]);
   } finally { f.cleanup(); }
 });

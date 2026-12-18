@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import debounce from "lodash/debounce";
 import { fsApi, gitApi } from "@/utils/api";
 import { canReadAsText } from "@/utils/assets";
+import { logTreeDiagnostic } from "@/utils/treeDiagnostics";
 import { isNonLocalFilePath, isWithinPath, pathKey } from "@/utils/paths";
 import { refreshOpenFiles, useWorkspaceStore, type FileRefreshMetadata, type Tab } from "@/stores/workspaceStore";
 
@@ -103,12 +104,19 @@ export function useWorkspaceWatcher() {
       if (disposed || refreshingDirectories || !root || isNonLocalFilePath(root)) return;
       refreshingDirectories = true;
       try {
-        const projectKey = root.replace(/\\/g, "/").replace(/\/$/, "");
+        const projectKey = pathKey(root);
         const openDirectories = state.projectTreeOpenState[projectKey]?.physical ?? {};
-        const directories = [root, ...Object.keys(openDirectories).filter(path => openDirectories[path] && isWithinPath(path, root))];
+        const unique = new Map([[projectKey, root]]);
+        for (const [path, open] of Object.entries(openDirectories)) {
+          const key = pathKey(path);
+          if (open && !unique.has(key) && isWithinPath(path, root)) unique.set(key, path);
+        }
+        const directories = [...unique.values()];
+        logTreeDiagnostic("refresh-directories", { root, directories });
         for (const directory of directories) {
           if (disposed || useWorkspaceStore.getState().rootPath !== root) break;
           await state.loadDirectory(directory, false, true, true);
+          logTreeDiagnostic("directory-refreshed", { root, directory });
         }
       } catch (error) { console.error(error); }
       finally { refreshingDirectories = false; }
@@ -173,6 +181,7 @@ export function useWorkspaceWatcher() {
     };
     const openFileTimer = setInterval(checkOpenFiles, 2000);
     const onFocus = () => {
+      logTreeDiagnostic("window-focus", { root: useWorkspaceStore.getState().rootPath });
       checkOpenFiles();
       void refreshLocalDirectories();
       refreshStatus();

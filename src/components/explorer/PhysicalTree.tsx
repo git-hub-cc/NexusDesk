@@ -95,7 +95,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         let attempts = 0;
         const timer = window.setInterval(() => {
             const tree = treeRef.current;
-            tree?.get(pastedSelection.directory)?.open();
+            tree?.get(pathKey(pastedSelection.directory))?.open();
             const paths = new Set(pastedSelection.paths.map(normalize));
             const nodes = (tree?.visibleNodes ?? []).filter((node: NodeApi<FileTreeEntry>) => paths.has(normalize(node.id)));
             if (nodes.length === paths.size || ++attempts >= 20) {
@@ -158,14 +158,15 @@ export const PhysicalTree: React.FC = React.memo(() => {
             && useWorkspaceStore.getState().locateSignal === locateSignal;
         const select = (path: string, directory: string, revealFolder = false, done?: (selected: boolean) => void) => {
             const deadline = performance.now() + 5000;
+            const id = pathKey(path);
             const attempt = () => {
                 if (!isCurrent()) return;
                 const tree = treeRef.current;
                 // 等待树挂载、过滤重置及目录数据提交后，再展开并选中节点。
-                tree?.openParents(path);
-                if (tree?.get(path)) {
-                    if (revealFolder) tree.open(path);
-                    tree.select(path, { focus: !locateGitFile });
+                tree?.openParents(id);
+                if (tree?.get(id)) {
+                    if (revealFolder) tree.open(id);
+                    tree.select(id, { focus: !locateGitFile });
                     setSelectedPath(path);
                     setSelectedDir(directory);
                     done?.(true);
@@ -277,7 +278,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
             if (useWorkspaceStore.getState().rootPath !== project) return;
             await loadDirectory(directory, false, true);
             if (useWorkspaceStore.getState().rootPath !== project) return;
-            treeRef.current?.get(directory)?.open();
+            treeRef.current?.get(pathKey(directory))?.open();
             openTab({ id: path, title: path.split(/[/\\]/).pop()!, path, content, isDirty: false });
         } finally {
             setConverting(false);
@@ -368,7 +369,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
             if (useWorkspaceStore.getState().rootPath === rootPath) {
                 await loadDirectory(directory, false, true);
                 if (useWorkspaceStore.getState().rootPath === rootPath) {
-                    treeRef.current?.get(directory)?.open();
+                    treeRef.current?.get(pathKey(directory))?.open();
                     if (selectImported && rootPath && paths.length) setPastedSelection({ project: rootPath, directory, paths });
                 }
             }
@@ -419,7 +420,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
             }
         } finally {
             if (system.cut) await fsApi.updateFileClipboard(remaining, true, system.sequence);
-            treeRef.current?.get(directory)?.open();
+            treeRef.current?.get(pathKey(directory))?.open();
             selectPasted();
         }
     });
@@ -438,7 +439,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const importFromDialog = (directory: string) => runOperation(async () => {
         const paths = await open({ multiple: true, directory: false, title: "复制文件到当前目录" });
         for (const path of typeof paths === "string" ? [paths] : paths ?? []) await handleTransferWithConflict("copy", path, directory);
-        treeRef.current?.get(directory)?.open();
+        treeRef.current?.get(pathKey(directory))?.open();
     });
     const beginRename = (path: string) => {
         if (!canOperatePath(path)) return;
@@ -550,7 +551,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
             openTab({ id: normalizePath(path), title: name, path, content: "", isDirty: false });
             createdFile.current = { path, pane };
         } else await createPhysicalFolder(path);
-        if (useWorkspaceStore.getState().rootPath === project) treeRef.current?.get(targetDir)?.open();
+        if (useWorkspaceStore.getState().rootPath === project) treeRef.current?.get(pathKey(targetDir))?.open();
     };
 
     if (!rootPath) {
@@ -690,7 +691,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 key={`rename:${renamePath}`}
                 title="重命名" description={`位置：${renamePath}`} label="新名称"
                 initialName={renamePath.split(/[/\\]/).pop()}
-                selectBasename={treeRef.current?.get(renamePath)?.isLeaf === true}
+                selectBasename={treeRef.current?.get(pathKey(renamePath))?.isLeaf === true}
                 validate={validateEntryName}
                 onCreate={async name => {
                     if (await movePhysicalEntry(renamePath, parentPath(renamePath), name)) {
@@ -822,6 +823,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                             ref={treeRef}
                             key={rootPath}
                             data={fileTreeData}
+                            idAccessor={entry => pathKey(entry.id)}
                             {...treeOpenState}
                             disableDrag
                             disableMultiSelection={false}

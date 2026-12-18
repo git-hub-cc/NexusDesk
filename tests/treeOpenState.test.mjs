@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { pathDeclarations } from "./helpers/loadSource.mjs";
 
 test("saved expansion loads open physical directories and skips lazy loading for the logical tree", async () => {
   let effect;
@@ -17,7 +18,7 @@ test("saved expansion loads open physical directories and skips lazy loading for
   globalThis.__treeOpenTest = { useEffect: fn => { effect = fn; }, useWorkspaceStore };
   const source = readFileSync(new URL("../src/components/explorer/useTreeOpenState.ts", import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "");
-  const compiled = ts.transpileModule("const { useEffect, useWorkspaceStore } = globalThis.__treeOpenTest;\n" + source,
+  const compiled = ts.transpileModule(pathDeclarations + "\nconst { useEffect, useWorkspaceStore } = globalThis.__treeOpenTest; const useLayoutEffect = () => {}; const logTreeSnapshot = () => {}; const treeDiagnosticsEnabled = () => false;\n" + source,
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   try {
     const { useTreeOpenState } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
