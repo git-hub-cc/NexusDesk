@@ -1,25 +1,30 @@
 #[test]
-fn graph_sync_accepts_relative_tree_memberships_and_rejects_unsafe_paths() {
-    let root = std::env::temp_dir();
+fn graph_sync_accepts_absolute_tree_memberships_across_projects() {
     let data = super::GraphSyncData {
-        workspace: crate::commands::fs_cmds::logical_workspace_id(&root),
+        workspace: "global".into(),
         categories: vec![super::GraphSyncCategory {
             name: "分类".into(),
         }],
-        files: vec![super::GraphSyncFile {
-            category: "分类".into(),
-            path: "notes/map.tree".into(),
-        }],
+        files: ["/first/map.tree", r"D:\second\map.TREE", r"\\server\share\map.tree"]
+            .into_iter()
+            .map(|path| super::GraphSyncFile {
+                category: "分类".into(),
+                path: path.into(),
+            })
+            .collect(),
     };
-    assert!(super::validate_graph_sync_data(&root, &data).is_ok());
+    assert!(super::validate_graph_sync_data(&data).is_ok());
     let mut invalid = data.clone();
-    invalid.files[0].path = "../outside.tree".into();
-    assert!(super::validate_graph_sync_data(&root, &invalid).is_err());
-    invalid.files[0].path = "notes/map.md".into();
-    assert!(super::validate_graph_sync_data(&root, &invalid).is_err());
-    invalid.files[0].path = "notes/map.tree".into();
+    for path in ["notes/map.tree", "D:map.tree", "/notes/../outside.tree", "/notes/map.md"] {
+        invalid.files[0].path = path.into();
+        assert!(super::validate_graph_sync_data(&invalid).is_err());
+    }
+    invalid.files[0].path = "/notes/map.tree".into();
     invalid.files[0].category = "missing".into();
-    assert!(super::validate_graph_sync_data(&root, &invalid).is_err());
+    assert!(super::validate_graph_sync_data(&invalid).is_err());
+    invalid = data;
+    invalid.workspace = "folder:old".into();
+    assert!(super::validate_graph_sync_data(&invalid).is_err());
 }
 
 #[test]

@@ -126,7 +126,7 @@ export const fsApi = {
         await invoke("move_graph_files", { category, paths, sources });
         notifyGraphChanged();
     },
-    getGraphSyncData: (root: string): Promise<GraphSyncData> => invoke("get_graph_sync_data", { root }),
+    getGraphSyncData: (): Promise<GraphSyncData> => invoke("get_graph_sync_data"),
     readBinaryFile: (path: string): Promise<number[]> => invoke("read_binary_file", { path }),
     readBinaryFileLimited: (path: string, maxSizeBytes: number): Promise<number[]> => invoke("read_binary_file_limited", { path, maxSizeBytes }),
     writeBinaryFile: (path: string, bytes: number[]): Promise<void> => invoke("write_binary_file", { path, bytes }),

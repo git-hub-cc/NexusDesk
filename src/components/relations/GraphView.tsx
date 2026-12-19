@@ -634,6 +634,6 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
     {rename && root && <CreateNameDialog key={`${root}:${rename.name}`} title="重命名图谱分类" description="修改分类名称，保留文件关联。" label="分类名称" initialName={rename.name}
       validate={name => categories.some(category => category.name !== rename.name && category.name.toLocaleLowerCase() === name.toLocaleLowerCase()) ? "该分类已存在。" : undefined}
       onCreate={name => renameCategory(rename.name, name)} onClose={() => setRename(null)} />}
-    {creating && root && <CreateNameDialog key={root} title="新建图谱分类" description="在当前项目中创建图谱分类，拖入 .tree 文件建立关联。" label="分类名称" validate={name => categories.some(category => category.name.toLocaleLowerCase() === name.toLocaleLowerCase()) ? "该分类已存在。" : undefined} onCreate={async name => { await fsApi.createGraphCategory(name); await refresh(); }} onClose={() => setCreating(false)} />}
+    {creating && root && <CreateNameDialog key={root} title="新建图谱分类" description="图谱分类跨项目共享，拖入 .tree 文件建立关联。" label="分类名称" validate={name => categories.some(category => category.name.toLocaleLowerCase() === name.toLocaleLowerCase()) ? "该分类已存在。" : undefined} onCreate={async name => { await fsApi.createGraphCategory(name); await refresh(); }} onClose={() => setCreating(false)} />}
   </ContextMenu.Root>;
 }

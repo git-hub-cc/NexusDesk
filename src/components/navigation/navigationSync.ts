@@ -104,21 +104,18 @@ async function syncLogical() {
 }
 
 function graphCategoryKey(category: GraphSyncData["categories"][number]) { return category.name.toLocaleLowerCase(); }
-function graphFileKey(file: GraphSyncData["files"][number]) { return JSON.stringify([file.category.toLocaleLowerCase(), file.path.replace(/\\/g, "/")]); }
+function graphFileKey(file: GraphSyncData["files"][number]) { return JSON.stringify([file.category.toLocaleLowerCase(), logicalPath(file.path)]); }
 async function syncGraph() {
   if (!getCloudSyncSelection().graphPartitions) return false;
-  const root = useWorkspaceStore.getState().rootPath;
-  if (!root || root.startsWith("sftp:")) return false;
   const result = await invoke<{ changedDuringSync: boolean; data: GraphSyncData }>("cloud_sync_partitions", {
-    provider: current.provider, repo: current.repo, branch: githubBranch, channel: "graph", root,
+    provider: current.provider, repo: current.repo, branch: githubBranch, channel: "graph", root: "",
   });
-  if (useWorkspaceStore.getState().rootPath !== root) return;
-  if (!result.changedDuringSync) lastGraphSnapshot = graphSnapshot(root, result.data);
+  if (!result.changedDuringSync) lastGraphSnapshot = graphSnapshot(result.data);
   else queuePush("graph");
 }
 
-function graphSnapshot(root: string, data: GraphSyncData) {
-  return JSON.stringify([root, data.workspace, data.categories.map(graphCategoryKey).sort(), data.files.map(graphFileKey).sort()]);
+function graphSnapshot(data: GraphSyncData) {
+  return JSON.stringify([data.workspace, data.categories.map(graphCategoryKey).sort(), data.files.map(graphFileKey).sort()]);
 }
 let lastGraphSnapshot: string | null = null;
 
@@ -162,8 +159,7 @@ function queuePush(channel: SyncChannel, mergeRemote = false) {
       if (channel === "navigation") return mergeRemote || navigationSnapshot(await loadNavigationData()) !== lastNavigationSnapshot;
       const root = useWorkspaceStore.getState().rootPath;
       if (channel === "logical") return logicalSnapshot(await fsApi.getLogicalSyncData(root ?? "")) !== lastLogicalSnapshot;
-      if (!root || root.startsWith("sftp:")) return true;
-      return graphSnapshot(root, await fsApi.getGraphSyncData(root)) !== lastGraphSnapshot;
+      return graphSnapshot(await fsApi.getGraphSyncData()) !== lastGraphSnapshot;
     }).catch(() => {});
   }, 1800);
 }
@@ -216,6 +212,7 @@ async function connect(tokenValue: string, repoValue: string, createIfMissing: b
     current = { ...current, provider, user: username, repo, status: "connected", lastSync: null, error: "" };
     lastNavigationSnapshot = null;
     lastLogicalSnapshot = null;
+    lastGraphSnapshot = null;
     update({ fileErrors: {}, error: "", logicalNotice: "" });
     ready = true;
     settingsStorage.setItem(SYNC_ENABLED_KEY, "true");

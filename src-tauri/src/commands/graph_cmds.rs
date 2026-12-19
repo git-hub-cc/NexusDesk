@@ -35,9 +35,31 @@ pub(super) fn schema(conn: &Connection) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn validate_graph_sync_data(root: &std::path::Path, data: &GraphSyncData) -> Result<(), String> {
-    if data.workspace != crate::commands::fs_cmds::logical_workspace_id(root) {
-        return Err("云端图谱分区属于其他工作区".into());
+fn is_absolute_tree_path(path: &str) -> bool {
+    if path.starts_with('\\') && !path.starts_with(r"\\") {
+        return false;
+    }
+    let normalized = super::fs_cmds::sync_absolute_path(path);
+    let bytes = normalized.as_bytes();
+    let drive = matches!(bytes, [letter, b':', b'/', ..] if letter.is_ascii_alphabetic());
+    let absolute = if let Some(unc) = normalized.strip_prefix("//") {
+        let mut parts = unc.split('/');
+        matches!((parts.next(), parts.next(), parts.next()), (Some(host), Some(share), Some(_))
+            if !host.is_empty() && !matches!(host, "." | "?") && !share.is_empty())
+    } else {
+        drive || normalized.starts_with('/')
+    };
+    absolute
+        && !normalized.contains('\0')
+        && !normalized.split('/').any(|part| part == "..")
+        && std::path::Path::new(&normalized)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tree"))
+}
+
+pub(super) fn validate_graph_sync_data(data: &GraphSyncData) -> Result<(), String> {
+    if data.workspace != "global" {
+        return Err("云端图谱分区必须使用全局数据".into());
     }
     let mut names = std::collections::HashSet::new();
     for category in &data.categories {
@@ -46,21 +68,7 @@ fn validate_graph_sync_data(root: &std::path::Path, data: &GraphSyncData) -> Res
         }
     }
     for file in &data.files {
-        let relative = std::path::Path::new(&file.path);
-        if relative.is_absolute()
-            || relative.components().any(|part| {
-                matches!(
-                    part,
-                    std::path::Component::ParentDir
-                        | std::path::Component::RootDir
-                        | std::path::Component::Prefix(_)
-                )
-            })
-            || !relative
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("tree"))
-            || !names.contains(&file.category.to_lowercase())
-        {
+        if !is_absolute_tree_path(&file.path) || !names.contains(&file.category.to_lowercase()) {
             return Err("云端图谱分区包含无效文件关联".into());
         }
     }
@@ -68,13 +76,9 @@ fn validate_graph_sync_data(root: &std::path::Path, data: &GraphSyncData) -> Res
 }
 
 #[tauri::command]
-pub fn get_graph_sync_data(
-    root: String,
-    state: State<'_, AppState>,
-) -> Result<GraphSyncData, String> {
-    let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
+pub fn get_graph_sync_data(state: State<'_, AppState>) -> Result<GraphSyncData, String> {
     let guard = state.db_conn.lock().map_err(|error| error.to_string())?;
-    let conn = guard.as_ref().ok_or("请先打开项目")?;
+    let conn = guard.as_ref().ok_or("数据库未初始化")?;
     schema(conn)?;
     let categories = read_categories(conn)?;
     let mut files = Vec::new();
@@ -88,16 +92,13 @@ pub fn get_graph_sync_data(
         .map_err(|e| e.to_string())?;
     for row in rows {
         let (category, path) = row.map_err(|e| e.to_string())?;
-        if let Some(path) = crate::commands::fs_cmds::relative_workspace_path(&root, &path)
-            && std::path::Path::new(&path)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("tree"))
-        {
-            files.push(GraphSyncFile { category, path });
-        }
+        files.push(GraphSyncFile {
+            category,
+            path: super::fs_cmds::sync_absolute_path(&path),
+        });
     }
     Ok(GraphSyncData {
-        workspace: crate::commands::fs_cmds::logical_workspace_id(&root),
+        workspace: "global".into(),
         categories,
         files,
     })
@@ -141,15 +142,13 @@ pub(super) fn category_sources(conn: &Connection, category: &str) -> Result<Vec<
 }
 
 pub(super) fn apply_graph_sync_data(
-    root: String,
     data: GraphSyncData,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
-    validate_graph_sync_data(&root, &data)?;
+    validate_graph_sync_data(&data)?;
     let guard = state.db_conn.lock().map_err(|error| error.to_string())?;
-    let conn = guard.as_ref().ok_or("请先打开项目")?;
+    let conn = guard.as_ref().ok_or("数据库未初始化")?;
     schema(conn)?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM graph_files", [])
@@ -164,7 +163,12 @@ pub(super) fn apply_graph_sync_data(
         .map_err(|e| e.to_string())?;
     }
     for file in &data.files {
-        let path = root.join(&file.path).to_string_lossy().to_string();
+        let path = super::fs_cmds::sync_absolute_path(&file.path);
+        let path = if cfg!(windows) && std::path::Path::new(&path).is_absolute() {
+            path.replace('/', "\\")
+        } else {
+            path
+        };
         tx.execute(
             "INSERT INTO graph_files(category,path) VALUES (?1,?2)",
             params![file.category, path],
@@ -198,7 +202,10 @@ pub fn get_graph_categories(state: State<'_, AppState>) -> Result<Vec<GraphCateg
         category.missing_files = category
             .files
             .iter()
-            .filter(|path| !std::path::Path::new(path).is_file())
+            .filter(|path| {
+                let path = std::path::Path::new(path);
+                !path.is_absolute() || !path.is_file()
+            })
             .cloned()
             .collect();
     }

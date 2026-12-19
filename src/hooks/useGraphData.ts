@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { fsApi } from "@/utils/api";
 import { createGraphDataResource } from "@/utils/graphData";
 import { findWorkspaceFile } from "@/utils/workspaceFile";
@@ -59,7 +60,12 @@ function connect() {
     });
     const events = ["nexusdesk:graph-updated", "nexusdesk:files-moved"];
     events.forEach(event => window.addEventListener(event, receive));
+    let active = true;
+    const graphSync = listen("nexusdesk-graph-data-changed", () => { if (active) receive(); });
+    void graphSync.catch(console.error);
     disconnect = () => {
+      active = false;
+      void graphSync.then(unlisten => unlisten(), () => {});
       clearTimeout(timer);
       stop();
       events.forEach(event => window.removeEventListener(event, receive));

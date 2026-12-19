@@ -735,26 +735,7 @@ pub struct LogicalSyncData {
     pub deleted_folders: Vec<String>,
 }
 
-pub(super) fn relative_workspace_path(root: &std::path::Path, path: &str) -> Option<String> {
-    let normalize = |value: &str| {
-        value
-            .strip_prefix(r"\\?\UNC\")
-            .map(|rest| format!(r"\\{rest}"))
-            .or_else(|| value.strip_prefix(r"\\?\").map(str::to_string))
-            .unwrap_or_else(|| value.to_string())
-    };
-    let root = normalize(&root.to_string_lossy());
-    let path = normalize(path);
-    let relative = std::path::Path::new(&path)
-        .strip_prefix(std::path::Path::new(&root))
-        .ok()?;
-    if relative.as_os_str().is_empty() {
-        return None;
-    }
-    Some(relative.to_string_lossy().replace('\\', "/"))
-}
-
-fn sync_absolute_path(path: &str) -> String {
+pub(super) fn sync_absolute_path(path: &str) -> String {
     path.strip_prefix(r"\\?\UNC\")
         .map(|rest| format!(r"\\{rest}"))
         .or_else(|| path.strip_prefix(r"\\?\").map(str::to_string))
@@ -824,34 +805,6 @@ fn logical_sync_data(conn: &rusqlite::Connection, _root: &str) -> Result<Logical
         entries,
         deleted_folders: Vec::new(),
     })
-}
-
-pub(super) fn logical_workspace_id(root: &std::path::Path) -> String {
-    let remote = git2::Repository::discover(root)
-        .ok()
-        .and_then(|repo| {
-            repo.find_remote("origin")
-                .ok()
-                .and_then(|remote| remote.url().map(str::to_owned))
-        })
-        .map(|url| {
-            let without_credentials = url.rsplit_once('@').map(|(_, rest)| rest).unwrap_or(&url);
-            without_credentials
-                .trim_end_matches(".git")
-                .trim_end_matches('/')
-                .to_lowercase()
-        });
-    remote
-        .map(|value| format!("git:{value}"))
-        .unwrap_or_else(|| {
-            format!(
-                "folder:{}",
-                root.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_lowercase()
-            )
-        })
 }
 
 #[tauri::command]

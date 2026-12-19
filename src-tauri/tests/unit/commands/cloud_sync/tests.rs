@@ -63,6 +63,25 @@ fn graph_ignores_legacy_colors_and_removes_orphaned_files() {
 }
 
 #[test]
+fn graph_deletions_match_absolute_windows_paths_across_devices() {
+    let local = json!({"categories":[{"name":"Notes"}],"files":[
+        {"category":"Notes","path":"C:/Project/A.tree"},
+        {"category":"Notes","path":"D:/Other/A.tree"}
+    ]});
+    let remote = json!({"categories":[{"name":"Notes"}],"files":[],
+        "deletedFiles":[json!(["NOTES",r"C:\PROJECT\A.tree"]).to_string()]});
+    let merged = cloud_merge("graph".into(), local, remote, Value::Null).unwrap();
+    assert_eq!(
+        merged["files"],
+        json!([{"category":"Notes","path":"D:/Other/A.tree"}])
+    );
+    assert_eq!(
+        merged["deletedFiles"],
+        json!([json!(["notes","c:/project/a.tree"]).to_string()])
+    );
+}
+
+#[test]
 fn navigation_merge_keeps_local_edits_and_deduplicates_urls() {
     let local = json!({"categories":[{"categoryId":"custom-user-sites","categoryName":"我的导航","sites":[{"id":"1","title":"本地","url":"https://EXAMPLE.com"}]}]});
     let remote = json!({"categories":[{"categoryId":"custom-user-sites","categoryName":"旧名称","sites":[{"id":"2","title":"远端","url":"https://example.com"},{"id":"3","title":"其他","url":"https://other.com"}]}]});

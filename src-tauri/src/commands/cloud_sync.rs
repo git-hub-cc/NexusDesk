@@ -38,7 +38,7 @@ fn entry_key(value: &Value) -> String {
 fn file_key(value: &Value) -> String {
     json!([
         text(value, "category").to_lowercase(),
-        text(value, "path").replace('\\', "/")
+        logical_path(text(value, "path"))
     ])
     .to_string()
 }
@@ -152,19 +152,20 @@ fn cloud_merge(
     let previous_items = keyed(&baseline, items, item_key);
     let mut removed_groups = strings(&remote, deleted_groups);
     let mut removed_items = strings(&remote, deleted_items);
-    if !graph {
-        removed_items = removed_items
-            .into_iter()
-            .map(|key| {
-                let parts: Value = serde_json::from_str(&key).unwrap_or(Value::Null);
-                if parts.is_array() && parts[1].is_string() {
-                    entry_key(&json!({"kind":parts[0],"path":parts[1],"category":parts[2]}))
-                } else {
-                    key
-                }
-            })
-            .collect();
-    }
+    removed_items = removed_items
+        .into_iter()
+        .map(|key| {
+            let parts: Value = serde_json::from_str(&key).unwrap_or(Value::Null);
+            if !parts.is_array() || !parts[1].is_string() {
+                return key;
+            }
+            if graph {
+                file_key(&json!({"category":parts[0],"path":parts[1]}))
+            } else {
+                entry_key(&json!({"kind":parts[0],"path":parts[1],"category":parts[2]}))
+            }
+        })
+        .collect();
     for key in previous_groups.keys() {
         if !local_groups.contains_key(key) {
             removed_groups.insert(key.clone());
@@ -206,6 +207,10 @@ fn cloud_merge(
         };
         if removed_groups.contains(&group) {
             removed_items.insert(key.clone());
+        }
+        if graph && let Some(category) = merged_groups.get(&group) {
+            item["category"] = category["name"].clone();
+            item["path"] = json!(super::fs_cmds::sync_absolute_path(text(item, "path")));
         }
         !removed_items.contains(key) && (!graph || merged_groups.contains_key(&group))
     });
@@ -384,11 +389,8 @@ pub async fn cloud_sync_partitions(
         return Err("不支持的同步频道".into());
     }
     let local = if graph {
-        serde_json::to_value(super::graph_cmds::get_graph_sync_data(
-            root.clone(),
-            state.clone(),
-        )?)
-        .map_err(|e| e.to_string())?
+        serde_json::to_value(super::graph_cmds::get_graph_sync_data(state.clone())?)
+            .map_err(|e| e.to_string())?
     } else {
         serde_json::to_value(super::fs_cmds::get_logical_sync_data(
             root.clone(),
@@ -408,42 +410,52 @@ pub async fn cloud_sync_partitions(
         filename.into(),
     )
     .await?;
+    let version = if graph { 2 } else { 1 };
     let mut document = if snapshot["value"].is_null() {
-        json!({"version":1,"workspaces":{}})
+        json!({"version":version,"workspaces":{}})
     } else {
         snapshot["value"].clone()
     };
-    if document["version"] != 1 || !document["workspaces"].is_object() {
+    if graph && document["version"] == 1 {
+        return Err("云端图谱分区仍按项目存储，请先迁移为使用绝对路径的全局分区".into());
+    }
+    if document["version"] != version || !document["workspaces"].is_object() {
         return Err("云端分区文件格式无效或版本不受支持".into());
     }
-    // 使用同一校验器检查所有工作区，防止覆盖损坏但当前未打开的记录。
-    let empty = if graph {
-        json!({"categories":[],"files":[]})
-    } else {
-        json!({"folders":[],"entries":[]})
-    };
-    for workspace in document["workspaces"].as_object().unwrap().values() {
-        cloud_merge(
-            channel.clone(),
-            empty.clone(),
-            workspace.clone(),
-            Value::Null,
-        )?;
+    let workspaces = document["workspaces"].as_object().unwrap();
+    if graph && workspaces.keys().any(|key| key != "global") {
+        return Err("云端图谱分区必须使用全局数据".into());
     }
-    let workspace = if graph {
-        text(&local, "workspace")
-    } else {
-        "global"
-    };
+    if !graph {
+        // 检查旧工作区记录，防止同步覆盖损坏的数据。
+        for workspace in workspaces.values() {
+            cloud_merge(
+                channel.clone(),
+                json!({"folders":[],"entries":[]}),
+                workspace.clone(),
+                Value::Null,
+            )?;
+        }
+    }
+    let workspace = "global";
     let remote = document["workspaces"][workspace].clone();
     let baseline_key = if graph {
-        format!("nexusdesk.cloudSync.baseline:{provider}:{repo}:{root}:{workspace}:graph")
+        format!("nexusdesk.cloudSync.baseline:{provider}:{repo}:global:graph")
     } else {
         format!("nexusdesk.cloudSync.baseline:{provider}:{repo}:global")
     };
     let baseline = serde_json::from_str(&setting(&baseline_key, None)?).unwrap_or(Value::Null);
     let merged = cloud_merge(channel.clone(), local.clone(), remote, baseline)?;
-    document["workspaces"][workspace] = merged.clone();
+    let mut applied = merged.clone();
+    applied["workspace"] = json!(workspace);
+    let graph_data = if graph {
+        let data = serde_json::from_value(applied.clone()).map_err(|e| e.to_string())?;
+        super::graph_cmds::validate_graph_sync_data(&data)?;
+        Some(data)
+    } else {
+        None
+    };
+    document["workspaces"][workspace] = merged;
     if snapshot["value"]["workspaces"] != document["workspaces"] {
         document["updatedAt"] = json!(chrono::Utc::now().timestamp_millis());
         cloud_write(
@@ -458,11 +470,8 @@ pub async fn cloud_sync_partitions(
         .await?;
     }
     let latest = if graph {
-        serde_json::to_value(super::graph_cmds::get_graph_sync_data(
-            root.clone(),
-            state.clone(),
-        )?)
-        .map_err(|e| e.to_string())?
+        serde_json::to_value(super::graph_cmds::get_graph_sync_data(state.clone())?)
+            .map_err(|e| e.to_string())?
     } else {
         serde_json::to_value(super::fs_cmds::get_logical_sync_data(
             root.clone(),
@@ -474,8 +483,6 @@ pub async fn cloud_sync_partitions(
     if latest != local {
         return Ok(json!({"changedDuringSync":true,"data":latest}));
     }
-    let mut applied = merged;
-    applied["workspace"] = json!(workspace);
     let unchanged = if graph {
         keyed(&local, "categories", |value| {
             text(value, "name").to_lowercase()
@@ -486,20 +493,17 @@ pub async fn cloud_sync_partitions(
         strings(&local, "folders") == strings(&applied, "folders")
             && keyed(&local, "entries", entry_key) == keyed(&applied, "entries", entry_key)
     };
-    if !unchanged && graph {
-        super::graph_cmds::apply_graph_sync_data(
-            root,
-            serde_json::from_value(applied.clone()).map_err(|e| e.to_string())?,
-            app,
-            state,
-        )?;
-    } else if !unchanged {
-        super::fs_cmds::apply_logical_sync_data(
-            root,
-            serde_json::from_value(applied.clone()).map_err(|e| e.to_string())?,
-            app,
-            state,
-        )?;
+    if !unchanged {
+        if let Some(data) = graph_data {
+            super::graph_cmds::apply_graph_sync_data(data, app, state)?;
+        } else {
+            super::fs_cmds::apply_logical_sync_data(
+                root,
+                serde_json::from_value(applied.clone()).map_err(|e| e.to_string())?,
+                app,
+                state,
+            )?;
+        }
     }
     setting(&baseline_key, Some(&applied.to_string()))?;
     Ok(json!({"changedDuringSync":false,"data":applied}))
