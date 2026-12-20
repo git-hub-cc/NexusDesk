@@ -65,6 +65,8 @@
       },
       "nsis": {
         "installMode": "perMachine",
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false,
         "installerHooks": "installer-hooks.nsh",
         "template": "installer.nsi",
         "installerIcon": "icons/icon.ico",

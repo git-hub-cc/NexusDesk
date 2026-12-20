@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$InstallDirectory,
     [ValidateSet('adb', 'scrcpy', 'ffmpeg', 'yt-dlp', 'git', 'codex', 'libreoffice')]
     [string]$PackageName
@@ -107,7 +107,7 @@ function Install-PortablePackage($package, [string]$archive, [string]$target) {
 
         [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
         if (-not (Test-BundledPackage $package $stage)) {
-            throw "Package contents or version are invalid: $($package.name)"
+            throw "软件包内容或版本无效：$($package.name)"
         }
         if ([IO.Directory]::Exists($target)) {
             [IO.Directory]::Move($target, $backup)
@@ -120,7 +120,7 @@ function Install-PortablePackage($package, [string]$archive, [string]$target) {
         }
         if ([IO.Directory]::Exists($backup)) {
             try { [IO.Directory]::Delete($backup, $true) }
-            catch { Write-Warning "Could not remove the previous $($package.name) package: $_" }
+            catch { Write-Warning "无法删除旧版 $($package.name) 软件包：$_" }
         }
     } finally {
         try {
@@ -138,9 +138,9 @@ try {
     $packages = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'packages.json') -Encoding UTF8 -Raw | ConvertFrom-Json
     foreach ($package in $packages) {
         if ($package.name -notin @('adb', 'scrcpy', 'ffmpeg', 'yt-dlp', 'git', 'codex', 'libreoffice')) {
-            throw "Unknown package: $($package.name)"
+            throw "未知的软件包：$($package.name)"
         }
-        if ($package.name -eq 'codex' -and -not $package.version) { throw 'Codex package version is missing' }
+        if ($package.name -eq 'codex' -and -not $package.version) { throw 'Codex 软件包版本缺失' }
     }
 
     if (-not $PackageName) {
@@ -157,17 +157,18 @@ try {
                 $false
             }
             $action = if ($installed) { 'skip' } else { 'install' }
-            Write-Output "$($package.name): $action"
+            $actionText = if ($installed) { '已安装，跳过' } else { '需要安装' }
+            Write-Output "$($package.name)：$actionText"
             $plan += "$($package.name)=$action"
         }
         [IO.File]::WriteAllLines((Join-Path $PSScriptRoot 'install-plan.ini'), [string[]]$plan, [Text.Encoding]::ASCII)
     } else {
         $package = $packages | Where-Object { $_.name -eq $PackageName }
-        if (-not $package) { throw "Package is missing from the manifest: $PackageName" }
+        if (-not $package) { throw "软件清单中缺少软件包：$PackageName" }
 
         $archive = Join-Path $PSScriptRoot $package.file
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $package.sha256) {
-            throw "Package checksum mismatch: $archive"
+            throw "软件包校验失败：$archive"
         }
         if ($PackageName -eq 'libreoffice') {
             if (-not (Test-SystemPackage $PackageName)) {
@@ -175,9 +176,9 @@ try {
                     '/i', ('"{0}"' -f $archive), '/qn', '/norestart', '/L*v', ('"{0}"' -f (Join-Path $env:TEMP 'NexusDesk-LibreOffice.log'))
                 ) -Wait -PassThru -WindowStyle Hidden
                 if ($process.ExitCode -eq 3010) { $exitCode = 3010 }
-                elseif ($process.ExitCode -ne 0) { throw "LibreOffice installation failed: $($process.ExitCode)" }
+                elseif ($process.ExitCode -ne 0) { throw "LibreOffice 安装失败，错误代码：$($process.ExitCode)" }
                 elseif (-not (Test-SystemPackage $PackageName)) {
-                    throw 'LibreOffice MSI completed, but soffice was not found. Check the MSI log and retry.'
+                    throw 'LibreOffice MSI 已完成，但未找到 soffice。请检查 MSI 日志后重试。'
                 }
             }
         } else {

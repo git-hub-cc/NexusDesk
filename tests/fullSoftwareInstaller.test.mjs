@@ -8,7 +8,7 @@ import test from "node:test";
 const quote = value => `'${value.replaceAll("'", "''")}'`;
 
 test("installer scripts parse with Windows PowerShell file decoding", { skip: process.platform !== "win32" }, () => {
-  // 使用安装器相同的文件解码方式，显式读取 UTF-8 会掩盖无 BOM 脚本的编码错误。
+  // 安装器通过 -File 执行脚本，检查 PowerShell 能否按文件编码正确解析。
   for (const file of ["install-full-software.ps1", "ensure-vc-runtime.ps1"]) {
     const command = `
 $errors = $null
@@ -116,7 +116,7 @@ exit $LASTEXITCODE
       assert.doesNotMatch(result.stderr, /ParserError|UnexpectedToken/);
       if (scenario === "msi-unrecognized") {
         assert.match(result.stdout, /MSI invoked/);
-        assert.match(result.stdout, /MSI completed, but soffice was not found/);
+        assert.match(result.stdout, /MSI 已完成，但未找到 soffice/);
       }
       if (["missing", "incomplete"].includes(scenario)) {
         assert.ok(existsSync(join(directory, "app/software/adb/AdbWinApi.dll")));

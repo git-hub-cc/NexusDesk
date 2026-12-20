@@ -4,7 +4,7 @@
 !macro NEXUSDESK_MIGRATE_LEGACY NAME
   ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}" "UninstallString"
   ${If} $0 != ""
-    DetailPrint "Removing previous ${NAME} installation..."
+    DetailPrint "正在移除旧版 ${NAME}..."
     ClearErrors
     ExecWait '$0 /S' $1
     ${If} ${Errors}
@@ -13,7 +13,7 @@
     ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}" "UninstallString"
     ${If} $1 != 0
     ${OrIf} $0 != ""
-      MessageBox MB_OK|MB_ICONSTOP "Unable to remove ${NAME}. Close the application and retry setup." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "无法移除旧版 ${NAME}。请关闭应用后重试安装。" /SD IDOK
       SetErrorLevel 1603
       Abort
     ${EndIf}
@@ -23,14 +23,14 @@
 !macro NSIS_HOOK_PREINSTALL
   InitPluginsDir
   File /oname=$PLUGINSDIR\ensure-vc-runtime.ps1 "${NEXUSDESK_RUNTIME_SCRIPT}"
-  DetailPrint "Checking Microsoft Visual C++ runtime (${ARCH})..."
+  DetailPrint "正在检查 Microsoft Visual C++ 运行库（${ARCH}）..."
   nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\ensure-vc-runtime.ps1" -Architecture "${ARCH}"'
   Pop $0
   ${If} $0 == 3010
     SetRebootFlag true
   ${ElseIf} $0 != 0
-    DetailPrint "Microsoft Visual C++ runtime setup failed: $0"
-    MessageBox MB_OK|MB_ICONSTOP "Microsoft Visual C++ runtime setup failed ($0). Check your Internet connection and run setup again. See the installation details for more information." /SD IDOK
+    DetailPrint "Microsoft Visual C++ 运行库安装失败，错误代码：$0"
+    MessageBox MB_OK|MB_ICONSTOP "Microsoft Visual C++ 运行库安装失败（错误代码 $0）。请检查网络连接后重新运行安装程序，并查看安装详情。" /SD IDOK
     SetErrorLevel 1603
     Abort
   ${EndIf}

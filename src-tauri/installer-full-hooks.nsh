@@ -7,7 +7,7 @@
   ${If} $0 == 3010
     SetRebootFlag true
   ${ElseIf} $0 != 0
-    MessageBox MB_OK|MB_ICONSTOP "Software setup failed ($0). See installation details and %TEMP%\NexusDesk-full-software.log." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "随包软件安装失败（错误代码 $0）。请查看安装详情和临时目录中的 NexusDesk-full-software.log。" /SD IDOK
     SetErrorLevel 1603
     Abort
   ${EndIf}
@@ -16,12 +16,12 @@
 !macro NEXUSDESK_INSTALL_PACKAGE NAME ARCHIVE
   ReadINIStr $0 "$PLUGINSDIR\software-packages\install-plan.ini" "Packages" "${NAME}"
   ${If} $0 == "install"
-    DetailPrint "Extracting ${NAME} package..."
+    DetailPrint "正在解压 ${NAME} 软件包..."
     File "${NEXUSDESK_FULL_SOURCE}\resources\full-installers\${ARCHIVE}"
     !insertmacro NEXUSDESK_RUN_SOFTWARE_SCRIPT "-PackageName ${NAME}"
     Delete "$PLUGINSDIR\software-packages\${ARCHIVE}"
   ${ElseIf} $0 != "skip"
-    MessageBox MB_OK|MB_ICONSTOP "Software setup could not determine the status of ${NAME}." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "无法确定 ${NAME} 软件包的安装状态。" /SD IDOK
     SetErrorLevel 1603
     Abort
   ${EndIf}
