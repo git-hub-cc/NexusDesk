@@ -18,7 +18,7 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
   const [data, setData] = useState<NavigationData>({ categories: [] });
   const [searchConfig, setSearchConfig] = useState<SearchConfig>({ categories: [], engines: {} });
   const [searchType, setSearchType] = useState("");
-  const [selectedEngines, setSelectedEngines] = useState<string[]>([]);
+  const [selectedEngines, setSelectedEngines] = useState<number[]>([]);
   const [query, setQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("");
   const [proxyMode, setProxyMode] = useState(localStorage.getItem("proxy-mode-preference") === "true");
@@ -44,7 +44,7 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
       if (!alive) return;
       setSearchConfig(config);
       setSearchType(config.categories[0]?.value || "");
-      setSelectedEngines(config.engines[config.categories[0]?.value || ""]?.[0] ? [config.engines[config.categories[0]?.value || ""][0].name] : []);
+      setSelectedEngines(config.engines[config.categories[0]?.value || ""]?.length ? [0] : []);
       setActiveCategory(dataRef.current.categories[0]?.categoryId || "");
       setReady(true);
       setLoadError("");
@@ -82,7 +82,9 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
   }), [dataRequest]);
 
   const commit = (next: NavigationData) => { editedDuringLoad.current = true; dataRef.current = next; setData(next); saveNavigationData(next); };
-  const engines = useMemo(() => (searchConfig.engines[searchType] || []).filter(engine => proxyMode || !engine.proxy), [proxyMode, searchConfig, searchType]);
+  const engines = useMemo(() => (searchConfig.engines[searchType] || [])
+    .map((engine, index) => ({ engine, index }))
+    .filter(({ engine }) => proxyMode || !engine.proxy), [proxyMode, searchConfig, searchType]);
   const indexedCategories = useMemo(() => data.categories.map(category => ({
     category,
     searchName: category.categoryName.toLocaleLowerCase(),
@@ -95,7 +97,7 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
   const submitSearch = (event: FormEvent, newTab = false) => {
     event.preventDefault();
     if (!query.trim() || !engines.length) return;
-    engines.filter(item => selectedEngines.includes(item.name)).forEach((engine, index) => {
+    engines.filter(({ index }) => selectedEngines.includes(index)).forEach(({ engine }, index) => {
       onNavigate(engine.url.replace("%s", encodeURIComponent(query.trim())), newTab || index > 0);
     });
   };
@@ -150,7 +152,7 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
       <main className="min-w-0 flex-1 overflow-y-auto">
         <div className="nav-main mx-auto max-w-[1500px] px-8 py-7">
           <section className="nav-search mb-8">
-            <div className="mb-4 flex flex-wrap gap-1.5">{searchConfig.categories.map(category => <button key={category.value} onClick={() => { setSearchType(category.value); setSelectedEngines(searchConfig.engines[category.value]?.[0] ? [searchConfig.engines[category.value][0].name] : []); }} className={`rounded-sm px-3 py-1.5 text-ui-sm/4 transition-colors duration-150 ${searchType === category.value ? "bg-ide-accent text-ide-text-on-accent" : "text-nav-muted hover:bg-ide-hover hover:text-nav-fg"}`}>{category.label}</button>)}</div>
+            <div className="mb-4 flex flex-wrap gap-1.5">{searchConfig.categories.map(category => <button key={category.value} onClick={() => { setSearchType(category.value); setSelectedEngines(searchConfig.engines[category.value]?.length ? [0] : []); }} className={`rounded-sm px-3 py-1.5 text-ui-sm/4 transition-colors duration-150 ${searchType === category.value ? "bg-ide-accent text-ide-text-on-accent" : "text-nav-muted hover:bg-ide-hover hover:text-nav-fg"}`}>{category.label}</button>)}</div>
             <form onSubmit={submitSearch} className="flex h-12 items-center gap-3 rounded-md border border-ide-border bg-nav-sidebar px-4 focus-within:border-ide-accent">
               <Search size={18} className="shrink-0 opacity-60" />
               <input aria-label="搜索" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
@@ -160,7 +162,12 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
                 if (event.ctrlKey) submitSearch(event, true);
               }} className={`${navIconButtonClass} ${navIconButtonIdleClass}`}><ExternalLink size={17} /></button>
             </form>
-            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">{engines.map(engine => <label key={engine.name} title={engine.desc} className="flex items-center gap-1.5 text-ui-sm/4 opacity-70"><input type="checkbox" checked={selectedEngines.includes(engine.name)} onChange={event => setSelectedEngines(current => event.target.checked ? [...current, engine.name] : current.filter(name => name !== engine.name))} />{engine.name}</label>)}</div>
+            <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-x-4 gap-y-2">
+              {engines.map(({ engine, index }) => <label key={`${searchType}-${index}`} title={engine.desc ? `${engine.name} · ${engine.desc}` : engine.name} className="flex min-w-0 items-center gap-1.5 text-ui-sm/4 opacity-70">
+                <input type="checkbox" className="shrink-0" checked={selectedEngines.includes(index)} onChange={event => setSelectedEngines(current => event.target.checked ? [...current, index] : current.filter(selected => selected !== index))} />
+                <span className="truncate">{engine.name}</span>
+              </label>)}
+            </div>
           </section>
             {!ready ? <div className="py-12 text-ui-title opacity-60" role={loadError ? "alert" : "status"}>{loadError ? <><span>导航加载失败：{loadError}</span><button type="button" className="ml-3 underline" onClick={() => { setLoadError(""); setLoadAttempt(attempt => attempt + 1); }}>重试</button></> : "正在加载导航..."}</div> : visibleCategories.map(({ category, sites }) => <section id={category.categoryId} key={category.categoryId} className="mb-9 scroll-mt-6 [content-visibility:auto] [contain-intrinsic-size:auto_420px]">
             <header className="mb-4 flex items-center justify-between border-b border-nav-border pb-2">
