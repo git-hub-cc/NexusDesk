@@ -6,7 +6,7 @@ use tokio::{
 };
 
 #[derive(Default)]
-pub struct PreviewState(pub Mutex<HashMap<u16, oneshot::Sender<()>>>);
+pub struct PreviewState(pub Mutex<HashMap<String, oneshot::Sender<()>>>);
 
 fn decode_path(value: &str) -> Option<String> {
     let mut bytes = Vec::new();
@@ -53,6 +53,7 @@ fn mime(path: &std::path::Path) -> &'static str {
 
 #[tauri::command]
 pub async fn start_html_preview(
+    request_id: String,
     root: String,
     path: String,
     content: String,
@@ -79,16 +80,25 @@ pub async fn start_html_preview(
             }
         })
         .collect();
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|e| e.to_string())?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    if request_id.is_empty() || request_id.len() > 80 {
+        return Err("无效的预览任务 ID".into());
+    }
     let (stop, mut stopped) = oneshot::channel();
     state
         .0
         .lock()
         .map_err(|e| e.to_string())?
-        .insert(port, stop);
+        .insert(request_id.clone(), stop);
+    let listener = match TcpListener::bind("127.0.0.1:0").await {
+        Ok(listener) => listener,
+        Err(error) => {
+            if let Ok(mut servers) = state.0.lock() {
+                servers.remove(&request_id);
+            }
+            return Err(error.to_string());
+        }
+    };
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -134,13 +144,18 @@ pub async fn start_html_preview(
             }
         }
     });
+    let servers = state.0.lock().map_err(|e| e.to_string())?;
+    if !servers.contains_key(&request_id) {
+        return Err("预览已取消".into());
+    }
+    drop(servers);
     Ok(format!("http://127.0.0.1:{port}/{encoded}"))
 }
 
 #[tauri::command]
-pub fn stop_html_preview(port: u16, state: tauri::State<'_, PreviewState>) {
+pub fn stop_html_preview(request_id: String, state: tauri::State<'_, PreviewState>) {
     if let Ok(mut servers) = state.0.lock()
-        && let Some(stop) = servers.remove(&port)
+        && let Some(stop) = servers.remove(&request_id)
     {
         let _ = stop.send(());
     }

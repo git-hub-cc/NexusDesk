@@ -34,14 +34,13 @@ export function HtmlEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
   useEffect(() => {
     if (mode !== "deploy") return;
     let disposed = false;
-    let port: number | undefined;
-    const stop = (port: number) => { void invoke("stop_html_preview", { port }).catch(console.error); };
+    const requestId = crypto.randomUUID();
+    const stop = () => { void invoke("stop_html_preview", { requestId }).catch(console.error); };
     setUrl(""); setError("");
-    void invoke<string>("start_html_preview", { root, path: tab.path, content: tab.content ?? "" }).then(url => {
-      port = Number(new URL(url).port);
-      if (disposed) stop(port); else setUrl(url);
+    void invoke<string>("start_html_preview", { requestId, root, path: tab.path, content: tab.content ?? "" }).then(url => {
+      if (disposed) stop(); else setUrl(url);
     }).catch(error => { if (!disposed) setError(String(error)); });
-    return () => { disposed = true; if (port !== undefined) stop(port); };
+    return () => { disposed = true; stop(); };
   }, [mode, root, tab.path, tab.content, version]);
 
   return <div className="absolute inset-0 flex min-h-0 flex-col"

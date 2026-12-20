@@ -1247,12 +1247,10 @@ pub async fn download_video(
 
 #[tauri::command]
 pub async fn cancel_video_download(request_id: String) -> Result<(), String> {
-    let cancel = video_download_tasks()
-        .lock()
-        .await
-        .remove(&request_id)
-        .ok_or("当前没有正在进行的下载")?;
-    cancel.send(()).map_err(|_| "下载任务已结束".into())
+    if let Some(cancel) = video_download_tasks().lock().await.remove(&request_id) {
+        let _ = cancel.send(());
+    }
+    Ok(())
 }
 
 async fn download_video_inner(
