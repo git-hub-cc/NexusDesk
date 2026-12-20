@@ -12,6 +12,71 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { compactResponseBase64 } from "@/utils/httpResponsePreview";
 import { extractResponseBase64 } from "@/utils/httpBase64Extraction";
+import { EditorState } from "@codemirror/state";
+import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { codeFolding, foldGutter, foldKeymap } from "@codemirror/language";
+import { editorHighlighting, languageForPath } from "./syntaxHighlight";
+
+const JsonResponse = memo(({ content, isBinary }: { content: string; isBinary: boolean }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [message, setMessage] = useState("正在格式化 JSON…");
+
+  useEffect(() => {
+    let cancelled = false;
+    let view: EditorView | undefined;
+    setMessage("正在格式化 JSON…");
+    const showJson = async () => {
+      if (isBinary) {
+        setMessage("二进制响应无法显示为 JSON 报文。");
+        return;
+      }
+      try {
+        JSON.parse(content);
+      } catch {
+        setMessage("响应内容不是有效的 JSON，可能为空或已被截断。");
+        return;
+      }
+      try {
+        const [prettier, babel, estree, language] = await Promise.all([
+          import("prettier/standalone"), import("prettier/plugins/babel"),
+          import("prettier/plugins/estree"), languageForPath("response.json"),
+        ]);
+        const formatted = await prettier.format(content, {
+          parser: "json-stringify", plugins: [babel.default, estree.default], tabWidth: 2,
+        });
+        if (cancelled || !containerRef.current) return;
+        view = new EditorView({
+          parent: containerRef.current,
+          state: EditorState.create({
+            doc: formatted,
+            extensions: [
+              EditorState.readOnly.of(true), EditorView.editable.of(false),
+              EditorView.contentAttributes.of({ tabindex: "0", "aria-label": "JSON 报文" }),
+              lineNumbers(), language, editorHighlighting, codeFolding(), foldGutter(),
+              keymap.of(foldKeymap),
+              EditorView.theme({
+                "&": { color: "var(--ide-text-primary)", backgroundColor: "var(--ide-surface-active)" },
+                ".cm-scroller": { fontFamily: "var(--ide-font-mono)", overflow: "auto" },
+                ".cm-gutters": { backgroundColor: "var(--ide-panel-bg)", color: "var(--ide-text-secondary)", borderColor: "var(--ide-panel-border)" },
+                ".cm-foldPlaceholder": { backgroundColor: "var(--ide-panel-bg)", color: "var(--ide-text-secondary)", borderColor: "var(--ide-panel-border)" },
+              }),
+            ],
+          }),
+        });
+        setMessage("");
+      } catch {
+        if (!cancelled) setMessage("JSON 报文格式化失败，请重新打开此标签重试。");
+      }
+    };
+    void showJson();
+    return () => { cancelled = true; view?.destroy(); };
+  }, [content, isBinary]);
+
+  return <div className="text-ui-sm/4">
+    {message && <p role="status" className="text-ide-text-secondary">{message}</p>}
+    <div ref={containerRef} />
+  </div>;
+});
 
 const ResponseText = memo(({ content, className }: { content: string; className: string }) => {
   const preview = useMemo(() => compactResponseBase64(content), [content]);
@@ -173,7 +238,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
   const [maxImageCount, setMaxImageCount] = useState(() => readLimit("maxImageCount", 10));
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [responseTab, setResponseTab] = useState<"body" | "extract" | "urls" | "base64">("body");
+  const [responseTab, setResponseTab] = useState<"body" | "json" | "extract" | "urls" | "base64">("body");
   const [templates, setTemplates] = useState<Record<string, string>>(() => {
     try { return readExtractionTemplates(); } catch { return {}; }
   });
@@ -353,7 +418,8 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                     )}
                     <div className="flex-1 flex flex-col min-h-0 border border-ide-panel-border rounded-sm overflow-hidden">
                       <div className="bg-ide-panel-bg flex text-ui-sm/4 font-semibold text-ide-text-secondary border-b border-ide-panel-border shrink-0" role="tablist" aria-label="响应内容">
-                        <button role="tab" aria-selected={responseTab === "body"} onClick={() => setResponseTab("body")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">Response Body</button>
+                        <button role="tab" aria-selected={responseTab === "body"} onClick={() => setResponseTab("body")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">报文</button>
+                        <button role="tab" aria-selected={responseTab === "json"} onClick={() => setResponseTab("json")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">JSON 报文</button>
                         <button role="tab" aria-selected={responseTab === "extract"} onClick={() => setResponseTab("extract")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">流式提取</button>
                         <button role="tab" aria-selected={responseTab === "urls"} onClick={() => setResponseTab("urls")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">URL 提取</button>
                         <button role="tab" aria-selected={responseTab === "base64"} onClick={() => setResponseTab("base64")} className="px-3 py-1.5 aria-selected:bg-ide-tab-active-bg aria-selected:text-ide-text-on-accent">Base64 提取</button>
@@ -389,8 +455,10 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                         {activeResponse?.truncated && <span className="ml-2 text-ide-status-yellow">图片已截断，请调大截断大小后重新请求以预览和保存完整图片。</span>}
                         {saveError && <p role="alert" className="text-ide-status-red">{saveError}</p>}
                       </div>}
-                      <div tabIndex={-1} data-allow-text-selection aria-label="Response Body" className="ide-content-surface flex-1 overflow-auto p-3 bg-ide-surface-active select-text">
-                        {responseTab === "base64" ? (
+                      <div tabIndex={-1} data-allow-text-selection aria-label={responseTab === "json" ? "JSON 报文" : "报文"} className="ide-content-surface flex-1 overflow-auto p-3 bg-ide-surface-active select-text">
+                        {responseTab === "json" ? (
+                          <JsonResponse key={activeReq.id} content={responses[activeReq.id].body} isBinary={responses[activeReq.id].isBinary} />
+                        ) : responseTab === "base64" ? (
                           <div className="flex flex-col gap-3">
                             {extractedBase64.map(({ url, mimeType, kind }, index) => <figure key={`${activeReq.id}-${index}`} className="min-w-0">
                               {kind === "image" && <img src={url} alt={`Base64 图片 ${index + 1}`} loading="lazy" className="max-w-full h-auto" />}
