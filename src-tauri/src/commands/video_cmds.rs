@@ -23,6 +23,7 @@ static CONVERSION_TASKS: OnceLock<ConversionTasks> = OnceLock::new();
 type VideoDownloadTasks = tokio::sync::Mutex<HashMap<String, oneshot::Sender<()>>>;
 static VIDEO_DOWNLOAD_TASKS: OnceLock<VideoDownloadTasks> = OnceLock::new();
 static PREVIEW_CONVERSION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static VIDEO_DOWNLOAD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn conversion_tasks() -> &'static ConversionTasks {
     CONVERSION_TASKS.get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
@@ -549,6 +550,7 @@ async fn ffmpeg_gpu_args(ffmpeg: &Path) -> (Vec<&'static str>, Option<&'static s
     (Vec::new(), None)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ytdlp_download_command_with_format(
     program: &Path,
     destination: &Path,
@@ -557,8 +559,20 @@ fn ytdlp_download_command_with_format(
     cookies: Option<&str>,
     format: Option<&str>,
     cookie_file: Option<&Path>,
+    mode: &str,
 ) -> Command {
     let mut command = video_tool_command(program);
+    match mode {
+        "probe" => {
+            command.args(["--simulate", "--print", "nexus-file:%(filename)j"]);
+        }
+        "overwrite" => {
+            command.args(["--force-overwrites", "--no-continue"]);
+        }
+        _ => {
+            command.arg("--continue");
+        }
+    }
     command.args([
         "--progress",
         "--progress-template",
@@ -589,6 +603,9 @@ fn ytdlp_download_command_with_format(
         command
             .arg("--add-header")
             .arg(format!("Cookie: {cookies}"));
+    }
+    if mode == "probe" {
+        command.arg("--simulate");
     }
     command
         .arg("--")
@@ -1223,6 +1240,7 @@ pub async fn download_video(
     url: String,
     destination: String,
     request_id: String,
+    overwrite: Option<bool>,
 ) -> Result<String, String> {
     if request_id.is_empty()
         || request_id.len() > 80
@@ -1240,7 +1258,15 @@ pub async fn download_video(
         }
         tasks.insert(request_id.clone(), cancel_tx);
     }
-    let result = download_video_inner(app, url, destination, &request_id, &mut cancel_rx).await;
+    let result = download_video_inner(
+        app,
+        url,
+        destination,
+        &request_id,
+        &mut cancel_rx,
+        overwrite.unwrap_or(false),
+    )
+    .await;
     video_download_tasks().lock().await.remove(&request_id);
     result
 }
@@ -1259,7 +1285,12 @@ async fn download_video_inner(
     destination: String,
     request_id: &str,
     cancel: &mut oneshot::Receiver<()>,
+    overwrite: bool,
 ) -> Result<String, String> {
+    let _download_guard = tokio::select! {
+        _ = &mut *cancel => return Err("下载已取消".into()),
+        guard = VIDEO_DOWNLOAD_LOCK.lock() => guard,
+    };
     let parsed = parse_video_input(&url)?;
     let dest = Path::new(&destination);
     if !dest.is_dir() {
@@ -1296,6 +1327,29 @@ async fn download_video_inner(
             .flatten()
             .filter(|path| path.is_file());
         let direct_hls = is_hls(&parsed, "");
+        if !overwrite {
+            let probe = run_ytdlp_with_progress(
+                &app,
+                ytdlp_download_command_with_format(
+                    &program,
+                    dest,
+                    &parsed,
+                    ffmpeg.as_deref(),
+                    cookies.as_deref(),
+                    direct_hls.then_some("0"),
+                    cookie_file.as_deref(),
+                    "probe",
+                ),
+                request_id,
+                cancel,
+            )
+            .await?;
+            if let Some(path) = downloaded_video_path(&probe.stdout)
+                && path.is_file()
+            {
+                return Err("VIDEO_DOWNLOAD_EXISTS".into());
+            }
+        }
         let output = run_ytdlp_with_progress(
             &app,
             ytdlp_download_command_with_format(
@@ -1306,6 +1360,7 @@ async fn download_video_inner(
                 cookies.as_deref(),
                 direct_hls.then_some("0"),
                 cookie_file.as_deref(),
+                if overwrite { "overwrite" } else { "resume" },
             ),
             request_id,
             cancel,
@@ -1341,6 +1396,7 @@ async fn download_video_inner(
                     "best[vcodec!=none][acodec!=none]"
                 }),
                 cookie_file.as_deref(),
+                if overwrite { "overwrite" } else { "resume" },
             );
             let retry_output = run_ytdlp_with_progress(&app, retry, request_id, cancel).await?;
             if retry_output.status.success() {
@@ -1392,6 +1448,7 @@ async fn download_video_inner(
     if is_douyin {
         request = request.header(reqwest::header::REFERER, "https://www.douyin.com/");
     }
+    let resume_request = request.try_clone().ok_or("无法创建续传请求")?;
     let mut response = tokio::select! {
         _ = &mut *cancel => return Err("下载已取消".into()),
         result = request.send() => result,
@@ -1437,30 +1494,64 @@ async fn download_video_inner(
     } else {
         format!("{name}.{ext}")
     };
-    let mut path = dest.join(&name);
-    if path.exists() {
-        let stem = Path::new(&name)
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy();
-        let suffix = Path::new(&name)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or(ext);
-        path = dest.join(format!(
-            "{stem}-{}.{}",
-            chrono::Utc::now().timestamp(),
-            suffix
-        ));
+    let path = dest.join(&name);
+    if path.exists() && !overwrite {
+        return Err("VIDEO_DOWNLOAD_EXISTS".into());
     }
-    let mut file = tokio::fs::File::create(&path)
+    let partial = dest.join(format!("{name}.part"));
+    let validator_path = dest.join(format!("{name}.part.validator"));
+    let validator = response
+        .headers()
+        .get(reqwest::header::ETAG)
+        .filter(|value| !value.as_bytes().starts_with(b"W/"))
+        .or_else(|| response.headers().get(reqwest::header::LAST_MODIFIED))
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let received = tokio::fs::metadata(&partial)
+        .await
+        .map(|meta| meta.len())
+        .unwrap_or(0);
+    let previous_validator = tokio::fs::read_to_string(&validator_path)
+        .await
+        .unwrap_or_default();
+    let validator_record =
+        serde_json::to_string(&(parsed.as_str(), &validator)).map_err(|error| error.to_string())?;
+    let mut append = false;
+    if !overwrite && received > 0 && !validator.is_empty() && validator_record == previous_validator
+    {
+        let resumed = tokio::select! {
+            _ = &mut *cancel => return Err("下载已取消".into()),
+            result = resume_request.header(reqwest::header::RANGE, format!("bytes={received}-"))
+                .header(reqwest::header::IF_RANGE, &validator).send() => result,
+        }
+        .map_err(|error| format!("续传请求失败：{error}"))?;
+        let expected = format!("bytes {received}-");
+        append = resumed.status() == reqwest::StatusCode::PARTIAL_CONTENT
+            && resumed
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.starts_with(&expected));
+        if append {
+            response = resumed;
+        }
+    }
+    let mut file = tokio::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(append)
+        .truncate(!append)
+        .open(&partial)
         .await
         .map_err(|e| format!("无法创建文件：{e}"))?;
+    tokio::fs::write(&validator_path, &validator_record)
+        .await
+        .map_err(|e| e.to_string())?;
     loop {
         let chunk = tokio::select! {
             _ = &mut *cancel => {
                 drop(file);
-                let _ = tokio::fs::remove_file(&path).await;
                 return Err("下载已取消".into());
             }
             result = response.chunk() => result.map_err(|e| format!("读取视频失败：{e}"))?,
@@ -1472,6 +1563,10 @@ async fn download_video_inner(
     }
     file.flush().await.map_err(|e| e.to_string())?;
     drop(file);
+    tokio::fs::rename(&partial, &path)
+        .await
+        .map_err(|e| format!("无法保存视频：{e}"))?;
+    let _ = tokio::fs::remove_file(&validator_path).await;
     if let Some(ffmpeg) = find_ffmpeg(None).await {
         generate_video_cover(&app, &path, &ffmpeg, request_id, cancel).await;
     }

@@ -103,7 +103,7 @@ export const videoApi = {
     local: (): Promise<LocalVideo[]> => invoke("list_local_videos"),
     delete: (path: string): Promise<void> => invoke("delete_local_video", { path }),
     rename: (path: string, name: string): Promise<string> => invoke("rename_local_video", { path, name }),
-    download: (url: string, destination: string, requestId: string): Promise<string> => invoke("download_video", { url, destination, requestId }),
+    download: (url: string, destination: string, requestId: string, overwrite = false): Promise<string> => invoke("download_video", { url, destination, requestId, overwrite }),
     cancelDownload: (requestId: string): Promise<void> => invoke("cancel_video_download", { requestId }),
     convertMkvToMp4: (path: string): Promise<string> => invoke("convert_mkv_to_mp4", { path }),
     cancelMkvToMp4: (path: string): Promise<void> => invoke("cancel_mkv_to_mp4", { path }),
