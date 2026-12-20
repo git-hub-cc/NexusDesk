@@ -55,7 +55,7 @@ pub fn is_service() -> bool {
 fn directory() -> PathBuf {
     dirs::home_dir()
         .expect("Cannot find home directory")
-        .join(".nexus/capture-service")
+        .join(".nexus/capture")
 }
 fn send(stream: &mut TcpStream, packet: &Packet) -> Result<(), String> {
     let mut bytes = serde_json::to_vec(packet).map_err(|e| e.to_string())?;
