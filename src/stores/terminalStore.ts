@@ -45,6 +45,7 @@ interface TerminalState {
   launchError: string;
   clearLaunchError: () => void;
   createSession: (profile: TerminalProfile, cwd: string | null) => Promise<boolean>;
+  updateSessionCwd: (id: string, cwd: string) => void;
   removeSession: (id: string) => void;
   setActiveSessionId: (id: string) => void;
   reorderSessions: (oldIndex: number, newIndex: number) => void;
@@ -85,6 +86,11 @@ export const useTerminalStore = create<TerminalState>()(persist(
       }));
       return true;
     },
+    updateSessionCwd: (id, cwd) => set(state => {
+      const session = state.sessions.find(item => item.id === id);
+      if (!session || session.cwd === cwd) return state;
+      return { sessions: state.sessions.map(item => item.id === id ? { ...item, cwd } : item) };
+    }),
     removeSession: (id) => {
       if (useAndroidAlertStore.getState().rule?.sessionId === id) {
         useAndroidAlertStore.setState({ rule: null });

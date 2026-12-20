@@ -823,9 +823,10 @@ pub async fn start_terminal(
             // 保持脚本固定，通过环境变量传递启动命令，避免 PowerShell 二次解析引号。
             let initialize_utf8 = "chcp 65001 > $null; [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; $env:NEXUSDESK_UTF8 = '1'";
             let run_startup = "if ($env:NEXUSDESK_STARTUP_COMMAND) { & ([scriptblock]::Create($env:NEXUSDESK_STARTUP_COMMAND)) }";
+            let report_working_directory = r#"$global:NEXUSDESK_ORIGINAL_PROMPT = $function:prompt; function global:prompt { $prompt = & $global:NEXUSDESK_ORIGINAL_PROMPT; $location = Get-Location; if ($location.Provider.Name -eq 'FileSystem') { $uri = [System.Uri]::new($location.ProviderPath).AbsoluteUri; [Console]::Write("$([char]27)]7;$uri$([char]7)") }; $prompt }"#;
             cmd.arg("-NoExit");
             cmd.arg("-Command");
-            cmd.arg(format!("{initialize_utf8}; {run_startup}"));
+            cmd.arg(format!("{initialize_utf8}; {run_startup}; {report_working_directory}"));
             cmd
         };
         #[cfg(not(windows))]

@@ -4,6 +4,12 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
+const cwdContext = { exports: {}, URL };
+const cwdSource = fs.readFileSync(`${__dirname}/../src/utils/terminalCwd.ts`, 'utf8');
+vm.runInNewContext(ts.transpileModule(cwdSource, { compilerOptions: {
+  module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
+} }).outputText, cwdContext);
+
 test('closing the selected terminal cancels its focus request and selects the remaining session', async () => {
   let nextId = 0;
   const modules = {
@@ -23,6 +29,8 @@ test('closing the selected terminal cancels its focus request and selects the re
   const { createSession, removeSession, setActiveSessionId, profiles: [shell] } = getState();
   await createSession(shell, null);
   const firstId = getState().activeSessionId;
+  getState().updateSessionCwd(firstId, String.raw`C:\Users\user\Desktop\NexusDesk`);
+  assert.equal(getState().sessions[0].cwd, String.raw`C:\Users\user\Desktop\NexusDesk`, 'shell cwd reports update the terminal session');
   await createSession(shell, null);
   const secondId = getState().activeSessionId;
   const launchRequest = getState().focusRequest;
@@ -94,7 +102,14 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const screenClears = [];
   let terminal, channel, finishStart;
   const focusCalls = [];
-  const terminalState = { historyTransparency: 0, activeSessionId: 'session', focusRequest: null };
+  let cwdHandler;
+  const cwdReports = [];
+  const terminalState = {
+    historyTransparency: 0,
+    activeSessionId: 'session',
+    focusRequest: null,
+    updateSessionCwd: (id, cwd) => cwdReports.push([id, cwd]),
+  };
   const starts = [];
   const sizes = [];
   const startSizes = [];
@@ -118,7 +133,16 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const element = { clientWidth: 800, clientHeight: 400, toggleAttribute() {}, addEventListener(type, handler) { if (type === 'wheel') wheelHandlers.push(handler); }, removeEventListener() {} };
   class MockTerminal {
     options = {};
-    constructor(options) { terminal = this; this.options = options; this.buffer = { active: { type: 'normal', baseY: 100, getLine: row => ({ translateToString: () => this.lines?.[row] ?? '' }) } }; this.cols = 80; this.rows = 24; this.parser = {}; }
+    constructor(options) {
+      terminal = this; this.options = options;
+      this.buffer = { active: { type: 'normal', baseY: 100, getLine: row => ({ translateToString: () => this.lines?.[row] ?? '' }) } };
+      this.cols = 80; this.rows = 24;
+      this.parser = { registerOscHandler: (identifier, handler) => {
+        assert.equal(identifier, 7);
+        cwdHandler = handler;
+        return { dispose() {} };
+      } };
+    }
     onWriteParsed(handler) { this.parsed = handler; return { dispose() {} }; }
     attachCustomKeyEventHandler(handler) { this.keys = handler; }
     scrollLines(lines) { this.scrolled = (this.scrolled ?? 0) + lines; }
@@ -156,6 +180,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: effect => effects.push(effect) },
     '@/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
+    '@/utils/terminalCwd': cwdContext.exports,
     '@/utils/terminalLinks': {
       terminalBufferFileLinks: (_buffer, line, _cols, _recoverWindowsWrap, includeSourcePaths) => {
         if (line !== 2) return [];
@@ -237,6 +262,8 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     background: '#2b2d30', foreground: '#dfe1e5', cursor: '#a9b7c6',
   });
   assert.equal(terminal.options.windowsPty.backend, 'conpty', 'local Windows PTY uses ConPTY resize and reflow compatibility');
+  assert.equal(cwdHandler('file:///C:/Users/user/Desktop/NexusDesk'), true);
+  assert.deepEqual(cwdReports, [['session', String.raw`C:\Users\user\Desktop\NexusDesk`]], 'OSC 7 updates the active local session cwd');
   assert.equal(terminal.options.altClickMovesCursor, false, 'Alt-click cannot reposition the terminal cursor');
   assert.equal(terminal.keys({ type: 'keydown', key: 'Alt', altKey: true }), false, 'Alt does not activate xterm selection mode');
   assert.equal(terminal.keys({ type: 'keyup', key: 'Alt', altKey: false }), false, 'Alt release does not activate xterm selection mode');

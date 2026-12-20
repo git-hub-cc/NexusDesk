@@ -20,6 +20,7 @@ import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
 import { matchTerminalHistory, terminalPromptInput } from "@/utils/terminalHistory";
 import { receiveCommitDraft } from "@/utils/codexCommitMessage";
 import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/utils/terminalDrop";
+import { terminalCwdFromOsc7 } from "@/utils/terminalCwd";
 import { canReadAsText } from "@/utils/assets";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
 
@@ -66,11 +67,12 @@ function listenForTerminalClipboard({
 }
 
 function listenForTerminalDrop({
-  element, terminal, session, canPaste, focusTerminal, report, setDraggingFiles,
+  element, terminal, session, getCwd, canPaste, focusTerminal, report, setDraggingFiles,
 }: {
   element: HTMLElement;
   terminal: Terminal;
   session: SessionInfo;
+  getCwd: () => string | null;
   canPaste: () => boolean;
   focusTerminal: () => void;
   report: (error: unknown) => void;
@@ -79,7 +81,7 @@ function listenForTerminalDrop({
   const dragTypes = ['application/x-nexusdesk-files', 'application/x-nexusdesk-file', 'application/x-nexusdesk-logical-file'];
   const pastePaths = (paths: unknown) => {
     if (!canPaste()) throw new Error("终端尚未就绪或已退出");
-    const text = terminalDropText(paths, session, navigator.userAgent.includes('Windows'));
+    const text = terminalDropText(paths, { ...session, cwd: getCwd() }, navigator.userAgent.includes('Windows'));
     if (text) terminal.paste(text);
     focusTerminal();
   };
@@ -143,6 +145,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
   onExit?: (id: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const sessionCwd = useRef(session.cwd);
+  sessionCwd.current = session.cwd;
   const historyTransparency = useTerminalStore(state => state.historyTransparency);
   const [history, setHistory] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -331,6 +335,11 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       }
       setQuery(historyReady ? readCommand() ?? '' : '');
     });
+    const cwdReport = session.remoteId ? undefined : terminal.parser.registerOscHandler(7, value => {
+      const cwd = terminalCwdFromOsc7(value, navigator.userAgent.includes("Windows"));
+      if (cwd) useTerminalStore.getState().updateSessionCwd(session.id, cwd);
+      return cwd !== undefined;
+    });
     const id = crypto.randomUUID();
     const remoteId = session.remoteId;
     const terminalInvoke = async <T,>(command: string, args: Record<string, unknown>) => {
@@ -340,7 +349,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       try {
         return await invoke<T>(
           remoteCommand ? ({ start_terminal: "start_remote_terminal", write_terminal: "write_remote_terminal", resize_terminal: "resize_remote_terminal", close_terminal: "close_remote_terminal" }[command] ?? command) : command,
-          remoteCommand ? { ...args, id: remoteId, terminalId: id, cwd: session.cwd ? remotePath(session.cwd).path : null } : args,
+          remoteCommand ? { ...args, id: remoteId, terminalId: id, cwd: sessionCwd.current ? remotePath(sessionCwd.current).path : null } : args,
         );
       } catch (error) {
         console.error(`Terminal IPC failed id=${id} operation=${command} elapsed_ms=${Date.now() - began}`, error);
@@ -380,7 +389,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       },
     });
     const removeDropListeners = listenForTerminalDrop({
-      element, terminal, session, canPaste, focusTerminal, report, setDraggingFiles,
+      element, terminal, session, getCwd: () => sessionCwd.current, canPaste, focusTerminal, report, setDraggingFiles,
     });
     let hoveredLink: ILink | undefined;
     let linkClickTimer: number | undefined;
@@ -418,7 +427,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
                 event.preventDefault();
                 void (async () => {
                   const state = useWorkspaceStore.getState();
-                  const cwd = remoteId ? (session.cwd ? remotePath(session.cwd).path : "/") : session.cwd ?? state.rootPath;
+                  const currentCwd = sessionCwd.current;
+                  const cwd = remoteId ? (currentCwd ? remotePath(currentCwd).path : "/") : currentCwd ?? state.rootPath;
                   const absolute = resolveTerminalPath(link.path, cwd);
                   const path = remoteId ? remoteUri(remoteId, absolute) : absolute;
                   if (!canReadAsText(path)) throw new Error("链接目标不支持文本编辑");
@@ -443,7 +453,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
             if (!event.ctrlKey || event.button !== 0) return;
             event.preventDefault();
             if (remoteId) {
-              const cwd = session.cwd ? remotePath(session.cwd).path : "/";
+              const cwd = sessionCwd.current ? remotePath(sessionCwd.current).path : "/";
               const absolute = link.path.startsWith("/") ? link.path : `${cwd.replace(/\/$/, "")}/${link.path}`;
               const path = remoteUri(remoteId, absolute);
               void (async () => {
@@ -454,7 +464,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
               })().catch(report);
               return;
             }
-            const resolved = resolveTerminalPath(link.path, session.cwd ?? useWorkspaceStore.getState().rootPath);
+            const resolved = resolveTerminalPath(link.path, sessionCwd.current ?? useWorkspaceStore.getState().rootPath);
             if (pendingLinkPath !== resolved || event.detail < 2) {
               window.clearTimeout(linkClickTimer);
               pendingLinkPath = resolved;
@@ -468,7 +478,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
             pendingLinkPath = undefined;
             void (async () => {
             const state = useWorkspaceStore.getState();
-            const path = resolveTerminalPath(link.path, session.cwd ?? state.rootPath);
+            const path = resolveTerminalPath(link.path, sessionCwd.current ?? state.rootPath);
             if (await fsApi.isDirectory(path)) {
               await revealItemInDir(path);
               return;
@@ -842,6 +852,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       outputQueue = [];
       fillHistory.current = () => {};
       parsedOutput.dispose();
+      cwdReport?.dispose();
       unsubscribeAlertPreview();
       element.removeEventListener('wheel', wheel, true);
       removeClipboardListener();
@@ -870,8 +881,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
         finally { await releaseProxy(); }
       });
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- 终端进程按这些启动字段持有，父组件生成等值 session 对象时不应销毁进程。
-  }, [session.id, session.name, session.command, session.cwd, session.remoteId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- cwd 会随 shell 报告动态更新，不应销毁 PTY。
+  }, [session.id, session.name, session.command, session.remoteId]);
 
   useEffect(() => {
     if (!focusRequest) return;
