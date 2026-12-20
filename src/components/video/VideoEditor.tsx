@@ -76,6 +76,12 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
   const [busy, setBusy] = useState(false);
   const [cancelingDownload, setCancelingDownload] = useState(false);
   const activeDownloadId = useRef<string | null>(null);
+  useEffect(() => {
+    return () => {
+      const requestId = activeDownloadId.current;
+      if (requestId) void videoApi.cancelDownload(requestId).catch(() => {});
+    };
+  }, []);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [importing, setImporting] = useState(false);
   const importInFlight = useRef(false);

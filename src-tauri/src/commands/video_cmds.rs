@@ -609,8 +609,20 @@ async fn run_ytdlp_with_progress(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("无法启动 yt-dlp：{error}"))?;
-    let stdout = child.stdout.take().ok_or("无法读取 yt-dlp 输出")?;
-    let stderr = child.stderr.take().ok_or("无法读取 yt-dlp 错误输出")?;
+    let stdout = match child.stdout.take() {
+        Some(stdout) => stdout,
+        None => {
+            terminate_ytdlp(&mut child).await;
+            return Err("无法读取 yt-dlp 输出".into());
+        }
+    };
+    let stderr = match child.stderr.take() {
+        Some(stderr) => stderr,
+        None => {
+            terminate_ytdlp(&mut child).await;
+            return Err("无法读取 yt-dlp 错误输出".into());
+        }
+    };
     let event = format!("video-download-progress-{request_id}");
     let mut stdout_reader = BufReader::new(stdout).lines();
     let mut stderr_reader = BufReader::new(stderr).lines();
@@ -621,8 +633,7 @@ async fn run_ytdlp_with_progress(
     while !stdout_done || !stderr_done {
         tokio::select! {
             _ = &mut *cancel => {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
+                terminate_ytdlp(&mut child).await;
                 return Err("下载已取消".into());
             }
             result = stdout_reader.next_line(), if !stdout_done => match result {
@@ -632,7 +643,10 @@ async fn run_ytdlp_with_progress(
                     stdout_output.push(b'\n');
                 }
                 Ok(None) => stdout_done = true,
-                Err(error) => return Err(format!("无法读取 yt-dlp 输出：{error}")),
+                Err(error) => {
+                    terminate_ytdlp(&mut child).await;
+                    return Err(format!("无法读取 yt-dlp 输出：{error}"));
+                },
             },
             result = stderr_reader.next_line(), if !stderr_done => match result {
                 Ok(Some(line)) => {
@@ -641,7 +655,10 @@ async fn run_ytdlp_with_progress(
                     stderr_output.push(b'\n');
                 }
                 Ok(None) => stderr_done = true,
-                Err(error) => return Err(format!("无法读取 yt-dlp 错误输出：{error}")),
+                Err(error) => {
+                    terminate_ytdlp(&mut child).await;
+                    return Err(format!("无法读取 yt-dlp 错误输出：{error}"));
+                },
             },
         }
     }
@@ -654,6 +671,13 @@ async fn run_ytdlp_with_progress(
         stdout: stdout_output,
         stderr: stderr_output,
     })
+}
+
+async fn terminate_ytdlp(child: &mut tokio::process::Child) {
+    if child.try_wait().ok().flatten().is_none() {
+        let _ = child.kill().await;
+    }
+    let _ = child.wait().await;
 }
 
 fn emit_ytdlp_progress(app: &tauri::AppHandle, event: &str, line: &str) {
