@@ -110,16 +110,16 @@ export function BrowserExtensions({ getLabel, onOpenUrl, onInstalled, disabled =
   };
   const actionsDisabled = busy || actionPending;
   return <Dialog.Root open={opened} onOpenChange={value => { if (!busy) { changeOpened(value); setError(""); setMessage(""); } }}>
-    <Dialog.Trigger asChild><button type="button" title="Chrome 扩展" aria-label="Chrome 扩展" disabled={disabled} className="rounded-sm p-1.5 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent disabled:opacity-40"><Puzzle size={15} /></button></Dialog.Trigger>
+    <Dialog.Trigger asChild><button type="button" title="浏览器扩展" aria-label="浏览器扩展" disabled={disabled} className="rounded-sm p-1.5 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent disabled:opacity-40"><Puzzle size={15} /></button></Dialog.Trigger>
     <DialogShell wide onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => { if (busy) event.preventDefault(); }}>
       <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
-        <Dialog.Title>Chrome 扩展管理</Dialog.Title>
+        <Dialog.Title>浏览器扩展管理</Dialog.Title>
         <Dialog.Close disabled={busy} aria-label="关闭扩展安装" className="rounded-sm p-1 hover:bg-ide-hover"><X size={16} /></Dialog.Close>
       </header>
       <div className="flex max-h-[75vh] flex-col gap-4 overflow-y-auto p-4 text-ui-title">
         <Dialog.Description className="text-ide-text-secondary">前往商店选择扩展。Chrome 商店点击“添加至 Chrome”，Microsoft Edge 扩展详情页点击“获取”即可安装。</Dialog.Description>
-        <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(() => onOpenUrl(STORE_URL))} className="flex items-center justify-center gap-2 rounded-sm ide-button ide-button-secondary px-3 py-2"><ExternalLink size={15} />前往Chrome应用商店</button>
-        <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(() => onOpenUrl(EDGE_STORE_URL))} className="flex items-center justify-center gap-2 rounded-sm ide-button ide-button-secondary px-3 py-2"><ExternalLink size={15} />前往Microsoft Edge扩展</button>
+        <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(() => onOpenUrl(STORE_URL, true))} className="flex items-center justify-center gap-2 rounded-sm ide-button ide-button-secondary px-3 py-2"><ExternalLink size={15} />前往Chrome应用商店</button>
+        <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(() => onOpenUrl(EDGE_STORE_URL, true))} className="flex items-center justify-center gap-2 rounded-sm ide-button ide-button-secondary px-3 py-2"><ExternalLink size={15} />前往Microsoft Edge扩展</button>
         <p className="text-ui-sm/4 text-ide-text-secondary">点击“设置”或“打开界面”可在新标签页中打开扩展页面。支持范围取决于 WebView2，部分 Chrome API 可能不可用。</p>
         {message && <button type="button" disabled={actionsDisabled} onClick={() => void runAndClose(onInstalled)} className="rounded-sm ide-button ide-button-secondary px-3 py-2">刷新当前网页</button>}
         {message && <p role="status" className="break-all text-ui-sm/4 text-ide-status-green">{message}</p>}
