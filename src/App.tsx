@@ -15,6 +15,8 @@ import { isSnapshot } from "@/utils/snapshot";
 import { isImage, isTextFile, isVideo, isPreviewDocument } from "@/utils/assets";
 import { findWorkspaceFile, openWorkspaceFile } from "@/utils/workspaceFile";
 import { showError } from "@/utils/dialogs";
+import { isRemotePath, remotePath } from "@/utils/remote";
+import { useLayoutStore } from "@/stores/layoutStore";
 
 function App() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -48,7 +50,38 @@ function App() {
       // 在 StrictMode 重放副作用时复用初始化结果。
       startup.current = (async () => {
         const path = projectPath ?? (isTauri() ? await invoke<string | null>("startup_project") : null);
-        if (!path || !await setProject(path)) return;
+        if (!path) return;
+        const restoringRemote = projectPath === null && isRemotePath(path);
+        let opened: boolean;
+        if (restoringRemote) {
+          const controller = new AbortController();
+          const workspace = useWorkspaceStore.getState();
+          const layout = useLayoutStore.getState();
+          let timer: number | undefined;
+          try {
+            opened = await Promise.race([
+              setProject(path, { silent: true, signal: controller.signal }),
+              new Promise<boolean>(resolve => {
+                timer = window.setTimeout(() => {
+                  controller.abort();
+                  if (useWorkspaceStore.getState().rootPath === path) {
+                    useWorkspaceStore.setState(workspace);
+                    useLayoutStore.setState(layout);
+                  }
+                  resolve(false);
+                }, 10_000);
+              }),
+            ]);
+          } finally {
+            window.clearTimeout(timer);
+          }
+        } else {
+          opened = await setProject(path);
+        }
+        if (!opened) {
+          if (restoringRemote) void invoke("close_remote", { id: remotePath(path).id }).catch(console.error);
+          return;
+        }
         if (!isSnapshot && isTauri()) {
           const { browserUrls, files } = await invoke<{ browserUrls: string[]; files: string[] }>("startup_project_handoff");
           const state = useWorkspaceStore.getState();

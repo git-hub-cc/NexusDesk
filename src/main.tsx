@@ -145,6 +145,10 @@ async function boot() {
           stoppingMirror = true;
           await invoke("mirror_close_window");
         }
+        const path = useWorkspaceStore.getState().rootPath;
+        if (path && !isSnapshot && getCurrentWindow().label === "main") {
+          await invoke("remember_closed_project", { path }).catch(console.error);
+        }
         return true;
       }
       catch (error) {

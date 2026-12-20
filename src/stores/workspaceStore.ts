@@ -434,7 +434,7 @@ interface WorkspaceState {
   projectTreeOpenState: Record<string, Partial<Record<"physical" | "logical", Record<string, boolean>>>>;
   setTreeNodeOpen: (project: string, mode: "physical" | "logical", id: string, open: boolean) => void;
   pinnedTabsRestored: boolean;
-  restorePinnedTabs: () => Promise<void>;
+  restorePinnedTabs: (signal?: AbortSignal) => Promise<void>;
 
   leftTabs: Tab[];
   rightTabs: Tab[];
@@ -459,7 +459,7 @@ interface WorkspaceState {
   navigateHistory: (direction: "back" | "forward") => Promise<void>;
 
   loadDirectory: (path: string, logical?: boolean, refresh?: boolean, automatic?: boolean) => Promise<TreeLocationEntry[] | undefined>;
-  setProject: (path: string) => Promise<boolean>;
+  setProject: (path: string, options?: { silent?: boolean; signal?: AbortSignal }) => Promise<boolean>;
   closeProject: () => Promise<void>;
   setSidebarMode: (mode: SidebarMode) => void;
   fetchLogicalTree: () => Promise<void>;
@@ -715,7 +715,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           [key]: { ...projectState, [mode]: nodes } } };
       }),
       pinnedTabsRestored: false,
-      restorePinnedTabs: async () => {
+      restorePinnedTabs: async (signal) => {
         const root = get().rootPath;
         const version = projectVersion;
         if (isSnapshot || !root || get().pinnedTabsRestored) return;
@@ -733,7 +733,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           }
         }))).filter((tab): tab is NonNullable<typeof tab> => tab !== null);
         const [left, right] = await Promise.all([restore(saved.left), restore(saved.right)]);
-        if (get().rootPath !== root || projectVersion !== version) return;
+        if (signal?.aborted || get().rootPath !== root || projectVersion !== version) return;
         set(state => {
           // 浏览器可能从另一项目保留在不同栏，恢复会话时优先复用现有实例。
           const browserIds = new Set([...state.leftTabs, ...state.rightTabs]
@@ -870,7 +870,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       closeProject: async () => {
-        if (!get().rootPath) return;
+        const path = get().rootPath;
+        if (!path) return;
         if (!await confirmOpenDatabaseChanges()) return;
         await flushPendingWrites();
         set(state => ({ projectPinnedTabs: pinnedTabsByProject(state), projectSessions: sessionsByProject(state) }));
@@ -888,22 +889,31 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           locateSignal: 0, locatePath: null, locateGitFile: null, locateSidebarMode: null,
         });
         useLayoutStore.setState({ leftSidebarVisible: false, rightSidebarVisible: false, bottomPanelVisible: false });
-        if (isTauri()) await tauriInvoke("close_project_instance");
+        if (isTauri()) await tauriInvoke("close_project_instance", { path });
       },
 
-      setProject: async (path) => {
+      setProject: async (path, { silent = false, signal } = {}) => {
         if (get().rootPath !== path && !await confirmOpenDatabaseChanges()) return false;
         if (isRemotePath(path) && (!isRemotePath(get().rootPath) || remotePath(get().rootPath!).id !== remotePath(path).id)) {
           try {
             const result = await tauriInvoke<{ trusted: boolean }>("reconnect_remote", { id: remotePath(path).id });
+            if (signal?.aborted) {
+              await tauriInvoke("close_remote", { id: remotePath(path).id });
+              return false;
+            }
             if (!result.trusted) throw new Error("SFTP operation failed; check connection, path and permissions");
-          } catch (error) { showError(String(error)); return false; }
+          } catch (error) {
+            if (silent) console.error("Failed to reconnect to project:", error);
+            else showError(String(error));
+            return false;
+          }
         }
         try { await flushPendingWrites(); } catch (error) { showError(String(error)); return false; }
+        if (signal?.aborted) return false;
         let version = invalidateProjectRequests();
         try {
           const treeData = normalizePhysicalEntries(await fsApi.readDirectory(path));
-          if (version !== projectVersion) return false;
+          if (signal?.aborted || version !== projectVersion) return false;
           if (isTauri() && !isSnapshot && !isRemotePath(path)
             && !await tauriInvoke<boolean>("register_project_instance", { path })) return false;
           if (isRemotePath(get().rootPath) && (!isRemotePath(path) || remotePath(get().rootPath!).id !== remotePath(path).id)) {
@@ -939,8 +949,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           });
 
           const savedLayout = restoreProjectLayout(path);
-          await get().restorePinnedTabs();
-          if (version !== projectVersion) return false;
+          await get().restorePinnedTabs(signal);
+          if (signal?.aborted || version !== projectVersion) return false;
           if (!savedLayout) useLayoutStore.setState({ leftSidebarVisible: true, bottomPanelVisible: false });
 
           if (isSnapshot) return true;

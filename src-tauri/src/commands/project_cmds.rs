@@ -5,7 +5,47 @@ use std::{
     sync::Mutex,
 };
 
-pub struct StartupProject(pub Option<PathBuf>);
+const LAST_CLOSED_PROJECT_KEY: &str = "nexusdesk.lastClosedProject";
+
+#[derive(Default)]
+pub struct StartupProject {
+    pub local: Option<PathBuf>,
+    remote: Option<String>,
+}
+
+impl StartupProject {
+    pub fn resolve(local: Option<PathBuf>, restore: bool) -> Self {
+        if local.is_some() || !restore {
+            return Self {
+                local,
+                remote: None,
+            };
+        }
+        match crate::core::db::read_global_value(LAST_CLOSED_PROJECT_KEY) {
+            Ok(Some(path)) => Self::from_saved(path),
+            Ok(None) => Self::default(),
+            Err(error) => {
+                log::warn!("Cannot read last closed project: {error}");
+                Self::default()
+            }
+        }
+    }
+
+    fn from_saved(path: String) -> Self {
+        if path.starts_with("sftp://") {
+            return Self {
+                local: None,
+                remote: Some(path),
+            };
+        }
+        let local = PathBuf::from(path);
+        Self {
+            local: (local.is_absolute() && local.is_dir()).then_some(local),
+            remote: None,
+        }
+    }
+}
+
 pub struct StartupUrl(pub Option<String>);
 pub struct OpenFiles(pub Mutex<Vec<String>>);
 
@@ -92,9 +132,31 @@ pub fn startup_file_argument(args: impl IntoIterator<Item = OsString>) -> Option
 #[tauri::command]
 pub fn startup_project(state: tauri::State<'_, StartupProject>) -> Option<String> {
     state
-        .0
+        .local
         .as_ref()
         .map(|path| path.to_string_lossy().into_owned())
+        .or_else(|| state.remote.clone())
+}
+
+#[tauri::command]
+pub fn remember_closed_project(window: tauri::Window, path: String) {
+    if window.label() != "main" || path.is_empty() {
+        return;
+    }
+    let path = if path.starts_with("sftp://") {
+        path
+    } else {
+        match std::path::absolute(path) {
+            Ok(path) => path.to_string_lossy().into_owned(),
+            Err(error) => {
+                log::warn!("Cannot resolve last closed project path: {error}");
+                return;
+            }
+        }
+    };
+    if let Err(error) = crate::core::db::write_global_value(LAST_CLOSED_PROJECT_KEY, &path) {
+        log::warn!("Cannot save last closed project: {error}");
+    }
 }
 
 #[tauri::command]
@@ -167,11 +229,13 @@ fn spawn_project(path: String, handoff: ProjectHandoff) -> Result<u32, String> {
 #[tauri::command]
 pub fn switch_project_instance(
     app: tauri::AppHandle,
+    window: tauri::Window,
     startup: tauri::State<'_, StartupProject>,
     path: String,
     handoff: Option<ProjectHandoff>,
+    previous_path: Option<String>,
 ) -> Result<Option<u32>, String> {
-    if let Some(current) = startup.0.as_deref()
+    if let Some(current) = startup.local.as_deref()
         && crate::profiles::profile_key(Some(current)).ok()
             == Some(crate::profiles::profile_key(Some(std::path::Path::new(
                 &path,
@@ -180,6 +244,9 @@ pub fn switch_project_instance(
         return Ok(None);
     }
     let pid = spawn_project(path, handoff.unwrap_or_default())?;
+    if let Some(path) = previous_path {
+        remember_closed_project(window, path);
+    }
     app.exit(0);
     Ok(Some(pid))
 }
@@ -189,17 +256,22 @@ pub fn close_project_instance(
     app: tauri::AppHandle,
     window: tauri::Window,
     startup: tauri::State<'_, StartupProject>,
+    path: String,
 ) -> Result<(), String> {
-    if startup.0.is_some() {
+    if startup.local.is_some() {
         let executable = std::env::current_exe().map_err(|error| error.to_string())?;
         let mut child = independent_command(executable)
+            .arg("--empty-workspace")
             .spawn()
             .map_err(|error| error.to_string())?;
         std::thread::spawn(move || {
             let _ = child.wait();
         });
+        remember_closed_project(window, path);
         app.exit(0);
         return Ok(());
     }
-    crate::profiles::register_launcher_instance(&window)
+    crate::profiles::register_launcher_instance(&window)?;
+    remember_closed_project(window, path);
+    Ok(())
 }

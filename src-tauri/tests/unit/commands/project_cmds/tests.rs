@@ -67,6 +67,36 @@ fn ordinary_launch_has_no_project_override() {
 }
 
 #[test]
+fn startup_restores_only_existing_local_directories() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().to_string_lossy().into_owned();
+    let file = directory.path().join("notes.md");
+    std::fs::write(&file, "notes").unwrap();
+    assert_eq!(
+        StartupProject::from_saved(path.clone()).local.as_deref(),
+        Some(directory.path())
+    );
+    assert!(
+        StartupProject::from_saved(file.to_string_lossy().into_owned())
+            .local
+            .is_none()
+    );
+    directory.close().unwrap();
+    assert!(StartupProject::from_saved(path).local.is_none());
+}
+
+#[test]
+fn explicit_project_or_empty_workspace_bypasses_restore() {
+    let explicit = PathBuf::from("explicit-project");
+    assert_eq!(
+        StartupProject::resolve(Some(explicit.clone()), true).local,
+        Some(explicit)
+    );
+    let empty = StartupProject::resolve(None, false);
+    assert!(empty.local.is_none() && empty.remote.is_none());
+}
+
+#[test]
 fn startup_url_accepts_only_http_urls() {
     assert_eq!(
         startup_url_argument(

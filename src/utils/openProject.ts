@@ -25,6 +25,7 @@ export async function openProject(path: string, options: { newWindow?: boolean; 
     .flatMap(tab => tab.browser ? [tab.browser.url] : []))];
   const pid = await invoke<number | null>("switch_project_instance", {
     path, handoff: { browserUrls, files: options.files ?? [] },
+    ...(rootPath && { previousPath: rootPath }),
   });
   return pid !== null;
 }

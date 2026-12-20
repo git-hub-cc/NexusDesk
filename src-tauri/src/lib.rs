@@ -99,6 +99,9 @@ pub fn run() {
             .as_ref()
             .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
     });
+    let startup_project =
+        commands::project_cmds::StartupProject::resolve(project, std::env::args_os().len() == 1);
+    let project = &startup_project.local;
     match profiles::activate_existing_project(project.as_deref(), startup_file.as_deref()) {
         Ok(true) => return,
         Ok(false) => {}
@@ -121,7 +124,7 @@ pub fn run() {
     );
     log::info!("Project WebView2 profile: {}", profile.directory.display());
     tauri::Builder::default()
-        .manage(commands::project_cmds::StartupProject(project))
+        .manage(startup_project)
         .manage(commands::project_cmds::StartupUrl(startup_url))
         .manage(commands::project_cmds::OpenFiles(Mutex::new(
             startup_file
@@ -280,6 +283,7 @@ pub fn run() {
               commands::android_mirror::mirror_refresh_brightness,
             commands::snapshot_cmds::open_git_snapshot,
             commands::project_cmds::startup_project,
+            commands::project_cmds::remember_closed_project,
             commands::project_cmds::startup_url,
             commands::project_cmds::take_open_files,
             commands::project_cmds::startup_project_handoff,
