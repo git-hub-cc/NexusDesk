@@ -279,7 +279,6 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
 
   useEffect(() => {
     mounted.current = true;
-    void refresh();
     return () => {
       mounted.current = false;
       // eslint-disable-next-line react-hooks/exhaustive-deps -- 这是请求代次计数器，清理时需使最新请求失效。
