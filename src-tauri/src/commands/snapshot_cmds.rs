@@ -29,6 +29,7 @@ pub fn allowed_command(command: &str) -> bool {
             | "read_directory"
             | "is_directory"
             | "read_global_settings"
+            | "watch_global_settings"
             | "project_directory_exists"
             | "search_everywhere"
             | "cancel_search"

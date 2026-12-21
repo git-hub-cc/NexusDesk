@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { createJSONStorage } from "zustand/middleware";
 import globalSettingKeys from "../../src-tauri/src/commands/global_setting_keys.json";
 
@@ -7,7 +8,26 @@ type Write = { key: string; previous: string | null; value: string; failures?: n
 const pending: Write[] = [];
 let running: Promise<void> | null = null;
 let refreshing = false;
+let refreshAgain = false;
+let writeTimer: number | undefined;
 const rejected = new Set<string>();
+
+function scheduleWriteRetry() {
+  if (writeTimer !== undefined) window.clearTimeout(writeTimer);
+  writeTimer = undefined;
+  if (!pending.length) return;
+  const keys = new Set<string>();
+  let retryAt = Infinity;
+  for (const entry of pending) {
+    if (keys.has(entry.key)) continue;
+    keys.add(entry.key);
+    retryAt = Math.min(retryAt, entry.retryAt ?? 0);
+  }
+  writeTimer = window.setTimeout(() => {
+    writeTimer = undefined;
+    void flushGlobalSettings(true).catch(error => console.error("Cannot save global settings:", error));
+  }, Math.max(0, retryAt - Date.now()));
+}
 
 export function isGlobalSetting(key: string): boolean {
   return globalSettingKeys.keys.includes(key) || globalSettingKeys.prefixes.some(prefix => key.startsWith(prefix));
@@ -99,37 +119,74 @@ export function flushGlobalSettings(onlyDue = false): Promise<void> {
       }
     }
     if (failure) throw failure;
-  })().finally(() => { running = null; });
+  })().finally(() => {
+    running = null;
+    scheduleWriteRetry();
+  });
   return running;
 }
 
 export async function refreshGlobalSettings(): Promise<void> {
-  if (!isTauri() || refreshing) return;
+  if (!isTauri()) return;
+  if (refreshing) {
+    refreshAgain = true;
+    return;
+  }
   refreshing = true;
   try {
-    // 写入失败时保留乐观编辑结果，但不应阻止读取
-    // 其他项目所做的无关变更。
-    await flushGlobalSettings(true).catch(error => console.error("Cannot save global settings:", error));
-    const before = { ...cache };
-    const values = await invoke<Record<string, string>>("read_global_settings");
-    let updated = false;
-    for (const key of new Set([...Object.keys(before), ...Object.keys(values)])) {
-      if (cache[key] !== before[key] || pending.some(entry => entry.key === key)) continue;
-      if (cache[key] !== values[key]) {
-        if (values[key] === undefined) delete cache[key];
-        else cache[key] = values[key];
-        updated = true;
+    do {
+      refreshAgain = false;
+      await running?.catch(() => {});
+      const before = { ...cache };
+      const pendingBeforeRead = new Set(pending.map(entry => entry.key));
+      const values = await invoke<Record<string, string>>("read_global_settings");
+      let updated = false;
+      for (const key of new Set([...Object.keys(before), ...Object.keys(values)])) {
+        if (cache[key] !== before[key] || pendingBeforeRead.has(key) || pending.some(entry => entry.key === key)) continue;
+        if (cache[key] !== values[key]) {
+          if (values[key] === undefined) delete cache[key];
+          else cache[key] = values[key];
+          updated = true;
+        }
       }
-    }
-    if (updated) changed();
+      if (updated) changed();
+    } while (refreshAgain);
   } finally { refreshing = false; }
 }
 
 export async function initializeGlobalSettings(): Promise<void> {
   if (!isTauri()) return;
-  Object.assign(cache, await invoke<Record<string, string>>("read_global_settings"));
-  const refresh = () => void refreshGlobalSettings().catch(error => console.error("Cannot refresh global settings:", error));
+  let listening = false;
+  let watching = false;
+  let initialized = false;
+  let invalidatedDuringInit = false;
+  let retry: number | undefined;
+  let attaching: Promise<void> | undefined;
+  const attach = () => attaching ??= (async () => {
+    if (!listening) {
+      await listen<boolean>("global-settings-invalidated", ({ payload: failed }) => {
+        if (failed) watching = false;
+        if (initialized) refresh();
+        else invalidatedDuringInit = true;
+      });
+      listening = true;
+    }
+    if (!watching) {
+      await invoke("watch_global_settings");
+      watching = true;
+    }
+  })().finally(() => { attaching = undefined; });
+  const scheduleRetry = (error: unknown) => {
+    console.error("Cannot synchronize global settings:", error);
+    retry ??= window.setTimeout(() => { retry = undefined; refresh(); }, 2000);
+  };
+  const refresh = () => {
+    void attach().catch(scheduleRetry).then(refreshGlobalSettings).catch(scheduleRetry);
+  };
+  await attach().catch(scheduleRetry);
+  await refreshGlobalSettings();
+  initialized = true;
+  if (invalidatedDuringInit) refresh();
   window.addEventListener("focus", refresh);
   window.addEventListener("pagehide", () => { void flushGlobalSettings().catch(console.error); });
-  window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 2000);
 }

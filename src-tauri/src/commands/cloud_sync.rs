@@ -1,6 +1,5 @@
-use crate::core::db::with_global_db;
+use crate::core::db::{read_global_value, write_global_value};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -510,20 +509,11 @@ pub async fn cloud_sync_partitions(
 }
 
 fn setting(key: &str, value: Option<&str>) -> Result<String, String> {
-    with_global_db(|conn| {
-        if let Some(value) = value {
-            conn.execute("INSERT INTO global_settings(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key, value]).map_err(|e| e.to_string())?;
-            return Ok(value.into());
-        }
-        conn.query_row(
-            "SELECT value FROM global_settings WHERE key=?1",
-            [key],
-            |row| row.get(0),
-        )
-        .optional()
-        .map(|v| v.unwrap_or_default())
-        .map_err(|e| e.to_string())
-    })
+    if let Some(value) = value {
+        write_global_value(key, value)?;
+        return Ok(value.into());
+    }
+    Ok(read_global_value(key)?.unwrap_or_default())
 }
 
 fn base(provider: &str) -> Result<&'static str, String> {

@@ -227,7 +227,12 @@ fn worker(ssh: ssh2::Session, sftp: ssh2::Sftp, rx: mpsc::Receiver<Request>) {
     let mut shells = HashMap::<String, RemoteShell>::new();
     let mut last_keepalive = Instant::now();
     loop {
-        match rx.recv_timeout(Duration::from_millis(15)) {
+        let wait = if shells.is_empty() {
+            Duration::from_secs(30).saturating_sub(last_keepalive.elapsed())
+        } else {
+            Duration::from_millis(15)
+        };
+        match rx.recv_timeout(wait) {
             Ok(Request::Close) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Ok(Request::Input(id, data)) => {

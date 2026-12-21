@@ -174,6 +174,61 @@ export function supportsTabAudio(tab: Tab) {
 let deviceRequest: Promise<AndroidDevice[]> | undefined;
 let recoveryRequest: Promise<AndroidDevice[]> | undefined;
 let devicesReadAt = -Infinity;
+const deviceListeners = new Set<() => void>();
+let deviceTracker: (() => void) | undefined;
+let trackingCommand = Promise.resolve();
+
+function trackAndroidDevices() {
+  let stopped = false;
+  let timer: number | undefined;
+  const changed = async () => {
+    await (recoveryRequest ?? deviceRequest)?.catch(() => {});
+    if (!stopped) deviceListeners.forEach(listener => listener());
+  };
+  const events = new Channel<boolean>();
+  events.onmessage = () => {
+    if (stopped || timer !== undefined) return;
+    timer = window.setTimeout(() => {
+      timer = undefined;
+      void changed();
+    }, 100);
+  };
+  const start = () => {
+    trackingCommand = trackingCommand.then(async () => {
+      if (stopped) return;
+      try {
+        await invoke("mirror_track_devices", { events });
+      } catch (error) {
+        console.warn("Cannot track Android devices:", error);
+        if (stopped) return;
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          void changed();
+          start();
+        }, 5000);
+      }
+    });
+  };
+  start();
+  return () => {
+    stopped = true;
+    if (timer !== undefined) window.clearTimeout(timer);
+    trackingCommand = trackingCommand.then(() => invoke<void>("mirror_track_devices", { events: null }))
+      .catch(error => console.warn("Cannot stop Android device tracking:", error));
+  };
+}
+
+export function watchAndroidDevices(listener: () => void) {
+  deviceListeners.add(listener);
+  deviceTracker ??= trackAndroidDevices();
+  return () => {
+    deviceListeners.delete(listener);
+    if (!deviceListeners.size) {
+      deviceTracker?.();
+      deviceTracker = undefined;
+    }
+  };
+}
 
 export function refreshAndroidDevices({ recover = false, maxAgeMs = 0 } = {}): Promise<AndroidDevice[]> {
   if (recoveryRequest) return recoveryRequest;

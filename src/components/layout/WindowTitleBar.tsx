@@ -4,7 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { EditorTabs } from "@/components/editor/EditorTabs";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { refreshAndroidDevices, supportsTabAudio, useAndroidTabAudioStore } from "@/stores/androidTabAudioStore";
+import { refreshAndroidDevices, supportsTabAudio, useAndroidTabAudioStore, watchAndroidDevices } from "@/stores/androidTabAudioStore";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { isSnapshot } from "@/utils/snapshot";
 import { TitleBar } from "./TitleBar";
@@ -27,18 +27,13 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef
 
   useEffect(() => {
     if (!discoverDevices || mirroring) return;
-    let disposed = false;
-    const refresh = async () => {
-      if (useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
-      await refreshAndroidDevices({ maxAgeMs: 2500 }).catch(() => {});
-      if (disposed || useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
-      timer = window.setTimeout(refresh, 5000);
+    const refresh = () => {
+      if (!useAndroidTabAudioStore.getState().mirrorSessionCount) {
+        void refreshAndroidDevices().catch(() => {});
+      }
     };
-    let timer = window.setTimeout(refresh, 0);
-    return () => {
-      disposed = true;
-      window.clearTimeout(timer);
-    };
+    refresh();
+    return watchAndroidDevices(refresh);
   }, [discoverDevices, mirroring]);
 
   return (

@@ -392,3 +392,22 @@ pub fn write_file_clipboard(
         Err("System file clipboard is currently supported on Windows only".into())
     }
 }
+#[tauri::command]
+pub async fn watch_desktop_clipboard(window: tauri::Window) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        let owner = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let _ = reply.send(crate::project_file_message::watch_clipboard(&owner));
+            })
+            .map_err(|error| error.to_string())?;
+        result.await.map_err(|error| error.to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        Err("系统剪贴板通知不可用".into())
+    }
+}

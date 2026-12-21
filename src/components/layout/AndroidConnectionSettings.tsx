@@ -1,8 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { androidAlertVolumeKey, normalizeAndroidAlertVolume, playAndroidAlert, useAndroidAlertStore } from "@/stores/androidAlertStore";
 import { useTerminalStore } from "@/stores/terminalStore";
-import { useAndroidTabAudioStore, type AndroidDevice } from "@/stores/androidTabAudioStore";
+import { refreshAndroidDevices, useAndroidTabAudioStore, watchAndroidDevices } from "@/stores/androidTabAudioStore";
 import { hasAndroidMirrorTab, useWorkspaceStore } from "@/stores/workspaceStore";
 import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { SettingsPage } from "./SettingsPage";
@@ -43,18 +42,17 @@ export function AndroidConnectionSettings() {
     setLoading(true);
     setDeviceError("");
     try {
-      const list = await invoke<AndroidDevice[]>("mirror_devices", { recover });
+      const list = await refreshAndroidDevices({ recover });
       if (request.signal.aborted || hasAndroidMirrorTab(useWorkspaceStore.getState())) return;
       const connected = list.filter(device => device.status === "device");
       const preferred = useAndroidAlertStore.getState().rule?.serial;
       useAndroidTabAudioStore.setState(({ deviceSerial }) => {
         const device = connected.find(device => device.serial === preferred)
           ?? (connected.length === 1 ? connected[0] : undefined);
-        return { devices: list, deviceSerial: deviceSerial || device?.serial || "" };
+        return { deviceSerial: deviceSerial || device?.serial || "" };
       });
     } catch (error) {
       if (!request.signal.aborted && !hasAndroidMirrorTab(useWorkspaceStore.getState())) {
-        useAndroidTabAudioStore.setState({ devices: null });
         setDeviceError(String(error));
       }
     } finally {
@@ -65,7 +63,11 @@ export function AndroidConnectionSettings() {
   useEffect(() => {
     if (mirrorOpen) return;
     void refreshDevices();
-    return () => deviceRequest.current?.abort();
+    const unwatch = watchAndroidDevices(() => { void refreshDevices(); });
+    return () => {
+      unwatch();
+      deviceRequest.current?.abort();
+    };
   }, [mirrorOpen, refreshDevices]);
 
   let expression: RegExp | undefined;

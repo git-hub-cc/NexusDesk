@@ -54,7 +54,7 @@ function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode
   </ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>;
 }
 
-export function AndroidFileManager({ serial, onClose }: { serial: string; onClose: () => void }) {
+export function AndroidFileManager({ serial, visible = true, onClose }: { serial: string; visible?: boolean; onClose: () => void }) {
   const [path, setPath] = useState("/sdcard");
   const [input, setInput] = useState(path);
   const [directories, setDirectories] = useState<Record<string, Entry[]>>({});
@@ -131,14 +131,17 @@ export function AndroidFileManager({ serial, onClose }: { serial: string; onClos
   }, [directories, loading, readDirectory]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => { void refreshLoadedDirectories(); }, 5000);
-    const onFocus = () => { void refreshLoadedDirectories(); };
-    window.addEventListener("focus", onFocus);
+    if (!visible) return;
+    const refresh = () => { if (!document.hidden) void refreshLoadedDirectories(); };
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [refreshLoadedDirectories]);
+  }, [refreshLoadedDirectories, visible]);
 
   const loadDirectory = (target: string) => readDirectory(target, entries => {
     setDirectories(previous => ({ ...previous, [target]: entries }));

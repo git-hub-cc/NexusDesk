@@ -1316,6 +1316,71 @@ fn parse_devices(output: &str) -> Vec<Device> {
         .collect()
 }
 
+#[derive(Default)]
+pub(crate) struct DeviceTracker(Mutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>);
+
+#[tauri::command]
+pub(crate) fn mirror_track_devices(
+    window: tauri::Window,
+    webview: tauri::Webview,
+    tracker: tauri::State<'_, DeviceTracker>,
+    events: Option<JavaScriptChannelId>,
+) -> Result<(), String> {
+    use tokio::io::AsyncReadExt;
+    let mut tasks = tracker.0.lock().map_err(|error| error.to_string())?;
+    if let Some(task) = tasks.remove(window.label()) {
+        task.abort();
+    }
+    let Some(events) = events else { return Ok(()) };
+    let events: Channel<bool> = events.channel_on(webview);
+    tasks.insert(
+        window.label().into(),
+        tauri::async_runtime::spawn(async move {
+            let mut delay = Duration::from_secs(1);
+            loop {
+                let result = async {
+                    let mut child = crate::core::process::hidden_async_command(resolve_adb())
+                        .args(["track-devices", "-l"])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::null())
+                        .kill_on_drop(true)
+                        .spawn()?;
+                    let mut stdout = child
+                        .stdout
+                        .take()
+                        .ok_or_else(|| io::Error::other("ADB stdout unavailable"))?;
+                    let mut bytes = [0; 4096];
+                    while stdout.read(&mut bytes).await? != 0 {
+                        delay = Duration::from_secs(1);
+                        if events.send(true).is_err() {
+                            return Ok::<_, io::Error>(false);
+                        }
+                    }
+                    Ok(true)
+                }
+                .await;
+                if matches!(result, Ok(false)) || events.send(false).is_err() {
+                    break;
+                }
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(Duration::from_secs(15));
+            }
+        }),
+    );
+    Ok(())
+}
+
+impl DeviceTracker {
+    pub(crate) fn close_window(&self, label: &str) {
+        if let Ok(mut tasks) = self.0.lock()
+            && let Some(task) = tasks.remove(label)
+        {
+            task.abort();
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String> {
     tauri::async_runtime::spawn_blocking(move || {

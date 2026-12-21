@@ -2,7 +2,57 @@ use crate::core::db::with_global_db;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+use tauri::{Emitter, Manager};
 
+#[derive(Default)]
+pub(crate) struct GlobalSettingsWatcher {
+    watcher: std::sync::Mutex<Option<notify::RecommendedWatcher>>,
+    failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[tauri::command]
+pub fn watch_global_settings(app: tauri::AppHandle) -> Result<(), String> {
+    use notify::Watcher;
+    use std::sync::atomic::Ordering;
+    let state = app.state::<GlobalSettingsWatcher>();
+    let mut current = state.watcher.lock().map_err(|error| error.to_string())?;
+    if current.is_some() && !state.failed.swap(false, Ordering::AcqRel) {
+        return Ok(());
+    }
+    *current = None;
+    let signal = crate::core::db::global_settings_signal()?;
+    let parent = signal
+        .parent()
+        .ok_or("Missing settings directory")?
+        .to_owned();
+    std::fs::create_dir_all(&parent).map_err(|error| error.to_string())?;
+    let notifier = app.clone();
+    let watcher_failed = state.failed.clone();
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        let (changed, failed) = match result {
+            Ok(event) => (
+                event.need_rescan()
+                    || event.paths.iter().any(|path| path == &signal)
+                        && !matches!(event.kind, notify::EventKind::Access(_)),
+                false,
+            ),
+            Err(error) => {
+                watcher_failed.store(true, Ordering::Release);
+                log::warn!("Global settings watcher failed: {error}");
+                (true, true)
+            }
+        };
+        if changed {
+            let _ = notifier.emit("global-settings-invalidated", failed);
+        }
+    })
+    .map_err(|error| error.to_string())?;
+    watcher
+        .watch(&parent, notify::RecursiveMode::NonRecursive)
+        .map_err(|error| error.to_string())?;
+    *current = Some(watcher);
+    Ok(())
+}
 type Settings = BTreeMap<String, String>;
 
 fn database_settings(conn: &Connection) -> Result<Settings, String> {
@@ -175,6 +225,7 @@ pub async fn write_global_setting(
             )
             .map_err(|error| error.to_string())?;
             tx.commit().map_err(|error| error.to_string())?;
+            crate::core::db::notify_global_settings_changed();
             Ok(result)
         })
     })

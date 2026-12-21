@@ -2,12 +2,14 @@ use std::path::Path;
 use tauri::{Emitter, Manager};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-    System::DataExchange::COPYDATASTRUCT,
+    System::DataExchange::{
+        AddClipboardFormatListener, COPYDATASTRUCT, RemoveClipboardFormatListener,
+    },
     UI::{
         Shell::{DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
             MB_ICONERROR, MessageBoxW, SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT,
-            SendMessageTimeoutW, WM_COPYDATA, WM_NCDESTROY,
+            SendMessageTimeoutW, WM_CLIPBOARDUPDATE, WM_COPYDATA, WM_NCDESTROY,
         },
     },
 };
@@ -16,6 +18,16 @@ use crate::commands::project_cmds::OpenFiles;
 
 const OPEN_FILE_MESSAGE: usize = 0x4e44_4f46;
 const MAX_PATH_BYTES: usize = 128 * 1024;
+
+pub fn watch_clipboard(window: &tauri::Window) -> Result<(), String> {
+    install(window)?;
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    // 窗口销毁时由已有的子类回调解除注册。
+    if unsafe { AddClipboardFormatListener(hwnd.0 as _) } == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(())
+}
 
 pub fn send(hwnd: HWND, path: &Path) -> Result<(), String> {
     let path = path.to_string_lossy();
@@ -91,6 +103,7 @@ unsafe extern "system" fn receive(
 ) -> LRESULT {
     let window = context as *mut tauri::Window;
     if message == WM_NCDESTROY {
+        unsafe { RemoveClipboardFormatListener(hwnd) };
         // SAFETY: hwnd、回调地址和 id 对应当前线程上正在执行的注册。
         if unsafe { RemoveWindowSubclass(hwnd, Some(receive), id) } != 0 {
             // SAFETY: 注册已移除，可以回收原始 Box。
@@ -98,6 +111,9 @@ unsafe extern "system" fn receive(
         } else {
             log::warn!("Cannot remove project file message subclass");
         }
+    } else if message == WM_CLIPBOARDUPDATE {
+        let window = unsafe { &*window };
+        let _ = window.emit_to(window.label(), "desktop-clipboard-changed", ());
     } else if message == WM_COPYDATA && lparam != 0 {
         // SAFETY: Win32 在本次 WM_COPYDATA 回调内提供有效的 COPYDATASTRUCT。
         let data = unsafe { &*(lparam as *const COPYDATASTRUCT) };

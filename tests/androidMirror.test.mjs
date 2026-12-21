@@ -39,6 +39,11 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   const windowListeners = new Map(), timeouts = new Map();
   const keyboardState = { visible: false };
   const host = {
+    async listen(event, callback) {
+      assert.equal(event, "desktop-clipboard-changed");
+      clipboardEvent = callback;
+      return () => { clipboardEvent = undefined; };
+    },
     fullscreen: initiallyFullscreen,
     maximized: initiallyMaximized,
     async isFullscreen() { return this.fullscreen; },
@@ -63,7 +68,8 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   const panel = { async requestFullscreen() { throw new Error("DOM fullscreen must not be used by the mirror"); } };
   const drawnFrames = [];
   const canvas = { width: 300, height: 150, focus() {}, getContext: () => ({ drawImage: frame => drawnFrames.push(frame), clearRect() {} }) };
-  let si = 0, ri = 0, ei = 0, currentChannel, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, now = 0;
+  let si = 0, ri = 0, ei = 0, currentChannel, deviceEvents, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, now = 0;
+  let clipboardEvent, clipboardText = "";
   const start = delayedStart ? new Promise(resolve => { releaseStart = resolve; }) : Promise.resolve();
   const stop = delayedStop ? new Promise(resolve => { releaseStop = resolve; }) : Promise.resolve();
   const audioClose = delayedAudioClose ? new Promise(resolve => { releaseAudioClose = resolve; }) : Promise.resolve();
@@ -86,6 +92,8 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     clearInterval: callback => timers.delete(callback),
     window: {
       VideoDecoder: true,
+      setTimeout(callback, delay) { const id = {}; timeouts.set(id, { callback, at: now + delay }); return id; },
+      clearTimeout(id) { timeouts.delete(id); },
       addEventListener(name, callback) { if (!windowListeners.has(name)) windowListeners.set(name, new Set()); windowListeners.get(name).add(callback); },
       removeEventListener(name, callback) { windowListeners.get(name)?.delete(callback); },
     },
@@ -111,6 +119,8 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     invoke: async (command, args) => {
       calls.push({ command, args });
       if (command === "mirror_devices") return discover();
+      if (command === "mirror_track_devices") { deviceEvents = args.events; return; }
+      if (command === "read_text_clipboard") return clipboardText;
       if (command === "mirror_keyboard_visible") return keyboardState.visible;
       if (command === "mirror_connect_wifi") return "192.168.1.20:5555";
       if (command === "mirror_start") { currentChannel = args.channel; return start; }
@@ -122,14 +132,14 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
   };
-  Object.assign(bindings, new Function("create", "Channel", "invoke", "navigator", "crypto", "showError", "MIRROR_HOME", "MUSIC_HOME", "VIDEO_HOME", "useAndroidAlertStore", "MirrorAudio", "hasAndroidMirrorTab", "useWorkspaceStore", "performance", `
+  Object.assign(bindings, new Function("create", "Channel", "invoke", "navigator", "crypto", "showError", "MIRROR_HOME", "MUSIC_HOME", "VIDEO_HOME", "useAndroidAlertStore", "MirrorAudio", "hasAndroidMirrorTab", "useWorkspaceStore", "performance", "window", `
     ${compile("../src/stores/androidTabAudioStore.ts")}
-    return { refreshAndroidDevices, listConnectedAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, startAndroidTabAudio, stopAndroidTabAudio };
+    return { refreshAndroidDevices, listConnectedAndroidDevices, watchAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, startAndroidTabAudio, stopAndroidTabAudio };
   `)(initialize => {
     Object.assign(audioState, initialize());
     return bindings.useAndroidTabAudioStore;
   }, bindings.Channel, bindings.invoke, { platform: "Win32" },
-    crypto, () => {}, "nexusdesk:mirror", "nexusdesk:music", "nexusdesk:video", { getState: () => ({}) }, bindings.MirrorAudio, hasAndroidMirrorTab, useWorkspaceStore, bindings.performance));
+    crypto, () => {}, "nexusdesk:mirror", "nexusdesk:music", "nexusdesk:video", { getState: () => ({}) }, bindings.MirrorAudio, hasAndroidMirrorTab, useWorkspaceStore, bindings.performance, bindings.window));
   if (controlledTimeouts) {
     bindings.setTimeout = (callback, delay) => { const id = {}; timeouts.set(id, { callback, at: now + delay }); return id; };
     bindings.clearTimeout = id => timeouts.delete(id);
@@ -171,6 +181,8 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   };
   return { render, renderSettings, workspaceState, mirrorTab, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
     refreshDevices: bindings.refreshAndroidDevices,
+    deviceChange: () => deviceEvents?.onmessage(true),
+    clipboardChange: text => { clipboardText = text; clipboardEvent?.(); },
     listConnectedDevices: bindings.listConnectedAndroidDevices,
     registerMirrorAudio: bindings.registerMirrorAudio,
     toggleMirrorPhoneAudio: bindings.toggleMirrorPhoneAudio,
@@ -1011,23 +1023,27 @@ test("leaving the mirror or disconnecting exits fullscreen and preserves a previ
   }
 });
 
-test("a reopened tab discovers a device plugged in after an empty scan and stops polling while inactive", async () => {
+test("a reopened tab discovers device changes and stops tracking while inactive", async () => {
   let devices = [];
   const h = harness({ discover: () => devices });
   h.render(); await tick();
   assert.ok(h.render().some(node => node.type === "option" && node.children.includes("未发现设备")));
   devices = [{ serial: "phone", status: "unauthorized", model: "Phone" }];
-  h.advance(3000);
-  h.poll(); await tick();
+  h.deviceChange();
+  await h.runTimeouts(100);
   assert.ok(h.render().some(node => node.type === "option" && node.props.value === "phone" && node.props.disabled));
   devices = [{ ...devices[0], status: "device" }];
-  h.advance(3000);
-  h.poll(); await tick();
+  h.deviceChange();
+  await h.runTimeouts(100);
   assert.equal(h.render().find(node => node.props["aria-label"] === "Android 设备").props.value, "phone");
   h.render(false);
-  const count = h.calls.length;
-  h.poll(); await tick(); assert.equal(h.calls.length, count);
-  h.render(); await tick(); assert.equal(h.calls.length, count + 1);
+  await tick();
+  assert.equal(h.calls.at(-1).args.events, null);
+  const count = h.calls.filter(call => call.command === "mirror_devices").length;
+  h.deviceChange(); await h.runTimeouts(100);
+  assert.equal(h.calls.filter(call => call.command === "mirror_devices").length, count);
+  h.render(); await tick();
+  assert.equal(h.calls.filter(call => call.command === "mirror_devices").length, count + 1);
   h.unmount();
 });
 
@@ -1039,7 +1055,7 @@ test("manual refresh requests offline recovery and overlapping scans are skipped
   finish([]); await tick();
   h.render().find(node => node.props["aria-label"] === "刷新设备").props.onClick();
   assert.equal(h.calls.at(-1).args.recover, true);
-  h.poll(); assert.equal(h.calls.length, 2);
+  h.poll(); assert.equal(h.calls.filter(call => call.command === "mirror_devices").length, 2);
   finish([{ serial: "phone", status: "device", model: "Phone" }]); await tick();
   assert.equal(h.render().find(node => node.props["aria-label"] === "Android 设备").props.value, "phone");
   h.unmount();
@@ -1063,6 +1079,25 @@ test("device consumers share an in-flight scan and recovery follows it", async (
   assert.deepEqual(await h.refreshDevices({ maxAgeMs: 2500 }), connected);
   assert.equal(scans.length, 2);
   h.unmount();
+});
+
+test("a connected mirror reads clipboard notifications and filters duplicate and file payloads", async () => {
+  const h = harness();
+  h.render(); await tick(); connect(h.render()); await tick(); h.render(); await tick();
+  const reads = () => h.calls.filter(call => call.command === "read_text_clipboard").length;
+  const sent = () => h.calls.filter(call => call.command === "mirror_control" && call.args.data[0] === 9);
+  assert.equal(reads(), 1);
+  h.poll(); await tick();
+  assert.equal(reads(), 1);
+  h.clipboardChange("hello"); await tick();
+  assert.equal(sent().length, 1);
+  h.clipboardChange("hello"); await tick();
+  h.clipboardChange("nexusdesk:android-files:test"); await tick();
+  assert.equal(sent().length, 1);
+  h.unmount();
+  const before = reads();
+  h.clipboardChange("after disconnect"); await tick();
+  assert.equal(reads(), before);
 });
 
 test("cancelling startup closes the decoder and cleans up a session that finishes starting late", async () => {

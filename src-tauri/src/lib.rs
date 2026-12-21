@@ -194,11 +194,13 @@ pub fn run() {
                 | tauri_plugin_window_state::StateFlags::MAXIMIZED)
             .build())
         .manage(commands::android_mirror::MirrorState::default())
+        .manage(commands::android_mirror::DeviceTracker::default())
         .manage(commands::android_mirror::MediaCacheLeases::default())
         .manage(commands::android_tab_audio::TabAudioState::default())
         .manage(commands::capture_cmds::CaptureState::default())
         .manage(commands::codex_proxy::CodexProxyState::default())
         .manage(commands::chat::ChatRequests::default())
+        .manage(commands::settings_cmds::GlobalSettingsWatcher::default())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if window.label() == speech_input::WINDOW_LABEL {
@@ -208,6 +210,7 @@ pub fn run() {
                 let app = window.app_handle();
                 app.state::<commands::android_tab_audio::TabAudioState>().close_window(window.label());
                 app.state::<commands::android_mirror::MirrorState>().close_window(window.label());
+                app.state::<commands::android_mirror::DeviceTracker>().close_window(window.label());
                 app.state::<commands::android_mirror::MediaCacheLeases>().close_window(window.label());
                 app.state::<commands::terminal_output::TerminalOutputState>().close_window(window.label());
                 app.state::<commands::terminal_cmds::TerminalState>().close_window(window.label());
@@ -251,6 +254,7 @@ pub fn run() {
             let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool> = Box::new(tauri::generate_handler![
             commands::terminal_drop::enable_terminal_file_drop,
             commands::android_mirror::mirror_devices,
+            commands::android_mirror::mirror_track_devices,
             commands::android_mirror::android_list_apps,
             commands::android_mirror::android_launch_app,
             commands::android_mirror::android_force_stop_app,
@@ -278,6 +282,7 @@ pub fn run() {
             commands::android_mirror::mirror_close_window,
             commands::android_mirror::mirror_visible,
             commands::android_mirror::mirror_keyboard_visible,
+            commands::clipboard_cmds::watch_desktop_clipboard,
             commands::android_mirror::mirror_keep_display_awake,
             commands::android_mirror::mirror_control,
               commands::android_mirror::mirror_refresh_brightness,
@@ -292,6 +297,7 @@ pub fn run() {
             commands::project_cmds::close_project_instance,
             profiles::register_project_instance,
             commands::settings_cmds::read_global_settings,
+            commands::settings_cmds::watch_global_settings,
             commands::settings_cmds::write_global_setting,
             commands::capture_cmds::capture_start,
             commands::capture_cmds::document_ocr,

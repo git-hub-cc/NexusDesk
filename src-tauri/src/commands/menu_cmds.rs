@@ -10,20 +10,21 @@ struct MenuSession {
     width: f64,
     scale: f64,
     passive: bool,
+    #[cfg(windows)]
+    opened_at: u32,
 }
 
 type MenuSessionState = Arc<Mutex<Option<MenuSession>>>;
 
-fn dismiss_owner_menu(app: &tauri::AppHandle, owner: &str) {
+fn dismiss_owner_menu(app: &tauri::AppHandle, owner: &str, request: Option<&str>) {
     let state = app.state::<MenuSessionState>();
     let current = {
         let Ok(mut session) = state.lock() else {
             return;
         };
-        if session
-            .as_ref()
-            .is_some_and(|session| session.owner == owner)
-        {
+        if session.as_ref().is_some_and(|session| {
+            session.owner == owner && request.is_none_or(|request| session.request == request)
+        }) {
             session.take()
         } else {
             None
@@ -39,17 +40,7 @@ fn dismiss_owner_menu(app: &tauri::AppHandle, owner: &str) {
 
 #[tauri::command]
 pub fn native_menu_close(window: tauri::Window, request: Option<String>) {
-    if let Some(request) = request {
-        let state = window.state::<MenuSessionState>();
-        if !state.lock().ok().is_some_and(|state| {
-            state
-                .as_ref()
-                .is_some_and(|session| session.request == request)
-        }) {
-            return;
-        }
-    }
-    dismiss_owner_menu(window.app_handle(), window.label());
+    dismiss_owner_menu(window.app_handle(), window.label(), request.as_deref());
 }
 
 #[cfg(target_os = "windows")]
@@ -121,46 +112,66 @@ fn hide_menu_window(popup: &tauri::WebviewWindow) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-fn watch_application_focus(app: &tauri::AppHandle, session: MenuSessionState) {
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn GetForegroundWindow() -> *mut std::ffi::c_void;
-        fn GetWindowThreadProcessId(hwnd: *mut std::ffi::c_void, process: *mut u32) -> u32;
-    }
-    let app = app.clone();
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            let current = session.lock().ok().and_then(|state| state.clone());
-            let Some(current) = current else {
-                continue;
-            };
-            let mut process = 0;
-            unsafe {
-                let foreground = GetForegroundWindow();
-                if foreground.is_null() {
-                    continue;
-                }
-                GetWindowThreadProcessId(foreground, &mut process);
-            }
-            if process == 0 || process == std::process::id() {
-                continue;
-            }
-            let dismiss_app = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                // 已排队的检查绝不能关闭更新的菜单会话。
-                let state = dismiss_app.state::<MenuSessionState>();
-                let matches = state.lock().ok().is_some_and(|state| {
-                    state
-                        .as_ref()
-                        .is_some_and(|session| session.request == current.request)
-                });
-                if matches {
-                    dismiss_owner_menu(&dismiss_app, &current.owner);
-                }
-            });
+fn watch_application_focus(app: &tauri::AppHandle) {
+    use windows_sys::Win32::{
+        Foundation::HWND,
+        UI::{
+            Accessibility::{HWINEVENTHOOK, SetWinEventHook},
+            WindowsAndMessaging::{
+                EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetWindowThreadProcessId,
+                WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+            },
+        },
+    };
+    static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+    unsafe extern "system" fn foreground_changed(
+        _: HWINEVENTHOOK,
+        _: u32,
+        hwnd: HWND,
+        _: i32,
+        _: i32,
+        _: u32,
+        event_time: u32,
+    ) {
+        let Some(app) = APP.get() else { return };
+        // 延迟派发的 WinEvent 可能已被另一次窗口切换取代。
+        if hwnd.is_null() || unsafe { GetForegroundWindow() } != hwnd {
+            return;
         }
-    });
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut process) };
+        if process == 0 || process == std::process::id() {
+            return;
+        }
+        let state = app.state::<MenuSessionState>();
+        let current = state.lock().ok().and_then(|session| session.clone());
+        if let Some(current) = current
+            && event_time.wrapping_sub(current.opened_at) < i32::MAX as u32
+        {
+            dismiss_owner_menu(app, &current.owner, Some(&current.request));
+        }
+    }
+    if APP.set(app.clone()).is_err() {
+        return;
+    }
+    // 由应用主线程的消息循环分发，随进程退出解除。
+    let hook = unsafe {
+        SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            std::ptr::null_mut(),
+            Some(foreground_changed),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        )
+    };
+    if hook.is_null() {
+        log::warn!(
+            "Cannot watch native menu foreground: {}",
+            std::io::Error::last_os_error()
+        );
+    }
 }
 
 fn create_menu_window(app: &tauri::AppHandle, session: MenuSessionState) -> tauri::Result<()> {
@@ -293,7 +304,7 @@ pub fn warmup(app: &tauri::AppHandle) -> tauri::Result<()> {
     app.manage(session.clone());
     create_menu_window(app, session.clone())?;
     #[cfg(target_os = "windows")]
-    watch_application_focus(app, session);
+    watch_application_focus(app);
     // 最后一个所属窗口关闭后，隐藏的工具窗口不应阻止进程退出。
     for (label, window) in app.webview_windows() {
         if label == MENU_LABEL {
@@ -307,7 +318,7 @@ pub fn warmup(app: &tauri::AppHandle) -> tauri::Result<()> {
                     | tauri::WindowEvent::Resized(_)
                     | tauri::WindowEvent::Destroyed
             ) {
-                dismiss_owner_menu(&app, &label);
+                dismiss_owner_menu(&app, &label, None);
             }
         });
     }
@@ -356,6 +367,8 @@ pub async fn native_menu_open(
         width,
         scale,
         passive,
+        #[cfg(windows)]
+        opened_at: unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount() },
     });
     let monitor = app.monitor_from_point(x, y).map_err(|e| e.to_string())?;
     let mut px = x;

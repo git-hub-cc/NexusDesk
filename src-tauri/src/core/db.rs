@@ -50,7 +50,24 @@ pub fn write_global_value(key: &str, value: &str) -> Result<(), String> {
         )
         .map(|_| ())
         .map_err(|error| error.to_string())
-    })
+    })?;
+    notify_global_settings_changed();
+    Ok(())
+}
+
+pub(crate) fn global_settings_signal() -> Result<PathBuf, String> {
+    dirs::home_dir()
+        .map(|home| home.join(".nexus/data/global-settings.changed"))
+        .ok_or_else(|| "Cannot find home directory".into())
+}
+
+pub(crate) fn notify_global_settings_changed() {
+    // 文件只用于跨进程通知，设置始终从已提交的 SQLite 快照读取。
+    if let Err(error) = global_settings_signal().and_then(|path| {
+        fs::write(path, uuid::Uuid::new_v4().to_string()).map_err(|error| error.to_string())
+    }) {
+        log::warn!("Cannot notify global settings change: {error}");
+    }
 }
 
 pub fn init_db(

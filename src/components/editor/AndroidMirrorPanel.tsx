@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Minimize, FolderOpen, Package } from "lucide-react";
-import { refreshAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
+import { refreshAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
 import { AndroidFileManager } from "./AndroidFileManager";
@@ -12,6 +12,79 @@ import { AndroidAppManager } from "./AndroidAppManager";
 
 type Device = AndroidDevice;
 const emptyDevices: Device[] = [];
+const clipboardSubscribers = new Set<(text: string) => void>();
+let stopClipboardMonitor: (() => void) | undefined;
+let watchDesktopClipboard: Promise<void> | undefined;
+let readDesktopClipboard: (() => void) | undefined;
+
+function subscribeDesktopClipboard(subscriber: (text: string) => void) {
+  clipboardSubscribers.add(subscriber);
+  if (!stopClipboardMonitor) {
+    let stopped = false;
+    let reading = false;
+    let changed = false;
+    let unlisten: (() => void) | undefined;
+    let fallback: ReturnType<typeof setInterval> | undefined;
+    let retry: number | undefined;
+    let failures = 0;
+    const read = async () => {
+      if (stopped) return;
+      if (reading) { changed = true; return; }
+      if (retry !== undefined) window.clearTimeout(retry);
+      retry = undefined;
+      reading = true;
+      try {
+        do {
+          changed = false;
+          const text = await invoke<string>("read_text_clipboard");
+          if (stopped) return;
+          failures = 0;
+          clipboardSubscribers.forEach(listener => listener(text));
+        } while (changed);
+      } catch (error) {
+        console.warn("[android-mirror][clipboard] read failed", error);
+        if (!stopped && failures++ < 3) {
+          retry = window.setTimeout(() => { void read(); }, 100 * failures);
+        }
+      } finally {
+        reading = false;
+      }
+    };
+    readDesktopClipboard = read;
+    window.addEventListener("focus", read);
+    void (async () => {
+      try {
+        unlisten = await getCurrentWindow().listen("desktop-clipboard-changed", read);
+        if (stopped) { unlisten(); return; }
+        watchDesktopClipboard ??= invoke<void>("watch_desktop_clipboard").catch(error => {
+          watchDesktopClipboard = undefined;
+          throw error;
+        });
+        await watchDesktopClipboard;
+      } catch {
+        if (!stopped) fallback = setInterval(() => { void read(); }, 700);
+      }
+      await read();
+    })();
+    stopClipboardMonitor = () => {
+      stopped = true;
+      unlisten?.();
+      window.removeEventListener("focus", read);
+      if (fallback !== undefined) clearInterval(fallback);
+      if (retry !== undefined) window.clearTimeout(retry);
+      readDesktopClipboard = undefined;
+    };
+  } else {
+    readDesktopClipboard?.();
+  }
+  return () => {
+    clipboardSubscribers.delete(subscriber);
+    if (!clipboardSubscribers.size) {
+      stopClipboardMonitor?.();
+      stopClipboardMonitor = undefined;
+    }
+  };
+}
 
 function clipboardTextStats(text: string) {
   return {
@@ -100,6 +173,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const clipboardKnown = useRef("");
   const [imeOpen, setImeOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const checkKeyboardAfterInput = useRef<(() => void) | null>(null);
   const [imeText, setImeText] = useState("");
   const [imePosition, setImePosition] = useState({ x: 50, y: 50 });
   const [phoneAudioEnabled, setPhoneAudioEnabled] = useState(false);
@@ -198,14 +272,14 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   };
 
   const effectActions = useRef<{ disconnect: typeof disconnect; cancelGesture: typeof cancelGesture; releasePointer: typeof releasePointer; setMirrorFullscreen: typeof setMirrorFullscreen; send: typeof send } | null>(null);
-  const refresh = async (recover = false, preferredSerial?: string, maxAgeMs = 0) => {
+  const refresh = async (recover = false, preferredSerial?: string) => {
     const { mirrorSessionCount, devices } = useAndroidTabAudioStore.getState();
     if (mirrorSessionCount > 0 || (refreshPending.current && !recover && !preferredSerial)) return;
     refreshPending.current = true;
     const request = ++refreshRequest.current;
     if (recover || preferredSerial || devices === null) setRefreshing(true);
     try {
-      const list = await refreshAndroidDevices({ recover, maxAgeMs });
+      const list = await refreshAndroidDevices({ recover });
       if (!mounted.current || refreshRequest.current !== request || useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
       setDeviceError("");
       useAndroidTabAudioStore.setState(({ deviceSerial }) => {
@@ -292,12 +366,10 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     if (!active || status !== "idle") return;
     const update = () => { if (!document.hidden) void refresh(); };
     void refresh();
-    const timer = setInterval(() => {
-      if (!document.hidden) void refresh(false, undefined, 2500);
-    }, 3000);
+    const unwatch = watchAndroidDevices(update);
     document.addEventListener("visibilitychange", update);
     return () => {
-      clearInterval(timer);
+      unwatch();
       document.removeEventListener("visibilitychange", update);
     };
   }, [active, status]);
@@ -416,37 +488,25 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
 
   useEffect(() => {
     if (status !== "connected") return;
-    let reading = false;
-    const syncClipboard = async () => {
-      if (reading) return;
-      reading = true;
-      try {
-        const text = await invoke<string>("read_text_clipboard");
-        if (!text || text.startsWith("nexusdesk:android-files:") || text === clipboardKnown.current) return;
-        console.info("[android-mirror][clipboard] desktop-read", clipboardTextStats(text));
-        const encoded = new TextEncoder().encode(text);
-        if (encoded.length > (1 << 18) - 14) {
-          console.warn("[android-mirror][clipboard] sync skipped: clipboard size limit");
-          return;
-        }
-        clipboardKnown.current = text;
-        const bytes = new Uint8Array(14 + encoded.length);
-        bytes[0] = 9;
-        const view = new DataView(bytes.buffer);
-        view.setBigUint64(1, ++clipboardSequence.current);
-        bytes[9] = 0;
-        view.setUint32(10, encoded.length);
-        bytes.set(encoded, 14);
-        console.info("[android-mirror][clipboard] sync-send", { sequence: clipboardSequence.current.toString(), paste: false, ...clipboardTextStats(text) });
-        await effectActions.current!.send(bytes);
-      } catch (reason) {
-        console.warn("[android-mirror][clipboard] sync failed", String(reason));
+    return subscribeDesktopClipboard(text => {
+      if (!text || text.startsWith("nexusdesk:android-files:") || text === clipboardKnown.current) return;
+      console.info("[android-mirror][clipboard] desktop-read", clipboardTextStats(text));
+      const encoded = new TextEncoder().encode(text);
+      if (encoded.length > (1 << 18) - 14) {
+        console.warn("[android-mirror][clipboard] sync skipped: clipboard size limit");
+        return;
       }
-      finally { reading = false; }
-    };
-    void syncClipboard();
-    const timer = setInterval(() => { void syncClipboard(); }, 700);
-    return () => clearInterval(timer);
+      clipboardKnown.current = text;
+      const bytes = new Uint8Array(14 + encoded.length);
+      bytes[0] = 9;
+      const view = new DataView(bytes.buffer);
+      view.setBigUint64(1, ++clipboardSequence.current);
+      bytes[9] = 0;
+      view.setUint32(10, encoded.length);
+      bytes.set(encoded, 14);
+      console.info("[android-mirror][clipboard] sync-send", { sequence: clipboardSequence.current.toString(), paste: false, ...clipboardTextStats(text) });
+      void effectActions.current!.send(bytes);
+    });
   }, [status]);
 
   useEffect(() => {
@@ -458,8 +518,9 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     if (!id) return;
     let pending = false;
     let alive = true;
+    let inputTimer: ReturnType<typeof setTimeout> | undefined;
     const syncKeyboardVisibility = async () => {
-      if (pending) return;
+      if (pending || document.hidden) return;
       pending = true;
       try {
         const shown = await invoke<boolean>("mirror_keyboard_visible", { id });
@@ -472,10 +533,21 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         pending = false;
       }
     };
+    checkKeyboardAfterInput.current = () => {
+      clearTimeout(inputTimer);
+      inputTimer = setTimeout(() => {
+        void syncKeyboardVisibility();
+        inputTimer = setTimeout(() => { void syncKeyboardVisibility(); }, 500);
+      }, 250);
+    };
     void syncKeyboardVisibility();
-    const timer = setInterval(() => { void syncKeyboardVisibility(); }, 500);
+    const timer = setInterval(() => { void syncKeyboardVisibility(); }, 2500);
+    document.addEventListener("visibilitychange", syncKeyboardVisibility);
     return () => {
       alive = false;
+      checkKeyboardAfterInput.current = null;
+      clearTimeout(inputTimer);
+      document.removeEventListener("visibilitychange", syncKeyboardVisibility);
       clearInterval(timer);
     };
   }, [active, status]);
@@ -786,6 +858,9 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const send = (bytes: Uint8Array) => {
     const current = connection.current;
     if (!current || current.ended) return Promise.resolve();
+    if (bytes[0] === 1 || (bytes[0] === 9 && bytes[9] === 1) || ((bytes[0] === 0 || bytes[0] === 2) && bytes[1] === 1)) {
+      checkKeyboardAfterInput.current?.();
+    }
     // 串行发送控制消息，确保释放操作不会先于按下操作到达。
     current.queue = current.queue.then(() => {
       if (!current.ended) return invoke("mirror_control", { id: current.id, data: Array.from(bytes) });
@@ -1129,7 +1204,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="text-ide-status-yellow">无法读取 Android 版本，请刷新设备</p>}
       </div>}
     </div>
-    {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} onClose={() => setFilesOpen(false)} /></div>}
+    {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} visible={active && !fullscreen} onClose={() => setFilesOpen(false)} /></div>}
     {appsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidAppManager key={serial} serial={serial} onClose={() => setAppsOpen(false)} /></div>}
     </div>
     <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-ui-xs text-ide-text-muted`} role="status">

@@ -9,16 +9,28 @@ const { createStore } = require('zustand/vanilla');
 function setup({ native = true, values = {}, write, read } = {}) {
   const calls = [], errors = [];
   const disk = { ...values };
-  const window = Object.assign(new EventTarget(), { setInterval() {} });
+  const timers = new Map();
+  let now = 0, nextTimer = 0, listener;
+  const window = Object.assign(new EventTarget(), {
+    setInterval() {},
+    setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, at: now + delay }); return id; },
+    clearTimeout(id) { timers.delete(id); },
+  });
   const source = fs.readFileSync('src/utils/globalSettings.ts', 'utf8').replace(/^import .*;$/gm, '');
-  const context = { exports: {}, createJSONStorage, window, Event,
+  const context = { exports: {}, createJSONStorage, window, Event, Date: { now: () => now },
     globalSettingKeys: JSON.parse(fs.readFileSync("src-tauri/src/commands/global_setting_keys.json", "utf8")),
     document: { visibilityState: 'visible' }, isTauri: () => native,
+    listen: async (event, callback) => {
+      assert.equal(event, 'global-settings-invalidated');
+      listener = callback;
+      return () => {};
+    },
     console: { error: (...args) => errors.push(args) },
     localStorage: { getItem: key => disk[key] ?? null, setItem: (key, value) => { disk[key] = value; } },
     invoke: async (command, args) => {
       calls.push({ command, ...args });
       if (command === 'read_global_settings') return read ? await read({ ...disk }) : { ...disk };
+      if (command === 'watch_global_settings') return;
       const value = write ? await write(args) : args.value;
       disk[args.key] = value;
       return value;
@@ -27,7 +39,18 @@ function setup({ native = true, values = {}, write, read } = {}) {
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context);
-  return { ...context.exports, window, calls, errors, disk };
+  return { ...context.exports, window, calls, errors, disk, timers,
+    invalidate: failed => listener({ payload: failed }),
+    advance: async ms => {
+      now += ms;
+      for (const [id, timer] of [...timers]) {
+        if (timer.at > now) continue;
+        timers.delete(id);
+        timer.callback();
+      }
+      await new Promise(resolve => setImmediate(resolve));
+    },
+  };
 }
 
 test('shared settings are available before stores hydrate and refresh across project profiles', async () => {
@@ -39,9 +62,14 @@ test('shared settings are available before stores hydrate and refresh across pro
   let changed = 0;
   env.window.addEventListener('global-settings-changed', () => changed++);
   env.disk['nexusdesk-workspace-storage'] = JSON.stringify({ state: { recentProjects: ['B', 'A'] }, version: 0 });
-  await env.refreshGlobalSettings();
+  env.invalidate(false);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(changed, 1);
   assert.equal(env.globalJsonStorage.getItem('nexusdesk-workspace-storage').state.recentProjects[0], 'B');
+  assert.equal(env.timers.size, 0);
+  env.invalidate(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.calls.filter(call => call.command === 'watch_global_settings').length, 2);
 });
 
 test('a launch reads the current setting even while an earlier refresh is pending', async () => {
@@ -158,8 +186,11 @@ test('failed writes keep optimistic edits and can be retried before opening anot
   await assert.rejects(env.flushGlobalSettings(), /disk busy/);
   assert.equal(env.settingsStorage.getItem('nexusdesk-ui:test'), 'changed');
   fail = false;
-  await env.flushGlobalSettings();
+  await env.advance(1999);
+  assert.equal(env.disk['nexusdesk-ui:test'], undefined);
+  await env.advance(1);
   assert.equal(env.disk['nexusdesk-ui:test'], 'changed');
+  assert.equal(env.timers.size, 0);
 });
 
 test('refresh waits for pending edits to reach the backend before reading remote settings', async () => {
