@@ -904,7 +904,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   };
   effectActions.current = { disconnect, cancelGesture, releasePointer, setMirrorFullscreen, send };
   const content = <div ref={panel} data-mirror-fullscreen={fullscreen ? "true" : undefined}
-    className={`${fullscreen ? "fixed android-mirror-fullscreen bg-ide-video-bg" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
+    className={`${fullscreen ? "fixed android-mirror-fullscreen no-drag-region bg-ide-video-bg" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
     style={fullscreen ? { inset: 0 } : undefined}
     onKeyDownCapture={e => {
       if (active && connected && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey

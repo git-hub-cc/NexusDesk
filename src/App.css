@@ -168,7 +168,9 @@
 .workspace[data-left-sidebar-visible] { --editor-tabs-left: calc(var(--workspace-activity-bar-width) + max(var(--file-tree-min-width), (100vw - var(--workspace-activity-bar-width)) * var(--left-sidebar-ratio))); }
 .workspace[data-editor-fullscreen] .workspace-body > aside, .workspace[data-editor-fullscreen] .workspace-sidebar, .workspace[data-editor-fullscreen] .ide-resize-handle-editor-start, .workspace[data-editor-fullscreen] .ide-resize-handle-editor-end { display: none; }
 .workbench-tab-width { min-width: 120px; max-width: 200px; }
-.android-mirror-fullscreen { z-index: var(--ide-z-floating); }
+.android-mirror-fullscreen { z-index: var(--ide-z-floating); -webkit-app-region: no-drag; }
+/* 隐藏底层标题栏，避免其原生拖拽区域穿透投屏全屏覆盖层。 */
+body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden; }
 .window-title-bar [data-tab-id] { -webkit-app-region: no-drag; }
 .sidebar-toolbar button { -webkit-app-region: no-drag; }
 .sidebar-panel { container: sidebar / inline-size; }
