@@ -23,6 +23,73 @@ use winit::{
 #[cfg(target_os = "windows")]
 mod native {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM, POINT, RECT},
+        Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetClassNameW, GetCursorPos, GetWindowRect, IsIconic, IsWindowVisible,
+        },
+    };
+
+    pub fn window_bounds() -> Vec<[i32; 4]> {
+        unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> i32 {
+            if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 } {
+                return 1;
+            }
+            let mut class = [0u16; 32];
+            let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
+            if [
+                "Progman",
+                "WorkerW",
+                "Shell_TrayWnd",
+                "Shell_SecondaryTrayWnd",
+            ]
+            .iter()
+            .any(|name| {
+                name.encode_utf16()
+                    .eq(class[..len as usize].iter().copied())
+            }) {
+                return 1;
+            }
+            let mut cloaked = 0u32;
+            let result = unsafe {
+                DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAKED as u32,
+                    (&mut cloaked as *mut u32).cast(),
+                    std::mem::size_of::<u32>() as u32,
+                )
+            };
+            if result >= 0 && cloaked != 0 {
+                return 1;
+            }
+            let mut rect = RECT::default();
+            let result = unsafe {
+                DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                    (&mut rect as *mut RECT).cast(),
+                    std::mem::size_of::<RECT>() as u32,
+                )
+            };
+            if result < 0 && unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+                return 1;
+            }
+            let bounds = unsafe { &mut *(data as *mut Vec<[i32; 4]>) };
+            bounds.push([rect.left, rect.top, rect.right, rect.bottom]);
+            1
+        }
+
+        let mut bounds = Vec::new();
+        unsafe { EnumWindows(Some(collect), &mut bounds as *mut Vec<[i32; 4]> as LPARAM) };
+        bounds
+    }
+
+    pub fn cursor_position() -> Option<(i32, i32)> {
+        let mut point = POINT::default();
+        (unsafe { GetCursorPos(&mut point) } != 0).then_some((point.x, point.y))
+    }
+
     #[link(name = "user32")]
     unsafe extern "system" {
         fn SetThreadDpiAwarenessContext(context: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
@@ -278,6 +345,8 @@ struct Overlay {
     cursor: (u32, u32),
     anchor: Option<(u32, u32)>,
     rect: Option<[u32; 4]>,
+    window_rects: Vec<[u32; 4]>,
+    hover_rect: Option<[u32; 4]>,
     dragging: bool,
     font: Rc<FontArc>,
     canvas: Vec<u32>,
@@ -301,6 +370,30 @@ struct Overlay {
 const TOOLBAR_WIDTH: u32 = 520;
 const TOOLBAR_HEIGHT: u32 = 40;
 const SUBMENU_HEIGHT: u32 = 112;
+const WINDOW_CLICK_TOLERANCE: u32 = 4;
+const WINDOW_PREVIEW_INSET: i64 = 1;
+
+fn clip_window_rect(frame: &Frame, bounds: [i32; 4]) -> Option<[u32; 4]> {
+    let [left, top, right, bottom] = bounds.map(i64::from);
+    let x = i64::from(frame.x);
+    let y = i64::from(frame.y);
+    let left = (left - x).max(0).saturating_add(WINDOW_PREVIEW_INSET);
+    let top = (top - y).max(0).saturating_add(WINDOW_PREVIEW_INSET);
+    let right = (right - x)
+        .min(i64::from(frame.image.width()))
+        .saturating_sub(WINDOW_PREVIEW_INSET);
+    let bottom = (bottom - y)
+        .min(i64::from(frame.image.height()))
+        .saturating_sub(WINDOW_PREVIEW_INSET);
+    (left < right && top < bottom).then(|| {
+        [
+            left as u32,
+            top as u32,
+            (right - left) as u32,
+            (bottom - top) as u32,
+        ]
+    })
+}
 
 fn submenu_position(rect: [u32; 4], toolbar: (u32, u32), screen: (u32, u32)) -> (u32, u32) {
     let [rx, ry, rw, rh] = rect.map(i64::from);
@@ -343,6 +436,14 @@ fn submenu_position(rect: [u32; 4], toolbar: (u32, u32), screen: (u32, u32)) -> 
 
 // 所有几何数据均以截图的物理像素为单位。
 impl Overlay {
+    fn window_at_cursor(&self) -> Option<[u32; 4]> {
+        let (cx, cy) = self.cursor;
+        self.window_rects
+            .iter()
+            .copied()
+            .find(|&[x, y, w, h]| (x..x + w).contains(&cx) && (y..y + h).contains(&cy))
+    }
+
     fn selected_image(&self) -> Option<image::RgbaImage> {
         let [x, y, w, h] = self.rect?;
         let mut image = image::imageops::crop_imm(&self.frame.image, x, y, w, h).to_image();
@@ -499,12 +600,12 @@ impl Overlay {
                 .map(|p| ((p & 0xfefefe) >> 1) & 0x7f7f7f)
                 .collect();
         }
+        let visible_rect = self.rect.or(self.hover_rect);
         let mut regions = Vec::new();
-        if let Some(r) = self.previous_rect {
-            regions.push([r[0], r[1], r[2] + 1, r[3] + 1]);
-        }
-        if let Some(r) = self.rect {
-            regions.push([r[0], r[1], r[2] + 1, r[3] + 1]);
+        if self.rect.is_some() || visible_rect != self.previous_rect {
+            for [x, y, w, h] in [self.previous_rect, visible_rect].into_iter().flatten() {
+                regions.push([x, y, w + 1, h + 1]);
+            }
         }
         regions.extend(self.previous_ui.iter().copied());
         let mut ui = Vec::new();
@@ -533,7 +634,7 @@ impl Overlay {
                 for px in x..x.saturating_add(rw).min(w) {
                     let i = (py * w + px) as usize;
                     let p = self.pixels[i];
-                    self.canvas[i] = if self.rect.is_some_and(|[rx, ry, rw, rh]| {
+                    self.canvas[i] = if visible_rect.is_some_and(|[rx, ry, rw, rh]| {
                         px >= rx && px < rx + rw && py >= ry && py < ry + rh
                     }) {
                         p
@@ -543,19 +644,22 @@ impl Overlay {
                 }
             }
         }
-        if let Some([x, y, rw, rh]) = self.rect {
-            if (!self.marks.is_empty() || self.draft.is_some())
-                && let Some(image) = self.selected_image()
-            {
-                for (dx, dy, pixel) in image.enumerate_pixels() {
-                    self.canvas[((y + dy) * w + x + dx) as usize] =
-                        (pixel[0] as u32) << 16 | (pixel[1] as u32) << 8 | pixel[2] as u32;
-                }
+        if (!self.marks.is_empty() || self.draft.is_some())
+            && let Some([x, y, _, _]) = self.rect
+            && let Some(image) = self.selected_image()
+        {
+            for (dx, dy, pixel) in image.enumerate_pixels() {
+                self.canvas[((y + dy) * w + x + dx) as usize] =
+                    (pixel[0] as u32) << 16 | (pixel[1] as u32) << 8 | pixel[2] as u32;
             }
+        }
+        if let Some([x, y, rw, rh]) = visible_rect {
             self.box_fill(x, y, rw, 1, 0x62a9ef);
             self.box_fill(x, y + rh, rw, 1, 0x62a9ef);
             self.box_fill(x, y, 1, rh, 0x62a9ef);
             self.box_fill(x + rw, y, 1, rh + 1, 0x62a9ef);
+        }
+        if let Some([x, y, rw, rh]) = self.rect {
             for (hx, hy) in self.handles() {
                 self.panel(
                     hx.saturating_sub(4),
@@ -688,7 +792,7 @@ impl Overlay {
                 }
             }
         }
-        self.previous_rect = self.rect;
+        self.previous_rect = visible_rect;
         self.previous_ui = ui;
         buffer.present().map_err(|e| e.to_string())
     }
@@ -1112,6 +1216,12 @@ impl ApplicationHandler<Message> for CaptureApp {
             Message::Cancel => self.cancel(),
             Message::Start(frames) => {
                 let started = std::time::Instant::now();
+                // 覆盖层显示后鼠标会命中覆盖层。先在已启用 PerMonitorV2 的线程上记录底层窗口。
+                #[cfg(target_os = "windows")]
+                let (window_bounds, cursor_position) =
+                    (native::window_bounds(), native::cursor_position());
+                #[cfg(not(target_os = "windows"))]
+                let (window_bounds, cursor_position) = (Vec::new(), None::<(i32, i32)>);
                 let result = (|| -> Result<(), String> {
                     for frame in frames {
                         let attributes = Window::default_attributes()
@@ -1153,14 +1263,27 @@ impl ApplicationHandler<Message> for CaptureApp {
                             .pixels()
                             .map(|p| (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32)
                             .collect();
+                        let window_rects = window_bounds
+                            .iter()
+                            .filter_map(|&bounds| clip_window_rect(&frame, bounds))
+                            .collect();
+                        let cursor = cursor_position.and_then(|(x, y)| {
+                            let x = i64::from(x) - i64::from(frame.x);
+                            let y = i64::from(y) - i64::from(frame.y);
+                            ((0..i64::from(frame.image.width())).contains(&x)
+                                && (0..i64::from(frame.image.height())).contains(&y))
+                            .then_some((x as u32, y as u32))
+                        });
                         let mut overlay = Overlay {
                             surface,
                             window,
                             frame,
                             pixels,
-                            cursor: (0, 0),
+                            cursor: cursor.unwrap_or_default(),
                             anchor: None,
                             rect: None,
+                            window_rects,
+                            hover_rect: None,
                             dragging: false,
                             font: self.font.clone(),
                             canvas: Vec::new(),
@@ -1181,6 +1304,9 @@ impl ApplicationHandler<Message> for CaptureApp {
                             bending: false,
                             bend_factor: 0.5,
                         };
+                        if cursor.is_some() {
+                            overlay.hover_rect = overlay.window_at_cursor();
+                        }
                         overlay.paint()?;
                         self.overlays.push(overlay);
                     }
@@ -1254,6 +1380,19 @@ impl ApplicationHandler<Message> for CaptureApp {
         let Some(index) = self.overlays.iter().position(|o| o.window.id() == id) else {
             return;
         };
+        let mut preview_window = false;
+        if matches!(event, WindowEvent::CursorMoved { .. }) {
+            preview_window = self
+                .overlays
+                .iter()
+                .all(|overlay| overlay.rect.is_none() && !overlay.dragging);
+            for (other_index, overlay) in self.overlays.iter_mut().enumerate() {
+                if other_index != index && !overlay.dragging && overlay.hover_rect.take().is_some()
+                {
+                    overlay.window.request_redraw();
+                }
+            }
+        }
         let o = &mut self.overlays[index];
         match event {
             WindowEvent::CloseRequested => self.cancel(),
@@ -1304,6 +1443,9 @@ impl ApplicationHandler<Message> for CaptureApp {
                     }
                 }
             }
+            WindowEvent::CursorLeft { .. } if !o.dragging && o.hover_rect.take().is_some() => {
+                o.window.request_redraw();
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 o.cursor = (
                     position.x.max(0.0).min(o.frame.image.width() as f64) as u32,
@@ -1330,6 +1472,13 @@ impl ApplicationHandler<Message> for CaptureApp {
                 {
                     let (mut x, mut y) = o.cursor;
                     let (mut ax, mut ay) = (ax, ay);
+                    if o.hover_rect.is_some() {
+                        if x.abs_diff(ax).max(y.abs_diff(ay)) < WINDOW_CLICK_TOLERANCE {
+                            o.window.request_redraw();
+                            return;
+                        }
+                        o.hover_rect = None;
+                    }
                     if let Some((edge, [rx, ry, rw, rh])) = o.resize_edge {
                         if edge == 1 || edge == 5 {
                             ax = rx;
@@ -1347,6 +1496,8 @@ impl ApplicationHandler<Message> for CaptureApp {
                     } else {
                         None
                     };
+                } else if preview_window {
+                    o.hover_rect = o.window_at_cursor();
                 }
                 o.window.request_redraw();
                 o.update_cursor();
@@ -1472,6 +1623,11 @@ impl ApplicationHandler<Message> for CaptureApp {
                             _ => {}
                         }
                         return;
+                    }
+                    if o.dragging
+                        && let Some(rect) = o.hover_rect.take()
+                    {
+                        o.rect = Some(rect);
                     }
                     o.dragging = false;
                     o.update_cursor();
