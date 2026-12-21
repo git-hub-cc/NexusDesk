@@ -44,6 +44,7 @@ export interface MirrorAudioControl {
 export const useAndroidTabAudioStore = create<{
   deviceSerial: string;
   devices: AndroidDevice[] | null;
+  deviceDiscoveryFailed: boolean;
   mirrorSessionCount: number;
   labels: Record<string, string>;
   playback: Playback | null;
@@ -52,6 +53,7 @@ export const useAndroidTabAudioStore = create<{
 }>(() => ({
   deviceSerial: "",
   devices: null,
+  deviceDiscoveryFailed: false,
   mirrorSessionCount: 0,
   labels: {},
   playback: null,
@@ -169,8 +171,40 @@ export function supportsTabAudio(tab: Tab) {
   return url === MIRROR_HOME || (tabAudioAvailable && (url === MUSIC_HOME || url === VIDEO_HOME || /^https?:\/\//i.test(url)));
 }
 
+let deviceRequest: Promise<AndroidDevice[]> | undefined;
+let recoveryRequest: Promise<AndroidDevice[]> | undefined;
+let devicesReadAt = -Infinity;
+
+export function refreshAndroidDevices({ recover = false, maxAgeMs = 0 } = {}): Promise<AndroidDevice[]> {
+  if (recoveryRequest) return recoveryRequest;
+  if (deviceRequest && !recover) return deviceRequest;
+  const { devices, deviceDiscoveryFailed } = store.getState();
+  if (!recover && devices && !deviceDiscoveryFailed && performance.now() - devicesReadAt < maxAgeMs) {
+    return Promise.resolve(devices);
+  }
+  const load = async () => {
+    try {
+      const devices = await invoke<AndroidDevice[]>("mirror_devices", { recover });
+      devicesReadAt = performance.now();
+      store.setState({ devices, deviceDiscoveryFailed: false });
+      return devices;
+    } catch (error) {
+      store.setState({ deviceDiscoveryFailed: true });
+      throw error;
+    }
+  };
+  if (recover) {
+    // 等普通枚举结束后再执行恢复，避免旧结果覆盖恢复后的设备列表。
+    recoveryRequest = (deviceRequest ? deviceRequest.then(load, load) : load())
+      .finally(() => { recoveryRequest = undefined; });
+    return recoveryRequest;
+  }
+  deviceRequest = load().finally(() => { deviceRequest = undefined; });
+  return deviceRequest;
+}
+
 export async function listConnectedAndroidDevices() {
-  const devices = await invoke<AndroidDevice[]>("mirror_devices", { recover: false });
+  const devices = await refreshAndroidDevices();
   return devices.filter(device => device.status === "device");
 }
 

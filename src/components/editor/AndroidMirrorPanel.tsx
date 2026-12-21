@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Minimize, FolderOpen, Package } from "lucide-react";
-import { registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
+import { refreshAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
 import { AndroidFileManager } from "./AndroidFileManager";
@@ -198,14 +198,14 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   };
 
   const effectActions = useRef<{ disconnect: typeof disconnect; cancelGesture: typeof cancelGesture; releasePointer: typeof releasePointer; setMirrorFullscreen: typeof setMirrorFullscreen; send: typeof send } | null>(null);
-  const refresh = async (recover = false, preferredSerial?: string) => {
+  const refresh = async (recover = false, preferredSerial?: string, maxAgeMs = 0) => {
     const { mirrorSessionCount, devices } = useAndroidTabAudioStore.getState();
     if (mirrorSessionCount > 0 || (refreshPending.current && !recover && !preferredSerial)) return;
     refreshPending.current = true;
     const request = ++refreshRequest.current;
     if (recover || preferredSerial || devices === null) setRefreshing(true);
     try {
-      const list = await invoke<Device[]>("mirror_devices", { recover });
+      const list = await refreshAndroidDevices({ recover, maxAgeMs });
       if (!mounted.current || refreshRequest.current !== request || useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
       setDeviceError("");
       useAndroidTabAudioStore.setState(({ deviceSerial }) => {
@@ -213,7 +213,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         const selected = connected.find(device => device.serial === (preferredSerial ?? deviceSerial))
           ?? connected.find(device => device.serial === deviceSerial)
           ?? connected[0];
-        return { devices: list, deviceSerial: selected?.serial ?? "" };
+        return { deviceSerial: selected?.serial ?? "" };
       });
     } catch (reason) { if (mounted.current && refreshRequest.current === request) setDeviceError(String(reason)); }
     finally {
@@ -292,7 +292,9 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     if (!active || status !== "idle") return;
     const update = () => { if (!document.hidden) void refresh(); };
     void refresh();
-    const timer = setInterval(update, 3000);
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh(false, undefined, 2500);
+    }, 3000);
     document.addEventListener("visibilitychange", update);
     return () => {
       clearInterval(timer);

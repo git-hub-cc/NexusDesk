@@ -11,6 +11,7 @@ if (isTauri()) {
   type Entry = { level: string; message: string };
   const queue: Entry[] = [];
   let pending: Promise<void> | undefined;
+  let flushTimer: number | undefined;
   const originalError = console.error.bind(console);
   let lastLongTaskLog = 0;
   function format(value: unknown): string {
@@ -23,6 +24,7 @@ if (isTauri()) {
   function enqueue(level: string, values: unknown[]) {
     if (queue.length >= 1000) queue.shift();
     queue.push({ level, message: values.map(format).join(" ").slice(0, 64 * 1024) });
+    scheduleFlush();
   }
   for (const level of ["log", "info", "warn", "error", "debug", "trace"] as const) {
     const original = console[level].bind(console);
@@ -63,18 +65,29 @@ if (isTauri()) {
     observer.observe({ type: "longtask", buffered: true });
   }
   function flush(): Promise<void> {
+    if (flushTimer !== undefined) {
+      window.clearTimeout(flushTimer);
+      flushTimer = undefined;
+    }
     if (pending) return pending;
     if (queue.length === 0) return Promise.resolve();
     const entries = queue.splice(0, 100);
     pending = invoke<void>("write_console_logs", { entries })
       .catch(error => { originalError("Cannot write console logs:", error); })
-      .finally(() => { pending = undefined; });
+      .finally(() => {
+        pending = undefined;
+        scheduleFlush();
+      });
     return pending;
+  }
+  function scheduleFlush() {
+    if (queue.length && !pending && flushTimer === undefined) {
+      flushTimer = window.setTimeout(() => { void flush(); }, 250);
+    }
   }
   flushPendingLogs = async () => {
     while (pending || queue.length) await flush();
   };
-  window.setInterval(() => void flush(), 250);
   window.addEventListener("pagehide", () => void flush());
   enqueue("info", ["Webview started", window.location.href]);
 }

@@ -122,14 +122,14 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
   };
-  Object.assign(bindings, new Function("create", "Channel", "invoke", "navigator", "crypto", "showError", "MIRROR_HOME", "MUSIC_HOME", "VIDEO_HOME", "useAndroidAlertStore", "MirrorAudio", "hasAndroidMirrorTab", "useWorkspaceStore", `
+  Object.assign(bindings, new Function("create", "Channel", "invoke", "navigator", "crypto", "showError", "MIRROR_HOME", "MUSIC_HOME", "VIDEO_HOME", "useAndroidAlertStore", "MirrorAudio", "hasAndroidMirrorTab", "useWorkspaceStore", "performance", `
     ${compile("../src/stores/androidTabAudioStore.ts")}
-    return { registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, startAndroidTabAudio, stopAndroidTabAudio };
+    return { refreshAndroidDevices, listConnectedAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, startAndroidTabAudio, stopAndroidTabAudio };
   `)(initialize => {
     Object.assign(audioState, initialize());
     return bindings.useAndroidTabAudioStore;
   }, bindings.Channel, bindings.invoke, { platform: "Win32" },
-    crypto, () => {}, "nexusdesk:mirror", "nexusdesk:music", "nexusdesk:video", { getState: () => ({}) }, bindings.MirrorAudio, hasAndroidMirrorTab, useWorkspaceStore));
+    crypto, () => {}, "nexusdesk:mirror", "nexusdesk:music", "nexusdesk:video", { getState: () => ({}) }, bindings.MirrorAudio, hasAndroidMirrorTab, useWorkspaceStore, bindings.performance));
   if (controlledTimeouts) {
     bindings.setTimeout = (callback, delay) => { const id = {}; timeouts.set(id, { callback, at: now + delay }); return id; };
     bindings.clearTimeout = id => timeouts.delete(id);
@@ -170,6 +170,8 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     currentChannel.onmessage(buffer);
   };
   return { render, renderSettings, workspaceState, mirrorTab, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
+    refreshDevices: bindings.refreshAndroidDevices,
+    listConnectedDevices: bindings.listConnectedAndroidDevices,
     registerMirrorAudio: bindings.registerMirrorAudio,
     toggleMirrorPhoneAudio: bindings.toggleMirrorPhoneAudio,
     setKeyboardVisible: visible => { keyboardState.visible = visible; },
@@ -1015,9 +1017,11 @@ test("a reopened tab discovers a device plugged in after an empty scan and stops
   h.render(); await tick();
   assert.ok(h.render().some(node => node.type === "option" && node.children.includes("未发现设备")));
   devices = [{ serial: "phone", status: "unauthorized", model: "Phone" }];
+  h.advance(3000);
   h.poll(); await tick();
   assert.ok(h.render().some(node => node.type === "option" && node.props.value === "phone" && node.props.disabled));
   devices = [{ ...devices[0], status: "device" }];
+  h.advance(3000);
   h.poll(); await tick();
   assert.equal(h.render().find(node => node.props["aria-label"] === "Android 设备").props.value, "phone");
   h.render(false);
@@ -1038,6 +1042,26 @@ test("manual refresh requests offline recovery and overlapping scans are skipped
   h.poll(); assert.equal(h.calls.length, 2);
   finish([{ serial: "phone", status: "device", model: "Phone" }]); await tick();
   assert.equal(h.render().find(node => node.props["aria-label"] === "Android 设备").props.value, "phone");
+  h.unmount();
+});
+
+test("device consumers share an in-flight scan and recovery follows it", async () => {
+  const scans = [];
+  const h = harness({ discover: () => new Promise(resolve => scans.push(resolve)) });
+  h.render();
+  const audioDevices = h.listConnectedDevices();
+  const recovery = h.refreshDevices({ recover: true });
+  assert.equal(scans.length, 1);
+  scans[0]([{ serial: "offline", status: "offline" }]);
+  assert.deepEqual(await audioDevices, []);
+  await tick();
+  assert.equal(scans.length, 2);
+  assert.equal(h.calls.at(-1).args.recover, true);
+  const connected = [{ serial: "phone", status: "device", model: "Phone" }];
+  scans[1](connected);
+  assert.deepEqual(await recovery, connected);
+  assert.deepEqual(await h.refreshDevices({ maxAgeMs: 2500 }), connected);
+  assert.equal(scans.length, 2);
   h.unmount();
 });
 

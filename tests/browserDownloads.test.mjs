@@ -34,8 +34,8 @@ test('a late snapshot cannot overwrite newer progress or a completed download', 
 });
 
 test('a one MB download closes after snapshot reconciliation when its completion event is lost', async () => {
-  const slots = [], effects = [], timers = new Map(), intervals = new Map();
-  let cursor = 0, nextTimer = 0, listener;
+  const slots = [], effects = [], timers = new Map();
+  let cursor = 0, nextTimer = 0, listener, listenCount = 0, reads = 0;
   let snapshot = [{ id: 'fast', label: 'browser', name: 'small.bin', state: 'downloading', received: 0, total: 1048576, revision: 1 }];
   const depsChanged = (before, after) => !before || after.some((value, index) => value !== before[index]);
   globalThis.__downloadHooks = {
@@ -52,15 +52,14 @@ test('a one MB download closes after snapshot reconciliation when its completion
         slots[index] = { deps, cleanup: effect() };
       });
     },
-    invoke: async () => snapshot,
-    getCurrentWindow: () => ({ listen: async (_, callback) => { listener = callback; return () => {}; } }),
+    invoke: async () => { reads++; return snapshot; },
+    getCurrentWindow: () => ({ listen: async (_, callback) => { listenCount++; listener = callback; return () => {}; } }),
     revealItemInDir() {}, Download() {}, FolderOpen() {}, X() {},
     h: (type, props, ...children) => ({ type, props, children }),
     window: {
-      setTimeout(callback) { const id = ++nextTimer; timers.set(id, callback); return id; },
+      setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
       clearTimeout(id) { timers.delete(id); },
-      setInterval(callback) { const id = ++nextTimer; intervals.set(id, callback); return id; },
-      clearInterval(id) { intervals.delete(id); },
+      addEventListener() {}, removeEventListener() {},
     },
   };
   const bindings = `const { ${Object.keys(globalThis.__downloadHooks).join(', ')} } = globalThis.__downloadHooks;\n`;
@@ -68,34 +67,42 @@ test('a one MB download closes after snapshot reconciliation when its completion
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React, jsxFactory: 'h', jsxFragmentFactory: 'h' },
   }).outputText;
   const { BrowserDownloads } = await import(`data:text/javascript;base64,${Buffer.from(componentCode).toString('base64')}#lost-completion`);
-  const render = () => {
-    cursor = 0;
+  const render = (offset = 0) => {
+    cursor = offset;
     const result = BrowserDownloads({ labels: ['browser'] });
     while (effects.length) effects.shift()();
     return result;
   };
+  const fireTimers = delay => {
+    for (const [id, timer] of [...timers]) {
+      if (timer.delay !== delay) continue;
+      timers.delete(id);
+      timer.callback();
+    }
+  };
   const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-  render(); await settle();
+  render(); render(10); await settle();
   assert.ok(render());
+  assert.ok(render(10));
   assert.equal(typeof listener, 'function');
+  assert.equal(listenCount, 1);
+  assert.equal(reads, 1);
+  assert.deepEqual([...timers.values()].map(timer => timer.delay), [5000]);
   // 不向组件派发 StateChanged 或 browser-download 事件。
   snapshot = [{ ...snapshot[0], state: 'completed', received: 1048576, revision: 2 }];
-  for (const poll of intervals.values()) poll();
-  await settle(); render();
-  assert.equal(timers.size, 1);
-  // 后续轮询不应反复重启自动关闭计时器。
-  for (const poll of intervals.values()) poll();
-  await settle(); render();
-  assert.equal(timers.size, 1);
-  for (const complete of [...timers.values()]) complete();
+  fireTimers(5000);
+  await settle(); render(); render(10);
+  assert.deepEqual([...timers.values()].map(timer => timer.delay), [1500, 1500]);
+  fireTimers(1500);
   assert.equal(render(), null);
+  assert.equal(render(10), null);
   for (const slot of slots) slot?.cleanup?.();
-  assert.equal(intervals.size, 0);
+  assert.equal(timers.size, 0);
   delete globalThis.__downloadHooks;
 });
 
 test('polling tracks the initial active download and recovers missed events while idle', async () => {
-  const slots = [], effects = [], intervals = new Map();
+  const slots = [], effects = [], timers = new Map();
   let cursor = 0, nextTimer = 0;
   const depsChanged = (before, after) => !before || after.some((value, index) => value !== before[index]);
   let snapshot = [{ id: 'initial', label: 'browser', name: 'file.bin', path: '', received: 0, total: 100, speed: 0, connections: 1, state: 'downloading', message: '正在下载', revision: 1 }];
@@ -111,9 +118,9 @@ test('polling tracks the initial active download and recovers missed events whil
     revealItemInDir() {}, Download() {}, FolderOpen() {}, X() {},
     h: (type, props, ...children) => ({ type, props, children }),
     window: {
-      setTimeout() { return ++nextTimer; }, clearTimeout() {},
-      setInterval(callback, delay) { const id = ++nextTimer; intervals.set(id, { callback, delay }); return id; },
-      clearInterval(id) { intervals.delete(id); },
+      setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
+      clearTimeout(id) { timers.delete(id); },
+      addEventListener() {}, removeEventListener() {},
     },
   };
   const bindings = `const { ${Object.keys(globalThis.__downloadHooks).join(', ')} } = globalThis.__downloadHooks;\n`;
@@ -123,18 +130,24 @@ test('polling tracks the initial active download and recovers missed events whil
   const { BrowserDownloads } = await import(`data:text/javascript;base64,${Buffer.from(componentCode).toString('base64')}#initial-active`);
   const render = () => { cursor = 0; const result = BrowserDownloads({ labels: ['browser'] }); while (effects.length) effects.shift()(); return result; };
   const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  const fireTimer = delay => {
+    const [id, timer] = [...timers].find(([, timer]) => timer.delay === delay);
+    timers.delete(id);
+    timer.callback();
+  };
+  const checkDelays = () => [...timers.values()].map(timer => timer.delay).filter(delay => delay !== 1500);
   render(); await settle(); render();
-  assert.deepEqual(Array.from(intervals.values(), interval => interval.delay), [500]);
+  assert.deepEqual(checkDelays(), [500]);
   snapshot = [{ ...snapshot[0], state: 'completed', revision: 2, received: 100 }];
-  for (const { callback } of intervals.values()) callback();
+  fireTimer(500);
   await settle(); render();
-  assert.deepEqual(Array.from(intervals.values(), interval => interval.delay), [5000]);
+  assert.deepEqual(checkDelays(), [5000]);
   snapshot = [{ ...snapshot[0], id: 'missed', name: 'missed.zip', state: 'failed', message: '下载已中断', revision: 2 }];
-  for (const { callback } of intervals.values()) callback();
+  fireTimer(5000);
   await settle();
   assert.match(JSON.stringify(render()), /下载已中断/);
-  assert.deepEqual(Array.from(intervals.values(), interval => interval.delay), [5000]);
+  assert.deepEqual(checkDelays(), [5000]);
   for (const slot of slots) slot?.cleanup?.();
-  assert.equal(intervals.size, 0);
+  assert.equal(timers.size, 0);
   delete globalThis.__downloadHooks;
 });

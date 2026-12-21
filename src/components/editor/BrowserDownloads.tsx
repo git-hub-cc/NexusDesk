@@ -36,26 +36,130 @@ export function isFailedExtensionDownload(item: BrowserDownload): boolean {
   return item.state === "failed" && [item.name, item.path].some(value => /\.crx(?:$|[?#])/i.test(value));
 }
 
-export function BrowserDownloads({ labels }: { labels: string[] }) {
-  const [items, setItems] = useState<BrowserDownload[]>([]);
-  const [dismissed, setDismissed] = useState<string[]>([]);
-  const [error, setError] = useState("");
-  const [syncError, setSyncError] = useState("");
-  const dismissTimers = useRef(new Map<string, number>());
-  const observedDownloads = useRef(new Map<string, BrowserDownload>());
-  const [cancelling, setCancelling] = useState<string[]>([]);
-  const handleDownload = (next: BrowserDownload) => {
-    const previous = observedDownloads.current.get(next.id);
-    if (previous && previous.revision >= next.revision) return;
-    observedDownloads.current.set(next.id, next);
+type DownloadState = { items: BrowserDownload[]; syncError: string; revealError: string };
+const emptyDownloadState: DownloadState = { items: [], syncError: "", revealError: "" };
+const downloadSubscribers = new Set<(state: DownloadState) => void>();
+let downloadState = emptyDownloadState;
+let downloadSubscription: ReturnType<typeof startDownloadSubscription> | undefined;
+
+function startDownloadSubscription() {
+  let disposed = false;
+  let unlisten: (() => void) | undefined;
+  let connecting: Promise<void> | undefined;
+  let pending: Promise<void> | undefined;
+  let timer: number | undefined;
+  let checkDelay: number | undefined;
+  let retryListenAt = 0;
+
+  function publish(state: DownloadState) {
+    if (disposed || state === downloadState) return;
+    downloadState = state;
+    for (const subscriber of downloadSubscribers) subscriber(state);
+  }
+
+  function merge(items: BrowserDownload[], next: BrowserDownload) {
+    const updated = mergeDownload(items, next);
+    if (updated === items || next.state !== "completed" || !next.path ||
+      !items.some(item => item.id === next.id && item.state === "downloading")) return updated;
     const now = Date.now();
-    if (next.state === "completed" && previous?.state === "downloading" && next.path &&
-      !autoRevealedDownloads.has(next.id) && now - lastAutoDirectoryRevealAt >= DIRECTORY_REVEAL_WINDOW_MS) {
+    if (!autoRevealedDownloads.has(next.id) && now - lastAutoDirectoryRevealAt >= DIRECTORY_REVEAL_WINDOW_MS) {
       autoRevealedDownloads.add(next.id);
       lastAutoDirectoryRevealAt = now;
-      void revealItemInDir(next.path).catch(reason => setError(String(reason)));
+      void revealItemInDir(next.path).catch(reason => publish({ ...downloadState, revealError: String(reason) }));
+    }
+    return updated;
+  }
+
+  function scheduleCheck() {
+    const active = downloadState.items.some(item => item.state === "downloading");
+    const degraded = !unlisten || Boolean(downloadState.syncError);
+    const delay = disposed || (!degraded && !active) ? undefined
+      : degraded && active ? ACTIVE_DOWNLOAD_POLL_MS : IDLE_DOWNLOAD_POLL_MS;
+    if (delay === checkDelay) return;
+    if (timer !== undefined) window.clearTimeout(timer);
+    timer = undefined;
+    checkDelay = delay;
+    if (delay === undefined) return;
+    // 订阅正常时每个窗口只低频核对活跃下载，补收漏掉的终态。
+    timer = window.setTimeout(() => {
+      timer = undefined;
+      checkDelay = undefined;
+      void synchronize();
+    }, delay);
+  }
+
+  function connect(force: boolean) {
+    if (connecting || unlisten || (!force && Date.now() < retryListenAt)) return connecting;
+    connecting = getCurrentWindow().listen<BrowserDownload>("browser-download", ({ payload }) => {
+      if (disposed) return;
+      const items = merge(downloadState.items, payload);
+      if (items === downloadState.items) return;
+      publish({ ...downloadState, items });
+      scheduleCheck();
+    }).then(stop => {
+      if (disposed) stop();
+      else unlisten = stop;
+    }).catch(() => {
+      retryListenAt = Date.now() + IDLE_DOWNLOAD_POLL_MS;
+    }).finally(() => { connecting = undefined; });
+    return connecting;
+  }
+
+  function synchronize(force = false) {
+    if (pending || disposed) return pending;
+    pending = (async () => {
+      await connect(force);
+      if (disposed) return;
+      try {
+        const snapshot = await invoke<BrowserDownload[]>("browser_downloads");
+        if (!disposed) {
+          const items = snapshot.reduce(merge, downloadState.items);
+          if (items !== downloadState.items || downloadState.syncError) publish({ ...downloadState, items, syncError: "" });
+        }
+      } catch (reason) {
+        publish({ ...downloadState, syncError: `无法读取下载进度：${String(reason)}` });
+      }
+    })().finally(() => {
+      pending = undefined;
+      scheduleCheck();
+    });
+    return pending;
+  }
+
+  const onFocus = () => { void synchronize(true); };
+  window.addEventListener("focus", onFocus);
+  return {
+    synchronize,
+    stop() {
+      disposed = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.removeEventListener("focus", onFocus);
+      unlisten?.();
+    },
+  };
+}
+
+function subscribeDownloads(subscriber: (state: DownloadState) => void) {
+  downloadSubscribers.add(subscriber);
+  subscriber(downloadState);
+  downloadSubscription ??= startDownloadSubscription();
+  void downloadSubscription.synchronize();
+  return () => {
+    downloadSubscribers.delete(subscriber);
+    if (!downloadSubscribers.size) {
+      downloadSubscription?.stop();
+      downloadSubscription = undefined;
+      downloadState = emptyDownloadState;
     }
   };
+}
+
+export function BrowserDownloads({ labels }: { labels: string[] }) {
+  const [{ items, syncError, revealError }, setDownloads] = useState(emptyDownloadState);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const dismissTimers = useRef(new Map<string, number>());
+  const [cancelling, setCancelling] = useState<string[]>([]);
   const close = async (item: BrowserDownload) => {
     if (cancelling.includes(item.id)) return;
     setCancelling(ids => [...ids, item.id]);
@@ -65,57 +169,7 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
     } catch (reason) { setError(`无法取消下载：${String(reason)}`); }
     finally { setCancelling(ids => ids.filter(id => id !== item.id)); }
   };
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    let polling = false;
-    let poll: number | undefined;
-    let pollDelay = 0;
-    const synchronize = async (reportFailure = false) => {
-      if (disposed || polling) return;
-      polling = true;
-      try {
-        const snapshot = await invoke<BrowserDownload[]>("browser_downloads");
-        if (!disposed) {
-          snapshot.forEach(handleDownload);
-          setItems(items => snapshot.reduce(mergeDownload, items));
-          setSyncError("");
-          updatePolling();
-        }
-      } catch (reason) {
-        if (!disposed && reportFailure) setSyncError(`无法读取下载进度：${String(reason)}`);
-      } finally { polling = false; }
-    };
-    // 空闲时补查漏收的下载事件，传输期间更频繁地核对进度和终态。
-    const updatePolling = () => {
-      const hasActiveDownload = Array.from(observedDownloads.current.values()).some(item => item.state === "downloading");
-      const delay = hasActiveDownload ? ACTIVE_DOWNLOAD_POLL_MS : IDLE_DOWNLOAD_POLL_MS;
-      if (pollDelay === delay) return;
-      if (poll !== undefined) window.clearInterval(poll);
-      pollDelay = delay;
-      poll = window.setInterval(() => { void synchronize(); }, delay);
-    };
-    updatePolling();
-    void (async () => {
-      try {
-        unlisten = await getCurrentWindow().listen<BrowserDownload>("browser-download", event => {
-          if (disposed) return;
-          handleDownload(event.payload);
-          setItems(items => mergeDownload(items, event.payload));
-          updatePolling();
-        });
-      } catch {
-        // 订阅失败时仍可通过快照更新下载状态。
-      }
-      if (disposed) { unlisten?.(); return; }
-      await synchronize(true);
-    })();
-    return () => {
-      disposed = true;
-      if (poll !== undefined) window.clearInterval(poll);
-      unlisten?.();
-    };
-  }, []);
+  useEffect(() => subscribeDownloads(setDownloads), []);
   useEffect(() => {
     for (const item of items) {
       if ((item.state === "completed" || item.state === "cancelled") && !dismissed.includes(item.id) && !dismissTimers.current.has(item.id)) {
@@ -128,9 +182,9 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
   }, [items, dismissed]);
   useEffect(() => () => { dismissTimers.current.forEach(timer => window.clearTimeout(timer)); dismissTimers.current.clear(); }, []);
   const visible = items.filter(item => labels.includes(item.label) && !dismissed.includes(item.id));
-  if (!visible.length && !error && !syncError) return null;
+  if (!visible.length && !error && !revealError && !syncError) return null;
   return <section aria-label="文件下载" className="max-h-48 shrink-0 overflow-y-auto border-b border-ide-panel-border bg-ide-tab-bg px-3 py-2 text-ui-sm/4 text-ide-text-primary">
-    {error && <div role="status" className="mb-1 text-ide-status-red">{error}</div>}
+    {(error || revealError) && <div role="status" className="mb-1 text-ide-status-red">{error || revealError}</div>}
     {syncError && <div role="status" className="mb-1 text-ide-status-red">{syncError}</div>}
     {visible.map(item => {
       const downloading = item.state === "downloading";

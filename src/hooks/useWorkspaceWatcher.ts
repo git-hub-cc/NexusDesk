@@ -19,6 +19,8 @@ export function useWorkspaceWatcher() {
     if (isSnapshot) return;
     let disposed = false;
     let running = false;
+    let listening = false;
+    let degradedRoot: string | null = null;
     const pending = new Map<string, Set<string>>();
     const overflowRoots = new Set<string>();
     const refreshStatus = debounce(() => {
@@ -80,6 +82,7 @@ export function useWorkspaceWatcher() {
     const flush = debounce(() => { void drain(); }, 300, { maxWait: 1000 });
     const subscription = listen<{ root: string; paths: string[]; overflow?: boolean }>("workspace-changed", ({ payload }) => {
       if (disposed || useWorkspaceStore.getState().rootPath !== payload.root) return;
+      degradedRoot = payload.overflow ? payload.root : null;
       fsApi.invalidateTreeFiles(payload.paths);
       refreshStatus();
       if (payload.overflow) overflowRoots.add(payload.root);
@@ -87,6 +90,11 @@ export function useWorkspaceWatcher() {
       payload.paths.forEach(path => paths.add(path));
       pending.set(payload.root, paths);
       flush();
+    }).then(unlisten => {
+      listening = true;
+      return unlisten;
+    }).catch(error => {
+      console.error("Cannot listen for workspace changes:", error);
     });
 
     const logicalTreeSub = listen("logical-tree-updated", () => {
@@ -123,10 +131,10 @@ export function useWorkspaceWatcher() {
     };
 
     let checkingProjectFiles = false;
-    const checkProjectFiles = async (root: string) => {
-      if (checkingProjectFiles) return;
+    const checkProjectFiles = async (paths: string[]) => {
+      if (checkingProjectFiles || !paths.length) return;
       checkingProjectFiles = true;
-      try { await refreshOpenFiles([root]); }
+      try { await refreshOpenFiles(paths); }
       catch (error) { console.error(error); }
       finally { checkingProjectFiles = false; }
     };
@@ -158,6 +166,7 @@ export function useWorkspaceWatcher() {
       void refreshOpenFiles([path], { signal: controller.signal, exact: true, metadata }).catch(console.error).finally(finish);
     };
     const stopWatchingTabs = useWorkspaceStore.subscribe((state, previous) => {
+      if (state.rootPath !== previous.rootPath || state.watchedRootPath !== previous.watchedRootPath) degradedRoot = null;
       if (!externalMetadata.size || (state.rootPath === previous.rootPath
         && state.leftTabs === previous.leftTabs && state.rightTabs === previous.rightTabs)) return;
       const openPaths = new Set([...state.leftTabs, ...state.rightTabs]
@@ -168,13 +177,26 @@ export function useWorkspaceWatcher() {
         externalMetadata.delete(key);
       }
     });
-    const checkOpenFiles = () => {
+    const checkOpenFiles = (forceProjectCheck = false) => {
       if (disposed) return;
-      const { rootPath, leftTabs, rightTabs } = useWorkspaceStore.getState();
+      const { rootPath, watchedRootPath, leftTabs, rightTabs } = useWorkspaceStore.getState();
       const root = rootPath && !isNonLocalFilePath(rootPath) ? rootPath : null;
-      if (root) void checkProjectFiles(root);
+      const tabs = [...leftTabs, ...rightTabs];
+      if (root) {
+        if (forceProjectCheck || !listening || watchedRootPath !== root || degradedRoot === root) {
+          void checkProjectFiles([root]);
+        } else {
+          const rootKey = pathKey(root).replace(/\/$/, "");
+          // 后端 watcher 跳过 Git 元数据、索引数据库和保存临时文件。
+          const uncovered = tabs.filter(tab => isWithinPath(tab.path, root)).map(tab => tab.path).filter(path => {
+            const relative = pathKey(path).slice(rootKey.length + 1);
+            return /(?:^|\/)\.git(?:\/|$)|^\.nexus\/index\.db(?:-(?:wal|shm|journal))?$|(?:^|\/)\.nexusdesk-save-[^/]*$/.test(relative);
+          });
+          void checkProjectFiles(uncovered);
+        }
+      }
       const paths = new Map<string, string>();
-      for (const tab of [...leftTabs, ...rightTabs]) {
+      for (const tab of tabs) {
         if (!tab.autoRefreshTimedOut && isExternalTextTab(tab, root)) paths.set(pathKey(tab.path), tab.path);
       }
       for (const [key, path] of paths) checkExternalFile(key, path);
@@ -182,7 +204,7 @@ export function useWorkspaceWatcher() {
     const openFileTimer = setInterval(checkOpenFiles, 2000);
     const onFocus = () => {
       logTreeDiagnostic("window-focus", { root: useWorkspaceStore.getState().rootPath });
-      checkOpenFiles();
+      checkOpenFiles(true);
       void refreshLocalDirectories();
       refreshStatus();
       void useWorkspaceStore.getState().fetchLogicalTree();
@@ -199,7 +221,7 @@ export function useWorkspaceWatcher() {
       overflowRoots.clear();
       pending.clear();
       window.removeEventListener("focus", onFocus);
-      void subscription.then(unlisten => unlisten());
+      void subscription.then(unlisten => unlisten?.());
       void logicalTreeSub.then(unlisten => unlisten());
       void graphSub.then(unlisten => unlisten());
     };

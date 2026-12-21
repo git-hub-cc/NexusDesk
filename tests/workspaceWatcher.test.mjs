@@ -163,6 +163,29 @@ test("focus refreshes expanded local directories", async () => {
   } finally { f.cleanup(); }
 });
 
+test("a ready watcher replaces periodic checks only for covered project files", async () => {
+  const f = await fixture();
+  try {
+    f.setState({ watchedRootPath: "project", leftTabs: [{ path: "project/note.md" }, { path: "project/.git/config" }] });
+    f.poll();
+    assert.deepEqual(f.calls, [["files", ["project/.git/config"]]]);
+    await new Promise(resolve => setImmediate(resolve));
+    f.calls.length = 0;
+    f.focus();
+    assert.deepEqual(f.calls[0], ["files", ["project"]]);
+    await new Promise(resolve => setImmediate(resolve));
+    f.calls.length = 0;
+    f.emit([], true);
+    f.poll();
+    assert.deepEqual(f.calls, [["files", ["project"]]]);
+    await new Promise(resolve => setImmediate(resolve));
+    f.emit(["project/note.md"]);
+    f.calls.length = 0;
+    f.poll();
+    assert.deepEqual(f.calls, [["files", ["project/.git/config"]]]);
+  } finally { f.cleanup(); }
+});
+
 test("focus reads each Windows directory only once when saved paths have aliases", async () => {
   const f = await fixture();
   const root = "C:\\Final";

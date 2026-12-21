@@ -10,7 +10,8 @@ const script = ts.transpileModule(source.replaceAll("import.meta.env.APP_DEBUG",
 }).outputText;
 
 test("diagnostic export waits for an existing console write and drains every pending batch", async () => {
-  const intervals = new Map();
+  const timers = new Map();
+  let nextTimer = 0;
   const writes = [];
   let finishFirst;
   const console = Object.fromEntries(["log", "info", "warn", "error", "debug", "trace"].map(level => [level, () => {}]));
@@ -21,7 +22,14 @@ test("diagnostic export waits for an existing console write and drains every pen
     window: {
       location: { href: "tauri://localhost", pathname: "/" },
       addEventListener() {},
-      setInterval(callback, interval) { intervals.set(interval, callback); },
+      setInterval() { assert.fail("空闲时不应有固定定时器"); },
+      setTimeout(callback, delay) {
+        assert.equal(delay, 250);
+        const id = ++nextTimer;
+        timers.set(id, callback);
+        return id;
+      },
+      clearTimeout(id) { timers.delete(id); },
     },
     require: () => ({
       isTauri: () => true,
@@ -33,9 +41,9 @@ test("diagnostic export waits for an existing console write and drains every pen
     }),
   };
   vm.runInNewContext(script, context);
-  assert.deepEqual([...intervals.keys()], [250]);
   for (let index = 0; index < 150; index++) console.info(`entry ${index}`);
-  intervals.get(250)();
+  assert.equal(timers.size, 1);
+  [...timers.values()][0]();
   let completed = false;
   const exporting = context.exports.flushConsoleLogs().then(() => { completed = true; });
   await new Promise(resolve => setImmediate(resolve));
@@ -46,6 +54,9 @@ test("diagnostic export waits for an existing console write and drains every pen
   assert.equal(writes.flat().length, 151);
   assert.ok(writes.every(batch => batch.length <= 100));
   assert.equal(writes.flat().at(-1).message, "entry 149");
+  assert.equal(timers.size, 0);
+  console.info("next batch");
+  assert.equal(timers.size, 1);
 });
 
 test("browser log export flush does not invoke desktop commands", async () => {

@@ -417,6 +417,7 @@ interface WorkspaceState {
   remoteLabel: string | null;
   disconnectRemote: () => Promise<void>;
   rootPath: string | null;
+  watchedRootPath: string | null;
   partitionSearchPaths: string[] | null;
   setPartitionSearchPaths: (paths: string[] | null) => void;
   searchScopePath: string | null;
@@ -658,6 +659,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         });
       return ({
       rootPath: null,
+      watchedRootPath: null,
       partitionSearchPaths: null,
       setPartitionSearchPaths: (paths) => set({ partitionSearchPaths: paths }),
       searchScopePath: null,
@@ -677,7 +679,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set(state => {
           const leftTabs = state.leftTabs.filter(tab => !tab.path.startsWith(prefix));
           const rightTabs = state.rightTabs.filter(tab => !tab.path.startsWith(prefix));
-          return { rootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
+          return { rootPath: null, watchedRootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
             ...resolveSplitMode(state.isSplitMode, leftTabs, rightTabs, leftTabs[leftTabs.length - 1]?.id ?? null, rightTabs[rightTabs.length - 1]?.id ?? null, state.focusedPane, null) };
         });
         await tauriInvoke("close_remote", { id });
@@ -881,7 +883,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
         invalidateProjectRequests();
         set({
-          rootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
+          rootPath: null, watchedRootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
           searchScopePath: null, partitionSearchPaths: null, sidebarMode: "physical", pinnedTabsRestored: false,
           leftTabs: [], rightTabs: [], activeLeftTabId: null, activeRightTabId: null,
           focusedPane: "left", isSplitMode: false, navHistory: [], navIndex: -1,
@@ -944,7 +946,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             } else {
               tabs = resolveTabTitles(state.leftTabs, state.rightTabs, path);
             }
-            return { ...tabs, projectPinnedTabs, projectSessions, pinnedTabsRestored: switching ? false : state.pinnedTabsRestored, rootPath: path, searchScopePath: null, partitionSearchPaths: null, remoteLabel: isRemotePath(path) ? (settingsStorage.getItem(`sftp-label:${remotePath(path).id}`) || remotePath(path).id) : null, sidebarMode: "physical", fileTreeData: treeData, treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [], recentProjects: newRecent,
+            return { ...tabs, projectPinnedTabs, projectSessions, pinnedTabsRestored: switching ? false : state.pinnedTabsRestored, rootPath: path, watchedRootPath: null, searchScopePath: null, partitionSearchPaths: null, remoteLabel: isRemotePath(path) ? (settingsStorage.getItem(`sftp-label:${remotePath(path).id}`) || remotePath(path).id) : null, sidebarMode: "physical", fileTreeData: treeData, treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [], recentProjects: newRecent,
               ...(switching && { locateSignal: 0, locatePath: null, locateGitFile: null, locateSidebarMode: null }) };
           });
 
@@ -969,6 +971,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           void (async () => {
             await fsApi.initProjectDb(path);
             if (version !== projectVersion) return;
+            void refreshOpenFiles([path]).then(() => {
+              if (version === projectVersion) set({ watchedRootPath: path });
+            }).catch(error => console.error("Failed to verify watched files:", error));
             await get().fetchLogicalTree();
             await fsApi.syncProjectIndex(path);
             if (version === projectVersion) await get().fetchLogicalTree();

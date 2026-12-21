@@ -11,13 +11,15 @@ import { installRestartListener, requestApplicationRestart, setRestartPreparatio
 
 installFocusPolicy();
 
-let lastEventLoopCheck = performance.now();
-window.setInterval(() => {
-  const now = performance.now();
-  const delay = now - lastEventLoopCheck - 1000;
-  if (delay >= 1000) console.warn(`[ui] event loop delayed_ms=${delay.toFixed(0)}`);
-  lastEventLoopCheck = now;
-}, 1000);
+if (import.meta.env.APP_DEBUG) {
+  let lastEventLoopCheck = performance.now();
+  window.setInterval(() => {
+    const now = performance.now();
+    const delay = now - lastEventLoopCheck - 1000;
+    if (delay >= 1000) console.warn(`[ui] event loop delayed_ms=${delay.toFixed(0)}`);
+    lastEventLoopCheck = now;
+  }, 1000);
+}
 
 // 应用的上下文菜单处理器运行后，再取消原生菜单。
 document.addEventListener("contextmenu", event => event.preventDefault());

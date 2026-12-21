@@ -1,10 +1,10 @@
-import { useEffect, useState, type Ref } from "react";
+import { useEffect, type Ref } from "react";
 import { Minimize, Minus, Square, X } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { EditorTabs } from "@/components/editor/EditorTabs";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { listConnectedAndroidDevices, supportsTabAudio, useAndroidTabAudioStore } from "@/stores/androidTabAudioStore";
+import { refreshAndroidDevices, supportsTabAudio, useAndroidTabAudioStore } from "@/stores/androidTabAudioStore";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { isSnapshot } from "@/utils/snapshot";
 import { TitleBar } from "./TitleBar";
@@ -17,26 +17,21 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef
   const isSplitMode = useWorkspaceStore(state => state.isSplitMode);
   const hasAudioTabs = useWorkspaceStore(state => state.leftTabs.some(supportsTabAudio)
     || (state.isSplitMode && state.rightTabs.some(supportsTabAudio)));
-  const [phoneConnected, setPhoneConnected] = useState(false);
   const mirroring = useAndroidTabAudioStore(state => state.mirrorSessionCount > 0);
+  const hasConnectedDevice = useAndroidTabAudioStore(state => !state.deviceDiscoveryFailed
+    && (state.devices?.some(device => device.status === "device") ?? false));
+  const discoverDevices = hasAudioTabs && !isSnapshot && isTauri();
+  const phoneConnected = discoverDevices && (mirroring || hasConnectedDevice);
   const leftSidebarVisible = useLayoutStore(state => state.leftSidebarVisible);
   const appWindow = getCurrentWindow();
 
   useEffect(() => {
-    if (!hasAudioTabs || isSnapshot || !isTauri()) {
-      setPhoneConnected(false);
-      return;
-    }
-    if (mirroring) {
-      setPhoneConnected(true);
-      return;
-    }
+    if (!discoverDevices || mirroring) return;
     let disposed = false;
     const refresh = async () => {
       if (useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
-      const devices = await listConnectedAndroidDevices().catch(() => []);
+      await refreshAndroidDevices({ maxAgeMs: 2500 }).catch(() => {});
       if (disposed || useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
-      setPhoneConnected(devices.length > 0);
       timer = window.setTimeout(refresh, 5000);
     };
     let timer = window.setTimeout(refresh, 0);
@@ -44,7 +39,7 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [hasAudioTabs, mirroring]);
+  }, [discoverDevices, mirroring]);
 
   return (
     <header className="window-title-bar flex h-9 shrink-0 items-center border-b border-ide-panel-border bg-ide-tab-bg select-none">
