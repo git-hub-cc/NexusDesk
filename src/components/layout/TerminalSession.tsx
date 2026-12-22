@@ -215,7 +215,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       altClickMovesCursor: false,
       cursorBlink: true,
       fontSize: Number.parseFloat(theme.getPropertyValue("--ide-font-ui-base")),
-      fontFamily: 'Consolas, "Cascadia Code", "Microsoft YaHei", "PingFang SC", "Noto Sans Mono CJK SC", monospace',
+      fontFamily: theme.getPropertyValue("--ide-font-terminal").trim(),
       theme: {
         background: theme.getPropertyValue("--ide-bg").trim(),
         foreground: theme.getPropertyValue("--ide-text-primary").trim(),

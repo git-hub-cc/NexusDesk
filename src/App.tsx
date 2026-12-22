@@ -176,7 +176,7 @@ function App() {
   }, [startupReady]);
 
   return (
-    <div className="flex flex-col h-screen w-screen min-w-[640px] overflow-hidden bg-ide-bg text-ide-fg font-sans">
+    <div className="flex flex-col h-screen w-screen min-w-[640px] overflow-hidden bg-ide-bg text-ide-fg">
       <AppDialog />
       {recentOpen && <SearchEverywhere recent onClose={() => setRecentOpen(false)} />}
       {searchOpen && <SearchEverywhere onClose={closeSearch} />}
@@ -184,7 +184,7 @@ function App() {
         {workspaceReady && <Workspace key={rootPath} fullscreen={fullscreen} onToggleFullscreen={toggle} />}
       </div>
       {isDragging && (
-        <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center border-2 border-ide-accent bg-ide-bg/80">
+        <div className="fixed inset-0 z-workspace-overlay pointer-events-none flex items-center justify-center border-2 border-ide-accent bg-ide-bg/80">
           <div className="rounded-sm border border-ide-accent bg-ide-bg px-8 py-6 text-center" role="status">
             <div className="text-ui-heading/7">松开以打开文件或目录</div>
             <div className="mt-2 text-ui-title text-ide-text-secondary">文件将在编辑器中打开，目录将作为项目打开</div>
@@ -192,7 +192,7 @@ function App() {
         </div>
       )}
       {error && (
-        <div role="alert" className="fixed bottom-4 right-4 z-50 max-w-lg rounded-sm border border-ide-danger bg-ide-bg p-4 text-ui-title shadow-popover">
+        <div role="alert" className="fixed bottom-4 right-4 z-workspace-overlay max-w-lg rounded-sm border border-ide-danger bg-ide-bg p-4 text-ui-title shadow-popover">
           <div className="mb-2 flex items-center justify-between gap-4">
             <span>打开失败</span>
             <button onClick={dismissError} aria-label="关闭错误提示">关闭</button>

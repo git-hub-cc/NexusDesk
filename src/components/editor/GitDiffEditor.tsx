@@ -1,20 +1,21 @@
 import { observeElementSize } from "@/utils/elementSize";
+import { useElementSize } from "@/hooks/useElementSize";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { gitApi, type DiffModel } from "@/utils/api";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import { DiffOverview } from "./DiffOverview";
 import { useDiffSplit } from "./useDiffSplit";
 
-const diffLineHeight = 22;
 const diffHunkHeight = 26;
-const diffLineStyle = { height: diffLineHeight };
 const diffHunkStyle = { height: diffHunkHeight };
 
 export function GitDiffEditor({ patch, title, staged, labels, contents, initialEdge, onBoundary, navigationBusy }: { patch: string; title: string; staged: boolean; labels?: [string, string]; contents?: [string, string]; initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean }) {
   const { splitContainerRef, splitStyle, splitHandle } = useDiffSplit();
+  const [measureDiffLine, { height: diffLineHeight }] = useElementSize();
   const [model, setModel] = useState<DiffModel>({ rows: [], changes: [], binary: false });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const ready = !loading && diffLineHeight > 0;
   useEffect(() => {
     let disposed = false;
     setLoading(true); setError(""); setSelected(-1);
@@ -29,12 +30,12 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
   useEffect(() => {
     if (!left.current) return;
     return observeElementSize(left.current, size => setViewport(v => ({ ...v, height: size.height })));
-  }, [loading, rows.length]);
+  }, [ready, rows.length]);
   const offsets = useMemo(() => {
     const result = [0];
     for (const row of rows) result.push(result[result.length - 1] + (row.heading ? diffHunkHeight : diffLineHeight));
     return result;
-  }, [rows]);
+  }, [diffLineHeight, rows]);
   const locate = (offset: number) => {
     let low = 0, high = rows.length;
     while (low < high) { const middle = (low + high) >>> 1; if (offsets[middle] < offset) low = middle + 1; else high = middle; }
@@ -54,12 +55,12 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
     for (const pane of [left.current, right.current]) {
       if (pane) pane.scrollTop = Math.max(0, (offsets[change.start] ?? 0) - pane.clientHeight / 2 + diffLineHeight);
     }
-  }, [changes, offsets]);
+  }, [changes, diffLineHeight, offsets]);
   useEffect(() => {
-    if (!loading && initialEdge && changes.length) selectChange(initialEdge === "last" ? changes.length - 1 : 0);
-  }, [initialEdge, changes, loading, selectChange]);
+    if (ready && initialEdge && changes.length) selectChange(initialEdge === "last" ? changes.length - 1 : 0);
+  }, [initialEdge, changes, ready, selectChange]);
   const jumpToDiff = (direction: number) => {
-    if (navigationBusy) return;
+    if (navigationBusy || !ready) return;
     const target = selected < 0 ? (direction > 0 ? 0 : changes.length - 1) : selected + direction;
     if (target < 0 || target >= changes.length) { onBoundary?.(direction); return; }
     selectChange(target);
@@ -70,6 +71,7 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
       event.preventDefault(); event.stopPropagation(); jumpToDiff(event.shiftKey ? -1 : 1);
     }
   }}>
+    <div ref={measureDiffLine} aria-hidden="true" className="git-diff-line invisible absolute w-px" />
     <div className="workspace-toolbar git-diff-toolbar">
       <span className="truncate">{title}</span>
       <div className="flex items-center gap-4">
@@ -82,7 +84,7 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
       </div>
     </div>
     <div className="git-diff-headings"><span>{labels?.[0] ?? (staged ? "HEAD · 提交前" : "暂存区 · 修改前")}</span><span>{labels?.[1] ?? (staged ? "暂存区 · 即将提交" : "工作区 · 修改后")}</span></div>
-    {error ? <div role="alert" className="p-4 text-ide-status-red">{error}</div> : loading ? <div role="status" className="p-4">正在加载差异…</div> : !rows.length ? <div className="p-4 text-ui-title text-ide-text-secondary">{binary ? "二进制文件已更改，无法显示文本对比。" : patch ? "文件属性已更改，无文本差异。" : "没有文本差异。"}</div> :
+    {error ? <div role="alert" className="p-4 text-ide-status-red">{error}</div> : !ready ? <div role="status" className="p-4">正在加载差异…</div> : !rows.length ? <div className="p-4 text-ui-title text-ide-text-secondary">{binary ? "二进制文件已更改，无法显示文本对比。" : patch ? "文件属性已更改，无文本差异。" : "没有文本差异。"}</div> :
       <div className="git-diff-panes">
         {(["left", "right"] as const).map(side => <div key={side} className="git-diff-side"><div ref={side === "left" ? left : right} className="git-diff-pane outline-none" data-allow-text-selection tabIndex={0} aria-label={side === "left" ? "原始内容" : "更改后内容"} onScroll={e => {
           const top = e.currentTarget.scrollTop;
@@ -90,11 +92,11 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
           const other = side === "left" ? right.current : left.current;
           if (other && other.scrollTop !== e.currentTarget.scrollTop) other.scrollTop = e.currentTarget.scrollTop;
         }}>
-          <div className="git-diff-lines" style={{ lineHeight: `${diffLineHeight}px`, paddingTop: offsets[start], paddingBottom: offsets[rows.length] - offsets[end] }}>{rows.slice(start, end).map((row, localIndex) => {
+          <div className="git-diff-lines" style={{ paddingTop: offsets[start], paddingBottom: offsets[rows.length] - offsets[end] }}>{rows.slice(start, end).map((row, localIndex) => {
             const i = start + localIndex;
             const cell = row[side];
             return row.heading ? <div key={i} className="git-diff-hunk" style={diffHunkStyle} title={row.heading}>{row.heading}</div> :
-              <div key={i} style={diffLineStyle} className={`git-diff-line ${selected >= 0 && i >= changes[selected]?.start && i <= changes[selected]?.end ? "git-diff-current " : ""}${!cell ? "git-diff-placeholder" : cell.changed ? side === "left" ? "git-diff-removed" : "git-diff-added" : ""}`}>
+              <div key={i} className={`git-diff-line ${selected >= 0 && i >= changes[selected]?.start && i <= changes[selected]?.end ? "git-diff-current " : ""}${!cell ? "git-diff-placeholder" : cell.changed ? side === "left" ? "git-diff-removed" : "git-diff-added" : ""}`}>
                 <span className="git-diff-number">{cell?.number}</span>
                 <span className="git-diff-marker">{cell?.changed ? side === "left" ? "−" : "+" : ""}</span>
                 <code>

@@ -14,7 +14,7 @@ function mountFileTreeDragImage(
   const titles = pathTitles(visibleEntries.map(entry => entry.path));
   const remaining = selection.length - visibleEntries.length;
   const preview = document.createElement("div");
-  preview.className = "pointer-events-none fixed left-0 top-0 z-[9999] p-2";
+  preview.className = "pointer-events-none fixed left-0 top-0 z-file-drag-preview p-2";
   preview.setAttribute("aria-hidden", "true");
   document.body.append(preview);
   const root = createRoot(preview);

@@ -67,7 +67,9 @@
     --ide-scrollbar-thumb-inset: 7px;
     --ide-scrollbar-thumb-active-inset: 4px;
     --ide-scrollbar-thumb-active-inner-inset: 1px;
-    --ide-font-mono: Consolas, monospace;
+    --ide-font-mono-primary: Consolas;
+    --ide-font-mono: var(--ide-font-mono-primary), monospace;
+    --ide-font-terminal: var(--ide-font-mono-primary), "Cascadia Code", "Microsoft YaHei", "PingFang SC", "Noto Sans Mono CJK SC", monospace;
     --ide-font-ui-2xs: 10px;
     --ide-font-ui-xs: 11px;
     --ide-font-ui-sm: 12px;
@@ -79,9 +81,12 @@
     --ide-shadow-popover: 0 8px 24px rgb(0 0 0 / 40%);
     --ide-shadow-dialog: 0 18px 64px rgb(0 0 0 / 56%);
     --ide-z-menu: 50;
+    --ide-z-workspace-overlay: var(--ide-z-menu);
     --ide-z-modal-overlay: 100;
     --ide-z-modal: 101;
     --ide-z-floating: 10000;
+    --ide-z-file-drag-preview: calc(var(--ide-z-floating) - 1);
+    --ide-z-link-wire: 2147483647;
     --ide-button-primary-bg: var(--ide-accent);
     --ide-button-primary-hover: var(--ide-accent-hover);
     --ide-button-primary-fg: var(--ide-text-on-accent);
@@ -718,8 +723,8 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .git-diff-current { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ide-link) 53%, transparent); }
 .git-diff-toolbar button:disabled { opacity: .35; cursor: default; }
 .git-diff-navigation-notice { position: absolute; right: 16px; bottom: 24px; z-index: 5; padding: 8px 12px; border: 1px solid var(--ide-panel-border); border-radius: var(--ide-radius-sm); background: var(--ide-panel-bg); font-size: var(--ide-font-ui-sm); }
-.git-diff-lines { width: max-content; min-width: 100%; font: var(--ide-font-ui-sm) Consolas, 'Courier New', monospace; padding-bottom: 12px; }
-.git-diff-line { display: flex; white-space: pre; }
+.git-diff-lines { width: max-content; min-width: 100%; font: var(--ide-font-ui-sm)/var(--ide-diff-line-height) var(--ide-font-mono); padding-bottom: 12px; }
+.git-diff-line { display: flex; height: var(--ide-diff-line-height); white-space: pre; }
 .git-diff-number { position: sticky; left: 0; flex: 0 0 56px; padding: 0 10px; text-align: right; color: var(--ide-text-subtle); background: var(--ide-bg); border-right: 1px solid var(--ide-border); user-select: none; }
 .git-diff-marker { flex: 0 0 24px; text-align: center; user-select: none; }
 .git-diff-line code { font: inherit; padding-right: 16px; tab-size: 4; }

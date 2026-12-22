@@ -80,7 +80,8 @@ export function createLinkWire(x: number, y: number) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("aria-hidden", "true");
-  Object.assign(svg.style, { position: "fixed", inset: "0", width: "100vw", height: "100vh", pointerEvents: "none", zIndex: "2147483647", overflow: "visible" });
+  const zIndex = getComputedStyle(document.documentElement).getPropertyValue("--ide-z-link-wire").trim();
+  Object.assign(svg.style, { position: "fixed", inset: "0", width: "100vw", height: "100vh", pointerEvents: "none", zIndex, overflow: "visible" });
   const path = document.createElementNS(ns, "path");
   path.setAttribute("fill", "none");
   path.setAttribute("stroke-width", "3");

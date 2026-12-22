@@ -66,6 +66,9 @@ export default {
         lg: 'var(--ide-radius-lg)',
         full: 'var(--ide-radius-full)',
       },
+      fontFamily: {
+        mono: 'var(--ide-font-mono)',
+      },
       fontSize: {
         'ui-2xs': ['var(--ide-font-ui-2xs)', { lineHeight: '14px' }],
         'ui-xs': ['var(--ide-font-ui-xs)', { lineHeight: '16px' }],
@@ -81,6 +84,8 @@ export default {
       },
       zIndex: {
         menu: 'var(--ide-z-menu)',
+        'workspace-overlay': 'var(--ide-z-workspace-overlay)',
+        'file-drag-preview': 'var(--ide-z-file-drag-preview)',
         'modal-overlay': 'var(--ide-z-modal-overlay)',
         modal: 'var(--ide-z-modal)',
         'modal-popover': '120',
