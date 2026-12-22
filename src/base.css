@@ -3,11 +3,26 @@
 /* 主题变量与基础样式 */
 @layer base {
   /* 替换原生焦点轮廓，同时保持键盘焦点可见。 */
-  button:focus, a:focus, [tabindex]:focus { outline: none; }
+  button:focus,
+  a:focus,
+  [tabindex]:focus {
+    outline: none;
+  }
 
-  button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: var(--ide-focus-ring-width) solid var(--ide-focus-ring); outline-offset: var(--ide-focus-ring-offset); }
+  button:focus-visible,
+  a:focus-visible,
+  [tabindex]:focus-visible {
+    outline: var(--ide-focus-ring-width) solid var(--ide-focus-ring);
+    outline-offset: var(--ide-focus-ring-offset);
+  }
 
-  @media (forced-colors: active) { button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline-color: Highlight; } }
+  @media (forced-colors: active) {
+    button:focus-visible,
+    a:focus-visible,
+    [tabindex]:focus-visible {
+      outline-color: Highlight;
+    }
+  }
 
   :root {
     color-scheme: dark;
@@ -71,7 +86,9 @@
     --ide-scrollbar-thumb-active-inner-inset: 1px;
     --ide-font-mono-primary: Consolas;
     --ide-font-mono: var(--ide-font-mono-primary), monospace;
-    --ide-font-terminal: var(--ide-font-mono-primary), "Cascadia Code", "Microsoft YaHei", "PingFang SC", "Noto Sans Mono CJK SC", monospace;
+    --ide-font-terminal:
+      var(--ide-font-mono-primary), "Cascadia Code", "Microsoft YaHei",
+      "PingFang SC", "Noto Sans Mono CJK SC", monospace;
     --ide-font-ui-2xs: 10px;
     --ide-font-ui-xs: 11px;
     --ide-font-ui-sm: 12px;
@@ -103,20 +120,155 @@
     --ide-control-placeholder: #737780;
     --ide-control-focus: var(--ide-accent);
     --ide-tree-hover: #2e436e;
-    --ide-terminal-black: #111827; --ide-terminal-bright-black: #374151; --ide-terminal-white: #1f2933; --ide-terminal-bright-white: #111827; --ide-terminal-yellow: #8a5a00; --ide-terminal-bright-yellow: #704800; --ide-terminal-cyan: #006b75; --ide-terminal-bright-cyan: #00545c; --ide-terminal-blue: #0757b8; --ide-terminal-bright-blue: #064a9d; --ide-terminal-green: #176b36; --ide-terminal-bright-green: #0f5429; --ide-terminal-red: #b42318; --ide-terminal-bright-red: #991b1b; --ide-terminal-magenta: #8b3a8b; --ide-terminal-bright-magenta: #702070;
+    --ide-terminal-black: #111827;
+    --ide-terminal-bright-black: #374151;
+    --ide-terminal-white: #1f2933;
+    --ide-terminal-bright-white: #111827;
+    --ide-terminal-yellow: #8a5a00;
+    --ide-terminal-bright-yellow: #704800;
+    --ide-terminal-cyan: #006b75;
+    --ide-terminal-bright-cyan: #00545c;
+    --ide-terminal-blue: #0757b8;
+    --ide-terminal-bright-blue: #064a9d;
+    --ide-terminal-green: #176b36;
+    --ide-terminal-bright-green: #0f5429;
+    --ide-terminal-red: #b42318;
+    --ide-terminal-bright-red: #991b1b;
+    --ide-terminal-magenta: #8b3a8b;
+    --ide-terminal-bright-magenta: #702070;
   }
 
-  body { @apply bg-ide-bg text-ide-fg m-0 p-0 overflow-hidden select-none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body {
+    @apply bg-ide-bg text-ide-fg m-0 p-0 overflow-hidden select-none;
+    font-family:
+      -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+      sans-serif;
+  }
 }
 
 /* 可切换主题。所有主题保持正文与背景至少 4.5:1 的文字对比度。 */
 :root[data-theme="light"] {
   color-scheme: light;
-  --ide-bg: #f4f6f8; --ide-fg: #25313d; --ide-text-primary: #17212b; --ide-text-secondary: #4d5b68; --ide-text-muted: #5f6d79; --ide-text-subtle: #66737e;
-  --ide-surface: #ffffff; --ide-surface-raised: #eef1f4; --ide-surface-active: #dfe5eb; --ide-border: #b8c2cc; --ide-border-subtle: #d1d8df; --ide-panel-bg: #edf1f4; --ide-panel-border: #c3ccd5;
-  --ide-selection: #b9d5ff; --ide-selection-inactive: #aeb9c4; --ide-tab-bg: #edf1f4; --ide-tab-active-bg: #d5dde6; --ide-tab-hover: #c8d4df; --ide-accent: #0757b8; --ide-accent-hover: #064a9d; --ide-link: #0757b8; --ide-hover: #0000000d; --ide-selection-subtle: #0757b820; --ide-tree-hover: #c9dcf5;
-  --ide-text-on-accent: #17212b; --ide-terminal-black: #111827; --ide-terminal-bright-black: #374151; --ide-terminal-white: #1f2933; --ide-terminal-bright-white: #111827; --ide-terminal-yellow: #8a5a00; --ide-terminal-bright-yellow: #704800; --ide-terminal-cyan: #006b75; --ide-terminal-bright-cyan: #00545c; --ide-terminal-blue: #0757b8; --ide-terminal-bright-blue: #064a9d; --ide-terminal-green: #176b36; --ide-terminal-bright-green: #0f5429; --ide-terminal-red: #b42318; --ide-terminal-bright-red: #991b1b; --ide-terminal-magenta: #8b3a8b; --ide-terminal-bright-magenta: #702070; --ide-control-bg: #ffffff; --ide-control-fg: #17212b; --ide-control-border: #9daab6; --ide-control-placeholder: #5f6d79; --ide-button-secondary-bg: #d8e1ea; --ide-button-secondary-hover: #c8d4df; --ide-button-secondary-fg: #17212b; --ide-button-secondary-border: #9daab6;
+  --ide-bg: #f4f6f8;
+  --ide-fg: #25313d;
+  --ide-text-primary: #17212b;
+  --ide-text-secondary: #4d5b68;
+  --ide-text-muted: #5f6d79;
+  --ide-text-subtle: #66737e;
+  --ide-surface: #ffffff;
+  --ide-surface-raised: #eef1f4;
+  --ide-surface-active: #dfe5eb;
+  --ide-border: #b8c2cc;
+  --ide-border-subtle: #d1d8df;
+  --ide-panel-bg: #edf1f4;
+  --ide-panel-border: #c3ccd5;
+  --ide-selection: #b9d5ff;
+  --ide-selection-inactive: #aeb9c4;
+  --ide-tab-bg: #edf1f4;
+  --ide-tab-active-bg: #d5dde6;
+  --ide-tab-hover: #c8d4df;
+  --ide-accent: #0757b8;
+  --ide-accent-hover: #064a9d;
+  --ide-link: #0757b8;
+  --ide-hover: #0000000d;
+  --ide-selection-subtle: #0757b820;
+  --ide-tree-hover: #c9dcf5;
+  --ide-text-on-accent: #17212b;
+  --ide-terminal-black: #111827;
+  --ide-terminal-bright-black: #374151;
+  --ide-terminal-white: #1f2933;
+  --ide-terminal-bright-white: #111827;
+  --ide-terminal-yellow: #8a5a00;
+  --ide-terminal-bright-yellow: #704800;
+  --ide-terminal-cyan: #006b75;
+  --ide-terminal-bright-cyan: #00545c;
+  --ide-terminal-blue: #0757b8;
+  --ide-terminal-bright-blue: #064a9d;
+  --ide-terminal-green: #176b36;
+  --ide-terminal-bright-green: #0f5429;
+  --ide-terminal-red: #b42318;
+  --ide-terminal-bright-red: #991b1b;
+  --ide-terminal-magenta: #8b3a8b;
+  --ide-terminal-bright-magenta: #702070;
+  --ide-control-bg: #ffffff;
+  --ide-control-fg: #17212b;
+  --ide-control-border: #9daab6;
+  --ide-control-placeholder: #5f6d79;
+  --ide-button-secondary-bg: #d8e1ea;
+  --ide-button-secondary-hover: #c8d4df;
+  --ide-button-secondary-fg: #17212b;
+  --ide-button-secondary-border: #9daab6;
 }
-:root[data-theme="ocean"] { --ide-bg: #0b1f33; --ide-fg: #c7e8f5; --ide-text-primary: #e5f7ff; --ide-text-secondary: #9bc4d6; --ide-text-muted: #80afc3; --ide-text-subtle: #6e9bad; --ide-surface: #102a43; --ide-surface-raised: #153653; --ide-surface-active: #071827; --ide-border: #2c5872; --ide-border-subtle: #21445d; --ide-panel-bg: #0e263d; --ide-panel-border: #173c57; --ide-selection: #176b9e; --ide-selection-inactive: #31576e; --ide-tab-hover: #163c59; --ide-accent: #38bdf8; --ide-accent-hover: #67cdfb; --ide-link: #7dd3fc; --ide-hover: #ffffff12; --ide-selection-subtle: #38bdf825; --ide-tree-hover: #174969; }
-:root[data-theme="forest"] { --ide-bg: #12251b; --ide-fg: #d8ead8; --ide-text-primary: #f0faef; --ide-text-secondary: #a9c7ad; --ide-text-muted: #8fb596; --ide-text-subtle: #7da486; --ide-surface: #173322; --ide-surface-raised: #1d4029; --ide-surface-active: #0b1a12; --ide-border: #396347; --ide-border-subtle: #2a4d36; --ide-panel-bg: #142d20; --ide-panel-border: #244b32; --ide-selection: #28734b; --ide-selection-inactive: #456b54; --ide-tab-hover: #1f4a31; --ide-accent: #66d38a; --ide-accent-hover: #83e0a0; --ide-link: #8be9a8; --ide-hover: #ffffff12; --ide-selection-subtle: #66d38a25; --ide-tree-hover: #24583b; }
-:root[data-theme="contrast"] { color-scheme: dark; --ide-bg: #000000; --ide-fg: #ffffff; --ide-text-primary: #ffffff; --ide-text-secondary: #e6e6e6; --ide-text-muted: #cccccc; --ide-text-subtle: #b3b3b3; --ide-surface: #080808; --ide-surface-raised: #121212; --ide-surface-active: #1d1d1d; --ide-border: #808080; --ide-border-subtle: #555555; --ide-panel-bg: #050505; --ide-panel-border: #707070; --ide-selection: #005fcc; --ide-selection-inactive: #555555; --ide-tab-hover: #252525; --ide-accent: #4db8ff; --ide-accent-hover: #80ccff; --ide-link: #66c7ff; --ide-hover: #ffffff1f; --ide-selection-subtle: #4db8ff35; --ide-tree-hover: #124b78; }
+:root[data-theme="ocean"] {
+  --ide-bg: #0b1f33;
+  --ide-fg: #c7e8f5;
+  --ide-text-primary: #e5f7ff;
+  --ide-text-secondary: #9bc4d6;
+  --ide-text-muted: #80afc3;
+  --ide-text-subtle: #6e9bad;
+  --ide-surface: #102a43;
+  --ide-surface-raised: #153653;
+  --ide-surface-active: #071827;
+  --ide-border: #2c5872;
+  --ide-border-subtle: #21445d;
+  --ide-panel-bg: #0e263d;
+  --ide-panel-border: #173c57;
+  --ide-selection: #176b9e;
+  --ide-selection-inactive: #31576e;
+  --ide-tab-hover: #163c59;
+  --ide-accent: #38bdf8;
+  --ide-accent-hover: #67cdfb;
+  --ide-link: #7dd3fc;
+  --ide-hover: #ffffff12;
+  --ide-selection-subtle: #38bdf825;
+  --ide-tree-hover: #174969;
+}
+:root[data-theme="forest"] {
+  --ide-bg: #12251b;
+  --ide-fg: #d8ead8;
+  --ide-text-primary: #f0faef;
+  --ide-text-secondary: #a9c7ad;
+  --ide-text-muted: #8fb596;
+  --ide-text-subtle: #7da486;
+  --ide-surface: #173322;
+  --ide-surface-raised: #1d4029;
+  --ide-surface-active: #0b1a12;
+  --ide-border: #396347;
+  --ide-border-subtle: #2a4d36;
+  --ide-panel-bg: #142d20;
+  --ide-panel-border: #244b32;
+  --ide-selection: #28734b;
+  --ide-selection-inactive: #456b54;
+  --ide-tab-hover: #1f4a31;
+  --ide-accent: #66d38a;
+  --ide-accent-hover: #83e0a0;
+  --ide-link: #8be9a8;
+  --ide-hover: #ffffff12;
+  --ide-selection-subtle: #66d38a25;
+  --ide-tree-hover: #24583b;
+}
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+  --ide-bg: #000000;
+  --ide-fg: #ffffff;
+  --ide-text-primary: #ffffff;
+  --ide-text-secondary: #e6e6e6;
+  --ide-text-muted: #cccccc;
+  --ide-text-subtle: #b3b3b3;
+  --ide-surface: #080808;
+  --ide-surface-raised: #121212;
+  --ide-surface-active: #1d1d1d;
+  --ide-border: #808080;
+  --ide-border-subtle: #555555;
+  --ide-panel-bg: #050505;
+  --ide-panel-border: #707070;
+  --ide-selection: #005fcc;
+  --ide-selection-inactive: #555555;
+  --ide-tab-hover: #252525;
+  --ide-accent: #4db8ff;
+  --ide-accent-hover: #80ccff;
+  --ide-link: #66c7ff;
+  --ide-hover: #ffffff1f;
+  --ide-selection-subtle: #4db8ff35;
+  --ide-tree-hover: #124b78;
+}
