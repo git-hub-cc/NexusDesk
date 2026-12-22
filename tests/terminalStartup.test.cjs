@@ -259,6 +259,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.equal(terminal.options.fontSize, 13);
   assert.deepEqual({ ...terminal.options.theme }, {
     background: '#2b2d30', foreground: '#dfe1e5', cursor: '#a9b7c6',
+    black: '#2b2d30', brightBlack: '#2b2d30',
   });
   assert.equal(terminal.options.windowsPty.backend, 'conpty', 'local Windows PTY uses ConPTY resize and reflow compatibility');
   assert.equal(terminal.oscHandlers.get(7)('file:///C:/Users/user/Desktop/NexusDesk'), true);

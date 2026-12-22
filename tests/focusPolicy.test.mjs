@@ -12,7 +12,11 @@ function setup() {
       if (selector.includes("aria-hidden")) return this.hidden ? this : null;
       if (selector.startsWith(".cm-editor")) return this.editor || this.dialogAction ? this : null;
       if (selector.includes('[role="tree"]')) return this.treeContainer ?? (this.tree ? this : null);
-      return this;
+      if (selector === "[data-dialog-focus]" || selector === "[data-dialog-focus], [data-dialog-focus] button") {
+        return this.dialogAction ? this : null;
+      }
+      if (selector.startsWith("input, textarea")) return this;
+      return null;
     }
     matches(selector) {
       if (selector === ":disabled") return !!this.disabled;

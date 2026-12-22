@@ -139,6 +139,7 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
     assert.equal(terminal.options.fontSize, 13);
     assert.deepEqual({ ...terminal.options.theme }, {
       background: '#2b2d30', foreground: '#dfe1e5', cursor: '#a9b7c6',
+      black: '#2b2d30', brightBlack: '#2b2d30',
     });
   }
   assert.notEqual(firstStart.terminalId, secondStart.terminalId);
