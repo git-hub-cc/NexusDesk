@@ -33,6 +33,11 @@ export function installFocusPolicy(): void {
   // 阻止鼠标默认聚焦，保留按钮点击、拖动及当前输入框的选区。
   document.addEventListener("mousedown", event => {
     if (!(event.target instanceof Element)) return;
+    // 弹窗空白区域不应把焦点从当前操作按钮移走。
+    if (event.target.closest(DIALOG_FOCUS_SCOPE)) {
+      event.preventDefault();
+      return;
+    }
     const target = event.target.closest(
       'input, textarea, select, button, a[href], area[href], summary, iframe, [tabindex], [contenteditable], [data-allow-text-selection]',
     );
