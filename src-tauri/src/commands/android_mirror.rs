@@ -941,6 +941,29 @@ pub async fn mirror_create_folder(
 }
 
 #[tauri::command]
+pub async fn mirror_rename_file(serial: String, path: String, name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        require_supported_android(&serial)?;
+        remote_path(&path)?;
+        if name.is_empty() || matches!(name.as_str(), "." | "..") || name.contains(['/', '\\', '\0']) {
+            return Err("名称不能包含路径分隔符".into());
+        }
+        let parent = path
+            .rsplit_once('/')
+            .map(|(parent, _)| if parent.is_empty() { "/" } else { parent })
+            .unwrap_or("/");
+        let destination = format!("{}/{}", parent.trim_end_matches('/'), name);
+        let script = format!(
+            "[ -e {source} ] || [ -L {source} ] || {{ echo '源项目不存在' >&2; exit 1; }}; [ ! -e {destination} ] && [ ! -L {destination} ] || {{ echo '已存在同名项目' >&2; exit 1; }}; mv -- {source} {destination}",
+            source = shell_quote(&path), destination = shell_quote(&destination),
+        );
+        let mut command = adb();
+        command.args(["-s", &serial, "shell", &script]);
+        output(command).map(|_| ())
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn mirror_copy_file(
     serial: String,
     source_path: String,

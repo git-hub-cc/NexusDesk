@@ -19,6 +19,7 @@ type FileNode = Entry & { children?: FileNode[] };
 type FileTreeActions = {
   disabled: boolean; serial: string; dropTarget: string | null;
   copy: (entries?: Entry[]) => void; paste: (directory?: string) => void;
+  rename: (entry: Entry) => void;
   remove: (entries?: Entry[]) => void;
   dragOver: (event: DragEvent, directory: string) => void;
   drop: (event: DragEvent, directory: string) => void;
@@ -30,7 +31,7 @@ const renamedSummary = (names: string[]) => names.length ? `，超长文件名�
 
 // 选中状态变化时保持行挂载，确保两次点击到达同一元素。
 function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode>) {
-  const { disabled, serial, dropTarget, copy, paste, remove, dragOver, drop, reportDragError } = useContext(FileTreeContext);
+  const { disabled, serial, dropTarget, copy, paste, remove, rename, dragOver, drop, reportDragError } = useContext(FileTreeContext);
   const directory = node.data.is_dir ? node.id : parentDirectory(node.id);
   const selectedEntries = () => node.isSelected ? node.tree.selectedNodes.map(entry => entry.data) : [node.data];
   return <ContextMenu.Root><ContextMenu.Trigger asChild><div ref={dragHandle} style={style} title={node.id}
@@ -41,7 +42,7 @@ function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode
     onContextMenu={event => { event.stopPropagation(); if (!node.isSelected) node.select(); }}
     onClick={event => { if (!disabled) selectTreeNode(event, node); }}
     onDoubleClick={event => { if (!disabled) activateTreeFile(event, node); }}
-    className={`flex h-full items-center gap-1 px-2 ${node.data.is_dir && dropTarget === directory ? fileDropHighlight : node.isSelected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"}`}>
+    className={`flex h-full cursor-default items-center gap-1 px-2 ${node.data.is_dir && dropTarget === directory ? fileDropHighlight : node.isSelected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"}`}>
     {node.data.is_dir ? <button aria-label={node.isOpen ? "折叠目录" : "展开目录"} aria-expanded={node.isOpen} disabled={disabled} onClick={event => {
       event.stopPropagation();
       event.currentTarget.closest<HTMLElement>('[role="tree"]')?.focus();
@@ -50,6 +51,7 @@ function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode
   </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-48 text-ui-sm/4">
     <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => copy(selectedEntries())}>复制 <span className="ml-auto text-ide-text-muted">Ctrl+C</span></ContextMenu.Item>
     <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => paste(directory)}>粘贴 <span className="ml-auto text-ide-text-muted">Ctrl+V</span></ContextMenu.Item>
+    <ContextMenu.Item className="ide-menu-item" disabled={disabled || selectedEntries().length !== 1} onSelect={() => rename(selectedEntries()[0])}>重命名 <span className="ml-auto text-ide-text-muted">F2</span></ContextMenu.Item>
     <ContextMenu.Item className="ide-menu-item" disabled={disabled} onSelect={() => remove(selectedEntries())}>删除 <span className="ml-auto text-ide-text-muted">Delete</span></ContextMenu.Item>
   </ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>;
 }
@@ -68,6 +70,7 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
   const [refreshError, setRefreshError] = useState("");
   const [browseRevision, setBrowseRevision] = useState(0);
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<Entry | null>(null);
   const [container, size] = useElementSize<HTMLDivElement>();
   const listRef = useRef<HTMLDivElement>(null);
   const attachList = useCallback((element: HTMLDivElement | null) => {
@@ -156,11 +159,14 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
     try { await loadDirectory(target); }
     catch (reason) { if (alive.current) setError(String(reason)); }
   };
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>, options: { propagateError?: boolean } = {}) => {
     if (operationBusy.current) return;
     operationBusy.current = true;
     setBusy("处理中…"); setError(""); setRefreshError(""); setMessage("");
-    try { await action(); } catch (reason) { if (alive.current) setError(String(reason)); }
+    try { await action(); } catch (reason) {
+      if (alive.current) setError(String(reason));
+      if (options.propagateError) throw reason;
+    }
     finally { operationBusy.current = false; if (alive.current) setBusy(""); }
   };
   const selected = selection[0];
@@ -220,6 +226,11 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
       await refreshAfterMutation(paths.map(parentDirectory), paths);
     }
   }); };
+  const rename = (entry: Entry, name: string) => run(async () => {
+    await invoke("mirror_rename_file", { serial, path: entry.path, name });
+    await refreshAfterMutation([parentDirectory(entry.path)]);
+    if (alive.current) setMessage(`已重命名为 ${name}`);
+  }, { propagateError: true });
   const dragOver = (event: DragEvent, directory: string) => {
     const android = event.dataTransfer.types.includes(ANDROID_FILE_TYPE);
     if (!android && !fileDragKind(event.dataTransfer)) return;
@@ -296,6 +307,7 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
   return <aside aria-label="手机文件管理" className="relative flex h-full w-80 max-w-[55%] shrink-0 flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
     {confirmationDialog}
     {creatingFolder && <CreateNameDialog key={`${serial}:${path}:folder`} title="新建文件夹" description={`位置：${path}`} label="文件夹名称" validate={validateEntryName} onCreate={createFolderFromDialog} onClose={() => setCreatingFolder(false)} />}
+    {renameTarget && <CreateNameDialog key={`${serial}:${renameTarget.path}:rename`} title="重命名" description={`位置：${parentDirectory(renameTarget.path)}`} label="新名称" initialName={renameTarget.name} selectBasename={!renameTarget.is_dir} validate={validateEntryName} onCreate={name => rename(renameTarget, name)} onClose={() => setRenameTarget(null)} />}
     <div className="flex items-center gap-2 border-b border-ide-panel-border p-2"><span className="flex-1 font-medium">文件管理</span><button title="关闭文件管理" aria-label="关闭文件管理" onClick={onClose}><X size={14} /></button></div>
     <form className="flex gap-1 p-2" onSubmit={event => { event.preventDefault(); if (!disabled) void browse(input.trim().replace(/\/+$/, "") || "/"); }}>
       <button type="button" title="上级目录" aria-label="上级目录" disabled={disabled || path === "/"} onClick={() => void browse(path.replace(/\/[^/]+\/?$/, "") || "/")}><ArrowUp size={14} /></button>
@@ -305,9 +317,9 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
     </form>
     {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}
     {refreshError && <div role="alert" className="break-words p-2 text-ide-status-red">{refreshError}</div>}
-    <div ref={attachList} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={fileDrop.leave} onKeyDown={event => { if (disabled) return; if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
+    <div ref={attachList} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={fileDrop.leave} onKeyDown={event => { if (disabled) return; if (event.key === "F2" && selection.length === 1) { event.preventDefault(); event.stopPropagation(); setRenameTarget(selection[0]); } if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
       {newFiles.length > 0 && <button type="button" disabled={!!busy} className="ide-button ide-button-primary absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-sm px-2 py-1 shadow-popover" onClick={() => void copyNewFiles()}><Copy size={13} />复制新增文件（{newFiles.length}）</button>}
-      {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget: fileDrop.target, copy, remove, reportDragError: message => { if (alive.current) setError(message); }, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> key={browseRevision} data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>
+      {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget: fileDrop.target, copy, remove, rename: entry => setRenameTarget(entry), reportDragError: message => { if (alive.current) setError(message); }, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> key={browseRevision} data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>
         {AndroidFileNode}
       </Tree></FileTreeContext.Provider>}
       {!loading && directories[path]?.length === 0 && <p className="p-2 text-ide-text-muted">此目录为空</p>}

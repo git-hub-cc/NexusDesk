@@ -290,6 +290,7 @@ pub fn run() {
             commands::android_mirror::mirror_read_image,
             commands::android_mirror::mirror_delete_files,
             commands::android_mirror::mirror_create_folder,
+            commands::android_mirror::mirror_rename_file,
             commands::android_mirror::mirror_copy_file,
             commands::android_mirror::mirror_move_files,
             commands::android_mirror::mirror_start,
