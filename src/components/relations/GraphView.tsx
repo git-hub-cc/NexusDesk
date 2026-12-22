@@ -54,7 +54,7 @@ function TreeNode({ node, onLocate, location, counts }: { node: TreeGraphNode; o
     if (selected) target.current?.scrollIntoView({ block: "nearest" });
   }, [location, node, selected]);
   return <div>
-    <div data-graph-node={node.name} data-graph-node-line={node.id + 1} className={`flex items-center hover:bg-ide-tree-hover rounded-sm ${selected ? "text-ide-accent" : ""}`}>
+    <div data-graph-node={node.name} data-graph-node-line={node.id + 1} className={`flex items-center hover:bg-ide-graph-category-hover rounded-sm ${selected ? "text-ide-accent" : ""}`}>
       {node.children.length ? <button type="button" className="p-1 shrink-0" aria-label={`${expanded ? "折叠" : "展开"} ${node.name}`} aria-expanded={expanded} onClick={event => { if (event.detail < 2) setExpanded(value => !value); }}><ChevronRight size={12} className={expanded ? "rotate-90" : ""} /></button> : <span className="w-5 shrink-0" />}
       <button ref={target} type="button" data-graph-row className="text-left truncate py-0.5 min-w-0 flex-1 flex items-center gap-1" title={`${node.name} · 单击展开，双击定位`} aria-expanded={node.children.length ? expanded : undefined} onClick={event => { if (event.detail < 2) setExpanded(value => !value); }} onDoubleClick={() => onLocate(node.id + 1)}><span className="truncate">{node.name}</span>{(counts.get(node.name) ?? 0) > 1 && <span className="shrink-0 text-ui-2xs text-ide-status-yellow">×{counts.get(node.name)}</span>}</button>
     </div>
@@ -99,7 +99,7 @@ function TreeFile({ path, root, missing, counts, selected, searchMatch, location
     } catch (cause) { setError("打开文件失败：" + String(cause)); }
   };
   return <div className="ml-4" data-graph-file={path}>
-    <div className={`flex items-center rounded-sm ${selected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-ide-warning/60" : ""} ${missing ? "text-ide-text-muted opacity-60" : ""}`}>
+    <div className={`flex items-center rounded-sm ${selected ? "bg-ide-graph-category-selected text-ide-text-on-accent" : "hover:bg-ide-graph-category-hover"} ${searchMatch ? "ring-1 ring-inset ring-ide-warning/60" : ""} ${missing ? "text-ide-text-muted opacity-60" : ""}`}>
       <button disabled={missing} type="button" aria-label={`${expanded ? "折叠" : "展开"} ${filename(path)}`} aria-expanded={expanded} className="p-1" onClick={() => setExpanded(!expanded)}><ChevronRight size={14} className={expanded ? "rotate-90" : ""} /></button>
       <button ref={searchRef} type="button" data-graph-row aria-pressed={selected} title={missing ? `${path}\n文件已不存在，可取消关联` : path} aria-expanded={expanded && !missing} className="flex items-center gap-1 min-w-0 flex-1 text-left py-1"
         draggable={!missing} onDragStart={onDragStart}
@@ -555,7 +555,7 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
               ref={element => registerSearchTarget(categoryId(category.name), element)}
               type="button"
               data-graph-row
-              className={`flex h-6 w-full items-center gap-1 px-1 text-left text-ui-title cursor-default rounded-sm ${fileDrop.target === category.name ? fileDropHighlight : selected ? "bg-ide-selection text-ide-text-on-accent" : "hover:bg-ide-tree-hover"} ${searchMatch ? "ring-1 ring-inset ring-ide-warning/60" : ""}`}
+              className={`flex h-6 w-full items-center gap-1 px-1 text-left text-ui-title cursor-default rounded-sm ${fileDrop.target === category.name ? fileDropHighlight : selected ? "bg-ide-graph-category-selected text-ide-text-on-accent" : "hover:bg-ide-graph-category-hover"} ${searchMatch ? "ring-1 ring-inset ring-ide-warning/60" : ""}`}
               aria-expanded={expanded}
               aria-pressed={selected}
               onClick={() => {

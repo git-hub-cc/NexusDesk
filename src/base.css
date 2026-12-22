@@ -53,6 +53,10 @@
     --ide-syntax-property: #c6a1cf;
     --ide-syntax-meta: #bbb7a3;
     --ide-syntax-component: #61c9db;
+    /* 图谱语义颜色。主题只需覆盖这些变量即可调整图谱视觉层级。 */
+    --ide-graph-category-selected: var(--ide-selection);
+    --ide-graph-category-hover: var(--ide-tree-hover);
+    --ide-graph-chain-pink: #f472b6;
     --ide-overlay: #0006;
     --ide-preview-paper: #fff;
     --ide-video-bg: #000;

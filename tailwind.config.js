@@ -48,6 +48,8 @@ export default {
         'ide-video-bg': translucentColor('--ide-video-bg'),
         'ide-overlay': 'var(--ide-overlay)',
         'ide-tree-hover': 'var(--ide-tree-hover)',
+        'ide-graph-category-selected': translucentColor('--ide-graph-category-selected'),
+        'ide-graph-category-hover': 'var(--ide-graph-category-hover)',
         'ide-status-red': 'var(--ide-danger)',
         'ide-status-green': 'var(--ide-success)',
         'ide-status-yellow': 'var(--ide-warning)',

@@ -637,7 +637,7 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .git-commit-message { display: -webkit-box; height: 2.8em; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.4em; }
 
 /* 思维导图与关系节点 */
-.tree-graph-preview { --mind-map-chain-pink: #f472b6; }
+.tree-graph-preview { --mind-map-chain-pink: var(--ide-graph-chain-pink); }
 .react-flow__node.mind-map-node { background: transparent; border: 0; border-radius: var(--ide-radius-sm); color: var(--ide-text-primary); box-shadow: none; transition: background-color 120ms ease; }
 .mind-map-node .mind-map-label { box-sizing: border-box; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 4px 8px; text-align: center; white-space: normal; overflow-wrap: anywhere; font-size: var(--ide-font-ui-base); line-height: 20px; }
 .mind-map-name { min-width: 0; }
