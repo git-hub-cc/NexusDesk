@@ -967,9 +967,8 @@ test("mirror fullscreen covers the monitor and Escape restores the window withou
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
   h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick(); await tick();
   assert.equal(h.host.fullscreen, true);
-  let tree = h.render();
+  const tree = h.render();
   assert.equal(tree.find(node => node.props["data-mirror-fullscreen"] === "true").props.className.includes("fixed"), true);
-  assert.ok(tree.find(node => node.props["aria-label"] === "退出投屏全屏"));
   assert.equal(tree.find(node => node.props["aria-label"] === "安卓连接控制").props.style.display, "none");
   tree.find(node => node.props.onKeyDownCapture).props.onKeyDownCapture({ key: "Escape", preventDefault() {}, stopPropagation() {} });
   await tick();
@@ -992,7 +991,7 @@ test("fullscreen keeps the computer display awake only while the mirror is visib
   assert.equal(requests().at(-1), false);
   h.visibility(false); await tick();
   assert.equal(requests().at(-1), true);
-  h.render().find(node => node.props["aria-label"] === "退出投屏全屏").props.onClick();
+  await h.requestMirrorFullscreenExit();
   h.render(); await tick();
   assert.equal(requests().at(-1), false);
   h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick();
@@ -1006,10 +1005,15 @@ test("fullscreen keeps the computer display awake only while the mirror is visib
 test("rapid fullscreen changes leave the latest display wake request in effect", async () => {
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
   h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick();
-  h.render().find(node => node.props["aria-label"] === "退出投屏全屏").props.onClick();
-  h.render(); await tick();
-  const requests = h.calls.filter(call => call.command === "mirror_keep_display_awake");
-  assert.equal(requests.at(-1).args.enabled, false);
+  h.render();
+  const exit = h.requestMirrorFullscreenExit();
+  h.render();
+  await exit;
+  await tick();
+  const requests = h.calls.filter(call => call.command === "mirror_keep_display_awake").map(call => call.args.enabled);
+  assert.ok(requests.includes(true));
+  assert.equal(requests.at(-1), false);
+  assert.deepEqual(h.fullscreenCalls, [true, false]);
   h.unmount(); await tick();
 });
 
@@ -1018,7 +1022,7 @@ test("mirror fullscreen restores maximize state so the title bar can switch wind
     const h = harness({ initiallyMaximized }); h.render(); await tick(); connect(h.render()); await tick();
     h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick(); await tick();
     assert.equal(h.host.fullscreen, true);
-    h.render().find(node => node.props["aria-label"] === "退出投屏全屏").props.onClick(); await tick();
+    await h.requestMirrorFullscreenExit();
     assert.equal(h.host.fullscreen, false);
     assert.equal(h.host.maximized, initiallyMaximized);
     await h.host.toggleMaximize();

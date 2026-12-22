@@ -36,6 +36,7 @@ impl DisplayWakeLock {
             {
                 return Err(std::io::Error::last_os_error().to_string());
             }
+            log::info!(target: "android_mirror", "display wake acquired");
             Ok(Self { handle })
         }
         #[cfg(not(windows))]
@@ -54,6 +55,8 @@ impl Drop for DisplayWakeLock {
             == 0
         {
             log::warn!(target: "android_mirror", "释放显示器常亮请求失败：{}", std::io::Error::last_os_error());
+        } else {
+            log::info!(target: "android_mirror", "display wake released");
         }
     }
 }

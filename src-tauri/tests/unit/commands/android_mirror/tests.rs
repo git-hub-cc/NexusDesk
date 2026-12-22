@@ -339,8 +339,24 @@ fn session(owner: &str) -> Arc<Session> {
         stopped: AtomicBool::new(false),
         restore_screen: AtomicBool::new(false),
         visible: AtomicBool::new(true),
-        display_wake_lock: Mutex::new(None),
+        display_wake: Mutex::new(DisplayWakeState::default()),
     })
+}
+
+#[test]
+fn display_wake_requires_an_active_request_and_a_visible_window() {
+    let mut wake = DisplayWakeState::default();
+    assert!(!wake.should_hold(false, true, false));
+
+    wake.requested = true;
+    assert!(wake.should_hold(false, true, false));
+    assert!(!wake.should_hold(true, true, false));
+    assert!(wake.should_hold(false, true, false));
+    assert!(!wake.should_hold(false, false, false));
+    assert!(!wake.should_hold(false, true, true));
+
+    wake.requested = false;
+    assert!(!wake.should_hold(false, true, false));
 }
 
 #[test]

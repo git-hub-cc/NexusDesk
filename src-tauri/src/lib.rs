@@ -202,6 +202,9 @@ pub fn run() {
         .manage(commands::chat::ChatRequests::default())
         .manage(commands::settings_cmds::GlobalSettingsWatcher::default())
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Resized(_)) && is_project_window(window.label()) {
+                window.state::<commands::android_mirror::MirrorState>().refresh_window_display_wake(window);
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if window.label() == speech_input::WINDOW_LABEL {
                     commands::stt_cmds::stt_cancel();

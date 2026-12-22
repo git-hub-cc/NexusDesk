@@ -265,6 +265,19 @@ fn remove_session(sessions: &Sessions, id: &str, session: &Arc<Session>) {
 
 #[derive(Default)]
 pub struct MirrorState(Sessions, Mutex<HashMap<String, Weak<Mutex<()>>>>);
+
+#[derive(Default)]
+struct DisplayWakeState {
+    requested: bool,
+    lock: Option<DisplayWakeLock>,
+}
+
+impl DisplayWakeState {
+    fn should_hold(&self, minimized: bool, visible: bool, stopped: bool) -> bool {
+        self.requested && !minimized && visible && !stopped
+    }
+}
+
 struct Session {
     id: String,
     lifecycle: Arc<Mutex<()>>,
@@ -278,7 +291,7 @@ struct Session {
     stopped: AtomicBool,
     restore_screen: AtomicBool,
     visible: AtomicBool,
-    display_wake_lock: Mutex<Option<DisplayWakeLock>>,
+    display_wake: Mutex<DisplayWakeState>,
 }
 
 fn adb() -> Command {
@@ -1125,9 +1138,26 @@ impl Session {
         Ok(())
     }
 
+    fn refresh_display_wake(
+        &self,
+        wake: &mut DisplayWakeState,
+        minimized: bool,
+    ) -> Result<(), String> {
+        if !wake.should_hold(
+            minimized,
+            self.visible.load(Ordering::Acquire),
+            self.stopped.load(Ordering::Acquire),
+        ) {
+            wake.lock.take();
+        } else if wake.lock.is_none() {
+            wake.lock = Some(DisplayWakeLock::acquire()?);
+        }
+        Ok(())
+    }
+
     // 调用方持有设备锁，确保旧会话资源释放后才启动新会话。
     fn release_resources(&self, cleanup_forward: bool) {
-        self.display_wake_lock.lock().unwrap().take();
+        *self.display_wake.lock().unwrap() = DisplayWakeState::default();
         let started = Instant::now();
         log::info!(target: "android_mirror", "stop begin id={} serial={} owner={} cleanup_forward={cleanup_forward}", self.id, self.serial, self.owner);
         self.restore_screen();
@@ -1208,7 +1238,7 @@ impl MirrorState {
             stopped: AtomicBool::new(false),
             restore_screen: AtomicBool::new(false),
             visible: AtomicBool::new(true),
-            display_wake_lock: Mutex::new(None),
+            display_wake: Mutex::new(DisplayWakeState::default()),
         });
         map.insert(id.into(), session.clone());
         Ok((session, previous))
@@ -1218,6 +1248,30 @@ impl MirrorState {
         log::info!(target: "android_mirror", "window cleanup owner={owner}");
         self.close_matching(|s| s.owner == owner);
     }
+
+    pub(crate) fn refresh_window_display_wake(&self, window: &tauri::Window) {
+        let sessions: Vec<_> = self
+            .0
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|session| session.owner == window.label())
+            .cloned()
+            .collect();
+        if sessions.is_empty() {
+            return;
+        }
+
+        // WebView2 在原生窗口最小化时仍可能报告页面可见。
+        let minimized = window.is_minimized().unwrap_or(true);
+        for session in sessions {
+            let mut wake = session.display_wake.lock().unwrap();
+            if let Err(error) = session.refresh_display_wake(&mut wake, minimized) {
+                log::warn!(target: "android_mirror", "display wake refresh failed id={} error={error}", session.id);
+            }
+        }
+    }
+
     pub fn shutdown(&self) {
         log::info!(target: "android_mirror", "application shutdown");
         let sessions = {
@@ -2325,12 +2379,10 @@ pub fn mirror_visible(
     visible: bool,
 ) -> Result<(), String> {
     let session = state.session(window.label(), &id)?;
-    let mut wake_lock = session.display_wake_lock.lock().unwrap();
+    let minimized = window.is_minimized().unwrap_or(true);
+    let mut wake = session.display_wake.lock().unwrap();
     session.visible.store(visible, Ordering::Release);
-    if !visible {
-        wake_lock.take();
-    }
-    Ok(())
+    session.refresh_display_wake(&mut wake, minimized)
 }
 
 #[tauri::command]
@@ -2361,18 +2413,10 @@ pub fn mirror_keep_display_awake(
     enabled: bool,
 ) -> Result<(), String> {
     let session = state.session(window.label(), &id)?;
-    let mut wake_lock = session.display_wake_lock.lock().unwrap();
-    if enabled
-        && !session.stopped.load(Ordering::Acquire)
-        && session.visible.load(Ordering::Acquire)
-    {
-        if wake_lock.is_none() {
-            *wake_lock = Some(DisplayWakeLock::acquire()?);
-        }
-    } else {
-        wake_lock.take();
-    }
-    Ok(())
+    let minimized = window.is_minimized().unwrap_or(true);
+    let mut wake = session.display_wake.lock().unwrap();
+    wake.requested = enabled;
+    session.refresh_display_wake(&mut wake, minimized)
 }
 
 fn valid_display_power_mode(mode: u8) -> bool {
