@@ -23,6 +23,9 @@ const statusColor = (item: NetworkRequest) => {
 };
 
 const streamLabel = (item: NetworkRequest) => {
+  if ((item.pingCount ?? 0) > 0) {
+    return `${item.inFlight ? "Ping 中" : "Ping"} · ${item.pingCount} 次`;
+  }
   const label = {
     receiving: "接收中", completed: "已完成", closed: "客户端关闭", error: "异常", unconfirmed: "完成未确认",
   }[item.streamState ?? (item.inFlight ? "receiving" : item.failed ? "error" : "completed")];

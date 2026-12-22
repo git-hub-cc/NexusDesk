@@ -43,6 +43,7 @@ pub struct CodexProxyRequest {
     time_ms: u64,
     failed: bool,
     stream_state: String,
+    ping_count: u32,
     attempt_number: u32,
     request_bytes: u64,
     response_bytes: u64,
@@ -1209,6 +1210,7 @@ async fn forward_request(
             time_ms: 0,
             failed: false,
             stream_state: "receiving".into(),
+            ping_count: 0,
             attempt_number: 0,
             request_bytes,
             response_bytes: 0,
@@ -1255,6 +1257,7 @@ async fn forward_request(
                     time_ms: elapsed,
                     failed: true,
                     stream_state: "error".into(),
+                    ping_count: 0,
                     attempt_number,
                     request_bytes,
                     response_bytes: 0,
@@ -1282,7 +1285,7 @@ async fn forward_request(
     if !status.is_success() {
         watch = ResponseWatch::default();
     }
-    let sse = (watch.ping_limit > 0 && watch_sse(&response)).then(SseWatch::default);
+    let sse = watch_sse(&response).then(SseWatch::default);
     let response_headers = response.headers().clone();
     let response_header_text = display_headers(&response_headers);
     let response_stream: Pin<Box<dyn Stream<Item = Result<bytes::Bytes, reqwest::Error>> + Send>> =
@@ -1308,6 +1311,7 @@ async fn forward_request(
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned),
         response_body: Vec::new(),
+        ping_count: 0,
         truncated: request_truncated,
         finished: false,
         published_at: Instant::now(),
@@ -1328,9 +1332,11 @@ async fn forward_request(
             };
             match next {
                 Ok(Some(chunk)) => {
-                    let stalled = sse
-                        .as_mut()
-                        .and_then(|sse| sse.inspect(&chunk, watch.ping_limit, false).err());
+                    let stalled = sse.as_mut().and_then(|sse| {
+                        let result = sse.inspect(&chunk, watch.ping_limit, false);
+                        state.ping_count = sse.pings;
+                        result.err()
+                    });
                     if stalled.is_some() {
                         state.stream = Box::pin(stream::empty());
                     }
@@ -1397,6 +1403,7 @@ struct ResponseCapture {
     response_headers: String,
     response_encoding: Option<String>,
     response_body: Vec<u8>,
+    ping_count: u32,
     truncated: bool,
     finished: bool,
     published_at: Instant,
@@ -1528,6 +1535,7 @@ impl ResponseCapture {
                 time_ms: self.started.elapsed().as_millis() as u64,
                 failed: stream_state == "error",
                 stream_state: stream_state.into(),
+                ping_count: self.ping_count,
                 attempt_number: self.attempt_number,
                 request_bytes: self.request_bytes,
                 response_bytes: self.response_bytes,
@@ -1835,6 +1843,7 @@ mod submission_tests {
                         time_ms: 2,
                         failed: false,
                         stream_state: "completed".into(),
+                        ping_count: 0,
                         attempt_number: 1,
                         request_bytes: 1,
                         response_bytes: 0,
@@ -1880,6 +1889,7 @@ mod submission_tests {
                     time_ms: 2,
                     failed: false,
                     stream_state: "completed".into(),
+                    ping_count: 0,
                     attempt_number: 1,
                     request_bytes: 7,
                     response_bytes: 8,
