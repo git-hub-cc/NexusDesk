@@ -639,7 +639,9 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
             updateLinkState(update.state);
           }
           if (update.docChanged && activeTabIdRef.current && !syncingContent.current && !composing.current && !update.view.composing) {
-            queueEditorContent(activeTabIdRef.current, update.state.doc, pane);
+            queueEditorContent(activeTabIdRef.current, update.state.doc, pane, {
+              before: update.startState.doc, changes: update.changes,
+            });
           }
           if (!programmaticSelection.current && update.selectionSet && update.transactions.some(tr => tr.isUserEvent("select") || tr.isUserEvent("input"))) {
             saveLocation(pane, activeTabIdRef.current, update.view);

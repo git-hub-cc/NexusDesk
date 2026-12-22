@@ -276,6 +276,8 @@ pub struct TextSnapshot {
     version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     metadata_stamp: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    encoding: Option<crate::core::text_file::TextEncoding>,
 }
 
 #[derive(serde::Deserialize)]
@@ -290,6 +292,7 @@ pub async fn read_file_snapshot(
     allow_missing: Option<bool>,
     known_version: Option<String>,
     metadata_check: Option<TextMetadataCheck>,
+    encoding: Option<crate::core::text_file::TextEncoding>,
 ) -> Result<TextSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
         file_snapshot(
@@ -297,6 +300,7 @@ pub async fn read_file_snapshot(
             allow_missing == Some(true),
             known_version,
             metadata_check,
+            encoding,
         )
     })
     .await
@@ -308,6 +312,7 @@ fn file_snapshot(
     allow_missing: bool,
     known_version: Option<String>,
     metadata_check: Option<TextMetadataCheck>,
+    encoding: Option<crate::core::text_file::TextEncoding>,
 ) -> Result<TextSnapshot, String> {
     use crate::core::text_file;
 
@@ -316,6 +321,7 @@ fn file_snapshot(
             content: Some(String::new()),
             version: "missing".into(),
             metadata_stamp: None,
+            encoding: None,
         });
     }
     let mut metadata_stamp = metadata_check
@@ -329,10 +335,12 @@ fn file_snapshot(
             content: None,
             version: version.clone(),
             metadata_stamp,
+            encoding: None,
         });
     }
-    let content = fs::read_markdown_file(path)?;
-    let version = text_file::version(&content);
+    let bytes = fs::read_text_bytes(path)?;
+    let version = text_file::byte_version(&bytes);
+    let (content, encoding) = fs::decode_text_file(bytes, encoding)?;
     // 读取期间文件发生变化时，下一轮必须重新校验正文。
     if metadata_stamp.is_some() && metadata_stamp != text_file::metadata_stamp(path) {
         metadata_stamp = None;
@@ -341,14 +349,25 @@ fn file_snapshot(
         content: (known_version.as_deref() != Some(&version)).then_some(content),
         version,
         metadata_stamp,
+        encoding: Some(encoding),
     })
 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextSaveResult {
     logical_changed: bool,
     version: String,
+    encoding: crate::core::text_file::TextEncoding,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextWriteFormat {
+    source_encoding: Option<crate::core::text_file::TextEncoding>,
+    target_encoding: Option<crate::core::text_file::TextEncoding>,
+    #[serde(skip)]
+    allow_stale_if_unchanged: bool,
 }
 
 #[tauri::command]
@@ -356,16 +375,18 @@ pub async fn write_file_snapshot(
     path: String,
     content: String,
     expected_version: String,
+    format: Option<TextWriteFormat>,
     state: State<'_, AppState>,
 ) -> Result<TextSaveResult, String> {
     let connection = state.db_conn.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let logical_changed =
-            write_file_checked(&path, &content, &connection, Some(&expected_version))?;
-        Ok(TextSaveResult {
-            logical_changed,
-            version: crate::core::text_file::version(&content),
-        })
+        write_file_checked(
+            &path,
+            &content,
+            &connection,
+            Some(&expected_version),
+            format.unwrap_or_default(),
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -388,7 +409,8 @@ fn write_file_blocking(
     content: &str,
     connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
 ) -> Result<bool, String> {
-    write_file_checked(path, content, connection, None)
+    write_file_checked(path, content, connection, None, TextWriteFormat::default())
+        .map(|result| result.logical_changed)
 }
 
 fn write_file_checked(
@@ -396,7 +418,8 @@ fn write_file_checked(
     content: &str,
     connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
     expected_version: Option<&str>,
-) -> Result<bool, String> {
+    format: TextWriteFormat,
+) -> Result<TextSaveResult, String> {
     use crate::core::text_file::{self, TextEncoding};
     use std::sync::{Arc, Mutex, OnceLock, Weak};
     static WRITES: OnceLock<Mutex<std::collections::HashMap<String, Weak<Mutex<()>>>>> =
@@ -433,27 +456,32 @@ fn write_file_checked(
     if !text_file::unchanged(&before, &text_file::metadata(source)?) {
         return Err(text_file::CONFLICT.into());
     }
-    let (old, encoding, existed) = match original {
+    let (old, source_encoding, disk_version) = match original {
         Ok(bytes) => {
-            let (content, encoding) = text_file::decode(bytes)?;
-            (content, encoding, true)
+            let version = text_file::byte_version(&bytes);
+            if !format.allow_stale_if_unchanged
+                && expected_version.is_some_and(|expected| expected != version)
+                && (format.source_encoding.is_some() || format.target_encoding.is_some())
+            {
+                return Err(text_file::CONFLICT.into());
+            }
+            let (content, encoding) = text_file::decode(bytes, format.source_encoding)?;
+            (content, encoding, version)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            (String::new(), TextEncoding::Utf8, false)
+            (String::new(), TextEncoding::Utf8, "missing".into())
         }
         Err(e) => return Err(e.to_string()),
     };
-    let disk_version = if existed {
-        text_file::version(&old)
-    } else {
-        "missing".into()
-    };
+    let existed = disk_version != "missing";
     if expected_version.is_some_and(|expected| expected != disk_version)
         && (!existed || old != content)
     {
         return Err(text_file::CONFLICT.into());
     }
     let content_changed = !existed || old != content;
+    let encoding = format.target_encoding.unwrap_or(source_encoding);
+    let bytes_changed = content_changed || encoding != source_encoding;
     let original_time = before
         .as_ref()
         .and_then(|metadata| metadata.modified().ok())
@@ -465,12 +493,17 @@ fn write_file_checked(
     let logical_changed = !existed || (markdown && fs::markdown_type(&old) != logical_type);
     let links = fs::collect_links(source, content)?;
     // 大文件写入临时文件时不占用项目数据库锁。
-    let prepared = if content_changed {
+    let prepared = if bytes_changed {
         Some(text_file::prepare_write(
             source, content, encoding, &before,
         )?)
     } else {
         None
+    };
+    let version = match &prepared {
+        Some(write) if encoding != TextEncoding::Utf8 => write.version()?,
+        Some(_) => text_file::version(content),
+        None => disk_version,
     };
     {
         let guard = connection.lock().map_err(|e| e.to_string())?;
@@ -478,9 +511,9 @@ fn write_file_checked(
             let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
             if content_changed {
                 crate::core::local_history::record(&tx, path, &old, content, original_time)?;
-                prepared
-                    .expect("changed content has a prepared write")
-                    .commit()?;
+            }
+            if let Some(prepared) = prepared {
+                prepared.commit()?;
             }
             tx.commit().map_err(|e| e.to_string())?;
         } else {
@@ -506,7 +539,11 @@ fn write_file_checked(
         tx.commit().map_err(|e| e.to_string())?;
     }
     fs::invalidate_index_snapshot(path);
-    Ok(logical_changed && content_changed)
+    Ok(TextSaveResult {
+        logical_changed: logical_changed && content_changed,
+        version,
+        encoding,
+    })
 }
 
 #[tauri::command]
@@ -1654,7 +1691,13 @@ pub async fn save_git_worktree_and_index(
                         text,
                         &connection,
                         Some(rollback_version.unwrap_or(&expected_version)),
+                        TextWriteFormat {
+                            source_encoding: Some(crate::core::text_file::TextEncoding::Utf8),
+                            target_encoding: None,
+                            allow_stale_if_unchanged: rollback_version.is_some(),
+                        },
                     )
+                    .map(|result| result.logical_changed)
                 },
             )?;
         Ok(GitTextSaveResult {

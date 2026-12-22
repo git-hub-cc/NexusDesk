@@ -1,28 +1,51 @@
+use std::borrow::Cow;
 use std::fs::{self, Metadata};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 pub const CONFLICT: &str = "FILE_CONFLICT: 文件已被其他程序修改，自动保存已暂停";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TextEncoding {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextEncoding {
     Utf8,
+    Utf8Bom,
     Utf16Le,
     Utf16Be,
+    Utf16LeNoBom,
+    Utf16BeNoBom,
+    Gb18030,
 }
 
 impl TextEncoding {
     const UTF16_LE_BOM: [u8; 2] = [0xff, 0xfe];
     const UTF16_BE_BOM: [u8; 2] = [0xfe, 0xff];
+    const UTF8_BOM: [u8; 3] = [0xef, 0xbb, 0xbf];
 
     fn write(self, destination: &mut impl Write, content: &str) -> io::Result<()> {
         let (bom, encode): (_, fn(u16) -> [u8; 2]) = match self {
             Self::Utf8 => return destination.write_all(content.as_bytes()),
-            Self::Utf16Le => (Self::UTF16_LE_BOM, u16::to_le_bytes),
-            Self::Utf16Be => (Self::UTF16_BE_BOM, u16::to_be_bytes),
+            Self::Utf8Bom => {
+                destination.write_all(&Self::UTF8_BOM)?;
+                return destination.write_all(content.as_bytes());
+            }
+            Self::Gb18030 => {
+                let (bytes, _, had_errors) = encoding_rs::GB18030.encode(content);
+                if had_errors {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "目标编码无法表示文件中的字符",
+                    ));
+                }
+                return destination.write_all(&bytes);
+            }
+            Self::Utf16Le => (Self::UTF16_LE_BOM.as_slice(), u16::to_le_bytes),
+            Self::Utf16Be => (Self::UTF16_BE_BOM.as_slice(), u16::to_be_bytes),
+            Self::Utf16LeNoBom => (&[][..], u16::to_le_bytes),
+            Self::Utf16BeNoBom => (&[][..], u16::to_be_bytes),
         };
         let mut buffered = BufWriter::new(destination);
-        buffered.write_all(&bom)?;
+        buffered.write_all(bom)?;
         for unit in content.encode_utf16() {
             buffered.write_all(&encode(unit))?;
         }
@@ -30,32 +53,83 @@ impl TextEncoding {
     }
 }
 
-pub(crate) fn decode(bytes: Vec<u8>) -> Result<(String, TextEncoding), String> {
+pub(crate) const INVALID_ENCODING: &str = "TEXT_ENCODING: 无法按当前编码读取文件";
+
+pub(crate) fn decode(
+    bytes: Vec<u8>,
+    selected: Option<TextEncoding>,
+) -> Result<(String, TextEncoding), String> {
     if bytes.starts_with(&[0xff, 0xfe, 0, 0]) || bytes.starts_with(&[0, 0, 0xfe, 0xff]) {
         return Err("不支持 UTF-32 编码".into());
     }
-    let (encoding, decode_unit): (_, fn([u8; 2]) -> u16) =
+    let encoding = selected.unwrap_or_else(|| {
         if bytes.starts_with(&TextEncoding::UTF16_LE_BOM) {
-            (TextEncoding::Utf16Le, u16::from_le_bytes)
+            TextEncoding::Utf16Le
         } else if bytes.starts_with(&TextEncoding::UTF16_BE_BOM) {
-            (TextEncoding::Utf16Be, u16::from_be_bytes)
+            TextEncoding::Utf16Be
+        } else if bytes.starts_with(&TextEncoding::UTF8_BOM) {
+            TextEncoding::Utf8Bom
         } else {
-            return String::from_utf8(bytes)
-                .map(|content| (content, TextEncoding::Utf8))
-                .map_err(|_| "二进制文件不支持文本编辑".into());
-        };
-    let pairs = bytes[2..].chunks_exact(2);
+            TextEncoding::Utf8
+        }
+    });
+    let (bom, decode_unit, no_bom): (_, fn([u8; 2]) -> u16, _) = match encoding {
+        TextEncoding::Utf8 | TextEncoding::Utf8Bom => {
+            let (content, detected) = if encoding == TextEncoding::Utf8Bom
+                && bytes.starts_with(&TextEncoding::UTF8_BOM)
+            {
+                (
+                    String::from_utf8(bytes[3..].to_vec()),
+                    TextEncoding::Utf8Bom,
+                )
+            } else {
+                (String::from_utf8(bytes), TextEncoding::Utf8)
+            };
+            return content
+                .map(|content| (content, detected))
+                .map_err(|_| INVALID_ENCODING.into());
+        }
+        TextEncoding::Gb18030 => {
+            return encoding_rs::GB18030
+                .decode_without_bom_handling_and_without_replacement(&bytes)
+                .map(Cow::into_owned)
+                .map(|content| (content, encoding))
+                .ok_or_else(|| INVALID_ENCODING.into());
+        }
+        TextEncoding::Utf16Le | TextEncoding::Utf16LeNoBom => (
+            TextEncoding::UTF16_LE_BOM,
+            u16::from_le_bytes,
+            TextEncoding::Utf16LeNoBom,
+        ),
+        TextEncoding::Utf16Be | TextEncoding::Utf16BeNoBom => (
+            TextEncoding::UTF16_BE_BOM,
+            u16::from_be_bytes,
+            TextEncoding::Utf16BeNoBom,
+        ),
+    };
+    let (bytes, encoding) = if encoding == no_bom {
+        (bytes.as_slice(), no_bom)
+    } else if let Some(without_bom) = bytes.strip_prefix(&bom) {
+        (without_bom, encoding)
+    } else {
+        (bytes.as_slice(), no_bom)
+    };
+    let pairs = bytes.chunks_exact(2);
     if !pairs.remainder().is_empty() {
-        return Err("二进制文件不支持文本编辑".into());
+        return Err(INVALID_ENCODING.into());
     }
     char::decode_utf16(pairs.map(|pair| decode_unit([pair[0], pair[1]])))
         .collect::<Result<String, _>>()
         .map(|content| (content, encoding))
-        .map_err(|_| "二进制文件不支持文本编辑".into())
+        .map_err(|_| INVALID_ENCODING.into())
 }
 
 pub fn version(content: &str) -> String {
-    blake3::hash(content.as_bytes()).to_hex().to_string()
+    byte_version(content.as_bytes())
+}
+
+pub(crate) fn byte_version(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
 }
 
 pub fn metadata(path: &Path) -> Result<Option<Metadata>, String> {
@@ -256,6 +330,14 @@ pub(crate) fn prepare_write(
 }
 
 impl PreparedWrite {
+    pub(crate) fn version(&self) -> Result<String, String> {
+        let file = fs::File::open(&self.temporary).map_err(|error| error.to_string())?;
+        let mut hash = blake3::Hasher::new();
+        hash.update_reader(file)
+            .map_err(|error| error.to_string())?;
+        Ok(hash.finalize().to_hex().to_string())
+    }
+
     pub fn commit(self) -> Result<(), String> {
         let Self {
             original,

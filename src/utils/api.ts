@@ -49,8 +49,9 @@ export const searchApi = {
 };
 
 export interface LocalHistoryEntry { id: number; created_at: number }
-export interface TextSnapshot { content: string; version?: string }
-export interface TextSaveResult { logicalChanged: boolean; version: string }
+export type TextEncoding = "utf8" | "utf8Bom" | "utf16Le" | "utf16Be" | "utf16LeNoBom" | "utf16BeNoBom" | "gb18030";
+export interface TextSnapshot { content: string; version?: string; encoding?: TextEncoding; encodingError?: boolean }
+export interface TextSaveResult { logicalChanged: boolean; version: string; encoding: TextEncoding }
 const musicCovers = new Map<string, Promise<string | null>>();
 export interface MusicTrack { id: string; title: string; artist: string; album: string; duration: number; path: string | null; coverPath: string | null }
 export type MusicPlaylistTrack = Pick<MusicTrack, "title" | "artist" | "album" | "duration">;
@@ -147,16 +148,25 @@ export const fsApi = {
     initProjectDb: (path: string): Promise<void> => invoke("init_project_db", { path }),
 
     readFile: (path: string): Promise<string> => !isRemotePath(path) && !canReadAsText(path) ? Promise.resolve("") : invoke("read_file", { path }),
-    readFileSnapshot: async (path: string, allowMissing = false): Promise<TextSnapshot> =>
+    readFileSnapshot: async (path: string, allowMissing = false, encoding?: TextEncoding): Promise<TextSnapshot> =>
         isRemotePath(path) || !canReadAsText(path) ? { content: await fsApi.readFile(path) }
-            : invoke("read_file_snapshot", { path, allowMissing }),
-    inspectFileSnapshot: async (path: string, knownVersion?: string, metadataCheck?: { knownStamp?: string }):
-        Promise<{ content?: string; version?: string; metadataStamp?: string }> =>
+            : invoke("read_file_snapshot", { path, allowMissing, encoding }),
+    readEditableFileSnapshot: async (path: string, encoding?: TextEncoding): Promise<TextSnapshot> => {
+        try {
+            return await fsApi.readFileSnapshot(path, false, encoding);
+        } catch (error) {
+            if (!String(error).includes("TEXT_ENCODING:")) throw error;
+            return { content: "", encodingError: true };
+        }
+    },
+    inspectFileSnapshot: async (path: string, knownVersion?: string, metadataCheck?: { knownStamp?: string }, encoding?: TextEncoding):
+        Promise<Partial<TextSnapshot> & { metadataStamp?: string }> =>
         isRemotePath(path) || !canReadAsText(path) ? fsApi.readFileSnapshot(path)
-            : invoke("read_file_snapshot", { path, knownVersion, metadataCheck }),
+            : invoke("read_file_snapshot", { path, knownVersion, metadataCheck, encoding }),
     textVersion: (content: string): Promise<string> => invoke("text_version", { content }),
-    writeFileSnapshot: async (path: string, content: string, expectedVersion: string): Promise<TextSaveResult> => {
-        const result = await invoke<TextSaveResult>("write_file_snapshot", { path, content, expectedVersion });
+    writeFileSnapshot: async (path: string, content: string, expectedVersion: string,
+        format?: { sourceEncoding?: TextEncoding; targetEncoding?: TextEncoding }): Promise<TextSaveResult> => {
+        const result = await invoke<TextSaveResult>("write_file_snapshot", { path, content, expectedVersion, format });
         invalidateTreeFiles([path]);
         return result;
     },

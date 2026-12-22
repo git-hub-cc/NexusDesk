@@ -84,19 +84,30 @@ pub fn read_dir_shallow<P: AsRef<Path>>(path: P) -> Result<Vec<FileNode>, String
 }
 
 pub fn read_markdown_file<P: AsRef<Path>>(path: P) -> Result<String, String> {
-    let path = path.as_ref();
+    decode_text_file(read_text_bytes(path.as_ref())?, None).map(|(content, _)| content)
+}
+
+pub(crate) fn read_text_bytes(path: &Path) -> Result<Vec<u8>, String> {
     const MAX_TEXT_FILE_SIZE: u64 = 100 * 1024 * 1024;
     let metadata = fs::metadata(path).map_err(|e| e.to_string())?;
     if metadata.len() > MAX_TEXT_FILE_SIZE {
         return Err("超过 100 MB 的文件不支持文本编辑".into());
     }
-    let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let (content, encoding) = text_file::decode(bytes)?;
-    let bytes = content.as_bytes();
-    if encoding == TextEncoding::Utf8 && bytes[..bytes.len().min(8192)].contains(&0) {
+    fs::read(path).map_err(|e| e.to_string())
+}
+
+pub(crate) fn decode_text_file(
+    bytes: Vec<u8>,
+    selected: Option<TextEncoding>,
+) -> Result<(String, TextEncoding), String> {
+    let (content, encoding) = text_file::decode(bytes, selected)?;
+    if content.as_bytes().iter().take(8192).any(|&byte| byte == 0) {
+        if selected.is_none() && encoding == TextEncoding::Utf8 {
+            return Err(text_file::INVALID_ENCODING.into());
+        }
         return Err("二进制文件不支持文本编辑".into());
     }
-    Ok(content)
+    Ok((content, encoding))
 }
 
 pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>, String> {

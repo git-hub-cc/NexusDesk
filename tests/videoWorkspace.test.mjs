@@ -44,7 +44,7 @@ test("workspace preserves media and browser component identity when opening and 
     Globe: "Globe", Smartphone: "Smartphone", BrowserSettings: "BrowserSettings",
     AndroidConnectionSettings: "AndroidConnectionSettings", NavigationSyncSettings: "NavigationSyncSettings",
     React: { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) },
-    DialogShell: "DialogShell", TerminalSettings: "TerminalSettings",
+    DialogShell: "DialogShell", TerminalSettings: "TerminalSettings", FileFormatStatusBar: "FileFormatStatusBar",
     useEffect() {}, useLayoutEffect() {}, useRef: () => ({ current: null }), useState: () => [null, () => {}],
     ...panelSizing,
     useDroppable: () => ({}), useSensor() {}, useSensors() {},

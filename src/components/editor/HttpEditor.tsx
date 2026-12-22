@@ -17,6 +17,27 @@ import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { codeFolding, foldGutter, foldKeymap } from "@codemirror/language";
 import { editorHighlighting, languageForPath } from "./syntaxHighlight";
 
+function createJsonFoldMarker(open: boolean) {
+  const marker = document.createElement("span");
+  marker.title = open ? "折叠此行" : "展开此行";
+
+  const svgNamespace = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(svgNamespace, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  const chevron = document.createElementNS(svgNamespace, "polyline");
+  chevron.setAttribute("points", "9,6 15,12 9,18");
+  chevron.setAttribute("fill", "none");
+  chevron.setAttribute("stroke", "currentColor");
+  chevron.setAttribute("stroke-width", "2");
+  chevron.setAttribute("stroke-linecap", "round");
+  chevron.setAttribute("stroke-linejoin", "round");
+  if (open) chevron.setAttribute("transform", "rotate(90 12 12)");
+  icon.append(chevron);
+  marker.append(icon);
+  return marker;
+}
+
 const JsonResponse = memo(({ content, isBinary }: { content: string; isBinary: boolean }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState("正在格式化 JSON…");
@@ -52,12 +73,15 @@ const JsonResponse = memo(({ content, isBinary }: { content: string; isBinary: b
             extensions: [
               EditorState.readOnly.of(true), EditorView.editable.of(false),
               EditorView.contentAttributes.of({ tabindex: "0", "aria-label": "JSON 报文" }),
-              lineNumbers(), language, editorHighlighting, codeFolding(), foldGutter(),
+              lineNumbers(), language, editorHighlighting, codeFolding(),
+              foldGutter({ markerDOM: createJsonFoldMarker }),
               keymap.of(foldKeymap),
               EditorView.theme({
                 "&": { color: "var(--ide-text-primary)", backgroundColor: "var(--ide-surface-active)" },
                 ".cm-scroller": { fontFamily: "var(--ide-font-mono)", overflow: "auto" },
                 ".cm-gutters": { backgroundColor: "var(--ide-panel-bg)", color: "var(--ide-text-secondary)", borderColor: "var(--ide-panel-border)" },
+                ".cm-foldGutter .cm-gutterElement": { display: "flex", alignItems: "center", justifyContent: "center" },
+                ".cm-foldGutter svg": { display: "block", width: "1em", height: "1em" },
                 ".cm-foldPlaceholder": { backgroundColor: "var(--ide-panel-bg)", color: "var(--ide-text-secondary)", borderColor: "var(--ide-panel-border)" },
               }),
             ],

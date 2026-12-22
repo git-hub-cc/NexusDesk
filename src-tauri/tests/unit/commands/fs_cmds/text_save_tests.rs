@@ -3,6 +3,82 @@ use crate::core::{local_history, text_file};
 use std::sync::Mutex;
 
 #[test]
+fn encoding_only_conversion_writes_bytes_and_detects_external_bom_changes() {
+    use text_file::TextEncoding;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("encoding.txt");
+    let connection = Mutex::new(None);
+    let content = "中文\r\n";
+    std::fs::write(&path, content).unwrap();
+    let original = file_snapshot(&path, false, None, None, None).unwrap();
+    let saved = write_file_checked(
+        path.to_str().unwrap(),
+        content,
+        &connection,
+        Some(&original.version),
+        TextWriteFormat {
+            source_encoding: original.encoding,
+            target_encoding: Some(TextEncoding::Utf8Bom),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let converted = file_snapshot(&path, false, Some(original.version), None, None).unwrap();
+    assert_eq!(converted.encoding, Some(TextEncoding::Utf8Bom));
+    assert_eq!(converted.content.as_deref(), Some(content));
+    assert_eq!(converted.version, saved.version);
+    assert!(std::fs::read(&path).unwrap().starts_with(&[0xef, 0xbb, 0xbf]));
+
+    std::fs::write(&path, content).unwrap();
+    let error = write_file_checked(
+        path.to_str().unwrap(),
+        content,
+        &connection,
+        Some(&saved.version),
+        TextWriteFormat {
+            source_encoding: Some(saved.encoding),
+            target_encoding: Some(TextEncoding::Gb18030),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error, text_file::CONFLICT);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), content);
+}
+
+#[test]
+fn reopens_legacy_text_and_preserves_explicit_byte_format_when_saving() {
+    use text_file::TextEncoding;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("legacy.txt");
+    let connection = Mutex::new(None);
+    for (bytes, selected, detected, content, edited, expected) in [
+        (
+            &[b'A', 0][..], TextEncoding::Utf16Le, TextEncoding::Utf16LeNoBom,
+            "A", "AB", &[b'A', 0, b'B', 0][..],
+        ),
+        (
+            &[0xd6, 0xd0][..], TextEncoding::Gb18030, TextEncoding::Gb18030,
+            "中", "中文", &[0xd6, 0xd0, 0xce, 0xc4][..],
+        ),
+    ] {
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(file_snapshot(&path, false, None, None, None).err().unwrap(), text_file::INVALID_ENCODING);
+        let snapshot = file_snapshot(&path, false, None, None, Some(selected)).unwrap();
+        assert_eq!(snapshot.content.as_deref(), Some(content));
+        assert_eq!(snapshot.encoding, Some(detected));
+        let saved = write_file_checked(
+            path.to_str().unwrap(), edited, &connection, Some(&snapshot.version),
+            TextWriteFormat { source_encoding: snapshot.encoding, ..Default::default() },
+        ).unwrap();
+        assert_eq!(saved.encoding, detected);
+        assert_eq!(std::fs::read(&path).unwrap(), expected);
+    }
+}
+
+#[test]
 fn saves_utf16_in_its_original_byte_order() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("utf16.txt");
@@ -18,13 +94,14 @@ fn saves_utf16_in_its_original_byte_order() {
         ),
     ] {
         std::fs::write(&path, original).unwrap();
-        let snapshot = file_snapshot(&path, false, None, None).unwrap();
+        let snapshot = file_snapshot(&path, false, None, None, None).unwrap();
         assert_eq!(snapshot.content.as_deref(), Some("A"));
         write_file_checked(
             path.to_str().unwrap(),
             "中😀",
             &connection,
             Some(&snapshot.version),
+            TextWriteFormat::default(),
         )
         .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), expected);
@@ -45,7 +122,7 @@ fn rejects_opening_or_overwriting_utf32() {
         let error = "不支持 UTF-32 编码";
         assert_eq!(fs::read_markdown_file(&path).unwrap_err(), error);
         assert_eq!(
-            write_file_checked(path.to_str().unwrap(), "replacement", &connection, None)
+            write_file_checked(path.to_str().unwrap(), "replacement", &connection, None, TextWriteFormat::default())
                 .unwrap_err(),
             error
         );
@@ -59,13 +136,14 @@ fn can_save_again_after_growing_past_the_editor_read_limit() {
     let path = directory.path().join("large.txt");
     let connection = Mutex::new(None);
     std::fs::write(&path, "initial").unwrap();
-    let snapshot = file_snapshot(&path, false, None, None).unwrap();
+    let snapshot = file_snapshot(&path, false, None, None, None).unwrap();
     let large = "a".repeat(100 * 1024 * 1024 + 1);
     write_file_checked(
         path.to_str().unwrap(),
         &large,
         &connection,
         Some(&snapshot.version),
+        TextWriteFormat::default(),
     )
     .unwrap();
     let saved_version = text_file::version(&large);
@@ -76,6 +154,7 @@ fn can_save_again_after_growing_past_the_editor_read_limit() {
         "smaller",
         &connection,
         Some(&saved_version),
+        TextWriteFormat::default(),
     )
     .unwrap();
     assert_eq!(fs::read_markdown_file(&path).unwrap(), "smaller");
@@ -92,6 +171,7 @@ async fn matching_versions_do_not_send_file_contents_back_to_the_watcher() {
         None,
         Some(baseline.clone()),
         None,
+        None,
     )
     .await
     .unwrap();
@@ -101,6 +181,7 @@ async fn matching_versions_do_not_send_file_contents_back_to_the_watcher() {
         path.to_string_lossy().into_owned(),
         None,
         Some("outdated".into()),
+        None,
         None,
     )
     .await
@@ -118,6 +199,7 @@ fn external_snapshots_skip_hashing_until_metadata_changes_or_a_full_read_is_requ
         false,
         None,
         Some(TextMetadataCheck { known_stamp: None }),
+        None,
     )
     .unwrap();
     assert_eq!(first.content.as_deref(), Some("initial"));
@@ -131,6 +213,7 @@ fn external_snapshots_skip_hashing_until_metadata_changes_or_a_full_read_is_requ
         Some(TextMetadataCheck {
             known_stamp: Some(stamp.clone()),
         }),
+        None,
     )
     .unwrap();
     assert!(skipped.content.is_none());
@@ -141,6 +224,7 @@ fn external_snapshots_skip_hashing_until_metadata_changes_or_a_full_read_is_requ
         false,
         Some("known".into()),
         Some(TextMetadataCheck { known_stamp: None }),
+        None,
     )
     .unwrap();
     assert_eq!(forced.content.as_deref(), Some("initial"));
@@ -154,6 +238,7 @@ fn external_snapshots_skip_hashing_until_metadata_changes_or_a_full_read_is_requ
         Some(TextMetadataCheck {
             known_stamp: Some(stamp.clone()),
         }),
+        None,
     )
     .unwrap();
     assert_eq!(changed.content.as_deref(), Some("changed size"));
@@ -181,7 +266,8 @@ fn failed_replacement_rolls_back_history_and_can_be_retried() {
             path.to_str().unwrap(),
             "local",
             &connection,
-            Some(&baseline)
+            Some(&baseline),
+            TextWriteFormat::default(),
         )
         .is_err()
     );
@@ -200,6 +286,7 @@ fn failed_replacement_rolls_back_history_and_can_be_retried() {
         "local",
         &connection,
         Some(&baseline),
+        TextWriteFormat::default(),
     )
     .unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "local");
@@ -220,6 +307,7 @@ fn same_size_external_changes_require_a_new_baseline_and_preserve_history() {
         "local",
         &connection,
         Some(&baseline),
+        TextWriteFormat::default(),
     )
     .unwrap_err();
     assert!(error.contains("FILE_CONFLICT:"));
@@ -237,6 +325,7 @@ fn same_size_external_changes_require_a_new_baseline_and_preserve_history() {
         "local",
         &connection,
         Some(&text_file::version("other")),
+        TextWriteFormat::default(),
     )
     .unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "local");
@@ -252,6 +341,7 @@ fn same_size_external_changes_require_a_new_baseline_and_preserve_history() {
         "local",
         &Mutex::new(None),
         Some(&baseline),
+        TextWriteFormat::default(),
     )
     .unwrap();
     assert_eq!(
@@ -276,6 +366,7 @@ fn retrying_an_already_written_file_repairs_link_metadata() {
         "[[target.md]]",
         &connection,
         Some(&version),
+        TextWriteFormat::default(),
     )
     .unwrap();
     {
@@ -292,8 +383,9 @@ fn retrying_an_already_written_file_repairs_link_metadata() {
             "[[target.md]]",
             &connection,
             Some("stale-version"),
+            TextWriteFormat::default(),
         )
-        .unwrap()
+        .unwrap().logical_changed
     );
     let guard = connection.lock().unwrap();
     assert_eq!(
@@ -314,6 +406,7 @@ fn deleted_files_are_not_recreated_without_explicit_missing_baseline() {
         "local",
         &connection,
         Some(&text_file::version("old")),
+        TextWriteFormat::default(),
     )
     .unwrap_err();
     assert!(error.contains("FILE_CONFLICT:"));
@@ -323,6 +416,7 @@ fn deleted_files_are_not_recreated_without_explicit_missing_baseline() {
         "local",
         &connection,
         Some("missing"),
+        TextWriteFormat::default(),
     )
     .unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "local");
@@ -349,6 +443,7 @@ fn concurrent_windows_cannot_both_save_against_the_same_baseline() {
                         content,
                         connection,
                         Some(&text_file::version("baseline")),
+                        TextWriteFormat::default(),
                     )
                 })
             })

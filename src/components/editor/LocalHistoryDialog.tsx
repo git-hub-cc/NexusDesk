@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { DialogShell } from "@/components/DialogShell";
-import { fsApi, type LocalHistoryEntry } from "@/utils/api";
-import { flushPendingWrites, restoreLocalVersion, useWorkspaceStore } from "@/stores/workspaceStore";
+import { fsApi, type LocalHistoryEntry, type TextSnapshot } from "@/utils/api";
+import { flushPendingWrites, readOpenFileSnapshot, restoreLocalVersion, useWorkspaceStore } from "@/stores/workspaceStore";
 import { EditableGitDiff } from "./EditableGitDiff";
 import { isBinaryAsset } from "@/utils/assets";
 import { samePath } from "@/utils/paths";
@@ -19,18 +19,18 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
   const writes = useRef(Promise.resolve());
-  const diskVersion = useRef<string | undefined>(undefined);
+  const disk = useRef<Pick<TextSnapshot, "version" | "encoding">>({});
   const selectVersion = useCallback((id: number | undefined) => {
     const token = ++request.current;
     setSelected(id); setError(""); setContents(undefined); setPatch("");
     setContentLoading(id !== undefined);
     if (id === undefined) return;
-    void Promise.all([fsApi.historyContent(path, id), fsApi.readFileSnapshot(path)])
+    void Promise.all([fsApi.historyContent(path, id), readOpenFileSnapshot(path)])
       .then(async ([left, snapshot]) => {
         if (token !== request.current) return;
         const diff = await fsApi.compareText(left, snapshot.content);
         if (token !== request.current) return;
-        diskVersion.current = snapshot.version;
+        disk.current = snapshot;
         setPatch(diff); setContents([left, snapshot.content]);
       })
       .catch(e => { if (token === request.current) setError(String(e)); })
@@ -79,9 +79,9 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
     } else {
       // 串行写入，避免较早的编辑覆盖较新的编辑。
       writes.current = writes.current.then(async () => {
-        if (!diskVersion.current) throw new Error("请重新加载当前文件后再编辑");
-        const result = await fsApi.writeFileSnapshot(path, newContent, diskVersion.current);
-        diskVersion.current = result.version;
+        const { version, encoding } = disk.current;
+        if (!version) throw new Error("请重新加载当前文件后再编辑");
+        disk.current = await fsApi.writeFileSnapshot(path, newContent, version, { sourceEncoding: encoding });
       })
         .catch(e => setError(String(e)));
     }

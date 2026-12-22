@@ -55,8 +55,10 @@ function TextTabPanel({ tab, pane, active }: { tab: Tab; pane: "left" | "right";
     style={{ display: active ? "flex" : "none", visibility: active ? "visible" : "hidden", pointerEvents: active ? "auto" : "none" }}
     aria-hidden={!active} inert={!active}>
     <FileConflictNotice tab={tab} />
-    <div className="relative min-h-0 flex-1">
-      {isDatabase(tab.path) && tab.diff === undefined && !tab.revision
+    <div className="relative min-h-0 flex-1" inert={tab.formatChanging}>
+      {tab.encodingError
+        ? <div role="alert" className="p-4 text-ui-sm text-ide-text-muted">无法识别文件编码。请从底部状态栏选择编码重新打开。</div>
+        : isDatabase(tab.path) && tab.diff === undefined && !tab.revision
         ? <DatabaseEditor key={tab.path} tab={tab} pane={pane} active={active} />
         : isPreviewDocument(tab.path) && tab.diff === undefined && !tab.revision
         ? <DocumentPreview path={tab.path} active={active} />

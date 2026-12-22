@@ -23,10 +23,10 @@ function harness(leftTabs, rightTabs = []) {
   const context = {
     path: "C:/project/note.md", samePath: paths.samePath,
     useWorkspaceStore: { getState: () => state }, writes: pending,
-    diskVersion: { current: "baseline" }, setError: error => errors.push(error),
-    fsApi: { writeFileSnapshot: async (...args) => {
-      writes.push(args);
-      return { version: `saved-${writes.length}` };
+    disk: { current: { version: "baseline", encoding: "gb18030" } }, setError: error => errors.push(error),
+    fsApi: { writeFileSnapshot: async (path, content, version, format) => {
+      writes.push([path, content, version, format.sourceEncoding]);
+      return { version: `saved-${writes.length}`, encoding: format.sourceEncoding };
     } },
   };
   const change = vm.runInNewContext(ts.transpile(`(${handler})`, { target: ts.ScriptTarget.ES2022 }), context);
@@ -43,8 +43,8 @@ test("local history saves with version checks when only noneditable tabs are ope
     await h.pending.current;
     assert.deepEqual(h.updates, []);
     assert.deepEqual(h.writes, [
-      ["C:/project/note.md", "first edit", "baseline"],
-      ["C:/project/note.md", "latest edit", "saved-1"],
+      ["C:/project/note.md", "first edit", "baseline", "gb18030"],
+      ["C:/project/note.md", "latest edit", "saved-1", "gb18030"],
     ]);
     assert.deepEqual(h.errors, []);
   }
@@ -66,5 +66,5 @@ test("local history reports conflicts from its independent save path", async () 
   h.change("edited");
   await h.pending.current;
   assert.match(h.errors[0], /FILE_CONFLICT:/);
-  assert.equal(h.context.diskVersion.current, "baseline");
+  assert.equal(h.context.disk.current.version, "baseline");
 });

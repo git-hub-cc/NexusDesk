@@ -1,4 +1,4 @@
-import { fsApi } from "./api";
+import { fsApi, type TextSnapshot } from "./api";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { canPreview, canReadAsText, isAudio, isDatabase, isPreviewDocument, isVideo } from "./assets";
 import { normalizePath, pathName, samePath } from "./paths";
@@ -36,10 +36,11 @@ export async function openWorkspaceFile(path: string, options: { title?: string;
   const existing = findWorkspaceFile(tabs, path);
   let changedProject = false;
   const stop = useWorkspaceStore.subscribe(state => { if (state.rootPath !== root) changedProject = true; });
-  let snapshot: { content: string; version?: string };
+  let snapshot: TextSnapshot;
   try {
-    snapshot = existing?.content !== undefined ? { content: existing.content, version: existing.diskVersion }
-      : canReadAsText(path) ? await fsApi.readFileSnapshot(path) : { content: "" };
+    snapshot = existing?.content !== undefined ? { content: existing.content, version: existing.diskVersion,
+      encoding: existing.encoding, encodingError: existing.encodingError }
+      : canReadAsText(path) ? await fsApi.readEditableFileSnapshot(path) : { content: "" };
   } finally { stop(); }
   const current = useWorkspaceStore.getState();
   if (changedProject || current.rootPath !== root || options.isCurrent && !options.isCurrent()) return false;
@@ -50,6 +51,7 @@ export async function openWorkspaceFile(path: string, options: { title?: string;
     title: options.title ?? pathName(path),
     content: latest?.content ?? snapshot.content, diskVersion: latest?.diskVersion ?? snapshot.version, isDirty: latest?.isDirty ?? false,
     saveError: latest?.saveError, markdownMode: latest?.markdownMode,
+    encoding: latest?.encoding ?? snapshot.encoding, encodingError: latest?.encodingError ?? snapshot.encodingError,
     readOnly: options.readOnly ?? latest?.readOnly,
   }, { ...options, pane });
   if (options.playMedia && !options.background && (isAudio(path) || isVideo(path))) {

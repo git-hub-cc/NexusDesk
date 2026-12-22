@@ -2,7 +2,7 @@ import type { FileTreeEntry, HiddenLogicalFiles } from "@/utils/fileTree";
 import { isWithinPath, normalizePath, parentPath, pathKey, pathName, pathTitles, samePath } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory, type FileOperationHistory } from "@/utils/fileOperationHistory";
-import { showError } from "@/utils/dialogs";
+import { confirmAction, showError } from "@/utils/dialogs";
 import { confirmDatabaseChanges, databaseEditors, type DatabaseEditorActions } from "@/utils/databaseEditor";
 import { isDatabase } from "@/utils/assets";
 import { create } from "zustand";
@@ -10,7 +10,9 @@ import { persist } from "zustand/middleware";
 import { globalJsonStorage, settingsStorage } from "@/utils/globalSettings";
 import debounce from "lodash/debounce";
 import { buildTreeStatuses } from "@/utils/fileTreeAppearance";
-import { fsApi, gitApi, type MoveOutcome, type TransferOptions, type TreeFileStatus } from "@/utils/api";
+import { fsApi, gitApi, type MoveOutcome, type TextEncoding, type TransferOptions, type TreeFileStatus } from "@/utils/api";
+import { convertLineEndings, detectLineEnding, preserveLineEndings, type LineEnding } from "@/utils/lineEndings";
+import type { ChangeDesc, Text } from "@codemirror/state";
 import type { ReverseTreeNode } from "@/utils/treeGraph";
 import type { TreeLocationEntry } from "@/utils/gitTreeLocation";
 import { isRemotePath, remotePath } from "@/utils/remote";
@@ -37,6 +39,10 @@ export interface Tab {
   saveError?: string;
   autoRefreshTimedOut?: boolean;
   diskVersion?: string;
+  encoding?: TextEncoding;
+  encodingError?: boolean;
+  formatChanging?: boolean;
+  preferredLineEnding?: LineEnding;
   reloadToken?: number;
   markdownMode?: "source" | "preview" | "split"; // 适用于 Markdown, Tree, HTTP 文件的视图模式
   htmlRoot?: string;
@@ -77,7 +83,7 @@ function isAndroidMediaCacheTab(tab: Tab) {
 
 function persistedPinnedTabs(tabs: Tab[]): Tab[] {
   return tabs.filter(tab => tab.isPinned && !isAndroidMediaCacheTab(tab)).map(tab => {
-    const { content, isDirty, saveError, autoRefreshTimedOut, diskVersion, reloadToken, suppressInitialDownloads, ...metadata } = tab;
+    const { content, isDirty, saveError, autoRefreshTimedOut, diskVersion, reloadToken, suppressInitialDownloads, formatChanging, encodingError, ...metadata } = tab;
     // 虚拟视图需要保留快照，普通文件在启动时重新读取。
     return tab.reverseTree || tab.revision || tab.diff !== undefined ? { ...metadata, content } : metadata;
   });
@@ -97,7 +103,7 @@ type ProjectSession = {
 function sessionsByProject(state: WorkspaceState) {
   if (!state.rootPath || !state.pinnedTabsRestored) return state.projectSessions;
   const metadata = (tabs: Tab[]) => tabs.filter(tab => !isAndroidMediaCacheTab(tab)).map(tab => {
-    const { content, isDirty, saveError, autoRefreshTimedOut, diskVersion, reloadToken, suppressInitialDownloads, ...rest } = tab;
+    const { content, isDirty, saveError, autoRefreshTimedOut, diskVersion, reloadToken, suppressInitialDownloads, formatChanging, encodingError, ...rest } = tab;
     return tab.reverseTree || tab.revision || tab.diff !== undefined ? { ...rest, content } : rest;
   });
   return { ...state.projectSessions, [savedPathKey(state.rootPath)]: {
@@ -111,19 +117,27 @@ type PaneType = "left" | "right";
 type SidebarMode = "physical" | "logical" | "graph";
 
 // 输入暂停前，将不可变编辑器文档保留在 Zustand 外部。
-const editorChanges = new Map<string, { id: string; pane: PaneType; doc: { toString(): string } }>();
+type EditorTransaction = { before: Text; changes: ChangeDesc };
+const editorChanges = new Map<string, { id: string; pane: PaneType; doc: Text; transaction?: EditorTransaction }>();
 const syncEditorChanges = debounce(() => flushEditorContent(), 200, { maxWait: 1000 });
 
 export function hasPendingEditorContent(id: string, pane: PaneType) {
   return editorChanges.has(`${pane}:${id}`);
 }
 
-export function queueEditorContent(id: string, doc: { toString(): string }, pane: PaneType) {
+export function queueEditorContent(id: string, doc: Text, pane: PaneType, transaction?: EditorTransaction) {
   if (isSnapshot) return;
   const state = useWorkspaceStore.getState();
   const tab = (pane === "left" ? state.leftTabs : state.rightTabs).find(tab => tab.id === id);
   if (!tab || tab.revision || tab.browser) return;
-  editorChanges.set(`${pane}:${id}`, { id, pane, doc });
+  const key = `${pane}:${id}`;
+  const pending = editorChanges.get(key);
+  if (pending) {
+    transaction = transaction && pending.transaction && pending.doc === transaction.before
+      ? { before: pending.transaction.before, changes: pending.transaction.changes.composeDesc(transaction.changes) }
+      : undefined;
+  }
+  editorChanges.set(key, { id, pane, doc, transaction });
   syncEditorChanges();
 }
 
@@ -131,17 +145,23 @@ export function flushEditorContent() {
   syncEditorChanges.cancel();
   const changes = [...editorChanges.values()];
   editorChanges.clear();
-  for (const { id, pane, doc } of changes) {
-    useWorkspaceStore.getState().updateTabContent(id, doc.toString(), pane);
+  for (const { id, pane, doc, transaction } of changes) {
+    const state = useWorkspaceStore.getState();
+    const tab = (pane === "left" ? state.leftTabs : state.rightTabs).find(tab => tab.id === id);
+    if (!tab) continue;
+    const content = doc.toString();
+    state.updateTabContent(id, tab.preferredLineEnding ? convertLineEndings(content, tab.preferredLineEnding)
+      : tab.encoding ? preserveLineEndings(tab.content ?? "", content, transaction) : content, pane);
   }
 }
 
 // 对每个文件串行写入，避免较早的编辑覆盖较新的编辑。
 const pendingWrites = new Map<string, Promise<void>>();
+const pendingFormats = new Map<string, Promise<void>>();
 
 const savedPathKey = pathKey;
 
-type SaveEntry = { path: string; title: string; pane: PaneType; content: string; saved: string | undefined; version?: string; staged?: { root: string; path: string; version: string }; error?: string; schedule: ReturnType<typeof debounce> };
+type SaveEntry = { path: string; title: string; pane: PaneType; content: string; saved: string | undefined; version?: string; encoding?: TextEncoding; staged?: { root: string; path: string; version: string }; error?: string; schedule: ReturnType<typeof debounce> };
 const saves = new Map<string, SaveEntry>();
 
 function isEditableFile(tab: Tab) {
@@ -158,7 +178,7 @@ function ensureSaveEditor(entry: SaveEntry, focus = false) {
   }
   // 从内存恢复，文件已删除或无法读取时也不能丢失编辑入口。
   state.openTab({ id: normalizePath(entry.path), path: entry.path, title: entry.title,
-    content: entry.content, diskVersion: entry.version, isDirty: true, saveError: entry.error }, { pane: entry.pane });
+    content: entry.content, diskVersion: entry.version, encoding: entry.encoding, isDirty: true, saveError: entry.error }, { pane: entry.pane });
 }
 
 export class FileSaveError extends Error {
@@ -207,14 +227,15 @@ function saveFile(path: string) {
           logicalChanged = await fsApi.writeFile(path, content);
         } else {
           entry.version ??= await fsApi.textVersion(entry.saved ?? "");
-          const result = await fsApi.writeFileSnapshot(path, content, entry.version);
+          const result = await fsApi.writeFileSnapshot(path, content, entry.version, { sourceEncoding: entry.encoding });
           entry.version = result.version;
+          entry.encoding = result.encoding;
           logicalChanged = result.logicalChanged;
         }
         entry.saved = content;
         entry.error = undefined;
         const updateVersion = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && !tab.revision && !tab.diffReadOnly && (!tab.diffStaged || !!tab.diffIndexVersion)
-          ? { ...tab, diskVersion: entry.version } : tab);
+          ? { ...tab, diskVersion: entry.version, encoding: entry.encoding } : tab);
         useWorkspaceStore.setState(state => ({ leftTabs: updateVersion(state.leftTabs), rightTabs: updateVersion(state.rightTabs) }));
         markFile(path, content, false);
         if (logicalChanged) await useWorkspaceStore.getState().fetchLogicalTree();
@@ -240,7 +261,7 @@ export async function resolveFileConflict(path: string, action: "reload" | "over
   const entry = saves.get(pathKey(path));
   if (!entry || !isFileConflict(entry.error)) return;
   ensureSaveEditor(entry, true);
-  const snapshot = await fsApi.readFileSnapshot(entry.path, true);
+  const snapshot = await fsApi.readFileSnapshot(entry.path, true, manualEncoding(entry.encoding));
   flushEditorContent();
   if (saves.get(pathKey(path)) !== entry || !isFileConflict(entry.error)) return;
   if (action === "compare") {
@@ -254,11 +275,12 @@ export async function resolveFileConflict(path: string, action: "reload" | "over
   }
   entry.schedule.cancel();
   entry.version = snapshot.version;
+  entry.encoding = snapshot.encoding;
   entry.saved = snapshot.content;
   entry.error = undefined;
   if (action === "reload") entry.content = snapshot.content;
   const update = (tabs: Tab[]) => tabs.map(item => samePath(item.path, entry.path) && isEditableFile(item)
-    ? { ...item, content: entry.content, diskVersion: snapshot.version, reloadToken: action === "reload" ? (item.reloadToken ?? 0) + 1 : item.reloadToken,
+    ? { ...item, content: entry.content, diskVersion: snapshot.version, encoding: snapshot.encoding, preferredLineEnding: undefined, reloadToken: action === "reload" ? (item.reloadToken ?? 0) + 1 : item.reloadToken,
       isDirty: action === "overwrite", saveError: undefined } : item);
   useWorkspaceStore.setState(current => ({ leftTabs: update(current.leftTabs), rightTabs: update(current.rightTabs) }));
   if (action === "overwrite") {
@@ -285,7 +307,9 @@ export function retryFileSave(path: string) {
 export async function flushPendingWrites() {
   flushEditorContent();
   for (const entry of saves.values()) entry.schedule.flush();
-  while (pendingWrites.size) await Promise.all([...pendingWrites.values()]);
+  while (pendingWrites.size || pendingFormats.size) {
+    await Promise.allSettled([...pendingWrites.values(), ...pendingFormats.values()]);
+  }
   const failed = [...saves.values()].filter(entry => entry.error || entry.content !== entry.saved);
   if (failed.length) {
     for (const entry of failed) ensureSaveEditor(entry);
@@ -296,18 +320,94 @@ export async function flushPendingWrites() {
   }
 }
 
+function manualEncoding(encoding?: TextEncoding) {
+  return encoding === "gb18030" || encoding === "utf16LeNoBom" || encoding === "utf16BeNoBom" ? encoding : undefined;
+}
+
+export function readOpenFileSnapshot(path: string, allowMissing = false) {
+  const { leftTabs, rightTabs } = useWorkspaceStore.getState();
+  const tab = [...leftTabs, ...rightTabs].find(tab => samePath(tab.path, path) && tab.diff === undefined && !tab.revision);
+  return fsApi.readFileSnapshot(path, allowMissing, manualEncoding(tab?.encoding));
+}
+
+type FileFormatChange = { reload: TextEncoding } | { encoding: TextEncoding } | { lineEnding: LineEnding };
+
+export async function changeFileFormat(path: string, change: FileFormatChange) {
+  const key = pathKey(path);
+  const getTab = () => {
+    const { leftTabs, rightTabs } = useWorkspaceStore.getState();
+    return [...leftTabs, ...rightTabs].find(tab => samePath(tab.path, path) && tab.diff === undefined && isEditableFile(tab));
+  };
+  flushEditorContent();
+  const original = getTab();
+  if (!original || pendingFormats.has(key)) return;
+  if ("reload" in change && original.isDirty && !await confirmAction("重新打开将丢弃当前未保存的编辑。", {
+    title: "以指定编码重新打开", confirmLabel: "重新打开", cancelLabel: "取消", defaultAction: "cancel",
+  })) return;
+  flushEditorContent();
+  const current = getTab();
+  if (!current || pendingFormats.has(key) || (!("reload" in change) && (!current.diskVersion || current.saveError))) return;
+  const patchTabs = (patch: (tab: Tab) => Partial<Tab>) => {
+    const update = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && tab.diff === undefined && isEditableFile(tab)
+      ? { ...tab, ...patch(tab) } : tab);
+    useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
+  };
+  patchTabs(() => ({ formatChanging: true }));
+  saves.get(key)?.schedule.cancel();
+  const operation = (async () => {
+    await pendingWrites.get(key);
+    const tab = getTab();
+    if (!tab) return;
+    const entry = saves.get(key);
+    let snapshot;
+    let preferredLineEnding = tab.preferredLineEnding;
+    if ("reload" in change) {
+      snapshot = await fsApi.readFileSnapshot(path, false, change.reload);
+      preferredLineEnding = undefined;
+    } else {
+      if (tab.saveError) throw new Error(tab.saveError);
+      const targetEncoding = "encoding" in change ? change.encoding : undefined;
+      const content = "lineEnding" in change ? convertLineEndings(tab.content ?? "", change.lineEnding) : tab.content ?? "";
+      if ("lineEnding" in change) preferredLineEnding = change.lineEnding;
+      const result = await fsApi.writeFileSnapshot(path, content, tab.diskVersion!, { sourceEncoding: tab.encoding, targetEncoding });
+      snapshot = { ...result, content };
+      if (result.logicalChanged) void useWorkspaceStore.getState().fetchLogicalTree().catch(console.error);
+      else useWorkspaceStore.setState(state => ({ indexRevision: state.indexRevision + 1 }));
+    }
+    if (entry) {
+      entry.content = entry.saved = snapshot.content;
+      entry.version = snapshot.version;
+      entry.encoding = snapshot.encoding;
+      entry.error = undefined;
+    }
+    patchTabs(item => ({
+      content: snapshot.content, diskVersion: snapshot.version, encoding: snapshot.encoding, encodingError: false,
+      preferredLineEnding, reloadToken: (item.reloadToken ?? 0) + 1, isDirty: false, saveError: undefined,
+    }));
+  })().finally(() => {
+    pendingFormats.delete(key);
+    patchTabs(() => ({ formatChanging: false }));
+    const entry = saves.get(key);
+    if (entry && entry.content !== entry.saved && !entry.error) entry.schedule();
+  });
+  pendingFormats.set(key, operation);
+  await operation;
+}
+
 export async function restoreLocalVersion(path: string, content: string) {
   await flushPendingWrites();
   let version: string | undefined;
+  let encoding: TextEncoding | undefined;
   if (isRemotePath(path)) await fsApi.writeFile(path, content);
   else {
-    const snapshot = await fsApi.readFileSnapshot(path, true);
-    version = (await fsApi.writeFileSnapshot(path, content, snapshot.version!)).version;
+    const snapshot = await readOpenFileSnapshot(path, true);
+    const saved = await fsApi.writeFileSnapshot(path, content, snapshot.version!, { sourceEncoding: snapshot.encoding });
+    ({ version, encoding } = saved);
   }
   const entry = saves.get(pathKey(path));
-  if (entry) { entry.schedule.cancel(); entry.content = content; entry.saved = content; entry.version = version; entry.error = undefined; }
+  if (entry) { entry.schedule.cancel(); entry.content = content; entry.saved = content; entry.version = version; entry.encoding = encoding; entry.error = undefined; }
   const update = (tabs: Tab[]) => tabs.map(tab => samePath(tab.path, path) && !tab.revision && tab.diff === undefined
-    ? { ...tab, content, diskVersion: version, isDirty: false, saveError: undefined } : tab);
+    ? { ...tab, content, diskVersion: version, encoding, preferredLineEnding: undefined, encodingError: false, isDirty: false, saveError: undefined } : tab);
   useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
   await useWorkspaceStore.getState().fetchLogicalTree();
 }
@@ -726,8 +826,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const restore = async (tabs: Tab[]) => (await Promise.all(tabs.filter(tab => !isAndroidMediaCacheTab(tab)).map(async tab => {
           try {
             const snapshot = tab.browser || tab.reverseTree || tab.revision || tab.diff !== undefined || tab.path === MUSIC_HOME || tab.path === VIDEO_HOME
-              ? { content: tab.content, version: undefined } : await fsApi.readFileSnapshot(tab.path);
-            return { ...tab, content: snapshot.content, diskVersion: snapshot.version, isPinned: session ? !!tab.isPinned : true, isDirty: false, saveError: undefined,
+              ? { content: tab.content, version: undefined, encoding: undefined, encodingError: undefined }
+              : await fsApi.readEditableFileSnapshot(tab.path, manualEncoding(tab.encoding));
+            return { ...tab, content: snapshot.content, diskVersion: snapshot.version, encoding: snapshot.encoding, encodingError: snapshot.encodingError, isPinned: session ? !!tab.isPinned : true, isDirty: false, saveError: undefined,
               suppressInitialDownloads: !!tab.browser };
           } catch (error) {
             console.error("Failed to restore pinned tab:", tab.path, error);
@@ -809,7 +910,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
         let destination = findTab(get());
         if (!destination) {
-          const snapshot = await fsApi.readFileSnapshot(target.path).catch(() => null);
+          const snapshot = await fsApi.readEditableFileSnapshot(target.path).catch(() => null);
           const current = get();
           if (request !== historyRequest || version !== projectVersion || current.navHistory !== state.navHistory) return;
           destination = findTab(current);
@@ -818,7 +919,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             const pane = current.isSplitMode ? current.focusedPane : "left";
             current.openTab({
               id: target.path, path: target.path, title: pathName(target.path),
-              content: snapshot.content, diskVersion: snapshot.version, isDirty: false,
+              content: snapshot.content, diskVersion: snapshot.version, encoding: snapshot.encoding, encodingError: snapshot.encodingError, isDirty: false,
             }, { pane });
             destination = findTab(get());
             if (!destination) return;
@@ -1138,7 +1239,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const entry = saves.get(pathKey(tab.path));
           if (entry && !tab.revision && !tab.diffReadOnly && (!tab.diffStaged || !!tab.diffIndexVersion) && !tab.readOnly && !tab.browser
             && (entry.error || entry.content !== entry.saved || pendingWrites.has(pathKey(tab.path)))) {
-            tab = { ...tab, content: entry.content, diskVersion: entry.version, isDirty: true, saveError: entry.error };
+            tab = { ...tab, content: entry.content, diskVersion: entry.version, encoding: entry.encoding, isDirty: true, saveError: entry.error };
           }
           if (tab.diff === undefined && !tab.revision && !tab.reverseTree && !tab.browser && !tab.readOnly) void fsApi.touchFile(tab.path).catch(console.error);
           const pane = options?.pane ?? state.focusedPane;
@@ -1213,18 +1314,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (isSnapshot) return;
         const tabs = pane === "left" ? get().leftTabs : get().rightTabs;
         const tab = tabs.find((t) => t.id === id);
-        if (!tab || tab.revision || tab.browser || tab.diffReadOnly || (tab.diffStaged && !tab.diffIndexVersion) || tab.readOnly) return;
+        if (!tab || tab.formatChanging || tab.encodingError || tab.revision || tab.browser || tab.diffReadOnly || (tab.diffStaged && !tab.diffIndexVersion) || tab.readOnly) return;
 
         if (tab.content === content) return;
+        const previousEnding = tab.encoding && !/[\r\n]/.test(content) ? detectLineEnding(tab.content ?? "") : undefined;
+        const preferredLineEnding = previousEnding && previousEnding !== "混合" ? previousEnding : tab.preferredLineEnding;
         const key = pathKey(tab.path);
         let entry = saves.get(key);
         const startingEdit = !tab.isDirty && !pendingWrites.has(key);
         if (!entry) {
-          entry = { path: tab.path, title: tab.title, pane, content, saved: tab.content, version: tab.diskVersion, schedule: debounce(() => saveFile(tab.path), 500, { maxWait: 2000 }) };
+          entry = { path: tab.path, title: tab.title, pane, content, saved: tab.content, version: tab.diskVersion, encoding: tab.encoding, schedule: debounce(() => saveFile(tab.path), 500, { maxWait: 2000 }) };
           saves.set(key, entry);
         } else if (!tab.isDirty && !pendingWrites.has(key)) {
           entry.saved = tab.content;
           entry.version = tab.diskVersion;
+          entry.encoding = tab.encoding;
         }
         if (tab.diffStaged && tab.diffContext && tab.diffIndexVersion) {
           if (startingEdit || !entry.staged) {
@@ -1240,7 +1344,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const updated = tabs.map(t => {
             if (!samePath(t.path, tab.path) || t.revision || t.diffReadOnly || (t.diffStaged && !t.diffIndexVersion) || t.readOnly || (t.content === content && t.isDirty === dirty && t.saveError === entry.error)) return t;
             changed = true;
-            return { ...t, content, isDirty: dirty, saveError: entry.error };
+            return { ...t, content, preferredLineEnding, isDirty: dirty, saveError: entry.error };
           });
           return changed ? updated : tabs;
         };
@@ -1397,6 +1501,7 @@ export async function refreshOpenFiles(paths: string[], options?: {
   const readPaths = options?.exact ? paths.filter(path => openPaths.some(open => samePath(open, path))) : [...new Set(openPaths)];
   await Promise.all(readPaths.map(async path => {
     const before = tabs.find(t => samePath(t.path, path))!;
+    if (before.formatChanging) return;
     const pendingBeforeRead = pendingWrites.get(pathKey(path));
     const versionBeforeRead = saves.get(pathKey(path))?.version;
     const metadata = options?.metadata;
@@ -1406,12 +1511,12 @@ export async function refreshOpenFiles(paths: string[], options?: {
       const now = performance.now();
       const knownStamp = verified && knownVersion === verified.version
         && now - verified.verifiedAt < FILE_REFRESH_VERIFICATION_INTERVAL ? verified.stamp : undefined;
-      const snapshot = await fsApi.inspectFileSnapshot(path, knownVersion, metadata && { knownStamp });
+      const snapshot = await fsApi.inspectFileSnapshot(path, knownVersion, metadata && { knownStamp }, manualEncoding(before.encoding));
       if (options?.signal.aborted || useWorkspaceStore.getState().rootPath !== root) return;
       flushEditorContent();
       // 正在写入时交给保存接口校验；自身保存通知不能被误判为外部冲突。
       const entry = saves.get(pathKey(path));
-      if (pendingBeforeRead || pendingWrites.has(pathKey(path)) || entry?.version !== versionBeforeRead) return;
+      if (pendingBeforeRead || pendingWrites.has(pathKey(path)) || pendingFormats.has(pathKey(path)) || entry?.version !== versionBeforeRead) return;
       if (metadata) {
         metadata.verified = snapshot.metadataStamp && snapshot.version
           ? { stamp: snapshot.metadataStamp, version: snapshot.version,
@@ -1427,11 +1532,14 @@ export async function refreshOpenFiles(paths: string[], options?: {
         unchangedPaths.add(pathKey(path));
       }
       if (current?.isDirty) {
-        if (!isRemotePath(path) && snapshot.content !== entry?.saved && snapshot.content !== entry?.content) markExternalConflict(path);
+        if (!isRemotePath(path) && (entry?.encoding ? snapshot.version !== entry.version
+          : snapshot.content !== entry?.saved && snapshot.content !== entry?.content)) markExternalConflict(path);
         return;
       }
       const update = (items: Tab[]) => items.map(t => samePath(t.path, path) && !t.revision && t.diff === undefined && !t.isDirty && t.content === before.content
-        ? { ...t, content: snapshot.content, diskVersion: snapshot.version } : t);
+        && t.diskVersion === before.diskVersion
+        ? { ...t, content: snapshot.content, diskVersion: snapshot.version, encoding: snapshot.encoding,
+          encodingError: false, preferredLineEnding: undefined } : t);
       useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
     } catch {
       // 删除或读取失败时保留编辑内容，下一轮重新校验正文。

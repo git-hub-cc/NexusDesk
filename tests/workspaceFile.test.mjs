@@ -9,7 +9,7 @@ let read = async () => "disk";
 let flush = () => {};
 const store = create(() => ({}));
 globalThis.__workspaceFileTest = {
-  useWorkspaceStore: store, fsApi: { readFileSnapshot: async path => ({ content: await read(path), version: "disk-version" }) }, flushEditorContent: () => flush(),
+  useWorkspaceStore: store, fsApi: { readEditableFileSnapshot: async path => ({ content: await read(path), version: "disk-version" }) }, flushEditorContent: () => flush(),
   openPath: async path => { openedBySystem.push(path); },
 };
 const runtime = "data:text/javascript,export const { useWorkspaceStore, fsApi, flushEditorContent, openPath } = globalThis.__workspaceFileTest;";

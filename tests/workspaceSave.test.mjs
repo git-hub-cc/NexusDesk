@@ -9,6 +9,7 @@ import { create } from "zustand";
 import { TreeApi } from "react-arborist";
 import debounce from "lodash/debounce.js";
 import loadRemote from "./helpers/loadRemote.cjs";
+import { convertLineEndings, detectLineEnding, preserveLineEndings } from "../src/utils/lineEndings.ts";
 
 // 使用真实 Store 进行验证，仅替换文件系统边界。
 const writes = [];
@@ -38,7 +39,7 @@ const layoutUpdates = [];
 let sessions = [];
 const databaseEditors = { left: new Map(), right: new Map() };
 let confirmDatabaseChanges = async () => true;
-globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, clear() {}, record() {} }, create, debounce, ...loadRemote(), tauriInvoke: async (command, args) => {
+globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, clear() {}, record() {} }, create, debounce, convertLineEndings, detectLineEnding, preserveLineEndings, ...loadRemote(), tauriInvoke: async (command, args) => {
   if (command === 'reconnect_remote') return { trusted: true };
   closedConnections.push([command, args]);
 },
@@ -52,6 +53,7 @@ globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, cl
   getHiddenLogicalFiles: async () => [],
   textVersion: async content => `version:${content}`,
   readFileSnapshot: async path => ({ content: await globalThis.__saveTest.fsApi.readFile(path), version: "read-version" }),
+  readEditableFileSnapshot: (...args) => globalThis.__saveTest.fsApi.readFileSnapshot(...args),
   inspectFileSnapshot: (...args) => globalThis.__saveTest.fsApi.readFileSnapshot(...args),
   writeFileSnapshot: async (path, content, version) => ({ logicalChanged: await write(path, content, version), version: `version:${content}` }),
   touchFile: async () => {},
@@ -59,12 +61,41 @@ globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, cl
 } };
 const source = pathDeclarations + readFileSync(new URL("../src/stores/workspaceStore.ts", import.meta.url), "utf8")
   .replace(/^import .*;$/gm, "");
-const compiled = ts.transpileModule("const isSnapshot = false; const isTauri = () => false; const window = { dispatchEvent() {} }; const globalJsonStorage = undefined; const settingsStorage = { getItem: () => null }; const { fileOperationHistory, create, debounce, fsApi, gitApi, persist, isRemotePath, remotePath, tauriInvoke, useTerminalStore, useLayoutStore, restoreProjectLayout, showError, databaseEditors, confirmDatabaseChanges, isDatabase } = globalThis.__saveTest;\n" + source,
+const compiled = ts.transpileModule("const isSnapshot = false; const isTauri = () => false; const window = { dispatchEvent() {} }; const globalJsonStorage = undefined; const settingsStorage = { getItem: () => null }; const { fileOperationHistory, create, debounce, fsApi, gitApi, persist, isRemotePath, remotePath, tauriInvoke, useTerminalStore, useLayoutStore, restoreProjectLayout, showError, databaseEditors, confirmDatabaseChanges, isDatabase, convertLineEndings, detectLineEnding, preserveLineEndings } = globalThis.__saveTest;\n" + source,
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-const { useWorkspaceStore: store, flushPendingWrites, retryFileSave, queueEditorContent, refreshOpenFiles, resolveFileConflict, restoreLocalVersion } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+const { useWorkspaceStore: store, flushPendingWrites, retryFileSave, queueEditorContent, refreshOpenFiles, resolveFileConflict, restoreLocalVersion, changeFileFormat } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const edit = content => store.getState().updateTabContent("a", content, "left");
 const current = () => store.getState().leftTabs[0];
 store.setState({ leftTabs: [{ id: "a", path: "a.md", title: "a", content: "initial" }], rightTabs: [{ id: "a", path: "a.md", title: "a", content: "initial" }] });
+
+test("format conversion saves against the current disk version and updates both panes", async () => {
+  const previous = store.getState();
+  const api = globalThis.__saveTest.fsApi;
+  const originalWrite = api.writeFileSnapshot;
+  const tab = { id: "format", path: "format.txt", title: "format.txt", content: "a\r\nb\r\n", diskVersion: "original", encoding: "utf8" };
+  try {
+    const requests = [];
+    api.writeFileSnapshot = async (path, content, version, format) => {
+      requests.push({ path, content, version, format });
+      return { version: String(requests.length), encoding: format.targetEncoding ?? "utf8", logicalChanged: false };
+    };
+    store.setState({ leftTabs: [tab], rightTabs: [{ ...tab }] });
+    await changeFileFormat(tab.path, { lineEnding: "LF" });
+    await changeFileFormat(tab.path, { encoding: "utf8Bom" });
+    assert.deepEqual(requests, [
+      { path: tab.path, content: "a\nb\n", version: "original", format: { sourceEncoding: "utf8", targetEncoding: undefined } },
+      { path: tab.path, content: "a\nb\n", version: "1", format: { sourceEncoding: "utf8", targetEncoding: "utf8Bom" } },
+    ]);
+    for (const current of [store.getState().leftTabs[0], store.getState().rightTabs[0]]) {
+      assert.equal(current.encoding, "utf8Bom");
+      assert.equal(current.diskVersion, "2");
+      assert.equal(current.formatChanging, false);
+    }
+  } finally {
+    api.writeFileSnapshot = originalWrite;
+    store.setState(previous, true);
+  }
+});
 
 test("closing a database tab waits for confirmation and respects cancellation", async () => {
   const previous = store.getState();

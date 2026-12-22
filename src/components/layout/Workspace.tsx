@@ -14,6 +14,7 @@ import { BottomPanel } from "./BottomPanel";
 import { TabUI } from "@/components/editor/EditorTabs";
 import { AndroidMirrorWorkspace } from "@/components/editor/AndroidMirrorWorkspace";
 import { EditorGroupPanel } from "@/components/editor/EditorGroupPanel";
+import { FileFormatStatusBar } from "@/components/editor/FileFormatStatusBar";
 import { RelationalView } from "@/components/relations/RelationalView";
 import { GitSettings } from "./GitSettings";
 import { SpeechRecognitionSettings } from "./SpeechRecognitionSettings";
@@ -286,7 +287,7 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
                   )}
 
                   <Panel id="editor-area" order={2} {...horizontalPanelMinimum} className="flex flex-col bg-ide-bg">
-                    <PanelGroup direction="horizontal">
+                    <PanelGroup direction="horizontal" className="min-h-0 flex-1">
                         {/* 打开或关闭分屏时，保持左侧编辑器组挂载。 */}
                         {/* 左侧编辑器组 */}
                         <Panel key="left" ref={leftEditorPanel} id="left-editor" order={1} defaultSize={isSplitMode ? editorSplitRatio : 100} onResize={size => { if (isSplitMode) updatePanelSize("editorSplitRatio", size, setEditorSplitRatio); }} minSize={20} className="flex flex-col relative">
@@ -300,6 +301,7 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
                           <div ref={rightEditorContainer} className="h-full min-w-0"><EditorGroupPanel groupId="right" /></div>
                         </Panel>}
                     </PanelGroup>
+                    <FileFormatStatusBar />
                   </Panel>
                   {rightSidebarVisible && (
                     <>
