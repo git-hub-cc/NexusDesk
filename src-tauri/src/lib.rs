@@ -12,6 +12,7 @@ mod speech_input;
 pub mod state;
 
 use state::AppState;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{Emitter, Manager};
 
@@ -90,7 +91,11 @@ pub fn run() {
         capture_service::run();
         return;
     }
-    let project = commands::project_cmds::project_argument(std::env::args_os());
+    let project_value = commands::project_cmds::project_value_argument(std::env::args_os());
+    let project = project_value
+        .as_ref()
+        .filter(|v| !v.starts_with("sftp://"))
+        .map(PathBuf::from);
     let project_handoff = commands::project_cmds::ProjectHandoff::from_startup();
     let startup_url = commands::project_cmds::startup_url_argument(std::env::args_os());
     let startup_file = commands::project_cmds::startup_file_argument(std::env::args_os());
@@ -99,10 +104,19 @@ pub fn run() {
             .as_ref()
             .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
     });
-    let startup_project =
-        commands::project_cmds::StartupProject::resolve(project, std::env::args_os().len() == 1);
+    let startup_project = if let Some(value) = project_value {
+        commands::project_cmds::StartupProject::from_argument(value)
+    } else {
+        commands::project_cmds::StartupProject::resolve(project, std::env::args_os().len() == 1)
+    };
     let project = &startup_project.local;
-    match profiles::activate_existing_project(project.as_deref(), startup_file.as_deref()) {
+    let project_identity = startup_project
+        .remote
+        .as_deref()
+        .map(PathBuf::from)
+        .or_else(|| project.clone());
+    match profiles::activate_existing_project(project_identity.as_deref(), startup_file.as_deref())
+    {
         Ok(true) => return,
         Ok(false) => {}
         Err(error) => {
@@ -112,15 +126,15 @@ pub fn run() {
             return;
         }
     }
-    let window_project = project.clone();
+    let window_project = project_identity.clone();
     let profile_root = dirs::home_dir()
         .expect("Cannot find home directory")
         .join(".nexus/profiles");
-    let profile = profiles::allocate(&profile_root, project.as_deref())
+    let profile = profiles::allocate(&profile_root, project_identity.as_deref())
         .expect("Cannot create project profile");
     let window_state_file = format!(
         "window-state-{}.json",
-        profiles::profile_key(project.as_deref()).expect("Cannot identify project")
+        profiles::profile_key(project_identity.as_deref()).expect("Cannot identify project")
     );
     log::info!("Project WebView2 profile: {}", profile.directory.display());
     tauri::Builder::default()

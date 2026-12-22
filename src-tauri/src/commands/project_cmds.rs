@@ -10,7 +10,7 @@ const LAST_CLOSED_PROJECT_KEY: &str = "nexusdesk.lastClosedProject";
 #[derive(Default)]
 pub struct StartupProject {
     pub local: Option<PathBuf>,
-    remote: Option<String>,
+    pub remote: Option<String>,
 }
 
 impl StartupProject {
@@ -27,6 +27,20 @@ impl StartupProject {
             Err(error) => {
                 log::warn!("Cannot read last closed project: {error}");
                 Self::default()
+            }
+        }
+    }
+
+    pub fn from_argument(value: String) -> Self {
+        if value.starts_with("sftp://") {
+            Self {
+                local: None,
+                remote: Some(value),
+            }
+        } else {
+            Self {
+                local: Some(PathBuf::from(value)),
+                remote: None,
             }
         }
     }
@@ -85,6 +99,17 @@ pub fn project_argument(args: impl IntoIterator<Item = OsString>) -> Option<Path
                 .next()
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from);
+        }
+    }
+    None
+}
+
+pub fn project_value_argument(args: impl IntoIterator<Item = OsString>) -> Option<String> {
+    let mut args = args.into_iter();
+    args.next();
+    while let Some(arg) = args.next() {
+        if arg == "--project" {
+            return args.next().map(|v| v.to_string_lossy().into_owned());
         }
     }
     None
@@ -172,7 +197,7 @@ pub fn take_open_files(window: tauri::Window, state: tauri::State<'_, OpenFiles>
     std::mem::take(&mut *state.0.lock().unwrap())
 }
 
-fn project_command(executable: PathBuf, project: PathBuf) -> Command {
+fn project_command(executable: PathBuf, project: String) -> Command {
     let mut command = independent_command(executable);
     // 以单个字面参数传递，完整保留空格、Unicode 和 shell 语法字符。
     command.arg("--project").arg(project);
@@ -199,8 +224,15 @@ pub fn open_project_instance(path: String) -> Result<u32, String> {
 fn spawn_project(path: String, handoff: ProjectHandoff) -> Result<u32, String> {
     // 保留前端路径比较所用的普通 Windows 路径格式，
     // canonicalize 会引入逐字路径前缀 \\?\。
-    let project = std::path::absolute(&path).map_err(|error| error.to_string())?;
-    if !project.is_dir() {
+    let project = if path.starts_with("sftp://") {
+        path.clone()
+    } else {
+        std::path::absolute(&path)
+            .map_err(|error| error.to_string())?
+            .to_string_lossy()
+            .into_owned()
+    };
+    if !project.starts_with("sftp://") && !PathBuf::from(&project).is_dir() {
         return Err("Project path is not a directory".into());
     }
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -213,7 +245,7 @@ fn spawn_project(path: String, handoff: ProjectHandoff) -> Result<u32, String> {
         command.arg("--project-handoff").stdin(Stdio::piped());
     }
     let mut child = command.spawn().map_err(|error| error.to_string())?;
-    log::info!("Starting project process for {}", project_for_log.display());
+    log::info!("Starting project process for {}", project_for_log);
     if let Some(stdin) = child.stdin.take()
         && let Err(error) = serde_json::to_writer(stdin, &handoff)
     {
@@ -226,18 +258,14 @@ fn spawn_project(path: String, handoff: ProjectHandoff) -> Result<u32, String> {
         Ok(status) if !status.success() => {
             log::error!(
                 "Project process {} exited unsuccessfully: {}",
-                project_for_log.display(),
+                project_for_log,
                 status
             );
         }
-        Ok(status) => log::info!(
-            "Project process {} exited: {}",
-            project_for_log.display(),
-            status
-        ),
+        Ok(status) => log::info!("Project process {} exited: {}", project_for_log, status),
         Err(error) => log::error!(
             "Failed waiting for project process {}: {}",
-            project_for_log.display(),
+            project_for_log,
             error
         ),
     });

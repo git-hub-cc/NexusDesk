@@ -8,6 +8,10 @@ import { samePath } from "./paths";
 export async function openProject(path: string, options: { newWindow?: boolean; files?: string[] } = {}) {
   const state = useWorkspaceStore.getState();
   if (!isTauri() || isSnapshot || isRemotePath(path)) {
+    if (isTauri() && options.newWindow && isRemotePath(path)) {
+      await invoke("open_project_instance", { path });
+      return true;
+    }
     if (!await state.setProject(path)) throw new Error("无法打开项目目录");
     return false;
   }

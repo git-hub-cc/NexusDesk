@@ -146,7 +146,7 @@ fn claim_project_window(_: &tauri::Window, _: &Path) -> Result<bool, String> {
 #[tauri::command]
 pub fn register_project_instance(window: tauri::Window, path: String) -> Result<bool, String> {
     let project = PathBuf::from(path);
-    if !project.is_dir() {
+    if !project.to_string_lossy().starts_with("sftp://") && !project.is_dir() {
         return Err("Project path is not a directory".into());
     }
     claim_project_window(&window, &project)
@@ -247,7 +247,11 @@ pub struct ProjectProfile {
 pub fn allocate(root: &Path, project: Option<&Path>) -> Result<ProjectProfile, String> {
     let directory = match project {
         Some(project) => {
-            let path = std::fs::canonicalize(project).map_err(|error| error.to_string())?;
+            let path = if project.to_string_lossy().starts_with("sftp://") {
+                project.to_path_buf()
+            } else {
+                std::fs::canonicalize(project).map_err(|error| error.to_string())?
+            };
             let hash = project_path_hash(&path);
 
             root.join(project_profile_name(&path, &hash))
@@ -300,7 +304,11 @@ pub fn profile_key(project: Option<&Path>) -> Result<String, String> {
     let Some(project) = project else {
         return Ok("launcher".into());
     };
-    let path = std::fs::canonicalize(project).map_err(|error| error.to_string())?;
+    let path = if project.to_string_lossy().starts_with("sftp://") {
+        project.to_path_buf()
+    } else {
+        std::fs::canonicalize(project).map_err(|error| error.to_string())?
+    };
     Ok(project_path_hash(&path))
 }
 
