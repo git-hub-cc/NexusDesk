@@ -152,6 +152,12 @@ pub fn init_db(
             "CREATE INDEX IF NOT EXISTS links_{column}_normalized ON links(REPLACE({column}, '\\', '/'){collation});"
         ))?;
     }
+    if cfg!(windows) {
+        let expression = indexed_path_expression("source_path");
+        conn.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS links_source_path_move_key ON links({expression});"
+        ))?;
+    }
     crate::core::local_history::init(&conn)?;
     for table in [
         "file_meta",
@@ -175,15 +181,34 @@ pub fn init_db(
 }
 
 pub fn indexed_path_expression(column: &str) -> String {
-    let collation = if cfg!(windows) { " COLLATE NOCASE" } else { "" };
-    format!("REPLACE({column}, '\\', '/'){collation}")
+    let path = format!("REPLACE({column}, '\\', '/')");
+    if cfg!(windows) {
+        format!(
+            "RTRIM(CASE
+                WHEN SUBSTR({path}, 1, 8) = '//?/UNC/' COLLATE NOCASE THEN '//' || SUBSTR({path}, 9)
+                WHEN SUBSTR({path}, 1, 4) = '//?/' THEN SUBSTR({path}, 5)
+                ELSE {path}
+            END, '/') COLLATE NOCASE"
+        )
+    } else {
+        path
+    }
 }
 
 pub fn index_move_paths(conn: &Connection, table: &str) -> Result<()> {
     let expression = indexed_path_expression("path");
+    let index = if cfg!(windows) {
+        "path_move_key"
+    } else {
+        "path_normalized"
+    };
     conn.execute_batch(&format!(
-        "CREATE INDEX IF NOT EXISTS {table}_path_normalized ON {table}({expression});"
-    ))
+        "CREATE INDEX IF NOT EXISTS {table}_{index} ON {table}({expression});"
+    ))?;
+    if cfg!(windows) {
+        conn.execute_batch(&format!("DROP INDEX IF EXISTS {table}_path_normalized;"))?;
+    }
+    Ok(())
 }
 
 pub fn upsert_file_meta(

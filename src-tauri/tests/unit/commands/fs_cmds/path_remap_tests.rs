@@ -216,6 +216,59 @@ fn directory_move_replaces_stale_nested_index_entries() {
     assert_eq!(rows, (1, "current".into()));
 }
 
+#[cfg(windows)]
+#[test]
+fn moving_windows_paths_preserves_legacy_logical_rules() {
+    let root = tempfile::tempdir().unwrap();
+    let conn = db::init_db(root.path().to_str()).unwrap();
+    for table in ["logical_refs", "logical_copies", "logical_hidden"] {
+        for path in [
+            r"\\?\C:\Project\Note.md",
+            r"\\?\unc\Server\Share\Folder\Nested.md",
+            r"\\?\unc\Server\Share\Folder-other\Keep.md",
+        ] {
+            conn.execute(&format!("INSERT INTO {table} VALUES (?1, 'notes')"), [path])
+                .unwrap();
+        }
+    }
+
+    update_moved_paths(
+        &conn,
+        &[
+            fs::MovedPath {
+                source: r"C:\Project\Note.md".into(),
+                target: r"C:\Project\Renamed.md".into(),
+                subtree: false,
+            },
+            fs::MovedPath {
+                source: r"\\?\unc\Server\Share\Folder".into(),
+                target: r"\\Server\Share\Moved".into(),
+                subtree: true,
+            },
+        ],
+    )
+    .unwrap();
+
+    for table in ["logical_refs", "logical_copies", "logical_hidden"] {
+        let mut stmt = conn
+            .prepare(&format!("SELECT path FROM {table} ORDER BY path"))
+            .unwrap();
+        let paths = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            paths,
+            [
+                r"C:\Project\Renamed.md",
+                r"\\?\unc\Server\Share\Folder-other\Keep.md",
+                r"\\Server\Share\Moved\Nested.md",
+            ]
+        );
+    }
+}
+
 #[test]
 fn rename_and_directory_move_preserve_graph_memberships() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();

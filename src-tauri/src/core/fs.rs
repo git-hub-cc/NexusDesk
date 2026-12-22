@@ -512,8 +512,11 @@ fn index_revisions() -> &'static std::sync::Mutex<std::collections::HashMap<Stri
 pub fn index_path_key(path: &str) -> String {
     let value = path.replace('\\', "/");
     let value = if cfg!(windows) {
-        if let Some(unc) = value.strip_prefix("//?/UNC/") {
-            format!("//{unc}")
+        if value
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("//?/UNC/"))
+        {
+            format!("//{}", &value[8..])
         } else {
             value.strip_prefix("//?/").unwrap_or(&value).to_owned()
         }

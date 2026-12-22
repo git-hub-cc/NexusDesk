@@ -641,8 +641,7 @@ fn try_sync_project_index(
         let Some(conn) = guard.as_ref() else {
             return Ok(Some(false));
         };
-        let collation = if cfg!(windows) { " COLLATE NOCASE" } else { "" };
-        let normalized = format!("REPLACE(path, '\\', '/'){collation}");
+        let normalized = db::indexed_path_expression("path");
         let sql = format!(
             "SELECT path FROM file_meta WHERE {normalized}=?1 OR ({normalized}>=?2 AND {normalized}<?3)"
         );
