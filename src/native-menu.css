@@ -172,8 +172,7 @@ html body .native-menu:has(> .native-menu-scroll) {
 }
 ::-webkit-scrollbar-thumb:hover,
 ::-webkit-scrollbar-thumb:active {
-  background: var(--ide-fg);
-  background-clip: padding-box;
+  background-color: var(--ide-fg);
   border-width: var(--ide-scrollbar-thumb-active-inset);
 }
 ::-webkit-scrollbar-thumb:vertical:hover,

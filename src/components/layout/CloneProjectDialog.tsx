@@ -164,7 +164,7 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
 
   return (
     <Dialog.Root open onOpenChange={open => { if (!open && !working.current) onClose(); }}>
-      <DialogShell wide className="clone-project-dialog"
+      <DialogShell wide layout="centered-panel"
         onOpenAutoFocus={event => { event.preventDefault(); urlInput.current?.focus(); }}
         onEscapeKeyDown={event => { if (working.current) event.preventDefault(); }}>
         <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">

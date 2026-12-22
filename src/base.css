@@ -1,0 +1,105 @@
+@tailwind base;
+
+/* 主题变量与基础样式 */
+@layer base {
+  /* 替换原生焦点轮廓，同时保持键盘焦点可见。 */
+  button:focus, a:focus, [tabindex]:focus { outline: none; }
+
+  button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: var(--ide-focus-ring-width) solid var(--ide-focus-ring); outline-offset: var(--ide-focus-ring-offset); }
+
+  @media (forced-colors: active) { button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline-color: Highlight; } }
+
+  :root {
+    color-scheme: dark;
+    --ide-bg: #2b2d30;
+    --ide-fg: #a9b7c6;
+    --ide-text: var(--ide-fg);
+    --ide-text-primary: #dfe1e5;
+    --ide-text-secondary: #9298a4;
+    --ide-text-muted: #858a94;
+    --ide-text-subtle: #777c86;
+    --ide-link-muted: #9eb1d0;
+    --ide-text-on-accent: #ffffff;
+    --ide-surface: #25272b;
+    --ide-surface-raised: #292c31;
+    --ide-surface-active: #1e1f22;
+    --ide-border: #43454a;
+    --ide-border-subtle: #373a40;
+    --ide-panel-bg: var(--ide-bg);
+    --ide-panel-border: var(--ide-surface-active);
+    --ide-selection: #2f65ca;
+    --ide-selection-inactive: #4b5054;
+    --ide-tab-bg: var(--ide-bg);
+    --ide-tab-active-bg: var(--ide-surface-active);
+    --ide-tab-hover: #2d2f32;
+    --ide-accent: #3574f0;
+    --ide-accent-hover: #2f68d8;
+    --ide-link: #8bb9ff;
+    --ide-focus-ring-width: 2px;
+    --ide-focus-ring-offset: 2px;
+    --ide-focus-ring: var(--ide-accent);
+    --ide-hover: #ffffff0f;
+    --ide-selection-subtle: #72a7ff20;
+    --ide-editor-selection-bg: rgb(255 255 255 / 30%);
+    --ide-diff-selection-bg: #4060a060;
+    --ide-success: #84b99a;
+    --ide-warning: #e2b86b;
+    --ide-danger: #f87171;
+    --ide-diff-removed-fg: #f4a5a5;
+    --ide-info: var(--ide-link);
+    --ide-syntax-keyword: #cf8e6d;
+    --ide-syntax-string: #a5c98b;
+    --ide-syntax-type: #b7a5df;
+    --ide-syntax-property: #c6a1cf;
+    --ide-syntax-meta: #bbb7a3;
+    --ide-syntax-component: #61c9db;
+    --ide-overlay: #0006;
+    --ide-preview-paper: #fff;
+    --ide-video-bg: #000;
+    --ide-radius-xs: 2px;
+    --ide-radius-sm: 4px;
+    --ide-radius-md: 6px;
+    --ide-radius-lg: 8px;
+    --ide-radius-full: 9999px;
+    --ide-scrollbar-size: 18px;
+    --ide-scrollbar-thumb-inset: 7px;
+    --ide-scrollbar-thumb-active-inset: 4px;
+    --ide-scrollbar-thumb-active-inner-inset: 1px;
+    --ide-font-mono-primary: Consolas;
+    --ide-font-mono: var(--ide-font-mono-primary), monospace;
+    --ide-font-terminal: var(--ide-font-mono-primary), "Cascadia Code", "Microsoft YaHei", "PingFang SC", "Noto Sans Mono CJK SC", monospace;
+    --ide-font-ui-2xs: 10px;
+    --ide-font-ui-xs: 11px;
+    --ide-font-ui-sm: 12px;
+    --ide-font-ui-base: 13px;
+    --ide-font-ui-title: 14px;
+    --ide-font-ui-heading: 16px;
+    --ide-font-ui-display: 20px;
+    --ide-diff-line-height: 22px;
+    --ide-shadow-popover: 0 8px 24px rgb(0 0 0 / 40%);
+    --ide-shadow-dialog: 0 18px 64px rgb(0 0 0 / 56%);
+    --ide-z-menu: 50;
+    --ide-z-workspace-overlay: var(--ide-z-menu);
+    --ide-z-modal-overlay: 100;
+    --ide-z-modal: 101;
+    --ide-z-floating: 10000;
+    --ide-z-file-drag-preview: calc(var(--ide-z-floating) - 1);
+    --ide-z-link-wire: 2147483647;
+    --ide-button-primary-bg: var(--ide-accent);
+    --ide-button-primary-hover: var(--ide-accent-hover);
+    --ide-button-primary-fg: var(--ide-text-on-accent);
+    --ide-button-primary-border: var(--ide-accent);
+    --ide-button-secondary-bg: #344259;
+    --ide-button-secondary-hover: #415372;
+    --ide-button-secondary-fg: #dce7fa;
+    --ide-button-secondary-border: #536785;
+    --ide-control-bg: var(--ide-surface);
+    --ide-control-fg: var(--ide-text-primary);
+    --ide-control-border: #484c54;
+    --ide-control-placeholder: #737780;
+    --ide-control-focus: var(--ide-accent);
+    --ide-tree-hover: #2e436e;
+  }
+
+  body { @apply bg-ide-bg text-ide-fg m-0 p-0 overflow-hidden select-none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+}

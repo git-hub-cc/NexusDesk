@@ -693,9 +693,24 @@ export function ChatEditor({ active }: { active: boolean }) {
         <textarea id="chat-message-input" ref={composer} aria-autocomplete="list" aria-controls={selectedPrompt ? "chat-prompt-options" : undefined} aria-activedescendant={selectedPrompt ? `chat-prompt-option-${selectedPromptIndex}` : undefined} onBlur={() => setPromptMenuOpen(false)} onFocus={() => setPromptMenuOpen(true)} onPaste={pasteImages} value={input} onChange={event => { composerHistory.current = null; composerRevision.current += 1; setPromptIndex(0); setPromptMenuOpen(true); setInput(event.target.value); }} onKeyDown={handleComposerKeyDown} placeholder={mode === "image" ? (attachments.length ? "描述如何修改参考图片…" : "描述要生成的图片…") : "发送消息…"} aria-label="消息内容" rows={3} /><div className="chat-composer-footer"><span>/ 选择提示词 · Shift + Enter 换行{messages.some(message => message.role === "user" && message.content.trim()) && " · ↑ / ↓ 历史输入"}</span><button type="button" className="chat-composer-toggle" aria-expanded={composerExpanded} aria-controls="chat-message-input" onClick={() => setComposerExpanded(value => !value)}>{composerExpanded ? "折叠" : "展开"}</button><button className="ide-button ide-button-primary" type="submit" title="发送消息" aria-label="发送消息" disabled={busy || readingImages || !canSend}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}</button></div></form>
     </section>
     {promptDialogOpen && <ChatPromptDialog prompts={prompts} onChange={setPrompts} onClose={() => setPromptDialogOpen(false)} />}
-    <Dialog.Root open={preview !== null} onOpenChange={open => { if (!open) setPreview(null); }}><DialogShell wide className="chat-image-dialog"><header><Dialog.Title>{preview?.name || "图片预览"}</Dialog.Title><Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close></header><Dialog.Description className="sr-only">查看对话中的图片</Dialog.Description>{preview && <img src={preview.url} alt={preview.name} />}</DialogShell></Dialog.Root>
+    <Dialog.Root open={preview !== null} onOpenChange={open => { if (!open) setPreview(null); }}>
+      <DialogShell wide layout="centered-panel" className="chat-image-dialog">
+        <header>
+          <Dialog.Title>{preview?.name || "图片预览"}</Dialog.Title>
+          <Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close>
+        </header>
+        <Dialog.Description className="sr-only">查看对话中的图片</Dialog.Description>
+        {preview && <img src={preview.url} alt={preview.name} />}
+      </DialogShell>
+    </Dialog.Root>
     <Dialog.Root open={saveOpen} onOpenChange={setSaveOpen}><DialogShell wide className="chat-save-dialog">
-        <header><div><Dialog.Title>保存对话</Dialog.Title><Dialog.Description>选择要保存的对话内容</Dialog.Description></div><Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close></header>
+        <header>
+          <div>
+            <Dialog.Title className="chat-save-title">保存对话</Dialog.Title>
+            <Dialog.Description className="chat-save-description">选择要保存的对话内容</Dialog.Description>
+          </div>
+          <Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close>
+        </header>
         <div className="chat-save-actions"><button type="button" onClick={() => setSelectedMessages(messages.map((_, index) => index))}>全选</button><button type="button" onClick={() => setSelectedMessages([])}>清空</button></div>
         <div className="chat-save-list">{messages.map((message, index) => <label key={`${index}-${message.role}`}><input type="checkbox" checked={selectedMessages.includes(index)} onChange={event => setSelectedMessages(current => event.target.checked ? [...current, index].sort((a, b) => a - b) : current.filter(item => item !== index))} /><span><strong>{message.role === "user" ? "你" : "助手"}</strong><span>{message.content || (message.images?.length ? "图片消息" : "（暂无内容）")}{message.images?.length ? `（含 ${message.images.length} 张图片）` : ""}</span></span></label>)}</div>
         <footer><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-3 py-1.5 text-ui-sm/4">取消</Dialog.Close><button type="button" className="chat-save-confirm ide-button ide-button-primary" disabled={!selectedMessages.length} onClick={() => { saveSnapshot(selectedMessages.map(index => messages[index])); setSaveOpen(false); }}>{selectedMessages.length ? <Check size={14} /> : <Save size={14} />}保存所选内容</button></footer>
