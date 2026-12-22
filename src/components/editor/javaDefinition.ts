@@ -1,4 +1,4 @@
-﻿import { fsApi } from "@/utils/api";
+import { fsApi } from "@/utils/api";
 import { openWorkspaceFile } from "@/utils/workspaceFile";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { Decoration, EditorView, ViewPlugin } from "@codemirror/view";

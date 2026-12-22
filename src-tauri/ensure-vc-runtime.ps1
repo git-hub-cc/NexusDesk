@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('x86', 'x64', 'arm64')]
     [string]$Architecture
