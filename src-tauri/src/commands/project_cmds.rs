@@ -206,12 +206,14 @@ fn spawn_project(path: String, handoff: ProjectHandoff) -> Result<u32, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     // 独立宿主进程拥有自己的 UI 线程和 TSF 线程管理器。
     // 不将其加入终端作业，也不在启动窗口退出时终止它。
+    let project_for_log = project.clone();
     let mut command = project_command(executable, project);
     let has_handoff = !handoff.browser_urls.is_empty() || !handoff.files.is_empty();
     if has_handoff {
         command.arg("--project-handoff").stdin(Stdio::piped());
     }
     let mut child = command.spawn().map_err(|error| error.to_string())?;
+    log::info!("Starting project process for {}", project_for_log.display());
     if let Some(stdin) = child.stdin.take()
         && let Err(error) = serde_json::to_writer(stdin, &handoff)
     {
@@ -220,8 +222,24 @@ fn spawn_project(path: String, handoff: ProjectHandoff) -> Result<u32, String> {
         return Err(format!("Cannot send project handoff: {error}"));
     }
     let pid = child.id();
-    std::thread::spawn(move || {
-        let _ = child.wait();
+    std::thread::spawn(move || match child.wait() {
+        Ok(status) if !status.success() => {
+            log::error!(
+                "Project process {} exited unsuccessfully: {}",
+                project_for_log.display(),
+                status
+            );
+        }
+        Ok(status) => log::info!(
+            "Project process {} exited: {}",
+            project_for_log.display(),
+            status
+        ),
+        Err(error) => log::error!(
+            "Failed waiting for project process {}: {}",
+            project_for_log.display(),
+            error
+        ),
     });
     Ok(pid)
 }
@@ -243,7 +261,8 @@ pub fn switch_project_instance(
     {
         return Ok(None);
     }
-    let pid = spawn_project(path, handoff.unwrap_or_default())?;
+    let pid = spawn_project(path.clone(), handoff.unwrap_or_default())?;
+    log::info!("Project switch started for {} with pid {}", path, pid);
     if let Some(path) = previous_path {
         remember_closed_project(window, path);
     }

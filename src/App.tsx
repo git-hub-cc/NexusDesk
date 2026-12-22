@@ -33,6 +33,7 @@ function App() {
   const startup = useRef<Promise<unknown> | null>(null);
   const startupUrlOpened = useRef(false);
   const [startupReady, setStartupReady] = useState(false);
+  const [startupError, setStartupError] = useState<string | null>(null);
   const workspaceReady = startupReady && (isSnapshot || !rootPath || tabsRestored);
   const { fullscreen, toggle } = useEditorFullscreen(workspaceReady);
 
@@ -80,7 +81,7 @@ function App() {
         }
         if (!opened) {
           if (restoringRemote) void invoke("close_remote", { id: remotePath(path).id }).catch(console.error);
-          return;
+          throw new Error(`无法打开项目：${path}`);
         }
         if (!isSnapshot && isTauri()) {
           const { browserUrls, files } = await invoke<{ browserUrls: string[]; files: string[] }>("startup_project_handoff");
@@ -104,10 +105,12 @@ function App() {
           }
           if (failures.length) showError(failures.join("\n"));
         }
-      })()
-        .catch(console.error);
+      })().catch(error => {
+        console.error("项目启动失败:", error);
+        if (!cancelled) setStartupError(String(error));
+      });
     }
-    void startup.current.then(() => { if (!cancelled) setStartupReady(true); });
+    void startup.current.finally(() => { if (!cancelled) setStartupReady(true); });
     return () => { cancelled = true; };
   }, [setProject]);
 
@@ -182,6 +185,17 @@ function App() {
       {searchOpen && <SearchEverywhere onClose={closeSearch} />}
       <div className="flex-1 min-h-0 overflow-hidden">
         {workspaceReady && <Workspace key={rootPath} fullscreen={fullscreen} onToggleFullscreen={toggle} />}
+        {startupReady && startupError && (
+          <div className="flex h-full items-center justify-center bg-ide-bg p-8 text-ide-fg">
+            <div role="alert" className="max-w-2xl rounded-sm border border-ide-danger bg-ide-panel-bg p-6 shadow-popover">
+              <h1 className="text-ui-heading/7">项目启动失败</h1>
+              <p className="mt-3 whitespace-pre-wrap break-all text-ui-sm/4 text-ide-text-secondary">{startupError}</p>
+              <button className="mt-4 rounded-sm border border-ide-panel-border px-3 py-1.5 text-ui-sm/4 hover:bg-ide-hover" onClick={() => window.location.reload()}>
+                重试
+              </button>
+            </div>
+          </div>
+        )}
       </div>
       {isDragging && (
         <div className="fixed inset-0 z-workspace-overlay pointer-events-none flex items-center justify-center border-2 border-ide-accent bg-ide-bg/80">
