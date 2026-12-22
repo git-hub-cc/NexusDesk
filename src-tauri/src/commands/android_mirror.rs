@@ -841,15 +841,19 @@ pub async fn mirror_cache_media(
     .map_err(|error| error.to_string())?
 }
 
+fn read_remote_file_script(path: &str) -> Result<String, String> {
+    remote_path(path)?;
+    Ok(format!(
+        "[ -f {0} ] || {{ echo '不是普通文件' >&2; exit 1; }}; cat -- {0}",
+        shell_quote(path)
+    ))
+}
+
 #[tauri::command]
 pub async fn mirror_read_file(serial: String, path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         require_supported_android(&serial)?;
-        remote_path(&path)?;
-        let script = format!(
-            "[ -f {0} ] || {{ echo '不是普通文件' >&2; exit 1; }}; cat -- {0}",
-            shell_quote(&path)
-        );
+        let script = read_remote_file_script(&path)?;
         let mut command = adb();
         command.args(["-s", &serial, "shell", &script]);
         output_with_timeout_untrimmed(command, Duration::from_secs(30))
@@ -863,11 +867,7 @@ pub async fn mirror_read_image(serial: String, path: String) -> Result<String, S
     tauri::async_runtime::spawn_blocking(move || {
         require_supported_android(&serial)?;
         use base64::Engine;
-        remote_path(&path)?;
-        let script = format!(
-            "[ -f {0} ] || {{ echo '不是普通文件' >&2; exit 1; }}; cat -- {0}",
-            shell_quote(&path)
-        );
+        let script = read_remote_file_script(&path)?;
         let mut command = adb();
         // exec-out 可避免终端处理二进制图片字节。
         command.args(["-s", &serial, "exec-out", &script]);
@@ -1697,7 +1697,15 @@ pub async fn android_launch_app(serial: String, package: String) -> Result<(), S
             return Err("无效的应用包名".into());
         }
         let mut command = adb();
-        command.args(["-s", &serial, "shell", "monkey", "-p", &package, "1"]);
+        command.args([
+            "-s",
+            &serial,
+            "shell",
+            "monkey",
+            "-p",
+            &package,
+            "1",
+        ]);
         output(command).map(|_| ())
     })
     .await
