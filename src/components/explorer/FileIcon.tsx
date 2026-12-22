@@ -4,7 +4,7 @@ import { isAudio } from "@/utils/assets";
 export function FileIcon({ name, directory = false, open = false, ignored = false }: { name: string; directory?: boolean; open?: boolean; ignored?: boolean }) {
   if (directory) {
     const lower = name.toLowerCase();
-    const [ClosedIcon, color] = ["src", "source", "lib", "utils", "components"].includes(lower) ? [FolderCode, "var(--ide-link)"]
+    const [ClosedIcon, color] = ["src", "source", "utils", "components"].includes(lower) ? [FolderCode, "var(--ide-link)"]
       : ["test", "tests", "__tests__", "spec"].includes(lower) ? [FolderCheck, "var(--ide-success)"]
       : ["assets", "images", "public", "static"].includes(lower) ? [Folder, "var(--ide-syntax-type)"]
       : lower === ".git" ? [FolderGit2, "var(--ide-syntax-keyword)"]
