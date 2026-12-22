@@ -227,9 +227,13 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
     // ConPTY 负责屏幕重排，增加行数时不会恢复回滚内容。
     // 否则 xterm 默认的 Unix 尺寸调整行为会与其重绘不一致。
     // 远程 PTY 必须保留服务器正常的终端行为。
-    if (!session.remoteId && navigator.userAgent.includes('Windows')) {
+    const usesConpty = !session.remoteId && navigator.userAgent.includes('Windows');
+    if (usesConpty) {
       terminal.options.windowsPty = { backend: 'conpty' };
     }
+    // Windows Codex 可能将 OSC 颜色响应读成按键。让它使用内置的默认配色。
+    const colorQueries = usesConpty && isCodex ? [10, 11].map(identifier =>
+      terminal.parser.registerOscHandler(identifier, value => value === '?')) : [];
     terminal.loadAddon(new Unicode11Addon());
     terminal.unicode.activeVersion = "11";
 
@@ -853,6 +857,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       fillHistory.current = () => {};
       parsedOutput.dispose();
       cwdReport?.dispose();
+      colorQueries.forEach(query => query.dispose());
       unsubscribeAlertPreview();
       element.removeEventListener('wheel', wheel, true);
       removeClipboardListener();

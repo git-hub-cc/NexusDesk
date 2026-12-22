@@ -102,7 +102,6 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const screenClears = [];
   let terminal, channel, finishStart;
   const focusCalls = [];
-  let cwdHandler;
   const cwdReports = [];
   const terminalState = {
     historyTransparency: 0,
@@ -133,14 +132,14 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const element = { clientWidth: 800, clientHeight: 400, toggleAttribute() {}, addEventListener(type, handler) { if (type === 'wheel') wheelHandlers.push(handler); }, removeEventListener() {} };
   class MockTerminal {
     options = {};
+    oscHandlers = new Map();
     constructor(options) {
       terminal = this; this.options = options;
       this.buffer = { active: { type: 'normal', baseY: 100, getLine: row => ({ translateToString: () => this.lines?.[row] ?? '' }) } };
       this.cols = 80; this.rows = 24;
       this.parser = { registerOscHandler: (identifier, handler) => {
-        assert.equal(identifier, 7);
-        cwdHandler = handler;
-        return { dispose() {} };
+        this.oscHandlers.set(identifier, handler);
+        return { dispose: () => this.oscHandlers.delete(identifier) };
       } };
     }
     onWriteParsed(handler) { this.parsed = handler; return { dispose() {} }; }
@@ -262,7 +261,12 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     background: '#2b2d30', foreground: '#dfe1e5', cursor: '#a9b7c6',
   });
   assert.equal(terminal.options.windowsPty.backend, 'conpty', 'local Windows PTY uses ConPTY resize and reflow compatibility');
-  assert.equal(cwdHandler('file:///C:/Users/user/Desktop/NexusDesk'), true);
+  assert.equal(terminal.oscHandlers.get(7)('file:///C:/Users/user/Desktop/NexusDesk'), true);
+  for (const identifier of [10, 11]) {
+    const handleColor = terminal.oscHandlers.get(identifier);
+    assert.equal(handleColor('?'), true, 'local Windows Codex consumes color queries before xterm replies');
+    assert.equal(handleColor('#123456'), false, 'xterm still handles color changes');
+  }
   assert.deepEqual(cwdReports, [['session', String.raw`C:\Users\user\Desktop\NexusDesk`]], 'OSC 7 updates the active local session cwd');
   assert.equal(terminal.options.altClickMovesCursor, false, 'Alt-click cannot reposition the terminal cursor');
   assert.equal(terminal.keys({ type: 'keydown', key: 'Alt', altKey: true }), false, 'Alt does not activate xterm selection mode');
