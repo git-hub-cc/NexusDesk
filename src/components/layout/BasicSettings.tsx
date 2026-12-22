@@ -5,8 +5,8 @@ import { settingsStorage } from "@/utils/globalSettings";
 
 const THEME_KEY = "nexusdesk.theme";
 const themes = [
-  { id: "dark", name: "深色默认", description: "低亮度背景与明亮文字，适合长时间使用。" },
-  { id: "light", name: "明亮浅色", description: "浅色背景与深色文字，适合明亮环境。" },
+  { id: "dark", name: "深岩灰", description: "低亮度背景与明亮文字，适合长时间使用。" },
+  { id: "light", name: "云雾白", description: "浅色背景与深色文字，适合明亮环境。" },
   { id: "ocean", name: "深海蓝", description: "蓝黑背景与青蓝强调色，层次清晰。" },
   { id: "forest", name: "森林绿", description: "深绿背景与暖白文字，突出绿色操作状态。" },
   { id: "contrast", name: "高对比", description: "接近黑白的配色，强化文字与背景差异。" },
