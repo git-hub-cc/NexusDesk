@@ -384,17 +384,28 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
               <div
                 key={req.id}
                 onClick={() => setActiveReqId(req.id)}
-                className={`p-2 rounded-sm cursor-pointer border ${activeReqId === req.id ? "bg-ide-selection border-ide-accent text-ide-text-on-accent" : "border-transparent hover:bg-ide-tree-hover text-ide-text-primary"}`}
+                className={`flex items-center gap-2 p-2 rounded-sm cursor-default border ${activeReqId === req.id ? "bg-ide-selection border-ide-accent text-ide-text-on-accent" : "border-transparent hover:bg-ide-tree-hover text-ide-text-primary"}`}
               >
-                <div className="flex items-center justify-between mb-1">
-                  <span className={`text-ui-sm/4 font-bold ${activeReqId === req.id ? "text-ide-text-on-accent" : "text-ide-accent"}`}>{req.method}</span>
-                  {loading[req.id] ? (
-                    <button onClick={(e) => { e.stopPropagation(); cancelRequest(req.id); }} className="text-ide-status-red hover:text-ide-status-red" title="取消请求"><Square size={14} fill="currentColor" /></button>
-                  ) : (
-                    <button onClick={(e) => { e.stopPropagation(); setActiveReqId(req.id); sendRequest(req); }} className="text-ide-status-green hover:text-ide-status-green" title="发送请求"><Play size={14} fill="currentColor" /></button>
-                  )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className={`text-ui-sm/4 font-bold ${activeReqId === req.id ? "text-ide-text-on-accent" : "text-ide-accent"}`}>{req.method}</div>
+                  <div className="truncate text-ui-sm/4" title={req.url}>{req.name}</div>
                 </div>
-                <div className="truncate text-ui-sm/4" title={req.url}>{req.name}</div>
+                <button
+                  type="button"
+                  title={loading[req.id] ? "取消请求" : "发送请求"}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (loading[req.id]) {
+                      void cancelRequest(req.id);
+                      return;
+                    }
+                    setActiveReqId(req.id);
+                    void sendRequest(req);
+                  }}
+                  className={`grid size-8 shrink-0 place-items-center rounded-sm cursor-pointer hover:bg-ide-tree-hover ${loading[req.id] ? "text-ide-status-red" : "text-ide-status-green"}`}
+                >
+                  {loading[req.id] ? <Square size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+                </button>
               </div>
             ))}
             {requests.length === 0 && <div className="text-ide-text-muted text-ui-sm/4 text-center mt-4">未解析到有效请求</div>}

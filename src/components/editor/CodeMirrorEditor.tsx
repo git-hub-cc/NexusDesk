@@ -4,7 +4,7 @@ import { isSnapshot } from "@/utils/snapshot";
 import { invoke } from "@tauri-apps/api/core";
 import { openNativePopup } from "@/utils/nativePopup";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { editorHighlighting, httpHighlightPlugin, languageForPath } from "./syntaxHighlight";
 import { Decoration, EditorView, WidgetType, lineNumbers, highlightActiveLineGutter, highlightSpecialChars, drawSelection, dropCursor, rectangularSelection, highlightActiveLine, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess, insertBlankLine, copyLineDown, deleteLine, moveLineUp, moveLineDown, toggleComment, redo, selectAll } from "@codemirror/commands";
@@ -90,6 +90,34 @@ function saveLocation(pane: "left" | "right", id: string | null | undefined, vie
   });
 }
 
+function httpPasteChanges(state: EditorState, text: string) {
+  const converted = curlToHttp(text);
+  const content = converted ?? text;
+  const firstLine = content.split(/\r\n?|\n/).find(line => {
+    const trimmed = line.trimStart();
+    return trimmed.startsWith("###") || (trimmed && !trimmed.startsWith("#") && !trimmed.startsWith("//"));
+  })?.trimStart() ?? "";
+  const hasTitle = firstLine.startsWith("###");
+  const hasMethod = /^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE)\s+\S/i.test(firstLine);
+  if (converted === null && !hasTitle && !hasMethod && !/^https?:\/\/\S+\s*$/i.test(firstLine)) return null;
+
+  return state.changeByRange(range => {
+    const startLine = state.doc.lineAt(range.from);
+    const endLine = state.doc.lineAt(range.to);
+    const startsOnNewLine = range.from === startLine.from;
+    const canStartAfterLine = range.from === startLine.to && (converted !== null || hasMethod || hasTitle);
+    let insert = content;
+    if (startsOnNewLine || canStartAfterLine) {
+      const followsTitle = startsOnNewLine && startLine.number > 1 && state.doc.line(startLine.number - 1).text.startsWith("###");
+      if (!hasTitle && !followsTitle) insert = `### 新请求\n${insert}`;
+      if (!startsOnNewLine) insert = `\n${insert}`;
+      if (range.to < endLine.to && !/[\r\n]$/.test(insert)) insert += "\n";
+    }
+    const inserted = state.toText(insert);
+    return { changes: { from: range.from, to: range.to, insert: inserted }, range: EditorSelection.cursor(range.from + inserted.length) };
+  });
+}
+
 function editorFileInput({
   getTab, getView, importFiles, reportError,
 }: {
@@ -101,11 +129,11 @@ function editorFileInput({
   const isMarkdown = () => /\.(md|markdown|mdown|mkd)$/i.test(getTab()?.path ?? "");
   return EditorView.domEventHandlers({
     paste: (event, view) => {
-      if (/\.(http|rest)$/i.test(getTab()?.path ?? "")) {
-        const converted = curlToHttp(event.clipboardData?.getData("text/plain") ?? "");
-        if (converted !== null && getView() === view && !view.state.readOnly) {
+      if (/\.(http|rest)$/i.test(getTab()?.path ?? "") && getView() === view && !view.state.readOnly) {
+        const changes = httpPasteChanges(view.state, event.clipboardData?.getData("text/plain") ?? "");
+        if (changes) {
           event.preventDefault();
-          view.dispatch({ ...view.state.replaceSelection(converted), userEvent: "input.paste", scrollIntoView: true });
+          view.dispatch({ ...changes, userEvent: "input.paste", scrollIntoView: true });
           return true;
         }
       }
