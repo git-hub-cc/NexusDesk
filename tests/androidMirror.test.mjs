@@ -938,6 +938,31 @@ for (const unmount of [false, true]) {
   });
 }
 
+test("windowed Escape sends Android Back from the canvas and IME input", async () => {
+  const h = await swipeHarness(false);
+  try {
+    const canvas = h.render().find(node => node.type === "canvas");
+    canvas.props.onKeyDown({ key: "a", nativeEvent: {}, preventDefault() {}, stopPropagation() {} });
+    const inputNode = h.render().find(node => node.props["aria-label"] === "电脑端中文输入");
+    const input = { value: "" };
+    inputNode.props.ref.current = input;
+
+    assert.equal(h.press("Escape").prevented, true);
+    assert.equal(h.press("Escape", { target: input }).prevented, true);
+    assert.equal(h.press("Escape", { target: input, repeat: true }).prevented, true);
+    inputNode.props.onCompositionStart({ currentTarget: input });
+    assert.equal(h.press("Escape", { target: input }).prevented, undefined);
+    inputNode.props.onCompositionEnd({ currentTarget: input, data: "" });
+    await tick();
+
+    const keys = h.calls.filter(call => call.command === "mirror_control" && call.args.data[0] === 0);
+    assert.deepEqual(keys.map(call => call.args.data.slice(1, 6)), [
+      [0, 0, 0, 0, 4], [1, 0, 0, 0, 4],
+      [0, 0, 0, 0, 4], [1, 0, 0, 0, 4],
+    ]);
+  } finally { h.unmount(); await tick(); }
+});
+
 test("mirror fullscreen covers the monitor and Escape restores the window without sending Android Back", async () => {
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
   h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick(); await tick();
@@ -946,7 +971,7 @@ test("mirror fullscreen covers the monitor and Escape restores the window withou
   assert.equal(tree.find(node => node.props["data-mirror-fullscreen"] === "true").props.className.includes("fixed"), true);
   assert.ok(tree.find(node => node.props["aria-label"] === "退出投屏全屏"));
   assert.equal(tree.find(node => node.props["aria-label"] === "安卓连接控制").props.style.display, "none");
-  tree.find(node => node.type === "canvas").props.onKeyDown({ key: "Escape", nativeEvent: {}, stopPropagation() {} });
+  tree.find(node => node.props.onKeyDownCapture).props.onKeyDownCapture({ key: "Escape", preventDefault() {}, stopPropagation() {} });
   await tick();
   assert.equal(h.host.fullscreen, false);
   assert.equal(h.document.fullscreenElement, null);

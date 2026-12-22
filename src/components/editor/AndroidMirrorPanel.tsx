@@ -995,6 +995,14 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         e.preventDefault(); e.stopPropagation(); setMirrorFullscreen(false);
         return;
       }
+      if (e.key === "Escape" && active && connected
+        && (e.target === canvas.current || e.target === imeInput.current)
+        && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
+        && !imeComposingRef.current && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+        e.preventDefault(); e.stopPropagation();
+        if (!e.repeat) sendAndroidBack();
+        return;
+      }
       if (!active || !connected || document.hidden || !document.hasFocus()
         || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey
         || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || imeComposingRef.current
@@ -1027,8 +1035,8 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       <button disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
         {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
       </button>
-      {([["返回", ArrowLeft, () => key(4)], ["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
-        <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
+      {([["返回", ArrowLeft, sendAndroidBack], ["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
+        <button key={label} aria-label={label} aria-keyshortcuts={label === "返回" ? "Escape" : undefined} title={label === "返回" ? "返回（Esc）" : label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
       <button aria-label={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} title={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} aria-pressed={connected && !screenOff} disabled={!connected} onClick={() => {
         void send(new Uint8Array([10, screenOff ? 2 : 0]));
         setScreenOff(!screenOff);
@@ -1047,7 +1055,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       {connected && <div className="pointer-events-none absolute left-2 top-2 z-10 select-none rounded-sm bg-ide-video-bg/60 px-2 py-1 font-mono text-ui-sm/4 tabular-nums text-ide-text-on-accent" title="每秒实际绘制的投屏帧数">
         {fps} FPS
       </div>}
-      <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制" title="方向键滑动，空格单击，连按两次双击"
+      <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制"
         className={`${dimensions.width ? "block" : "hidden"} shrink-0 touch-none bg-ide-video-bg outline-none focus-visible:outline-none`}
         // 将画布自身尺寸设为可用区域，使触摸坐标
         // 在旋转或面板调整尺寸后仍与图像使用相同边界。
@@ -1090,11 +1098,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         onKeyDown={e => {
           if (!connected || e.nativeEvent.isComposing) return;
           e.stopPropagation();
-          if (e.key === "Escape" && fullscreenRequested.current) {
-            setMirrorFullscreen(false);
-            return;
-          }
-          const keys: Record<string, number> = { Enter: 66, Backspace: 67, Delete: 112, Escape: 4, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Home: 3 };
+          const keys: Record<string, number> = { Enter: 66, Backspace: 67, Delete: 112, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Home: 3 };
           if (keys[e.key]) { e.preventDefault(); key(keys[e.key]); }
           else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
             e.preventDefault();
@@ -1177,7 +1181,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
           }}
           onKeyDown={event => {
             if (imeComposingRef.current || event.nativeEvent.isComposing) return;
-            const keys: Record<string, number> = { Enter: 66, Backspace: 67, Delete: 112, Escape: 4, Tab: 61, " ": 62, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Home: 3 };
+            const keys: Record<string, number> = { Enter: 66, Backspace: 67, Delete: 112, Tab: 61, " ": 62, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Home: 3 };
             const code = keys[event.key];
             if (code === undefined) return;
             if (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home") {
@@ -1185,9 +1189,6 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
               return;
             }
             event.preventDefault();
-            if (event.key === "Escape") {
-              event.currentTarget.blur(); clearImeInput(event.currentTarget); setImeOpen(false); return;
-            }
             // 这些按键由 Android 处理，输入框只作为电脑端焦点，不保留按键字符。
             if (event.key === "Backspace" || event.key === "Delete" || event.key === "Enter" || event.key === "Tab" || event.key === " ") {
               clearImeInput(event.currentTarget);
@@ -1212,6 +1213,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       {tabAudio && (tabAudio.device.physical_serial ?? tabAudio.device.serial) === connection.current?.audioRoute?.deviceKey
         ? <span title="其他应用仍可能按 Android 的音频路由在手机上播放">{` · ${tabAudio.started ? "手机外发音源" : "正在切换手机外发音源"}「${tabAudio.tab.title}」`}</span>
         : audioStatus && ` · ${audioStatus}${audioStatus === "声音由电脑播放" ? phoneAudioEnabled ? "，手机外发声音已开启" : "，手机外发声音已关闭" : ""}`}
+      {connected && <span> · 方向键滑动，空格单击，连按两次双击，Esc 返回</span>}
     </div>
   </div>;
   // 保持 canvas 节点稳定，避免全屏切换时替换已转移到 Worker 的 OffscreenCanvas。
