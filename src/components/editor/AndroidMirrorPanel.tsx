@@ -978,11 +978,57 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       input.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
     }, 0);
   };
+  const keyRef = useRef(key);
+  const sendAndroidBackRef = useRef(sendAndroidBack);
+  const setMirrorFullscreenRef = useRef(setMirrorFullscreen);
+  const startGestureRef = useRef(startGesture);
+  keyRef.current = key;
+  sendAndroidBackRef.current = sendAndroidBack;
+  setMirrorFullscreenRef.current = setMirrorFullscreen;
+  startGestureRef.current = startGesture;
+  useEffect(() => {
+    const onWindowKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !active || !connected || document.hidden || !document.hasFocus()) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest('.explorer-tree, input, textarea, select, button, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
+      if (event.key === "Escape" && fullscreenRequested.current
+        && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        setMirrorFullscreenRef.current(false);
+        return;
+      }
+      if (event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+        && !imeComposingRef.current && !event.isComposing && event.keyCode !== 229) {
+        // 应用窗口全屏时由全局全屏处理器接管 Esc，避免被发送为手机返回键。
+        if (document.querySelector('[data-editor-fullscreen]')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) sendAndroidBackRef.current();
+        return;
+      }
+      if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key)
+        || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
+        || event.isComposing || event.keyCode === 229 || imeComposingRef.current || imeTextRef.current || imeText
+        || imeInput.current?.value) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (keyboardVisible) {
+        const codes: Record<string, number> = { " ": 62, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22 };
+        keyRef.current(codes[event.key]);
+        return;
+      }
+      if (!event.repeat) startGestureRef.current(event.key === " " ? "tap" : event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : event.key === "ArrowLeft" ? "left" : "right");
+    };
+    window.addEventListener("keydown", onWindowKeyDown, true);
+    return () => window.removeEventListener("keydown", onWindowKeyDown, true);
+  }, [active, connected, imeText, keyboardVisible]);
   effectActions.current = { disconnect, cancelGesture, releasePointer, setMirrorFullscreen, send };
   const content = <div ref={panel} data-mirror-fullscreen={fullscreen ? "true" : undefined}
     className={`${fullscreen ? "fixed android-mirror-fullscreen no-drag-region bg-ide-video-bg" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
     style={fullscreen ? { inset: 0 } : undefined}
     onKeyDownCapture={e => {
+      if (e.defaultPrevented) return;
       if (active && connected && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
         && e.key.toLowerCase() === "a" && (e.target === canvas.current || e.target === imeInput.current)
         && !imeComposingRef.current && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
