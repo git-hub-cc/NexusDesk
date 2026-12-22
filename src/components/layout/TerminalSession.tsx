@@ -220,6 +220,9 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
         background: theme.getPropertyValue("--ide-bg").trim(),
         foreground: theme.getPropertyValue("--ide-text-primary").trim(),
         cursor: theme.getPropertyValue("--ide-fg").trim(),
+        // 覆盖 xterm 默认 ANSI 黑色，避免 PowerShell 删除输入字符后留下 #2e3436 背景。
+        black: theme.getPropertyValue("--ide-bg").trim(),
+        brightBlack: theme.getPropertyValue("--ide-bg").trim(),
       },
       scrollback: 2000,
       linkHandler: { activate: activateUrl },
