@@ -29,7 +29,7 @@ export function TerminalSettings() {
           <p className="pt-2"><span className="text-ide-status-green">PS C:\Projects\NexusDesk&gt;</span> git<span aria-hidden="true" className="ml-0.5 inline-block h-3 w-1.5 translate-y-0.5 bg-ide-fg" /></p>
         </div>
         <div className="terminal-history-surface absolute inset-x-0 top-0" style={{ "--terminal-history-transparency": `${store.historyTransparency}%` } as React.CSSProperties}>
-          <div className="mb-1 flex justify-between text-ui-2xs text-ide-text-primary"><span>命令历史 · 单击回填，双击执行</span><span>2 条</span></div>
+          <div className="mb-1 flex justify-between text-ui-base font-medium text-ide-text-primary"><span>命令历史 · 单击回填，双击执行</span><span>2 条</span></div>
           <p className="px-2 py-0.5 font-mono text-ui-sm/4 text-ide-text-primary"><mark className="bg-transparent text-ide-status-yellow">git</mark> status</p>
           <p className="px-2 py-0.5 font-mono text-ui-sm/4 text-ide-text-primary"><mark className="bg-transparent text-ide-status-yellow">git</mark> diff</p>
         </div>

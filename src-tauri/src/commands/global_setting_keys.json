@@ -1,6 +1,7 @@
 {
   "keys": [
     "nexusdesk-workspace-storage",
+    "nexusdesk.theme",
     "nexusdesk-terminal-profiles",
     "nexusdesk-browser-history",
     "nexusdesk.browser.downloadThreads",

@@ -1,6 +1,6 @@
 import type { Tab } from "@/stores/workspaceStore";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Cloud, Globe, GitBranch, Mic, Package, Smartphone, Terminal, X } from "lucide-react";
+import { Cloud, Globe, GitBranch, Mic, Package, Smartphone, Terminal, X, Settings2 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
@@ -24,6 +24,7 @@ import { TerminalSettings } from "./TerminalSettings";
 import { SoftwareSettings } from "./SoftwareSettings";
 import { CodexSettings } from "./CodexSettings";
 import { NavigationSyncSettings } from "@/components/navigation/NavigationSyncSettings";
+import { BasicSettings } from "./BasicSettings";
 import { OpenAIIcon } from "@/components/icons/CliIcons";
 import { fileTreeMinWidth, sidebarPanelSizing, workspacePanelMinSize } from "@/utils/workspacePanelSizing";
 
@@ -164,7 +165,7 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
   const activeLeftTabId = useWorkspaceStore(state => state.activeLeftTabId);
   const activeRightTabId = useWorkspaceStore(state => state.activeRightTabId);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"git" | "speech" | "software" | "codex" | "navigation" | "terminal" | "browser" | "android">("git");
+  const [settingsSection, setSettingsSection] = useState<"basic" | "git" | "speech" | "software" | "codex" | "navigation" | "terminal" | "browser" | "android">("basic");
   useEffect(() => {
     if (activeLeftTabId || activeRightTabId) setSettingsOpen(false);
   }, [activeLeftTabId, activeRightTabId]);
@@ -347,6 +348,7 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
         <Dialog.Description className="sr-only">管理应用设置。</Dialog.Description>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav className="shrink-0 border-b border-ide-panel-border bg-ide-panel-bg p-4 sm:w-48 sm:border-b-0 sm:border-r" aria-label="设置列表">
+            <button type="button" onClick={() => setSettingsSection("basic")} className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-ui-title ${settingsSection === "basic" ? "bg-ide-selection text-ide-fg" : "text-ide-text-secondary hover:bg-ide-hover hover:text-ide-fg"}`} aria-current={settingsSection === "basic" ? "page" : undefined}><Settings2 size={16} />基本设置</button>
             <button type="button" onClick={() => setSettingsSection("git")} className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-ui-title ${settingsSection === "git" ? "bg-ide-selection text-ide-fg" : "text-ide-text-secondary hover:bg-ide-hover hover:text-ide-fg"}`} aria-current={settingsSection === "git" ? "page" : undefined}><GitBranch size={16} />版本控制</button>
             <button type="button" onClick={() => setSettingsSection("speech")} className={`mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-ui-title ${settingsSection === "speech" ? "bg-ide-selection text-ide-fg" : "text-ide-text-secondary hover:bg-ide-hover hover:text-ide-fg"}`} aria-current={settingsSection === "speech" ? "page" : undefined}><Mic size={16} />语音识别</button>
             <button type="button" onClick={() => setSettingsSection("software")} className={`mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-ui-title ${settingsSection === "software" ? "bg-ide-selection text-ide-fg" : "text-ide-text-secondary hover:bg-ide-hover hover:text-ide-fg"}`} aria-current={settingsSection === "software" ? "page" : undefined}><Package size={16} />软件管理</button>
@@ -356,7 +358,7 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
             <button type="button" onClick={() => setSettingsSection("browser")} className={`mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-ui-title ${settingsSection === "browser" ? "bg-ide-selection text-ide-fg" : "text-ide-text-secondary hover:bg-ide-hover hover:text-ide-fg"}`} aria-current={settingsSection === "browser" ? "page" : undefined}><Globe size={16} />浏览器</button>
             <button type="button" onClick={() => setSettingsSection("android")} className={`mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-ui-title ${settingsSection === "android" ? "bg-ide-selection text-ide-fg" : "text-ide-text-secondary hover:bg-ide-hover hover:text-ide-fg"}`} aria-current={settingsSection === "android" ? "page" : undefined}><Smartphone size={16} />安卓连接</button>
           </nav>
-          <div className="min-h-0 min-w-0 flex-1 overflow-auto">{settingsSection === "git" ? <GitSettings /> : settingsSection === "speech" ? <SpeechRecognitionSettings /> : settingsSection === "software" ? <SoftwareSettings /> : settingsSection === "codex" ? <CodexSettings /> : settingsSection === "navigation" ? <NavigationSyncSettings /> : settingsSection === "browser" ? <BrowserSettings /> : settingsSection === "android" ? <AndroidConnectionSettings /> : <TerminalSettings />}</div>
+          <div className="min-h-0 min-w-0 flex-1 overflow-auto">{settingsSection === "basic" ? <BasicSettings /> : settingsSection === "git" ? <GitSettings /> : settingsSection === "speech" ? <SpeechRecognitionSettings /> : settingsSection === "software" ? <SoftwareSettings /> : settingsSection === "codex" ? <CodexSettings /> : settingsSection === "navigation" ? <NavigationSyncSettings /> : settingsSection === "browser" ? <BrowserSettings /> : settingsSection === "android" ? <AndroidConnectionSettings /> : <TerminalSettings />}</div>
         </div>
       </DialogShell>
       </Dialog.Root>

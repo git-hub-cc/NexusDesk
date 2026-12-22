@@ -214,15 +214,30 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       allowProposedApi: true,
       altClickMovesCursor: false,
       cursorBlink: true,
-      fontSize: Number.parseFloat(theme.getPropertyValue("--ide-font-ui-base")),
+      fontSize: Math.max(14, Number.parseFloat(theme.getPropertyValue("--ide-font-ui-base"))),
       fontFamily: theme.getPropertyValue("--ide-font-terminal").trim(),
+      fontWeight: "500",
       theme: {
         background: theme.getPropertyValue("--ide-bg").trim(),
         foreground: theme.getPropertyValue("--ide-text-primary").trim(),
         cursor: theme.getPropertyValue("--ide-fg").trim(),
         // 覆盖 xterm 默认 ANSI 黑色，避免 PowerShell 删除输入字符后留下 #2e3436 背景。
         black: theme.getPropertyValue("--ide-bg").trim(),
-        brightBlack: theme.getPropertyValue("--ide-bg").trim(),
+        brightBlack: theme.getPropertyValue("--ide-terminal-bright-black").trim(),
+        white: theme.getPropertyValue("--ide-terminal-white").trim(),
+        brightWhite: theme.getPropertyValue("--ide-terminal-bright-white").trim(),
+        yellow: theme.getPropertyValue("--ide-terminal-yellow").trim(),
+        brightYellow: theme.getPropertyValue("--ide-terminal-bright-yellow").trim(),
+        cyan: theme.getPropertyValue("--ide-terminal-cyan").trim(),
+        brightCyan: theme.getPropertyValue("--ide-terminal-bright-cyan").trim(),
+        blue: theme.getPropertyValue("--ide-terminal-blue").trim(),
+        brightBlue: theme.getPropertyValue("--ide-terminal-bright-blue").trim(),
+        green: theme.getPropertyValue("--ide-terminal-green").trim(),
+        brightGreen: theme.getPropertyValue("--ide-terminal-bright-green").trim(),
+        red: theme.getPropertyValue("--ide-terminal-red").trim(),
+        brightRed: theme.getPropertyValue("--ide-terminal-bright-red").trim(),
+        magenta: theme.getPropertyValue("--ide-terminal-magenta").trim(),
+        brightMagenta: theme.getPropertyValue("--ide-terminal-bright-magenta").trim(),
       },
       scrollback: 2000,
       linkHandler: { activate: activateUrl },
@@ -944,7 +959,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
           复制失败，请重试。<button type="button" className="ml-2 hover:underline" onClick={() => setCopyFailed(false)}>关闭</button>
         </div>}
         {matches.length > 0 && <div className="terminal-history-surface terminal-history-candidates flex flex-col" style={{ "--terminal-history-transparency": `${historyTransparency}%` } as React.CSSProperties} aria-label="命令历史候选">
-          <div className="mb-1 flex shrink-0 justify-between text-ui-2xs text-ide-text-primary"><span>命令历史 · 单击回填，双击执行</span><span>{matches.length} 条</span></div>
+          <div className="mb-1 flex shrink-0 justify-between text-ui-base font-medium text-ide-text-primary"><span>命令历史 · 单击回填，双击执行</span><span>{matches.length} 条</span></div>
           <div className="min-h-0 max-h-36 overflow-y-auto">
             {matches.map(match => <div key={match.command} className="group flex min-w-0 items-center rounded-sm hover:bg-ide-hover focus-within:bg-ide-selection-subtle">
               <button type="button" title={match.command}

@@ -1,7 +1,7 @@
 import "./utils/logging";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { flushGlobalSettings, initializeGlobalSettings } from "./utils/globalSettings";
+import { flushGlobalSettings, initializeGlobalSettings, settingsStorage } from "./utils/globalSettings";
 import { flushSettingsAutosaves } from "./utils/useSettingsAutosave";
 import { flushUIState } from "./utils/uiPersistence";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -55,6 +55,8 @@ window.addEventListener("keydown", event => {
 async function boot() {
   // 导入使用同步持久化的 Store 之前，先填充共享缓存。
   await initializeGlobalSettings();
+  const savedTheme = settingsStorage.getItem("nexusdesk.theme");
+  if (["dark", "light", "ocean", "forest", "contrast"].includes(savedTheme ?? "")) document.documentElement.dataset.theme = savedTheme!;
   if (isTauri() && new URLSearchParams(window.location.search).get("speech") === "global") {
     const { GlobalSpeechInput } = await import("./components/GlobalSpeechInput");
     await getCurrentWindow().onCloseRequested(event => {
