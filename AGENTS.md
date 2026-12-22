@@ -2,11 +2,10 @@
 
 | 场景 | 要求使用 | 禁止使用 |
 | --- | --- | --- |
-| PowerShell 5.1 | 命令分行或用 `;` 分隔。读取文件用 `Get-Content -Encoding UTF8`，搜索用 `Select-String`，取行用 `Select-Object` 的 `-First`、`-Last` 或 `-Skip`，替换用 `-replace`。 | 禁止`&&`、`\|\|`、Bash 大括号展开（如 `src/components/{editor,explorer}`）和当前环境不可用的 Unix 命令。 |
-| PowerShell 5.1 保存测试或命令输出 | 在终端实时显示命令的标准输出和标准错误，并将两者完整写入无 BOM 的 UTF-8 日志。 | 避免用 `命令 *> <路径>` 保存日志，该重定向会生成 UTF-16LE 文件。 |
+| PowerShell 5.1 | 命令分行或用 `;` 分隔。读取文件用 `Get-Content -Encoding UTF8`，搜索用 `Select-String`，取行用 `Select-Object` 的 `-First`、`-Last` 或 `-Skip`，替换用 `-replace`。保存测试或命令输出时，在终端实时显示标准输出和标准错误，并将两者完整写入无 BOM 的 UTF-8 日志。 | 禁止 `&&`、`||`、Bash 大括号展开（如 `src/components/{editor,explorer}`）和当前环境不可用的 Unix 命令。避免用 `命令 *> <路径>` 保存日志，该重定向会生成 UTF-16LE 文件。 |
 | 文件定位 | 使用明确的相对路径或绝对路径。路径含空格、方括号、星号等特殊字符时，对支持该参数的 cmdlet 使用 `-LiteralPath`，避免通配符展开。将每个路径作为独立参数传递。多个目录可逐个列出，也可用数组展开传参，例如先设置 `$searchPaths = 'src/components/editor', 'src/components/explorer'`，再执行 `rg -n 'pattern' @searchPaths`。 | |
 | 文件编码 | 保持文件为 UTF-8，新生成的文件使用无 BOM 的 UTF-8。PowerShell 5.1 写入无 BOM 的 UTF-8 文件时，使用 `[System.IO.File]::WriteAllText($filePath, $content, (New-Object System.Text.UTF8Encoding($false)))`。对于安装器调用的 PowerShell 脚本（`.ps1`），必须使用 UTF-8 with BOM 编码，以兼容 Windows PowerShell 5.1。 | |
-| 调用第三方命令 | 工具支持编码参数时，显式使用 UTF-8，并确保 PowerShell 按 UTF-8 解码命令输出。例如，调用 JDK 21 的 `javac` 时，用 `-encoding UTF-8` 读取源文件，用 `'-J-Dstderr.encoding=UTF-8'` 输出编译诊断。 | |
+| 调用第三方命令，例如javac, git等 | 工具支持编码参数时，显式使用 UTF-8，并确保 PowerShell 按 UTF-8 解码命令输出。例如，调用 JDK 21 的 `javac` 时，用 `-encoding UTF-8` 读取源文件，用 `'-J-Dstderr.encoding=UTF-8'` 输出编译诊断。调用 Git 时显式指定 UTF-8 编码，例如使用 `git show --encoding=UTF-8 --stat --oneline --decorate --no-renames eeedaa02c7164ce156e84c1d321c6405a28bb8ac`。 | |
 | 代码风格 | 遵循现有代码风格和对应语言的 Google Style Guide。 | |
 | 代码注释 | 使用中文，仅在确有助于理解时添加。 | |
 | 样式取值 | 优先复用 `src/App.css` 中语义匹配的 CSS 变量和样式类。 | 非必要不硬编码样式数值。 |
