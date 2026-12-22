@@ -6,5 +6,5 @@ fn ytdlp_download_command(
     ffmpeg: Option<&Path>,
     cookies: Option<&str>,
 ) -> Command {
-    ytdlp_download_command_with_format(program, destination, url, ffmpeg, cookies, None, None)
+    ytdlp_download_command_with_format(program, destination, url, ffmpeg, cookies, None, None, "resume")
 }

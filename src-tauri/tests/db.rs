@@ -37,8 +37,9 @@ mod tests {
                 "{details:?}"
             );
         }
+        let normalized = super::indexed_path_expression("path");
         let query = format!(
-            "EXPLAIN QUERY PLAN SELECT path FROM file_meta WHERE REPLACE(path, '\\', '/'){collation}=?1 OR (REPLACE(path, '\\', '/'){collation}>=?2 AND REPLACE(path, '\\', '/'){collation}<?3)"
+            "EXPLAIN QUERY PLAN SELECT path FROM file_meta WHERE {normalized}=?1 OR ({normalized}>=?2 AND {normalized}<?3)"
         );
         let mut statement = conn.prepare(&query).unwrap();
         let details = statement

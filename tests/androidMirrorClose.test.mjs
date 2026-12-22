@@ -25,9 +25,10 @@ async function harness(search = "") {
     async confirmOpenDatabaseChanges() { calls.push("confirm"); return state.allowClose; },
     async flushPendingWrites() { calls.push("files"); },
   };
+  const useWorkspaceStore = { getState: () => ({ rootPath: null }) };
   const bindings = {
     window: { location: { search } },
-    getCurrentWindow: () => host, workspace,
+    getCurrentWindow: () => host, workspace, useWorkspaceStore,
     setRestartPreparation() {},
     dialogs: { showError: message => calls.push(message) },
     snapshotUI() {},
