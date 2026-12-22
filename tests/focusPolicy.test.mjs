@@ -10,7 +10,7 @@ function setup() {
     constructor(options = {}) { Object.assign(this, options); }
     closest(selector) {
       if (selector.includes("aria-hidden")) return this.hidden ? this : null;
-      if (selector.startsWith(".cm-editor")) return this.editor ? this : null;
+      if (selector.startsWith(".cm-editor")) return this.editor || this.dialogAction ? this : null;
       if (selector.includes('[role="tree"]')) return this.treeContainer ?? (this.tree ? this : null);
       return this;
     }
@@ -18,6 +18,7 @@ function setup() {
       if (selector === ":disabled") return !!this.disabled;
       if (selector === '[data-allow-text-selection]') return !!this.textSelection;
       if (selector === '[data-allow-keyboard-focus][tabindex="0"]') return !!this.keyboardFocus;
+      if (selector === "[data-dialog-focus], [data-dialog-focus] button") return !!this.dialogAction;
       if (selector === "select") return !!(this.select || this.nativeSelect);
       if (selector.includes("data-android-mirror-input")) return !!this.android;
       if (selector.includes('[role="tree"]')) return !!this.tree;
@@ -93,6 +94,17 @@ test("response text surfaces preserve native selection and focus without adding 
   document.fields = [response, input];
   dispatch("keydown", response, { key: "Tab" });
   assert.equal(document.activeElement, input);
+});
+
+test("confirmation actions keep focus and let the dialog handle Tab", () => {
+  const { Element, HTMLInputElement, document, dispatch } = setup();
+  const action = new Element({ dialogAction: true });
+  document.fields = [new HTMLInputElement({ type: "text" })];
+  action.focus();
+  assert.equal(dispatch("focus", action).stopped, undefined);
+  assert.equal(dispatch("keydown", action, { key: "Tab" }).defaultPrevented, undefined);
+  assert.equal(dispatch("keydown", action, { key: "Tab", shiftKey: true }).defaultPrevented, undefined);
+  assert.equal(document.activeElement, action);
 });
 
 test("Tab cycles through visible enabled text fields and preserves editor Tab handling", () => {

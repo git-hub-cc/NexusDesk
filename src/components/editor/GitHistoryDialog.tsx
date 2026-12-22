@@ -43,7 +43,7 @@ export function GitHistoryDialog({ path, onClose }: { path: string; onClose: () 
       ? `撤销已推送的提交 ${commit.id.slice(0, 8)}？这会重写远程分支历史，并将提交内容恢复为工作区更改。`
       : `撤销提交 ${commit.id.slice(0, 8)}？提交会从当前分支移除，文件更改会保留在暂存区。`,
     { title: pushed ? "撤销并推送" : "撤销本地提交", confirmLabel: pushed ? "撤销并推送" : "撤销提交", cancelLabel: "取消" })) return;
-    if (pushed && !await confirmAction("继续会强制更新远程分支并删除该提交；请确认团队已协调并接受此风险。", { title: "确认强制更新远程", confirmLabel: "确认撤销并强推", cancelLabel: "取消" })) return;
+    if (pushed && !await confirmAction("继续会强制更新远程分支并删除该提交；请确认团队已协调并接受此风险。", { title: "确认强制更新远程", confirmLabel: "确认撤销并强推", cancelLabel: "取消", defaultAction: "cancel" })) return;
     setBusy(true); setOperationError("");
     try {
       if (pushed) await gitApi.undoPushedCommit(history!.root, commit.id);

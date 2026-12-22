@@ -59,7 +59,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
   const resetSpeedSearch = speedSearch.reset;
   const handledLocate = useRef<number | null>(null);
   const treeOpenState = useTreeOpenState(treeRef, rootPath, "logical", logicalTreeData);
-  const { confirmDelete, confirmationDialog } = useDeleteConfirmation(rootPath);
+  const { confirmDelete, confirmationDialog } = useDeleteConfirmation(rootPath, () => containerRef.current);
   
   useEffect(() => {
     renameHistory.selectProject(rootPath);

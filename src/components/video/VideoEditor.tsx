@@ -341,17 +341,17 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
       </section>
     </div>
     <Dialog.Root open={!!overwriteDownload} onOpenChange={open => { if (!open) setOverwriteDownload(null); }}>
-      <DialogShell purpose="confirmation">
-        <header className="flex items-center gap-3 px-5 pt-5"><Dialog.Title className="flex-1 font-medium text-ui-heading">覆盖下载视频</Dialog.Title><Dialog.Close aria-label="取消" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+      <DialogShell purpose="confirmation" defaultAction="overwrite-download">
+        <header className="flex items-center gap-3 px-5 pt-5"><Dialog.Title className="flex-1 font-medium text-ui-heading">覆盖下载视频</Dialog.Title><Dialog.Close data-dialog-action="close" aria-label="取消" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
         <div className="px-5 py-4"><Dialog.Description className="text-ui-sm/4 leading-6 text-ide-text-secondary">该视频已下载完成，是否覆盖并重新下载？</Dialog.Description></div>
-        <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const request = overwriteDownload; setOverwriteDownload(null); if (request) void startDownload(request.url, request.destination, true); }}>覆盖下载</button></footer>
+        <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close data-dialog-action="cancel" className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" data-dialog-action="overwrite-download" className="delete-confirm-action" onClick={() => { const request = overwriteDownload; setOverwriteDownload(null); if (request) void startDownload(request.url, request.destination, true); }}>覆盖下载</button></footer>
       </DialogShell>
     </Dialog.Root>
     <Dialog.Root open={!!confirmVideo} onOpenChange={open => { if (!open) setConfirmVideo(null); }}>
-      <DialogShell purpose="confirmation">
-        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-ui-heading">删除本地视频</Dialog.Title><Dialog.Close aria-label="取消" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+      <DialogShell purpose="confirmation" defaultAction="delete">
+        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-ui-heading">删除本地视频</Dialog.Title><Dialog.Close data-dialog-action="close" aria-label="取消" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
         <div className="px-5 py-4"><Dialog.Description className="text-ui-sm/4 leading-6 text-ide-text-secondary">将删除本地视频“{confirmVideo?.name}”及配套封面文件，此操作无法撤销。</Dialog.Description></div>
-        <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" className="delete-confirm-action" onClick={() => { const video = confirmVideo; setConfirmVideo(null); if (video) void deleteVideo(video); }}>删除</button></footer>
+        <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close data-dialog-action="cancel" className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" data-dialog-action="delete" className="delete-confirm-action" onClick={() => { const video = confirmVideo; setConfirmVideo(null); if (video) void deleteVideo(video); }}>删除</button></footer>
       </DialogShell>
     </Dialog.Root>
     {renameVideoTarget && <CreateNameDialog title="重命名视频" description={`位置：${renameVideoTarget.path}`} label="新名称" initialName={renameVideoTarget.name.slice(0, renameVideoTarget.name.lastIndexOf(".") > 0 ? renameVideoTarget.name.lastIndexOf(".") : undefined)}

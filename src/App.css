@@ -20,7 +20,7 @@
 
 /* 全局焦点与通用表单控件 */
 /* 指针聚焦时收起浏览器外框，键盘焦点仍由下方统一显示。 */
-:focus:not(input, textarea, [contenteditable]):not(:focus-visible), input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="image"]):focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; }
+:focus:not(input, textarea, [contenteditable], [data-dialog-focus] button):not(:focus-visible), input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="image"]):focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; }
 
 /* 按钮和表单的语义颜色集中维护，页面样式只负责布局。 */
 .ide-button, .cm-editor .cm-panel.cm-search .cm-button { color: var(--button-fg); background: var(--button-bg); border: 1px solid var(--button-border); }
@@ -108,7 +108,7 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .dialog-shell[data-purpose="detail"] { --dialog-width: 1100px; height: calc(100dvh - 64px); }
 .dialog-shell[data-purpose="detail"].history-dialog { width: calc(100vw - 64px); }
 .dialog-shell[data-purpose="search"] { top: min(15dvh, 100px); --dialog-width: 760px; max-height: calc(100dvh - min(15dvh, 100px) - 16px); }
-.dialog-shell :focus-visible:not(input, textarea, select), .dialog-shell input:is([type="checkbox"], [type="radio"], [type="range"], [type="file"]):focus-visible { outline: var(--ide-focus-ring-width) solid var(--ide-control-focus); outline-offset: var(--ide-focus-ring-offset); }
+.dialog-shell :focus-visible:not(input, textarea, select), .dialog-shell input:is([type="checkbox"], [type="radio"], [type="range"], [type="file"]):focus-visible, .dialog-shell[data-dialog-focus] button:focus { outline: var(--ide-focus-ring-width) solid var(--ide-control-focus); outline-offset: var(--ide-focus-ring-offset); }
 .network-monitor-toolbar[data-compact] .network-monitor-export-label { display: none; }
 .network-monitor-toolbar[data-compact] .network-monitor-title { @apply min-w-0 shrink truncate; }
 .network-monitor-grid { @apply grid gap-1 whitespace-nowrap px-2 py-2; min-width: 640px; grid-template-columns: 42px minmax(100px, 1fr) 42px 90px 80px 80px 72px 72px; }

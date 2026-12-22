@@ -52,7 +52,8 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const setSearchScopePath = useWorkspaceStore(state => state.setSearchScopePath);
     const remote = isRemotePath(rootPath);
     const pathCopied = useTransientFeedback(rootPath);
-  const { confirmDelete, showDeletionBlocked, confirmationDialog } = useDeleteConfirmation(rootPath);
+    const treeContainerRef = useRef<HTMLDivElement>(null);
+    const { confirmDelete, showDeletionBlocked, confirmationDialog } = useDeleteConfirmation(rootPath, () => treeContainerRef.current);
   const treeStatuses = useWorkspaceStore(state => state.treeStatuses);
   const fileTreeData = useWorkspaceStore(state => state.fileTreeData);
   const openTab = useWorkspaceStore(state => state.openTab);
@@ -634,7 +635,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
     );
 
     return <>{confirmationDialog}{gitHistoryPath && <GitHistoryDialog key={gitHistoryPath} path={gitHistoryPath} onClose={() => setGitHistoryPath(null)} />}{historyPath && <LocalHistoryDialog key={historyPath} path={historyPath} onClose={() => setHistoryPath(null)} />}{withContextMenu(rootPath, true,
-        <div tabIndex={0} className="explorer-tree flex flex-col h-full"
+        <div ref={treeContainerRef} tabIndex={0} className="explorer-tree flex flex-col h-full"
             onKeyDownCapture={speedSearch.onKeyDownCapture} onClick={event => {
             // 点击树的根节点或背景时清除子节点选中状态，
             // 并明确将项目根目录设为粘贴目标。
@@ -722,13 +723,14 @@ export const PhysicalTree: React.FC = React.memo(() => {
 
             {conflictState && (
                 <Dialog.Root open onOpenChange={open => { if (!open) conflictState.reject(); }}>
-                    <DialogShell purpose="confirmation">
+                    <DialogShell purpose="confirmation" defaultAction={conflictState.type === "DIR" ? "merge" : "overwrite-all"}
+                        focusRequest={conflictState} restoreFocusFallback={() => treeContainerRef.current}>
                         <header className="flex items-center gap-3 px-5 pt-5">
                             <span className="delete-confirm-icon"><AlertTriangle size={20} className="text-ide-status-yellow" /></span>
                             <Dialog.Title className="flex-1 font-medium text-ui-heading">
                                 {conflictState.type === "DIR" ? "目录已存在" : "文件已存在"}
                             </Dialog.Title>
-                            <Dialog.Close className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close>
+                            <Dialog.Close data-dialog-action="close" aria-label="关闭提示" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close>
                         </header>
                         <div className="px-5 py-4">
                             <Dialog.Description className="text-ui-sm/4 leading-6 text-ide-text-secondary">
@@ -744,15 +746,15 @@ export const PhysicalTree: React.FC = React.memo(() => {
                             </p>
                         </div>
                         <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3">
-                            <Dialog.Close className="rounded-sm ide-button ide-button-secondary px-4 py-1.5 text-ui-title">取消</Dialog.Close>
+                            <Dialog.Close data-dialog-action="cancel" className="rounded-sm ide-button ide-button-secondary px-4 py-1.5 text-ui-title">取消</Dialog.Close>
                             {conflictState.type === "DIR" ? (
-                                <button className="rounded-sm ide-button ide-button-primary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, mergeFolders: true })}>合并目录</button>
+                                <button type="button" data-dialog-action="merge" className="rounded-sm ide-button ide-button-primary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, mergeFolders: true })}>合并目录</button>
                             ) : (
                                 <>
-                                    <button className="rounded-sm ide-button ide-button-secondary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, skipPaths: [...(conflictState.opts.skipPaths || []), conflictState.path] })}>跳过</button>
-                                    <button className="rounded-sm ide-button ide-button-secondary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, skipAll: true })}>全部跳过</button>
-                                    <button className="rounded-sm ide-button ide-button-primary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, overwritePaths: [...(conflictState.opts.overwritePaths || []), conflictState.path] })}>覆盖</button>
-                                    <button className="rounded-sm ide-button ide-button-primary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, overwriteAll: true })}>全部覆盖</button>
+                                    <button type="button" data-dialog-action="skip" className="rounded-sm ide-button ide-button-secondary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, skipPaths: [...(conflictState.opts.skipPaths || []), conflictState.path] })}>跳过</button>
+                                    <button type="button" data-dialog-action="skip-all" className="rounded-sm ide-button ide-button-secondary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, skipAll: true })}>全部跳过</button>
+                                    <button type="button" data-dialog-action="overwrite" className="rounded-sm ide-button ide-button-primary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, overwritePaths: [...(conflictState.opts.overwritePaths || []), conflictState.path] })}>覆盖</button>
+                                    <button type="button" data-dialog-action="overwrite-all" className="rounded-sm ide-button ide-button-primary px-4 py-1.5 text-ui-title" onClick={() => conflictState.resolve({ ...conflictState.opts, overwriteAll: true })}>全部覆盖</button>
                                 </>
                             )}
                         </footer>

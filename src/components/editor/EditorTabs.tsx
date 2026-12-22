@@ -266,7 +266,7 @@ export const EditorTabs: React.FC<EditorTabsProps & { phoneConnected: boolean }>
   const closeImages = async (ids: string[], action: () => void) => {
     const state = useWorkspaceStore.getState();
     const candidates = (pane === "left" ? state.leftTabs : state.rightTabs).filter(tab => ids.includes(tab.id) && isImage(tab.path) && tab.isDirty && !tab.revision && tab.diff === undefined);
-    if (candidates.length && !await confirmAction("图片有尚未保存的修改。确定放弃修改并关闭吗？", { title: "未保存的图片", confirmLabel: "放弃修改", cancelLabel: "继续编辑" })) return;
+    if (candidates.length && !await confirmAction("图片有尚未保存的修改。确定放弃修改并关闭吗？", { title: "未保存的图片", confirmLabel: "放弃修改", cancelLabel: "继续编辑", defaultAction: "cancel" })) return;
     action();
   };
 

@@ -69,11 +69,16 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
   const [browseRevision, setBrowseRevision] = useState(0);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [container, size] = useElementSize<HTMLDivElement>();
+  const listRef = useRef<HTMLDivElement>(null);
+  const attachList = useCallback((element: HTMLDivElement | null) => {
+    listRef.current = element;
+    container(element);
+  }, [container]);
   const generation = useRef(0);
   const directoryRequests = useRef(new Map<string, Promise<void>>()).current;
   const alive = useRef(true);
   const operationBusy = useRef(false);
-  const { confirmDelete, confirmationDialog } = useDeleteConfirmation(serial);
+  const { confirmDelete, confirmationDialog } = useDeleteConfirmation(serial, () => listRef.current);
 
   const readDirectory = useCallback((target: string, apply: (entries: Entry[]) => void): Promise<void> => {
     const pending = directoryRequests.get(target);
@@ -300,7 +305,7 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
     </form>
     {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}
     {refreshError && <div role="alert" className="break-words p-2 text-ide-status-red">{refreshError}</div>}
-    <div ref={container} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={fileDrop.leave} onKeyDown={event => { if (disabled) return; if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
+    <div ref={attachList} tabIndex={0} className="explorer-tree min-h-0 flex-1 overflow-hidden outline-none" onDragOver={event => dragOver(event, path)} onDrop={event => drop(event, path)} onDragLeave={fileDrop.leave} onKeyDown={event => { if (disabled) return; if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); remove(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); event.stopPropagation(); copy(); } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") { event.preventDefault(); event.stopPropagation(); void paste(); } }}>
       {newFiles.length > 0 && <button type="button" disabled={!!busy} className="ide-button ide-button-primary absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-sm px-2 py-1 shadow-popover" onClick={() => void copyNewFiles()}><Copy size={13} />复制新增文件（{newFiles.length}）</button>}
       {size.height > 0 && <FileTreeContext.Provider value={{ disabled, serial, dropTarget: fileDrop.target, copy, remove, reportDragError: message => { if (alive.current) setError(message); }, paste: directory => { void paste(directory); }, dragOver, drop }}><Tree<FileNode> key={browseRevision} data={nodes(path)} idAccessor="path" width={size.width} height={size.height} rowHeight={28} indent={16} openByDefault={false} disableDrag disableDrop disableEdit onSelect={selected => setSelection(selected.map(node => node.data))} onToggle={id => { void expand(id); }} onActivate={node => { if (!node.data.is_dir && !disabled) void preview(node.data); }}>
         {AndroidFileNode}

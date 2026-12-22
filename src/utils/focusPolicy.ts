@@ -8,6 +8,7 @@ const FILE_TREE_FOCUS_TARGET = '.explorer-tree[tabindex], .explorer-tree div[tab
 // 原生下拉框必须保留默认聚焦，阻止 mousedown 会导致菜单无法展开。
 const NATIVE_SELECT_TAB_STOP = "select";
 const KEYBOARD_TAB_STOP = '[data-allow-keyboard-focus][tabindex="0"]';
+const DIALOG_FOCUS_SCOPE = "[data-dialog-focus]";
 
 function isRangeInput(element: Element): boolean {
   return element instanceof HTMLInputElement && element.type === "range";
@@ -24,7 +25,8 @@ function acceptsKeyboardInput(element: Element): boolean {
 function allowsFocus(element: Element): boolean {
   // 滑块需要保留原生鼠标按下行为才能点击和拖动；不将其加入自定义 Tab 停靠列表。
   return isRangeInput(element) || acceptsKeyboardInput(element) || element.matches(FILE_TREE_FOCUS_TARGET)
-    || element.matches('[data-allow-text-selection]') || element.matches(KEYBOARD_TAB_STOP);
+    || element.matches('[data-allow-text-selection]') || element.matches(KEYBOARD_TAB_STOP)
+    || element.matches(`${DIALOG_FOCUS_SCOPE}, ${DIALOG_FOCUS_SCOPE} button`);
 }
 
 export function installFocusPolicy(): void {
@@ -47,7 +49,7 @@ export function installFocusPolicy(): void {
 
   window.addEventListener("keydown", event => {
     if (event.key !== "Tab" || (event.target instanceof Element
-      && event.target.closest('.cm-editor, .xterm, [data-android-mirror-input="true"]'))) return;
+      && event.target.closest(`.cm-editor, .xterm, [data-android-mirror-input="true"], ${DIALOG_FOCUS_SCOPE}`))) return;
     const tabStops = [...document.querySelectorAll<HTMLElement>(`input, textarea, [contenteditable], ${NATIVE_SELECT_TAB_STOP}, ${FILE_TREE_TAB_STOP}, ${KEYBOARD_TAB_STOP}`)]
       .filter(element => (acceptsKeyboardInput(element) || element.matches(FILE_TREE_TAB_STOP) || element.matches(KEYBOARD_TAB_STOP))
         && !element.matches(":disabled") && element.getClientRects().length > 0

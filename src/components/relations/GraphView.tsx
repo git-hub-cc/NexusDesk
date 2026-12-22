@@ -151,10 +151,10 @@ export function GraphView({ active, data }: { active: boolean; data: ReturnType<
   }, [active, selectedCategory, partitionSearchPaths]);
   const [rename, setRename] = useState<GraphCategory | null>(null);
   const [renameFile, setRenameFile] = useState<string | null>(null);
-  const { confirmDelete, confirmationDialog } = useDeleteConfirmation(root);
   const busy = useRef(false);
   const renameHistory = useRef(new FileOperationHistory()).current;
   const containerRef = useRef<HTMLDivElement>(null);
+  const { confirmDelete, confirmationDialog } = useDeleteConfirmation(root, () => containerRef.current);
   const searchTargets = useRef(new Map<string, HTMLButtonElement>());
   const [searchSelected, setSearchSelected] = useState<string | null>(null);
   const categoryId = (name: string) => JSON.stringify([name]);
