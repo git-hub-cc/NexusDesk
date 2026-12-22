@@ -1081,9 +1081,12 @@ test("manual refresh requests offline recovery and overlapping scans are skipped
   const h = harness({ discover: () => new Promise(resolve => { finish = resolve; }) });
   h.render(); h.poll();
   assert.equal(h.calls.filter(call => call.command === "mirror_devices").length, 1);
+  assert.equal(h.calls.find(call => call.command === "mirror_devices").args.startup, true);
+  assert.ok(h.render().some(node => node.type === "option" && node.children.includes("正在连接 ADB…")));
   finish([]); await tick();
   h.render().find(node => node.props["aria-label"] === "刷新设备").props.onClick();
   assert.equal(h.calls.at(-1).args.recover, true);
+  assert.equal(h.calls.at(-1).args.startup, false);
   h.poll(); assert.equal(h.calls.filter(call => call.command === "mirror_devices").length, 2);
   finish([{ serial: "phone", status: "device", model: "Phone" }]); await tick();
   assert.equal(h.render().find(node => node.props["aria-label"] === "Android 设备").props.value, "phone");

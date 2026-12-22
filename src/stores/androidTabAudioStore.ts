@@ -239,7 +239,8 @@ export function refreshAndroidDevices({ recover = false, maxAgeMs = 0 } = {}): P
   }
   const load = async () => {
     try {
-      const devices = await invoke<AndroidDevice[]>("mirror_devices", { recover });
+      const startup = store.getState().devices === null;
+      const devices = await invoke<AndroidDevice[]>("mirror_devices", { recover, startup });
       devicesReadAt = performance.now();
       store.setState({ devices, deviceDiscoveryFailed: false });
       return devices;

@@ -102,7 +102,7 @@ export function AndroidConnectionSettings() {
               useAndroidTabAudioStore.setState({ deviceSerial: event.target.value });
             }
           }}>
-            <option value="">{!mirrorOpen && loading ? "正在查找设备…" : "请选择已连接并授权的手机"}</option>
+            <option value="">{!mirrorOpen && loading ? (discoveredDevices === null ? "正在连接 ADB…" : "正在查找设备…") : !mirrorOpen && !deviceError && discoveredDevices && !devices.length ? "未发现设备" : "请选择已连接并授权的手机"}</option>
             {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
               {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status === "unsupported" ? "（需要 Android 13 或更高版本）" : device.status === "version_unknown" ? "（无法读取 Android 版本，请刷新设备）" : device.status !== "device" ? `（${device.status}）` : ""}
             </option>)}

@@ -278,10 +278,10 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     refreshPending.current = true;
     const request = ++refreshRequest.current;
     if (recover || preferredSerial || devices === null) setRefreshing(true);
+    setDeviceError("");
     try {
       const list = await refreshAndroidDevices({ recover });
       if (!mounted.current || refreshRequest.current !== request || useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
-      setDeviceError("");
       useAndroidTabAudioStore.setState(({ deviceSerial }) => {
         const connected = list.filter(device => device.status === "device");
         const selected = connected.find(device => device.serial === (preferredSerial ?? deviceSerial))
@@ -1022,7 +1022,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar workspace-toolbar-start android-connection-toolbar gap-1" style={{ display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
       <Smartphone size={15} />
       <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
-        <option value="">{refreshing ? "正在查找设备…" : discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>
+        <option value="">{refreshing ? (discoveredDevices === null ? "正在连接 ADB…" : "正在查找设备…") : !deviceError && discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>
         {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
           {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status === "unsupported" ? "（需要 Android 13 或更高版本）" : device.status === "version_unknown" ? "（无法读取 Android 版本，请刷新设备）" : device.status !== "device" ? `（${device.status}）` : ""}
         </option>)}
@@ -1198,7 +1198,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       </div>}
       {!dimensions.width && <div role="status" className="max-w-sm p-4 text-center text-ui-sm/4 leading-6 text-ide-text-secondary">
         {status === "stopping" ? "正在断开连接…" : status === "connecting" ? "正在连接设备…" : connected ? "等待手机画面…" : null}
-        {status === "idle" && discoveredDevices && !devices.length && <p className="text-ide-status-yellow">ADB 未发现设备</p>}
+        {status === "idle" && !refreshing && !deviceError && discoveredDevices && !devices.length && <p className="text-ide-status-yellow">ADB 未发现设备</p>}
         {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="text-ide-status-yellow">请在手机上允许 USB 调试</p>}
         {status === "idle" && devices.some(device => device.status === "offline") && <p className="text-ide-status-yellow">设备离线，请刷新设备</p>}
         {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="text-ide-status-yellow">无法读取 Android 版本，请刷新设备</p>}

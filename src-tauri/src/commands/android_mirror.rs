@@ -1323,6 +1323,35 @@ pub struct Device {
 
 static DEVICE_PROPERTIES: LazyLock<Mutex<HashMap<String, (Instant, Device)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+static ADB_DISCOVERY_START: Mutex<()> = Mutex::new(());
+const DEVICE_DISCOVERY_BACKOFF_MS: [u64; 3] = [250, 500, 1000];
+
+fn adb_discovery_command(args: &[&str]) -> Result<String, String> {
+    // devices 和 start-server 都可能启动同一个 ADB 服务。
+    let _startup = ADB_DISCOVERY_START
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let mut command = adb();
+    command.args(args);
+    output_with_timeout(command, Duration::from_secs(6))
+}
+
+fn list_devices_with_retry(
+    startup: bool,
+    mut list: impl FnMut() -> Result<Vec<Device>, String>,
+) -> Result<Vec<Device>, String> {
+    let mut result = list();
+    if startup {
+        for delay in DEVICE_DISCOVERY_BACKOFF_MS {
+            if result.as_ref().is_ok_and(|devices| !devices.is_empty()) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(delay));
+            result = list();
+        }
+    }
+    result
+}
 
 fn parse_devices(output: &str) -> Vec<Device> {
     output
@@ -1380,7 +1409,7 @@ pub(crate) fn mirror_track_devices(
     tracker: tauri::State<'_, DeviceTracker>,
     events: Option<JavaScriptChannelId>,
 ) -> Result<(), String> {
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
     let mut tasks = tracker.0.lock().map_err(|error| error.to_string())?;
     if let Some(task) = tasks.remove(window.label()) {
         task.abort();
@@ -1393,28 +1422,54 @@ pub(crate) fn mirror_track_devices(
             let mut delay = Duration::from_secs(1);
             loop {
                 let result = async {
+                    tauri::async_runtime::spawn_blocking(|| adb_discovery_command(&["start-server"]))
+                        .await
+                        .map_err(io::Error::other)?
+                        .map_err(io::Error::other)?;
                     let mut child = crate::core::process::hidden_async_command(resolve_adb())
                         .args(["track-devices", "-l"])
                         .stdin(Stdio::null())
                         .stdout(Stdio::piped())
-                        .stderr(Stdio::null())
+                        .stderr(Stdio::piped())
                         .kill_on_drop(true)
                         .spawn()?;
                     let mut stdout = child
                         .stdout
                         .take()
                         .ok_or_else(|| io::Error::other("ADB stdout unavailable"))?;
+                    let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+                    let mut stdout_open = true;
+                    let mut stderr_open = true;
                     let mut bytes = [0; 4096];
-                    while stdout.read(&mut bytes).await? != 0 {
-                        delay = Duration::from_secs(1);
-                        if events.send(true).is_err() {
-                            return Ok::<_, io::Error>(false);
+                    while stdout_open || stderr_open {
+                        tokio::select! {
+                            read = stdout.read(&mut bytes), if stdout_open => {
+                                stdout_open = read? != 0;
+                                if stdout_open {
+                                    delay = Duration::from_secs(1);
+                                    if events.send(true).is_err() {
+                                        return Ok::<_, io::Error>(());
+                                    }
+                                }
+                            }
+                            line = stderr.next_line(), if stderr_open => {
+                                if let Some(line) = line? {
+                                    log::warn!(target: "android_mirror", "ADB device tracker stderr: {line}");
+                                } else {
+                                    stderr_open = false;
+                                }
+                            }
                         }
                     }
-                    Ok(true)
+                    let status = child.wait().await?;
+                    Err(io::Error::other(format!("ADB device tracker exited: {status}")))
                 }
                 .await;
-                if matches!(result, Ok(false)) || events.send(false).is_err() {
+                match result {
+                    Ok(()) => break,
+                    Err(error) => log::warn!(target: "android_mirror", "ADB device tracker interrupted: {error}"),
+                }
+                if events.send(false).is_err() {
                     break;
                 }
                 tokio::time::sleep(delay).await;
@@ -1436,7 +1491,10 @@ impl DeviceTracker {
 }
 
 #[tauri::command]
-pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String> {
+pub async fn mirror_devices(
+    recover: Option<bool>,
+    startup: Option<bool>,
+) -> Result<Vec<Device>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let recover = recover.unwrap_or(false);
         if recover {
@@ -1446,11 +1504,11 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
                 .clear();
         }
         let list = || {
-            let mut command = adb();
-            command.args(["devices", "-l"]);
-            output(command).map(|text| parse_devices(&text))
+            adb_discovery_command(&["devices", "-l"])
+                .map(|text| parse_devices(&text))
+                .map_err(|error| format!("无法通过 ADB 枚举设备：{error}"))
         };
-        let mut devices = match list() {
+        let mut devices = match list_devices_with_retry(startup.unwrap_or(false), list) {
             Ok(devices) => devices,
             Err(error) => {
                 DEVICE_PROPERTIES
@@ -1465,10 +1523,8 @@ pub async fn mirror_devices(recover: Option<bool>) -> Result<Vec<Device>, String
         {
             // 恢复失效的传输连接，同时避免重启共享 ADB 服务
             // 或中断其他标签页及 Android 工具中的正常会话。
-            let mut command = adb();
-            command.args(["reconnect", "offline"]);
-            output(command)?;
-            for delay in [250, 500, 1000] {
+            adb_discovery_command(&["reconnect", "offline"])?;
+            for delay in DEVICE_DISCOVERY_BACKOFF_MS {
                 thread::sleep(Duration::from_millis(delay));
                 devices = list()?;
                 if !devices.is_empty() && devices.iter().all(|device| device.status != "offline") {

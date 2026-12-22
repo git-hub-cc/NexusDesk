@@ -2,6 +2,23 @@ use super::*;
 use std::{io::Cursor, net::TcpListener};
 
 #[test]
+fn startup_discovery_retries_adb_errors_and_empty_lists() {
+    let mut attempts = [
+        Err("ADB server failed to start".to_owned()),
+        Ok(Vec::new()),
+        Ok(parse_devices("phone device model:Phone transport_id:1")),
+    ]
+    .into_iter();
+    let devices = list_devices_with_retry(true, || attempts.next().unwrap()).unwrap();
+    assert_eq!(devices[0].serial, "phone");
+
+    let mut attempts = [Ok(Vec::new())].into_iter();
+    assert!(list_devices_with_retry(false, || attempts.next().unwrap())
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
 fn media_cache_evicts_old_entries_and_protects_open_previews() {
     let cache = tempfile::tempdir().unwrap();
     let entry = |name: &str, age: u64| {
