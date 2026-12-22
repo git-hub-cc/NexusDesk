@@ -1,4 +1,5 @@
 use crate::core::db;
+use crate::core::text_file::{self, TextEncoding};
 use gray_matter::Matter;
 use gray_matter::engine::YAML;
 use rusqlite::Connection;
@@ -89,18 +90,13 @@ pub fn read_markdown_file<P: AsRef<Path>>(path: P) -> Result<String, String> {
     if metadata.len() > MAX_TEXT_FILE_SIZE {
         return Err("超过 100 MB 的文件不支持文本编辑".into());
     }
-    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut header = [0u8; 8192];
-    let count = std::io::Read::read(&mut file, &mut header).map_err(|e| e.to_string())?;
-    let invalid_utf8 = match std::str::from_utf8(&header[..count]) {
-        Ok(_) => false,
-        // 读取边界可能截断合法的多字节字符，完整读取时再做最终校验。
-        Err(error) => error.error_len().is_some(),
-    };
-    if header[..count].contains(&0) || invalid_utf8 {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let (content, encoding) = text_file::decode(bytes)?;
+    let bytes = content.as_bytes();
+    if encoding == TextEncoding::Utf8 && bytes[..bytes.len().min(8192)].contains(&0) {
         return Err("二进制文件不支持文本编辑".into());
     }
-    fs::read_to_string(path).map_err(|e| e.to_string())
+    Ok(content)
 }
 
 pub fn collect_links(path: &Path, content: &str) -> Result<Vec<(String, String)>, String> {

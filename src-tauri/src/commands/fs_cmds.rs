@@ -397,6 +397,7 @@ fn write_file_checked(
     connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
     expected_version: Option<&str>,
 ) -> Result<bool, String> {
+    use crate::core::text_file::{self, TextEncoding};
     use std::sync::{Arc, Mutex, OnceLock, Weak};
     static WRITES: OnceLock<Mutex<std::collections::HashMap<String, Weak<Mutex<()>>>>> =
         OnceLock::new();
@@ -426,46 +427,47 @@ fn write_file_checked(
     let _file_guard = file_lock.lock().map_err(|e| e.to_string())?;
     let key = path_operations::canonical_key_path(std::path::Path::new(path));
     let _operation = Write::begin([key.as_path()])?;
-    let before = crate::core::text_file::metadata(std::path::Path::new(path))?;
-    let (old, existed) = match std::fs::read_to_string(path) {
-        Ok(text) => (text, true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (String::new(), false),
+    let source = std::path::Path::new(path);
+    let before = text_file::metadata(source)?;
+    let original = std::fs::read(source);
+    if !text_file::unchanged(&before, &text_file::metadata(source)?) {
+        return Err(text_file::CONFLICT.into());
+    }
+    let (old, encoding, existed) = match original {
+        Ok(bytes) => {
+            let (content, encoding) = text_file::decode(bytes)?;
+            (content, encoding, true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            (String::new(), TextEncoding::Utf8, false)
+        }
         Err(e) => return Err(e.to_string()),
     };
     let disk_version = if existed {
-        crate::core::text_file::version(&old)
+        text_file::version(&old)
     } else {
         "missing".into()
     };
-    if !crate::core::text_file::unchanged(
-        &before,
-        &crate::core::text_file::metadata(std::path::Path::new(path))?,
-    ) {
-        return Err(crate::core::text_file::CONFLICT.into());
-    }
     if expected_version.is_some_and(|expected| expected != disk_version)
         && (!existed || old != content)
     {
-        return Err(crate::core::text_file::CONFLICT.into());
+        return Err(text_file::CONFLICT.into());
     }
     let content_changed = !existed || old != content;
-    let original_time = std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
+    let original_time = before
+        .as_ref()
+        .and_then(|metadata| metadata.modified().ok())
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|t| t.as_millis() as i64)
         .unwrap_or_else(crate::core::local_history::now);
-    let source = std::path::Path::new(path);
     let markdown = fs::is_markdown_document(source);
     let logical_type = markdown.then(|| fs::markdown_type(content)).flatten();
     let logical_changed = !existed || (markdown && fs::markdown_type(&old) != logical_type);
     let links = fs::collect_links(source, content)?;
     // 大文件写入临时文件时不占用项目数据库锁。
     let prepared = if content_changed {
-        Some(crate::core::text_file::prepare_write(
-            std::path::Path::new(path),
-            content,
-            &before,
+        Some(text_file::prepare_write(
+            source, content, encoding, &before,
         )?)
     } else {
         None

@@ -39,6 +39,25 @@ mod read_file_tests {
     }
 
     #[test]
+    fn reads_utf16le_text_with_bom() {
+        let path = std::env::temp_dir().join(format!(
+            "nexusdesk-read-utf16le-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut bytes = vec![0xff, 0xfe];
+        for unit in "hello 中文".encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(read_markdown_file(&path).unwrap(), "hello 中文");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn rejects_text_file_over_size_limit() {
         let path = std::env::temp_dir().join(format!(
             "nexusdesk-read-large-{}-{}.txt",

@@ -1,8 +1,58 @@
 use std::fs::{self, Metadata};
-use std::io::Write;
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 pub const CONFLICT: &str = "FILE_CONFLICT: 文件已被其他程序修改，自动保存已暂停";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TextEncoding {
+    Utf8,
+    Utf16Le,
+    Utf16Be,
+}
+
+impl TextEncoding {
+    const UTF16_LE_BOM: [u8; 2] = [0xff, 0xfe];
+    const UTF16_BE_BOM: [u8; 2] = [0xfe, 0xff];
+
+    fn write(self, destination: &mut impl Write, content: &str) -> io::Result<()> {
+        let (bom, encode): (_, fn(u16) -> [u8; 2]) = match self {
+            Self::Utf8 => return destination.write_all(content.as_bytes()),
+            Self::Utf16Le => (Self::UTF16_LE_BOM, u16::to_le_bytes),
+            Self::Utf16Be => (Self::UTF16_BE_BOM, u16::to_be_bytes),
+        };
+        let mut buffered = BufWriter::new(destination);
+        buffered.write_all(&bom)?;
+        for unit in content.encode_utf16() {
+            buffered.write_all(&encode(unit))?;
+        }
+        buffered.flush()
+    }
+}
+
+pub(crate) fn decode(bytes: Vec<u8>) -> Result<(String, TextEncoding), String> {
+    if bytes.starts_with(&[0xff, 0xfe, 0, 0]) || bytes.starts_with(&[0, 0, 0xfe, 0xff]) {
+        return Err("不支持 UTF-32 编码".into());
+    }
+    let (encoding, decode_unit): (_, fn([u8; 2]) -> u16) =
+        if bytes.starts_with(&TextEncoding::UTF16_LE_BOM) {
+            (TextEncoding::Utf16Le, u16::from_le_bytes)
+        } else if bytes.starts_with(&TextEncoding::UTF16_BE_BOM) {
+            (TextEncoding::Utf16Be, u16::from_be_bytes)
+        } else {
+            return String::from_utf8(bytes)
+                .map(|content| (content, TextEncoding::Utf8))
+                .map_err(|_| "二进制文件不支持文本编辑".into());
+        };
+    let pairs = bytes[2..].chunks_exact(2);
+    if !pairs.remainder().is_empty() {
+        return Err("二进制文件不支持文本编辑".into());
+    }
+    char::decode_utf16(pairs.map(|pair| decode_unit([pair[0], pair[1]])))
+        .collect::<Result<String, _>>()
+        .map(|content| (content, encoding))
+        .map_err(|_| "二进制文件不支持文本编辑".into())
+}
 
 pub fn version(content: &str) -> String {
     blake3::hash(content.as_bytes()).to_hex().to_string()
@@ -116,9 +166,10 @@ pub struct PreparedWrite {
     before: Option<Metadata>,
 }
 
-pub fn prepare_write(
+pub(crate) fn prepare_write(
     path: &Path,
     content: &str,
+    encoding: TextEncoding,
     before: &Option<Metadata>,
 ) -> Result<PreparedWrite, String> {
     // 跟随文件链接写入目标，避免原子替换意外将链接本身变成普通文件。
@@ -149,8 +200,8 @@ pub fn prepare_write(
         .prefix(".nexusdesk-save-")
         .tempfile_in(parent)
         .map_err(|error| error.to_string())?;
-    temporary
-        .write_all(content.as_bytes())
+    encoding
+        .write(&mut temporary, content)
         .map_err(|error| error.to_string())?;
     temporary.flush().map_err(|error| error.to_string())?;
     if let Some(before) = before {

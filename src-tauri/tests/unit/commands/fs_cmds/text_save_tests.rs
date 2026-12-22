@@ -2,6 +2,85 @@ use super::*;
 use crate::core::{local_history, text_file};
 use std::sync::Mutex;
 
+#[test]
+fn saves_utf16_in_its_original_byte_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("utf16.txt");
+    let connection = Mutex::new(None);
+    for (original, expected) in [
+        (
+            [0xff, 0xfe, b'A', 0],
+            [0xff, 0xfe, 0x2d, 0x4e, 0x3d, 0xd8, 0x00, 0xde],
+        ),
+        (
+            [0xfe, 0xff, 0, b'A'],
+            [0xfe, 0xff, 0x4e, 0x2d, 0xd8, 0x3d, 0xde, 0x00],
+        ),
+    ] {
+        std::fs::write(&path, original).unwrap();
+        let snapshot = file_snapshot(&path, false, None, None).unwrap();
+        assert_eq!(snapshot.content.as_deref(), Some("A"));
+        write_file_checked(
+            path.to_str().unwrap(),
+            "中😀",
+            &connection,
+            Some(&snapshot.version),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), expected);
+        assert_eq!(fs::read_markdown_file(&path).unwrap(), "中😀");
+    }
+}
+
+#[test]
+fn rejects_opening_or_overwriting_utf32() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("utf32.txt");
+    let connection = Mutex::new(None);
+    for bytes in [
+        [0xff, 0xfe, 0, 0, b'A', 0, 0, 0],
+        [0, 0, 0xfe, 0xff, 0, 0, 0, b'A'],
+    ] {
+        std::fs::write(&path, bytes).unwrap();
+        let error = "不支持 UTF-32 编码";
+        assert_eq!(fs::read_markdown_file(&path).unwrap_err(), error);
+        assert_eq!(
+            write_file_checked(path.to_str().unwrap(), "replacement", &connection, None)
+                .unwrap_err(),
+            error
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn can_save_again_after_growing_past_the_editor_read_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("large.txt");
+    let connection = Mutex::new(None);
+    std::fs::write(&path, "initial").unwrap();
+    let snapshot = file_snapshot(&path, false, None, None).unwrap();
+    let large = "a".repeat(100 * 1024 * 1024 + 1);
+    write_file_checked(
+        path.to_str().unwrap(),
+        &large,
+        &connection,
+        Some(&snapshot.version),
+    )
+    .unwrap();
+    let saved_version = text_file::version(&large);
+    drop(large);
+    assert!(fs::read_markdown_file(&path).is_err());
+    write_file_checked(
+        path.to_str().unwrap(),
+        "smaller",
+        &connection,
+        Some(&saved_version),
+    )
+    .unwrap();
+    assert_eq!(fs::read_markdown_file(&path).unwrap(), "smaller");
+}
+
 #[tokio::test]
 async fn matching_versions_do_not_send_file_contents_back_to_the_watcher() {
     let directory = tempfile::tempdir().unwrap();

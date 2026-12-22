@@ -5,14 +5,25 @@ fn staged_writes_preserve_original_until_commit_and_clean_up_on_abort() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("中文.txt");
     fs::write(&path, "original").unwrap();
-    let prepared = prepare_write(&path, "replacement", &metadata(&path).unwrap()).unwrap();
+    let prepared = prepare_write(
+        &path,
+        "replacement",
+        TextEncoding::Utf8,
+        &metadata(&path).unwrap(),
+    )
+    .unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "original");
     drop(prepared);
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
-    prepare_write(&path, "完整的新内容", &metadata(&path).unwrap())
-        .unwrap()
-        .commit()
-        .unwrap();
+    prepare_write(
+        &path,
+        "完整的新内容",
+        TextEncoding::Utf8,
+        &metadata(&path).unwrap(),
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "完整的新内容");
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
 }
@@ -22,7 +33,13 @@ fn changes_during_staging_reject_replacement_and_keep_external_content() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("note.txt");
     fs::write(&path, "original").unwrap();
-    let prepared = prepare_write(&path, "replacement", &metadata(&path).unwrap()).unwrap();
+    let prepared = prepare_write(
+        &path,
+        "replacement",
+        TextEncoding::Utf8,
+        &metadata(&path).unwrap(),
+    )
+    .unwrap();
     fs::write(&path, "external change").unwrap();
     assert!(prepared.commit().unwrap_err().contains("FILE_CONFLICT:"));
     assert_eq!(fs::read_to_string(&path).unwrap(), "external change");
@@ -33,12 +50,12 @@ fn changes_during_staging_reject_replacement_and_keep_external_content() {
 fn creation_never_clobbers_a_file_created_during_staging() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("new.txt");
-    let prepared = prepare_write(&path, "replacement", &None).unwrap();
+    let prepared = prepare_write(&path, "replacement", TextEncoding::Utf8, &None).unwrap();
     fs::write(&path, "external creation").unwrap();
     assert!(prepared.commit().is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), "external creation");
     fs::remove_file(&path).unwrap();
-    prepare_write(&path, "new file", &None)
+    prepare_write(&path, "new file", TextEncoding::Utf8, &None)
         .unwrap()
         .commit()
         .unwrap();
@@ -54,17 +71,30 @@ fn shared_file_saves_without_permission_to_preserve_ownership() {
     const CHILD_DIRECTORY: &str = "NEXUSDESK_SHARED_FILE_TEST_DIRECTORY";
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
         let path = Path::new(&directory).join("shared.txt");
-        prepare_write(&path, "replacement", &metadata(&path).unwrap())
-            .unwrap()
-            .commit()
-            .unwrap();
+        prepare_write(
+            &path,
+            "replacement",
+            TextEncoding::Utf8,
+            &metadata(&path).unwrap(),
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
         let saved = fs::metadata(&path).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "replacement");
         assert_eq!(saved.uid(), unsafe { libc::geteuid() });
         assert_eq!(saved.mode() & 0o6000, 0);
 
         let protected = Path::new(&directory).join("protected.txt");
-        assert!(prepare_write(&protected, "replacement", &metadata(&protected).unwrap()).is_err());
+        assert!(
+            prepare_write(
+                &protected,
+                "replacement",
+                TextEncoding::Utf8,
+                &metadata(&protected).unwrap()
+            )
+            .is_err()
+        );
         assert_eq!(fs::read_to_string(&protected).unwrap(), "original");
         return;
     }
@@ -118,7 +148,7 @@ fn hard_link_target_updates_all_aliases() {
     #[cfg(unix)]
     xattr::set(&path, "user.nexusdesk-test", b"kept").unwrap();
     let before = metadata(&path).unwrap();
-    prepare_write(&path, "replacement", &before)
+    prepare_write(&path, "replacement", TextEncoding::Utf8, &before)
         .unwrap()
         .commit()
         .unwrap();
@@ -142,7 +172,13 @@ fn sharing_violations_leave_original_intact_and_remove_temporary_files() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("locked.txt");
     fs::write(&path, "original").unwrap();
-    let prepared = prepare_write(&path, "replacement", &metadata(&path).unwrap()).unwrap();
+    let prepared = prepare_write(
+        &path,
+        "replacement",
+        TextEncoding::Utf8,
+        &metadata(&path).unwrap(),
+    )
+    .unwrap();
     let locked = fs::OpenOptions::new()
         .read(true)
         .share_mode(1)
@@ -171,7 +207,7 @@ fn save_cost_samples() {
             hashing.push(start.elapsed().as_secs_f64() * 1000.0);
             let before = metadata(&path).unwrap();
             let start = Instant::now();
-            prepare_write(&path, &text, &before)
+            prepare_write(&path, &text, TextEncoding::Utf8, &before)
                 .unwrap()
                 .commit()
                 .unwrap();
