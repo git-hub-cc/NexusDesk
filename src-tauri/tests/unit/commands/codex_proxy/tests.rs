@@ -755,3 +755,186 @@ fn backend_drafts_skip_matching_trailing_lines() {
         format!("{current}\ntail\nfirst")
     );
 }
+
+#[test]
+fn retained_archive_budget_discards_oldest_failed_body_and_preserves_pending_write() {
+    let store = Arc::new(CaptureStore::default());
+    let ids = (0..3)
+        .map(|_| {
+            push_capture(
+                &store,
+                CodexProxyRequest {
+                    id: 0,
+                    revision: 0,
+                    request_revision: 0,
+                    url: "/responses".into(),
+                    method: "POST".into(),
+                    status: Some(200),
+                    started_at: 1,
+                    time_ms: 2,
+                    failed: false,
+                    stream_state: "completed".into(),
+                    ping_count: 0,
+                    attempt_number: 1,
+                    request_bytes: 1,
+                    response_bytes: 0,
+                    request_message: Arc::new("x".into()),
+                    response_message: String::new(),
+                    truncated: false,
+                    in_flight: false,
+                    archived: false,
+                    archive_pending: false,
+                    archive_error: None,
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut items = store.requests.lock().unwrap();
+    let mut latest = items.remove(&ids[2]).unwrap();
+    let mut retained = store.retained_archives.lock().unwrap();
+    retained.remove(latest.revision);
+    items.get_mut(&ids[0]).unwrap().archive_pending = true;
+    retained.retain(&mut latest, &mut items, &store.next_id, 2);
+    assert_eq!(retained.bytes, 2);
+    assert_eq!(items[&ids[0]].request_message.as_str(), "x");
+    assert!(items[&ids[1]].archive_error.is_some());
+    assert!(items[&ids[1]].request_message.is_empty());
+    assert!(latest.archive_error.is_none());
+}
+
+#[test]
+fn archive_acknowledgement_releases_bodies_without_removing_rows() {
+    let store = Arc::new(CaptureStore::default());
+    let mut ids = Vec::new();
+    for _ in 0..13 {
+        ids.push(push_capture(
+            &store,
+            CodexProxyRequest {
+                id: 0,
+                revision: 0,
+                request_revision: 0,
+                url: "https://example.test/responses".into(),
+                method: "POST".into(),
+                status: Some(200),
+                started_at: 1,
+                time_ms: 2,
+                failed: false,
+                stream_state: "completed".into(),
+                ping_count: 0,
+                attempt_number: 1,
+                request_bytes: 7,
+                response_bytes: 8,
+                request_message: Arc::new("request".into()),
+                response_message: "response".into(),
+                truncated: false,
+                in_flight: false,
+                archived: false,
+                archive_pending: false,
+                archive_error: None,
+            },
+        ));
+    }
+    let before = capture_batch(&store, None);
+    for update in &before.requests {
+        let item = &update.record;
+        store.finish_archive(item.id, item.revision, false);
+    }
+    for update in &capture_batch(&store, None).requests {
+        assert_eq!(update.record.response_message, "response");
+        assert_eq!(update.request_message.as_deref().unwrap(), "request");
+    }
+    for update in &before.requests {
+        let item = &update.record;
+        store.finish_archive(item.id, item.revision, true);
+    }
+    let archived = capture_batch(&store, Some(before.cursor));
+    assert_eq!(archived.requests.len(), ids.len());
+    for (update, id) in archived.requests.iter().zip(ids) {
+        assert_eq!(update.record.id, id);
+        assert_eq!(update.record.status, Some(200));
+        assert_eq!(update.record.response_bytes, 8);
+        assert!(update.record.archived);
+        assert!(update.record.request_message.is_empty());
+        assert!(update.record.response_message.is_empty());
+        assert!(update.request_message.is_none());
+    }
+    assert_eq!(capture_batch(&store, None).requests.len(), 13);
+}
+
+#[test]
+fn browser_rules_preserve_user_input_and_survive_new_conversations() {
+    for input in ["first request", "new conversation"] {
+        let original = json!({"instructions":"existing rules", "input":[{"role":"user", "content":input}], "stream":true});
+        let body = browser_request_body(&serde_json::to_vec(&original).unwrap(), None).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["input"], original["input"]);
+        assert_eq!(value["stream"], true);
+        let instructions = value["instructions"].as_str().unwrap();
+        assert!(instructions.starts_with("existing rules"));
+        assert!(instructions.contains(BROWSER_PROMPT));
+        assert_eq!(user_submission(&value), user_submission(&original));
+        assert_eq!(browser_request_body(&body, None).unwrap(), body);
+    }
+}
+
+#[test]
+fn browser_rules_support_compressed_requests_and_tool_continuations() {
+    use std::io::Write;
+    let original =
+        json!({"input":[{"type":"function_call_output", "call_id":"call", "output":"done"}]});
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder
+        .write_all(&serde_json::to_vec(&original).unwrap())
+        .unwrap();
+    let body = browser_request_body(&encoder.finish().unwrap(), Some("gzip")).unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(value["input"], original["input"]);
+    assert!(
+        value["instructions"]
+            .as_str()
+            .unwrap()
+            .contains(BROWSER_PROMPT)
+    );
+}
+
+#[test]
+fn excludes_internal_title_requests_without_losing_user_text() {
+    let prompt = "Generate a concise, single-line task title of at most 36 characters and under five words where possible. Start with an imperative verb. Capitalize only the first word unless the user's language, proper nouns, acronyms, or code terms require otherwise. Preserve ticket references exactly. Write in the user's language. Do not use quotes, markdown, or trailing punctuation. Do not answer the request.\n\nUser prompt:\nwho are you";
+    let user = json!({"role":"user", "content":"who are you"});
+    assert_eq!(
+        user_submission(&json!({"input":[user]})).unwrap().1,
+        "who are you"
+    );
+    assert!(user_submission(&json!({"input":[{"role":"user", "content":prompt}]})).is_none());
+    assert!(user_submission(&json!({"input":[{"role":"user", "content":[{"type":"input_text", "text":prompt}]}]})).is_none());
+    assert!(user_submission(&json!({"instructions":prompt, "input":[user]})).is_none());
+    assert!(
+        user_submission(&json!({"messages":[{"role":"system", "content":prompt}, user]}))
+            .is_none()
+    );
+    let next = json!({"input":[{"role":"user", "content":prompt}, user]});
+    assert_eq!(user_submission(&next).unwrap().1, "who are you");
+    let ordinary = "Please explain this text:\nUser prompt:\nwho are you";
+    assert_eq!(
+        user_submission(&json!({"input":[{"role":"user", "content":ordinary}]}))
+            .unwrap()
+            .1,
+        ordinary
+    );
+}
+
+#[test]
+fn captures_user_text_and_ignores_tool_retries() {
+    let first = json!({"input": [{"role":"user", "content":[{"type":"input_text", "text":"first\nsecond"}]}]});
+    let captured = user_submission(&first).unwrap();
+    assert_eq!(captured.1, "first\nsecond");
+    let retry = json!({"input": [first["input"][0].clone(), {"role":"assistant", "content":"working"}, {"type":"function_call_output", "output":"done"}]});
+    assert_eq!(user_submission(&retry), Some(captured.clone()));
+    let repeated = json!({"input": [first["input"][0].clone(), {"role":"assistant", "content":"done"}, first["input"][0].clone()]});
+    assert_ne!(user_submission(&repeated).unwrap().0, captured.0);
+    assert!(
+        user_submission(&json!({"input":[{"role":"developer","content":"instructions"}]}))
+            .is_none()
+    );
+    assert!(user_submission(&json!({"input":[{"role":"user","content":[{"type":"input_image","image_url":"image"}]}]})).is_none());
+}
