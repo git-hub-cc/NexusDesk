@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$InstallDirectory,
     [ValidateSet('adb', 'scrcpy', 'ffmpeg', 'yt-dlp', 'git', 'codex', 'libreoffice')]
     [string]$PackageName
