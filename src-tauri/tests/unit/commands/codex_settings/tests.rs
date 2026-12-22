@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn defaults_to_shift_enter_and_respects_existing_newline_bindings() {
+    let empty = toml::Value::Table(Default::default());
+    assert!(matches!(
+        NewlineShortcut::from_config(&empty),
+        Some(NewlineShortcut::ShiftEnter)
+    ));
+    let setting = default_newline_override(&empty).unwrap();
+    let config = setting.parse::<toml::Value>().unwrap();
+    assert_eq!(
+        newline_binding(&config),
+        Some(&NewlineShortcut::ShiftEnter.bindings())
+    );
+
+    for value in [r#""alt-enter""#, r#"["alt-enter", "ctrl-j"]"#] {
+        let config = format!("tui.keymap.editor.insert_newline={value}")
+            .parse::<toml::Value>()
+            .unwrap();
+        assert!(matches!(
+            NewlineShortcut::from_config(&config),
+            Some(NewlineShortcut::AltEnter)
+        ));
+        assert!(default_newline_override(&config).is_none());
+    }
+
+    let custom = r#"tui.keymap.editor.insert_newline = ["ctrl-n"]"#
+        .parse::<toml::Value>()
+        .unwrap();
+    assert!(NewlineShortcut::from_config(&custom).is_none());
+    assert!(default_newline_override(&custom).is_none());
+}
+
+#[test]
 fn routing_migrates_old_settings_and_keeps_keys_by_id() {
     let old: CodexSettingsInput = serde_json::from_value(serde_json::json!({
         "model": "old", "proxyUrl": "", "trustMode": false,

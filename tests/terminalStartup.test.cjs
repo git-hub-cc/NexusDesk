@@ -327,6 +327,12 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.deepEqual(writes, ['\x1b[1;1R', '\x1b[1;1R'], 'startup probe reply reaches the PTY');
   terminal.buffer.active.type = 'alternate';
   assert.equal(terminal.keys({ type: 'keydown', ctrlKey: true, key: 'a' }), true);
+  const enter = { type: 'keydown', key: 'Enter', preventDefault() {} };
+  assert.equal(terminal.keys(enter), true, 'plain Enter stays on the xterm input path');
+  assert.equal(terminal.keys({ ...enter, shiftKey: true, isComposing: true }), true, 'IME can finish composing');
+  assert.equal(terminal.keys({ ...enter, shiftKey: true }), false, 'Shift+Enter bypasses xterm plain Enter encoding');
+  await flushLayout();
+  assert.equal(writes.pop(), '\x1b[13;28;13;1;16;1_', 'ConPTY receives an Enter event with the Shift modifier');
   assert.equal(terminal.keys({ type: 'keydown', ctrlKey: true, key: 'c' }), true, 'Ctrl+C without a selection reaches the PTY');
   assert.equal(terminal.keys({ type: 'keydown', key: 'ArrowUp' }), true, 'arrow keys reach the terminal application');
   terminal.hasSelection = () => true;

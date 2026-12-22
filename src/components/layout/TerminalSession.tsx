@@ -259,6 +259,13 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
 
     terminal.attachCustomKeyEventHandler((e) => {
       if (e.key === 'Alt') return false;
+      if (isCodex && !session.remoteId && e.type === 'keydown' && e.key === 'Enter'
+        && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !composing && !e.isComposing) {
+        e.preventDefault();
+        // xterm 会将 Shift+Enter 发送为普通回车，需显式传递 Shift 修饰键。
+        terminal.input(usesConpty ? '\x1b[13;28;13;1;16;1_' : '\x1b[13;2u', true);
+        return false;
+      }
       if (e.type === 'keydown' && e.key === 'Escape' && matchesRef.current.length > 0) {
         e.preventDefault();
         setDismissedHistoryQuery(queryRef.current);

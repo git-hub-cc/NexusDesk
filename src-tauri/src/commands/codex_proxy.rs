@@ -186,24 +186,27 @@ pub struct CodexProxyState {
     captures: Arc<CaptureStore>,
 }
 
-fn current_provider() -> Result<(String, Option<Url>), String> {
+fn launch_config() -> Result<toml::Value, String> {
     let root = std::env::var_os("CODEX_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
     let Some(root) = root else {
-        return Ok(("openai".into(), None));
+        return Ok(toml::Value::Table(Default::default()));
     };
     let source = match std::fs::read_to_string(root.join("config.toml")) {
         Ok(source) => source,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(format!("无法读取 Codex 配置：{error}")),
     };
-    let config = source.parse::<toml::Value>().map_err(|error| {
+    source.parse::<toml::Value>().map_err(|error| {
         format!(
             "无法解析 Codex 配置（第 {} 字节）",
             error.span().map_or(0, |span| span.start)
         )
-    })?;
+    })
+}
+
+fn current_provider(config: &toml::Value) -> Result<(String, Option<Url>), String> {
     let provider_id = config
         .get("model_provider")
         .and_then(toml::Value::as_str)
@@ -1608,13 +1611,21 @@ pub(super) async fn prepare_launch(
     state: &CodexProxyState,
     browser_automation: bool,
 ) -> Result<Vec<String>, String> {
-    let (provider_id, upstream, use_webscout_search) = tauri::async_runtime::spawn_blocking(|| {
-        let (provider_id, upstream) = current_provider()?;
-        let routing = super::codex_settings::api_routing()?;
-        Ok::<_, String>((provider_id, upstream, routing.use_webscout_search))
-    })
-    .await
-    .map_err(|error| error.to_string())??;
+    let (provider_id, upstream, use_webscout_search, newline_override) =
+        tauri::async_runtime::spawn_blocking(|| {
+            let config = launch_config()?;
+            let (provider_id, upstream) = current_provider(&config)?;
+            let routing = super::codex_settings::api_routing()?;
+            let newline_override = super::codex_settings::default_newline_override(&config);
+            Ok::<_, String>((
+                provider_id,
+                upstream,
+                routing.use_webscout_search,
+                newline_override,
+            ))
+        })
+        .await
+        .map_err(|error| error.to_string())??;
     if !provider_id
         .bytes()
         .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
@@ -1637,6 +1648,9 @@ pub(super) async fn prepare_launch(
         json!({ "providerId": provider_id, "proxyBaseUrl": proxy_base_url }),
     );
     let mut overrides = launch_overrides(&provider_id, &proxy_base_url);
+    if let Some(newline_override) = newline_override {
+        overrides.extend(["-c".into(), newline_override]);
+    }
     if use_webscout_search {
         overrides.extend([
             "-c".into(),

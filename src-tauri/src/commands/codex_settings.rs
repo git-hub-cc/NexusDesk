@@ -9,6 +9,62 @@ use std::{
 
 static SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum NewlineShortcut {
+    #[default]
+    ShiftEnter,
+    AltEnter,
+}
+
+impl NewlineShortcut {
+    fn from_config(config: &toml::Value) -> Option<Self> {
+        let Some(binding) = newline_binding(config) else {
+            return Some(Self::default());
+        };
+        let primary = binding
+            .as_array()
+            .and_then(|bindings| bindings.first())
+            .unwrap_or(binding)
+            .as_str()?;
+        match primary.trim().to_ascii_lowercase().as_str() {
+            "shift-enter" => Some(Self::ShiftEnter),
+            "alt-enter" => Some(Self::AltEnter),
+            _ => None,
+        }
+    }
+
+    fn bindings(self) -> toml::Value {
+        let primary = match self {
+            Self::ShiftEnter => "shift-enter",
+            Self::AltEnter => "alt-enter",
+        };
+        toml::Value::Array(
+            [primary, "ctrl-j", "ctrl-m", "enter"]
+                .into_iter()
+                .map(|key| toml::Value::String(key.into()))
+                .collect(),
+        )
+    }
+}
+
+fn newline_binding(config: &toml::Value) -> Option<&toml::Value> {
+    config
+        .get("tui")?
+        .get("keymap")?
+        .get("editor")?
+        .get("insert_newline")
+}
+
+pub(super) fn default_newline_override(config: &toml::Value) -> Option<String> {
+    newline_binding(config).is_none().then(|| {
+        format!(
+            "tui.keymap.editor.insert_newline={}",
+            NewlineShortcut::default().bindings()
+        )
+    })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexSettings {
@@ -29,6 +85,7 @@ pub struct CodexSettings {
     trust_mode: bool,
     use_webscout_search: bool,
     show_tooltips: bool,
+    newline_shortcut: Option<NewlineShortcut>,
     check_for_update_on_startup: bool,
 }
 
@@ -42,6 +99,7 @@ pub struct CodexSettingsInput {
     api_key: Option<String>,
     trust_mode: bool,
     show_tooltips: bool,
+    newline_shortcut: Option<NewlineShortcut>,
     check_for_update_on_startup: bool,
 }
 
@@ -495,6 +553,7 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
             .and_then(|tui| tui.get("show_tooltips"))
             .and_then(toml::Value::as_bool)
             .unwrap_or(true),
+        newline_shortcut: NewlineShortcut::from_config(&config),
         check_for_update_on_startup: config
             .get("check_for_update_on_startup")
             .and_then(toml::Value::as_bool)
@@ -545,6 +604,10 @@ pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> 
 
     let path = dir.join("config.toml");
     let mut config = read_config(&path)?;
+    let newline_shortcut = input.newline_shortcut.filter(|shortcut| {
+        newline_binding(&config).is_none()
+            || NewlineShortcut::from_config(&config) != Some(*shortcut)
+    });
     let table = config.as_table_mut().ok_or("config.toml 顶层必须是表")?;
     let model = input.model.trim();
     if model.is_empty() {
@@ -570,6 +633,19 @@ pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> 
         "show_tooltips".into(),
         toml::Value::Boolean(input.show_tooltips),
     );
+    if let Some(shortcut) = newline_shortcut {
+        let keymap = tui
+            .entry("keymap")
+            .or_insert_with(|| toml::Value::Table(Default::default()))
+            .as_table_mut()
+            .ok_or("tui.keymap 必须是表")?;
+        let editor = keymap
+            .entry("editor")
+            .or_insert_with(|| toml::Value::Table(Default::default()))
+            .as_table_mut()
+            .ok_or("tui.keymap.editor 必须是表")?;
+        editor.insert("insert_newline".into(), shortcut.bindings());
+    }
     table.insert(
         "check_for_update_on_startup".into(),
         toml::Value::Boolean(input.check_for_update_on_startup),

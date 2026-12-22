@@ -1,6 +1,6 @@
 import { isRecord } from "@/utils/jsonTypes";
 import { useEffect, useState } from "react";
-import { codexSettingsApi, type CodexApiProfile, type CodexSettings } from "@/utils/api";
+import { codexSettingsApi, type CodexApiProfile, type CodexNewlineShortcut, type CodexSettings } from "@/utils/api";
 import { settingsStorage } from "@/utils/globalSettings";
 import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/codexReview";
 import { readCodexBrowserMcpEnabled, useCodexBrowserMcp } from "@/hooks/useCodexBrowserMcp";
@@ -35,6 +35,8 @@ function restoreSettings(settings: CodexSettings, draft: Record<string, unknown>
     trustMode: typeof draft.trustMode === "boolean" ? draft.trustMode : settings.trustMode,
     useWebscoutSearch: typeof draft.useWebscoutSearch === "boolean" ? draft.useWebscoutSearch : settings.useWebscoutSearch,
     showTooltips: typeof draft.showTooltips === "boolean" ? draft.showTooltips : settings.showTooltips,
+    newlineShortcut: draft.newlineShortcut === "shift-enter" || draft.newlineShortcut === "alt-enter"
+      ? draft.newlineShortcut : settings.newlineShortcut,
     checkForUpdateOnStartup: typeof draft.checkForUpdateOnStartup === "boolean"
       ? draft.checkForUpdateOnStartup : settings.checkForUpdateOnStartup,
   };
@@ -63,6 +65,7 @@ export function CodexSettings() {
   const [savingBrowserMcp, setSavingBrowserMcp] = useState(false);
   const [browserMcpError, setBrowserMcpError] = useState("");
   const [showTooltips, setShowTooltips] = useState(true);
+  const [newlineShortcut, setNewlineShortcut] = useState<CodexNewlineShortcut | null>("shift-enter");
   const [checkForUpdateOnStartup, setCheckForUpdateOnStartup] = useState(true);
   const [autoReview, setAutoReview] = useState(settingsStorage.getItem("nexusdesk.codex.autoReview") === "true");
   const [autoReviewPrompt, setAutoReviewPrompt] = useState(settingsStorage.getItem(AUTO_REVIEW_PROMPT_KEY) ?? DEFAULT_AUTO_REVIEW_PROMPT);
@@ -89,13 +92,14 @@ export function CodexSettings() {
       setTrustMode(restored.trustMode);
       setUseWebscoutSearch(restored.useWebscoutSearch);
       setShowTooltips(restored.showTooltips);
+      setNewlineShortcut(restored.newlineShortcut);
       setCheckForUpdateOnStartup(restored.checkForUpdateOnStartup);
       setLoaded(true);
     }).catch(reason => { if (active) setError(String(reason)); });
     return () => { active = false; };
   }, []);
 
-  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, pingRetryEnabled, pingRetryLimit, idleRetryEnabled, idleRetrySeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, trustMode, useWebscoutSearch, showTooltips, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
+  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, pingRetryEnabled, pingRetryLimit, idleRetryEnabled, idleRetrySeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, trustMode, useWebscoutSearch, showTooltips, newlineShortcut, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
 
   const changeBrowserMcp = async (enabled: boolean) => {
     setSavingBrowserMcp(true);
@@ -167,6 +171,18 @@ export function CodexSettings() {
       {autoReview && <label className="ml-6 grid gap-1 border-l border-ide-panel-border pl-3"><textarea aria-label="自动审核提示词" className={`${inputClass} min-h-20 resize-y`} value={autoReviewPrompt} onChange={event => setAutoReviewPrompt(event.target.value)} placeholder={DEFAULT_AUTO_REVIEW_PROMPT} spellCheck={false} />
           <span className="text-ui-sm/4 text-ide-text-secondary">提交编号会自动附加在提示词前。</span>
         </label>}
+      <label className="grid gap-1">
+        换行快捷键
+        <select className={inputClass} value={newlineShortcut ?? ""} onChange={event => {
+          const value = event.target.value;
+          if (value === "shift-enter" || value === "alt-enter") setNewlineShortcut(value);
+        }}>
+          {newlineShortcut === null && <option value="" disabled>自定义（Codex 配置文件）</option>}
+          <option value="shift-enter">Shift+Enter（默认）</option>
+          <option value="alt-enter">Alt+Enter</option>
+        </select>
+        <span className="text-ui-sm/4 text-ide-text-secondary">重新启动 Codex 会话后生效。</span>
+      </label>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={showTooltips} onChange={event => setShowTooltips(event.target.checked)} />
         <span><span className="block">显示提示信息</span><span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">控制 Codex TUI 是否显示提示信息。</span></span>
