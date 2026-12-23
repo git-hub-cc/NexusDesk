@@ -522,10 +522,16 @@ pub async fn android_open_recent_app(
                 if !read_recents(serial)?.contains(key) {
                     return Err("该应用已从最近任务移除，请刷新列表。".into());
                 }
+                let names = state.labels(serial);
+                let name = names
+                    .get(&key.package)
+                    .map(String::as_str)
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(&key.package);
                 // scrcpy 客户端启动和读取应用名称时都会上传同一个设备端文件。
                 let _startup = state.scrcpy_start.lock().unwrap();
                 check_start_cancelled(&cancelled)?;
-                desktop::AppWindow::start(window.label(), serial, key, max_size, &cancelled)
+                desktop::AppWindow::start(window.label(), serial, key, name, max_size, &cancelled)
             })();
             let mut windows = state.windows.lock().unwrap();
             if let Ok((Some(mut child), result)) = started {
@@ -633,6 +639,7 @@ mod desktop {
             owner: &str,
             serial: &str,
             key: &AppKey,
+            name: &str,
             max_size: u32,
             cancelled: &AtomicBool,
         ) -> Result<(Option<Self>, OpenAppResult), String> {
@@ -641,7 +648,7 @@ mod desktop {
             parse_version(&output_with_timeout(version, Duration::from_secs(3))?)?;
             check_start_cancelled(cancelled)?;
             let mut command = scrcpy_command()?;
-            let title = format!("NexusDesk · {} ({})", key.package, key.user_id);
+            let title = format!("NexusDesk · {name} ({})", key.user_id);
             let job =
                 app_window_job().map_err(|error| format!("无法创建副屏进程的清理任务：{error}"))?;
             let mut child = command
