@@ -237,6 +237,7 @@ test("recent apps distinguish a phone-screen launch and clear a closed window's 
   const hasText = text => h.renderRecentApps().some(node => node.children.includes(text));
   h.renderRecentApps();
   await tick();
+  assert.ok(h.renderRecentApps().some(node => node.type === "summary" && node.children.includes("副屏控制快捷键")));
   await open();
   await tick();
   assert.equal(hasText("已在手机主屏打开。受保护的页面可能无法投屏显示。"), true);
@@ -440,10 +441,25 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
     for (let i = 0; i < 10; i++) await h.runTimeouts(25);
     const packets = h.touches().map(call => new DataView(Uint8Array.from(call.args.data).buffer));
     assert.deepEqual(packets.map(view => view.getUint8(1)), [0, ...Array(10).fill(2), 1]);
-    assert.equal(packets[0].getUint32(14), 1440);
-    assert.equal(packets.at(-1).getUint32(14), 480);
+    const assertSwipe = (views, axis, start, end, crossCenter) => {
+      const positions = views.map(view => view.getUint32(axis));
+      const crossAxis = axis === 10 ? 14 : 10;
+      const offsets = views.map(view => view.getUint32(crossAxis) - crossCenter);
+      assert.equal(positions[0], start);
+      assert.equal(positions.at(-2), end);
+      assert.equal(positions.at(-1), end);
+      assert.equal(offsets[0], 0);
+      assert.equal(offsets.at(-2), 0);
+      assert.equal(offsets.at(-1), 0);
+      assert.ok(offsets.every(offset => Math.abs(offset) <= Math.ceil(Math.abs(end - start) * 0.01)));
+      assert.ok(offsets.some(offset => offset !== 0));
+      const direction = Math.sign(end - start);
+      const distances = positions.slice(1, -1).map((position, index) => (position - positions[index]) * direction);
+      assert.ok(distances.every(distance => distance > 0));
+      assert.ok(distances[4] > distances[0] && distances[4] > distances.at(-1));
+    };
+    assertSwipe(packets, 14, 1440, 480, 540);
     for (const view of packets) {
-      assert.equal(view.getUint32(10), 540);
       assert.equal(view.getUint16(18), 1080);
       assert.equal(view.getUint16(20), 1920);
     }
@@ -453,26 +469,69 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
     h.press("ArrowLeft"); await tick();
     for (let i = 0; i < 10; i++) await h.runTimeouts(25);
     const left = h.touches().slice(12).map(call => new DataView(Uint8Array.from(call.args.data).buffer));
-    assert.equal(left[0].getUint32(10), 810);
-    assert.equal(left.at(-1).getUint32(10), 270);
-    assert.ok(left.every(view => view.getUint32(14) === 960));
+    assertSwipe(left, 10, 810, 270, 960);
     await h.runTimeouts(200);
     h.press("ArrowRight"); await tick();
     for (let i = 0; i < 10; i++) await h.runTimeouts(25);
     const right = h.touches().slice(24).map(call => new DataView(Uint8Array.from(call.args.data).buffer));
-    assert.equal(right[0].getUint32(10), 270);
-    assert.equal(right.at(-1).getUint32(10), 810);
-    assert.ok(right.every(view => view.getUint32(14) === 960));
+    assertSwipe(right, 10, 270, 810, 960);
     h.press("ArrowDown"); await tick(); assert.equal(h.touches().length, 36);
     await h.runTimeouts(200);
     h.press("ArrowDown"); await tick();
     for (let i = 0; i < 10; i++) await h.runTimeouts(25);
     const down = h.touches().slice(36).map(call => new DataView(Uint8Array.from(call.args.data).buffer));
-    assert.equal(down[0].getUint32(14), 480);
-    assert.equal(down.at(-1).getUint32(14), 1440);
+    assertSwipe(down, 14, 480, 1440, 540);
     assert.equal(h.calls.some(call => call.command === "mirror_control" && call.args.data[0] === 0), false);
     await h.runTimeouts(3000);
     assert.equal(h.render().some(node => node.children.includes("方向键滑动 · 空格单击，连按两次双击 · Esc 退出")), false);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("dragging flushes the latest pointer movement before release without opening the IME", async () => {
+  const h = await swipeHarness(false);
+  try {
+    const canvas = h.render().find(node => node.type === "canvas");
+    const target = { width: 1080, height: 1920, focus() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1080, height: 1920 }) };
+    const pointer = { pointerId: 1, button: 0, clientX: 100, clientY: 400, currentTarget: target, preventDefault() {} };
+    canvas.props.onPointerDown(pointer);
+    canvas.props.onPointerCancel({ ...pointer, pointerId: 2 });
+    canvas.props.onPointerMove({ ...pointer, clientX: 130, clientY: 410 });
+    canvas.props.onPointerUp({ ...pointer, clientX: 133, clientY: 414 });
+    await tick();
+    const packets = h.touches().map(call => new DataView(Uint8Array.from(call.args.data).buffer));
+    assert.deepEqual(packets.map(view => [view.getUint8(1), view.getUint32(10), view.getUint32(14)]), [
+      [0, 100, 400], [2, 130, 410], [1, 133, 414],
+    ]);
+    assert.equal(h.render().some(node => node.type === "input"), false);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("IME commits and paste preserve text in one message while ASCII typing uses text injection", async () => {
+  const h = await swipeHarness(false);
+  try {
+    const canvas = h.render().find(node => node.type === "canvas");
+    const target = { width: 1080, height: 1920, focus() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1080, height: 1920 }) };
+    const pointer = { pointerId: 1, button: 0, clientX: 100, clientY: 400, currentTarget: target, preventDefault() {} };
+    canvas.props.onPointerDown(pointer);
+    canvas.props.onPointerUp(pointer);
+    const { props } = h.render().find(node => node.type === "input");
+    const input = { value: "" };
+    const inputText = data => props.onInput({ currentTarget: input, nativeEvent: { inputType: "insertText", data } });
+    inputText("a");
+    props.onCompositionStart({ currentTarget: input });
+    props.onCompositionEnd({ currentTarget: input, data: "中文" });
+    inputText("中文");
+    const longAscii = "x".repeat(301);
+    inputText(longAscii);
+    const pasted = "甲🙂\r\n乙\t ";
+    props.onPaste({ clipboardData: { getData: () => pasted }, preventDefault() {} });
+    await tick();
+    const packets = h.calls.filter(call => call.command === "mirror_control" && [1, 9].includes(call.args.data[0]));
+    assert.deepEqual(packets.map(({ args: { data } }) => {
+      const clipboard = data[0] === 9;
+      if (clipboard) assert.equal(data[9], 1);
+      return [data[0], Buffer.from(data.slice(clipboard ? 14 : 5)).toString("utf8")];
+    }), [[1, "a"], [9, "中文"], [9, longAscii], [9, pasted]]);
   } finally { h.unmount(); await tick(); }
 });
 

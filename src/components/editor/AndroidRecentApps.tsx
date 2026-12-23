@@ -113,6 +113,15 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onClose }: {
       <button title="关闭最近任务" aria-label="关闭最近任务" onClick={onClose}><X size={14} /></button>
     </div>
     {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}
+    {deviceReady && rows.length > 0 && <details className="border-b border-ide-panel-border p-2 text-ui-xs text-ide-text-secondary">
+      <summary className="cursor-pointer">副屏控制快捷键</summary>
+      <ul className="mt-1 space-y-1">
+        <li><kbd>Ctrl</kbd> + 左键拖动，双指缩放或旋转</li>
+        <li><kbd>Shift</kbd> + 左键拖动，双指纵向滑动</li>
+        <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + 左键拖动，双指横向滑动</li>
+        <li><kbd>左 Alt</kbd> + <kbd>V</kbd>，粘贴电脑剪贴板文本</li>
+      </ul>
+    </details>}
     <ul className="min-h-0 flex-1 overflow-auto">
       {deviceReady && !loading && !error && rows.length === 0 && <li className="p-3 text-ide-text-muted">没有可见的最近任务</li>}
       {deviceReady && rows.map(app => {

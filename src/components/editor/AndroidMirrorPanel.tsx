@@ -163,7 +163,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const mirrorWorker = useRef<Worker | null>(null);
   const mounted = useRef(false);
   const visible = useRef(active && !document.hidden);
-  const pointer = useRef<number | null>(null);
+  const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean } | null>(null);
   const pendingMove = useRef<number | null>(null);
   const lastMove = useRef<Uint8Array | null>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -213,35 +213,6 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     };
   }, [status, phoneAudioEnabled, audioSwitching, devices, pane]);
 
-  const sendText = (text: string) => {
-    if (!text) return;
-    const encoded = new TextEncoder().encode(text);
-    // eslint-disable-next-line no-control-regex -- 显式检测控制字符或 ASCII 范围，保留输入校验语义。
-    const useClipboardPaste = /[^\x00-\x7f]/.test(text);
-    console.info("[android-mirror][clipboard] send-text", { route: useClipboardPaste ? "clipboard-paste" : "inject-text", ...clipboardTextStats(text) });
-    if (useClipboardPaste && encoded.length > (1 << 18) - 14) {
-      console.warn("[android-mirror][clipboard] send-text skipped: clipboard size limit");
-      return;
-    }
-    const bytes = new Uint8Array((useClipboardPaste ? 14 : 5) + encoded.length);
-    const view = new DataView(bytes.buffer);
-    if (useClipboardPaste) {
-      bytes[0] = 9;
-      view.setBigUint64(1, ++clipboardSequence.current);
-      bytes[9] = 1;
-      view.setUint32(10, encoded.length);
-      bytes.set(encoded, 14);
-    } else {
-      if (encoded.length > 300) {
-        console.warn("[android-mirror][clipboard] send-text skipped: inject-text size limit");
-        return;
-      }
-      bytes[0] = 1;
-      view.setUint32(1, encoded.length);
-      bytes.set(encoded, 5);
-    }
-    send(bytes);
-  };
   const sendClipboardText = (text: string) => {
     if (!text) return;
     const encoded = new TextEncoder().encode(text);
@@ -257,6 +228,19 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     bytes[9] = 1;
     view.setUint32(10, encoded.length);
     bytes.set(encoded, 14);
+    void send(bytes);
+  };
+  const sendText = (text: string) => {
+    if (!text) return;
+    if (text.length > 300 || /[^ -~]/.test(text)) {
+      sendClipboardText(text);
+      return;
+    }
+    const encoded = new TextEncoder().encode(text);
+    const bytes = new Uint8Array(5 + encoded.length);
+    bytes[0] = 1;
+    new DataView(bytes.buffer).setUint32(1, encoded.length);
+    bytes.set(encoded, 5);
     void send(bytes);
   };
   const sendAndroidBack = () => {
@@ -924,17 +908,25 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     const endX = width * (action === "left" ? 0.25 : 0.75);
     const startY = height * (action === "up" ? 0.75 : 0.25);
     const endY = height * (action === "up" ? 0.25 : 0.75);
+    const distance = horizontal ? Math.abs(endX - startX) : Math.abs(endY - startY);
+    const bend = Math.min(distance, horizontal ? height : width) * 0.01;
     const steps = action === "tap"
       ? [
         { x: width * 0.5, y: height * 0.5, action: 0, delay: 40 },
         { x: width * 0.5, y: height * 0.5, action: 1, delay: 0 },
       ]
       : [
-        ...Array.from({ length: 11 }, (_, index) => ({
-          x: horizontal ? startX + (endX - startX) * index / 10 : width * 0.5,
-          y: horizontal ? height * 0.5 : startY + (endY - startY) * index / 10,
-          action: index === 0 ? 0 : 2, delay: index === 10 ? 0 : 25,
-        })),
+        ...Array.from({ length: 11 }, (_, index) => {
+          const time = index / 10;
+          // 混合匀速与平滑插值，让起步和收尾稍慢，同时保留滑动惯性。
+          const progress = 0.6 * time + 0.4 * time * time * (3 - 2 * time);
+          const offset = bend * 4 * progress * (1 - progress) * (0.8 + 0.4 * progress);
+          return {
+            x: horizontal ? startX + (endX - startX) * progress : width * 0.5 + offset,
+            y: horizontal ? height * 0.5 + offset : startY + (endY - startY) * progress,
+            action: index === 0 ? 0 : 2, delay: index === 10 ? 0 : 25,
+          };
+        }),
         { x: horizontal ? endX : width * 0.5, y: horizontal ? height * 0.5 : endY, action: 1, delay: 0 },
       ];
     const current: Gesture = { connection: session, width, height, x: steps[0].x, y: steps[0].y, pressed: false, pendingTaps: action === "tap" ? 0 : undefined };
@@ -1118,19 +1110,26 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
           e.preventDefault(); e.currentTarget.focus();
           if (e.button === 2) { sendAndroidBack(); return; }
           if (e.button !== 0) return;
-          pointer.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); send(touch(e, 0));
+          pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          send(touch(e, 0));
         }}
         onPointerMove={e => {
-          if (pointer.current !== e.pointerId) return;
+          const current = pointer.current;
+          if (current?.id !== e.pointerId) return;
+          current.dragged ||= Math.hypot(e.clientX - current.x, e.clientY - current.y) > 8;
           lastMove.current = touch(e, 2);
           if (pendingMove.current === null) pendingMove.current = requestAnimationFrame(() => {
             pendingMove.current = null; if (lastMove.current) send(lastMove.current); lastMove.current = null;
           });
         }}
         onPointerUp={e => {
-          if (pointer.current === e.pointerId) {
+          const current = pointer.current;
+          if (current?.id === e.pointerId) {
+            if (lastMove.current) send(lastMove.current);
             lastTouch.current = touch(e, 1);
             releasePointer();
+            if (current.dragged || Math.hypot(e.clientX - current.x, e.clientY - current.y) > 8) return;
             const stage = mirrorStage.current;
             if (stage) {
               const rect = stage.getBoundingClientRect();
@@ -1142,7 +1141,9 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
             activateIme();
           }
         }}
-        onPointerCancel={releasePointer} onLostPointerCapture={releasePointer} onBlur={releasePointer}
+        onPointerCancel={e => { if (pointer.current?.id === e.pointerId) releasePointer(); }}
+        onLostPointerCapture={e => { if (pointer.current?.id === e.pointerId) releasePointer(); }}
+        onBlur={releasePointer}
         onKeyDown={e => {
           if (!connected || e.nativeEvent.isComposing) return;
           e.stopPropagation();
