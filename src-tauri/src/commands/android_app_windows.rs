@@ -592,6 +592,7 @@ pub async fn android_close_app_window(
 
 #[cfg(windows)]
 mod desktop {
+    use super::super::app_fullscreen::AppFullscreen;
     use super::super::parse_version;
     use super::{
         AppKey, Duration, FocusedApp, Instant, OpenAppResult, adb, check_start_cancelled,
@@ -622,6 +623,7 @@ mod desktop {
 
     pub(super) struct AppWindow {
         pub(super) owner: String,
+        fullscreen: Option<AppFullscreen>,
         child: Child,
         _job: OwnedHandle,
     }
@@ -670,6 +672,7 @@ mod desktop {
             }
             let mut window = Self {
                 owner: owner.into(),
+                fullscreen: None,
                 child,
                 _job: job,
             };
@@ -748,9 +751,11 @@ mod desktop {
                     for focus in focused_app_displays(&response, key) {
                         if focus.display_id == display {
                             on_requested_display = true;
-                            if window_handle(self.child.id()).is_null() {
+                            let hwnd = window_handle(self.child.id());
+                            if hwnd.is_null() {
                                 continue;
                             }
+                            self.fullscreen = AppFullscreen::start(hwnd, self.child.id());
                             return Ok(
                                 if focus
                                     .window_id
@@ -809,6 +814,7 @@ mod desktop {
         }
 
         pub(super) fn close(&mut self) {
+            self.fullscreen.take();
             if !self.running() {
                 return;
             }

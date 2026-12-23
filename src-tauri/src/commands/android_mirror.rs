@@ -1,6 +1,9 @@
 //! scrcpy 5.0.0+ 协议，统一转换为前端数据包格式。
 use super::mirror_display_power::DisplayWakeLock;
 use crate::core::process::hidden_command;
+#[cfg(windows)]
+#[path = "android_app_fullscreen.rs"]
+mod app_fullscreen;
 #[path = "android_app_windows.rs"]
 pub mod app_windows;
 #[path = "mirror_video_socket.rs"]

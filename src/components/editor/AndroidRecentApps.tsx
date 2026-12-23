@@ -120,6 +120,7 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onClose }: {
         <li><kbd>Shift</kbd> + 左键拖动，双指纵向滑动</li>
         <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + 左键拖动，双指横向滑动</li>
         <li><kbd>左 Alt</kbd> + <kbd>V</kbd>，粘贴电脑剪贴板文本</li>
+        <li><kbd>F11</kbd> 切换全屏，<kbd>Esc</kbd> 退出全屏。全屏时保持电脑显示器常亮。</li>
       </ul>
     </details>}
     <ul className="min-h-0 flex-1 overflow-auto">
