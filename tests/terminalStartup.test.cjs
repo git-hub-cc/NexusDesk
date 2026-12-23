@@ -113,6 +113,8 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const sizes = [];
   const startSizes = [];
   const observers = [];
+  const root = { dataset: { theme: 'dark' } };
+  const themeObservers = new Set();
   const windowHandlers = new Map();
   let finishResize;
   let holdResize = false;
@@ -144,6 +146,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     }
     onWriteParsed(handler) { this.parsed = handler; return { dispose() {} }; }
     attachCustomKeyEventHandler(handler) { this.keys = handler; }
+    refresh(first, last) { this.refreshedRows = [first, last]; }
     scrollLines(lines) { this.scrolled = (this.scrolled ?? 0) + lines; }
     unicode = {};
     loadAddon(addon) { addon.activate?.(this); } open() {} focus() { focusCalls.push(this); } dispose() {}
@@ -228,11 +231,23 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     navigator: { userAgent: 'Windows' },
     getComputedStyle(host) {
       assert.equal(host, element);
+      if (root.dataset.theme === 'light') {
+        return { getPropertyValue: name => ({
+          '--ide-bg': ' #f4f6f8',
+          '--ide-text-primary': ' #17212b',
+          '--ide-terminal-selection-bg': ' #b9d5ff',
+          '--ide-terminal-bright-cyan': ' #00545c',
+        })[name] ?? '' };
+      }
       return { getPropertyValue: name => ({
         '--ide-font-ui-base': '13px',
         '--ide-bg': ' #2b2d30',
         '--ide-text-primary': ' #dfe1e5',
         '--ide-fg': ' #a9b7c6',
+        '--ide-terminal-selection-bg': ' #4b5054',
+        '--ide-terminal-black': ' #c5c8c6',
+        '--ide-terminal-bright-cyan': ' #a1e8ee',
+        '--ide-terminal-bright-white': ' #ffffff',
       })[name] ?? '' };
     },
     exports: {}, require: name => mocks[name] ?? {},
@@ -244,9 +259,19 @@ test('terminal preserves startup and releases proxy when closed', async () => {
       },
       removeEventListener(type, handler) { windowHandlers.get(type)?.delete(handler); },
     }, setTimeout, clearTimeout,
-    document: { fonts: { ready: Promise.resolve(), addEventListener() {}, removeEventListener() {} } },
+    document: { documentElement: root, fonts: { ready: Promise.resolve(), addEventListener() {}, removeEventListener() {} } },
     requestAnimationFrame: callback => { frames.set(++frameId, callback); return frameId; },
     cancelAnimationFrame: id => frames.delete(id),
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(target, options) {
+        assert.equal(target, root);
+        assert.equal(options.attributes, true);
+        assert.deepEqual(Array.from(options.attributeFilter), ['data-theme']);
+        themeObservers.add(this.callback);
+      }
+      disconnect() { themeObservers.delete(this.callback); }
+    },
     ResizeObserver: class { constructor(callback) { observers.push(callback); } observe() {} disconnect() {} },
   };
   const source = fs.readFileSync(`${__dirname}/../src/components/layout/TerminalSession.tsx`, 'utf8');
@@ -256,11 +281,15 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   context.exports.TerminalSession({ session: { id: 'session', command: 'codex', cwd: '/work' }, active: true, autoResize: true, resizeRequest: { sessionId: 'session', version: 0 } });
   const cleanupEffects = effects.map(effect => effect()).filter(dispose => typeof dispose === 'function');
   const cleanup = () => cleanupEffects.forEach(dispose => dispose());
-  assert.equal(terminal.options.fontSize, 13);
-  assert.deepEqual({ ...terminal.options.theme }, {
-    background: '#2b2d30', foreground: '#dfe1e5', cursor: '#a9b7c6',
-    black: '#2b2d30', brightBlack: '#2b2d30',
-  });
+  assert.equal(terminal.options.fontSize, 14);
+  assert.equal(terminal.options.minimumContrastRatio, 4.5);
+  assert.equal(terminal.options.theme.background, '#2b2d30');
+  assert.equal(terminal.options.theme.foreground, '#dfe1e5');
+  assert.equal(terminal.options.theme.cursor, '#a9b7c6');
+  assert.equal(terminal.options.theme.selectionBackground, '#4b5054');
+  assert.equal(terminal.options.theme.black, terminal.options.theme.background);
+  assert.equal(terminal.options.theme.brightCyan, '#a1e8ee');
+  assert.equal(terminal.options.theme.brightWhite, '#ffffff');
   assert.equal(terminal.options.windowsPty.backend, 'conpty', 'local Windows PTY uses ConPTY resize and reflow compatibility');
   assert.equal(terminal.oscHandlers.get(7)('file:///C:/Users/user/Desktop/NexusDesk'), true);
   for (const identifier of [10, 11]) {
@@ -325,6 +354,17 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   await flushLayout();
   assert.deepEqual(focusCalls, [secondTerminal], 'only the session with an explicit request receives focus');
   assert.equal(terminalState.focusRequest, null, 'the focus request is consumed once');
+  root.dataset.theme = 'light';
+  for (const updateTheme of themeObservers) updateTheme();
+  for (const sessionTerminal of [firstTerminal, secondTerminal]) {
+    const { theme } = sessionTerminal.options;
+    assert.equal(theme.background, '#f4f6f8');
+    assert.equal(theme.foreground, '#17212b');
+    assert.equal(theme.selectionBackground, '#b9d5ff');
+    assert.equal(theme.brightCyan, '#00545c');
+    assert.equal(theme.black, theme.background);
+    assert.deepEqual(sessionTerminal.refreshedRows, [0, sessionTerminal.rows - 1]);
+  }
   assert.deepEqual(writes, ['\x1b[1;1R', '\x1b[1;1R'], 'startup probe reply reaches the PTY');
   terminal.buffer.active.type = 'alternate';
   assert.equal(terminal.keys({ type: 'keydown', ctrlKey: true, key: 'a' }), true);
@@ -367,6 +407,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.equal(sizes.length, before, 'output never triggers artificial PTY resizes');
   assert.equal(sizes.length, 0, 'startup dimensions need no redundant resize');
   cleanupSecond();
+  assert.equal(themeObservers.size, 1);
   for (let width = 700; width <= 900; width += 20) {
     element.clientWidth = width;
     element.clientHeight = width - 100;
@@ -472,6 +513,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.ok(stops.includes(starts[1]), 'closing the second terminal releases its proxy');
   assert.ok(!stops.includes(starts[0]), 'first proxy stays alive while its terminal runs');
   cleanup();
+  assert.equal(themeObservers.size, 0);
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(stops.includes(starts[0]), 'unmount releases the first proxy');
 });

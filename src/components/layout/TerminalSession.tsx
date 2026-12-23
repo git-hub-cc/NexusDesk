@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import type { ILink } from "@xterm/xterm";
+import type { ILink, ITheme } from "@xterm/xterm";
 import { Terminal } from "@xterm/xterm";
 import { Trash2 } from "lucide-react";
 import { FitAddon } from "@xterm/addon-fit";
@@ -26,6 +26,32 @@ import { openWorkspaceFile } from "@/utils/workspaceFile";
 
 const RESIZE_REDRAW_GRACE_MS = 150;
 const INPUT_TRACE_DURATION_MS = 120_000;
+
+function getTerminalTheme(theme: CSSStyleDeclaration, usesConpty: boolean): ITheme {
+  return {
+    background: theme.getPropertyValue("--ide-bg").trim(),
+    foreground: theme.getPropertyValue("--ide-text-primary").trim(),
+    cursor: theme.getPropertyValue("--ide-fg").trim(),
+    selectionBackground: theme.getPropertyValue("--ide-terminal-selection-bg").trim(),
+    // ConPTY 用 ANSI 黑色擦除输入。xterm 渲染文字时会单独调整前景对比度。
+    black: theme.getPropertyValue(usesConpty ? "--ide-bg" : "--ide-terminal-black").trim(),
+    brightBlack: theme.getPropertyValue("--ide-terminal-bright-black").trim(),
+    white: theme.getPropertyValue("--ide-terminal-white").trim(),
+    brightWhite: theme.getPropertyValue("--ide-terminal-bright-white").trim(),
+    yellow: theme.getPropertyValue("--ide-terminal-yellow").trim(),
+    brightYellow: theme.getPropertyValue("--ide-terminal-bright-yellow").trim(),
+    cyan: theme.getPropertyValue("--ide-terminal-cyan").trim(),
+    brightCyan: theme.getPropertyValue("--ide-terminal-bright-cyan").trim(),
+    blue: theme.getPropertyValue("--ide-terminal-blue").trim(),
+    brightBlue: theme.getPropertyValue("--ide-terminal-bright-blue").trim(),
+    green: theme.getPropertyValue("--ide-terminal-green").trim(),
+    brightGreen: theme.getPropertyValue("--ide-terminal-bright-green").trim(),
+    red: theme.getPropertyValue("--ide-terminal-red").trim(),
+    brightRed: theme.getPropertyValue("--ide-terminal-bright-red").trim(),
+    magenta: theme.getPropertyValue("--ide-terminal-magenta").trim(),
+    brightMagenta: theme.getPropertyValue("--ide-terminal-bright-magenta").trim(),
+  };
+}
 
 function listenForTerminalClipboard({
   element, terminal, id, remote, canPaste, focusTerminal, report, traceInput,
@@ -209,43 +235,23 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       } catch { /* 忽略无效网址 */ }
     };
     // 限制长期运行 TUI 的滚动 cell 数量，避免 WebView renderer 内存持续增长。
-    const theme = getComputedStyle(element);
+    const style = getComputedStyle(element);
+    const usesConpty = !session.remoteId && navigator.userAgent.includes('Windows');
     const terminal = new Terminal({
       allowProposedApi: true,
       altClickMovesCursor: false,
       cursorBlink: true,
-      fontSize: Math.max(14, Number.parseFloat(theme.getPropertyValue("--ide-font-ui-base"))),
-      fontFamily: theme.getPropertyValue("--ide-font-terminal").trim(),
+      fontSize: Math.max(14, Number.parseFloat(style.getPropertyValue("--ide-font-ui-base"))),
+      fontFamily: style.getPropertyValue("--ide-font-terminal").trim(),
       fontWeight: "500",
-      theme: {
-        background: theme.getPropertyValue("--ide-bg").trim(),
-        foreground: theme.getPropertyValue("--ide-text-primary").trim(),
-        cursor: theme.getPropertyValue("--ide-fg").trim(),
-        // 覆盖 xterm 默认 ANSI 黑色，避免 PowerShell 删除输入字符后留下 #2e3436 背景。
-        black: theme.getPropertyValue("--ide-bg").trim(),
-        brightBlack: theme.getPropertyValue("--ide-terminal-bright-black").trim(),
-        white: theme.getPropertyValue("--ide-terminal-white").trim(),
-        brightWhite: theme.getPropertyValue("--ide-terminal-bright-white").trim(),
-        yellow: theme.getPropertyValue("--ide-terminal-yellow").trim(),
-        brightYellow: theme.getPropertyValue("--ide-terminal-bright-yellow").trim(),
-        cyan: theme.getPropertyValue("--ide-terminal-cyan").trim(),
-        brightCyan: theme.getPropertyValue("--ide-terminal-bright-cyan").trim(),
-        blue: theme.getPropertyValue("--ide-terminal-blue").trim(),
-        brightBlue: theme.getPropertyValue("--ide-terminal-bright-blue").trim(),
-        green: theme.getPropertyValue("--ide-terminal-green").trim(),
-        brightGreen: theme.getPropertyValue("--ide-terminal-bright-green").trim(),
-        red: theme.getPropertyValue("--ide-terminal-red").trim(),
-        brightRed: theme.getPropertyValue("--ide-terminal-bright-red").trim(),
-        magenta: theme.getPropertyValue("--ide-terminal-magenta").trim(),
-        brightMagenta: theme.getPropertyValue("--ide-terminal-bright-magenta").trim(),
-      },
+      minimumContrastRatio: 4.5,
+      theme: getTerminalTheme(style, usesConpty),
       scrollback: 2000,
       linkHandler: { activate: activateUrl },
     });
     // ConPTY 负责屏幕重排，增加行数时不会恢复回滚内容。
     // 否则 xterm 默认的 Unix 尺寸调整行为会与其重绘不一致。
     // 远程 PTY 必须保留服务器正常的终端行为。
-    const usesConpty = !session.remoteId && navigator.userAgent.includes('Windows');
     if (usesConpty) {
       terminal.options.windowsPty = { backend: 'conpty' };
     }
@@ -310,6 +316,11 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
+    const themeObserver = new MutationObserver(() => {
+      terminal.options.theme = getTerminalTheme(getComputedStyle(element), usesConpty);
+      terminal.refresh(0, terminal.rows - 1);
+    });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const setAltCursor = (pressed: boolean) => {
       element.toggleAttribute("data-alt-pressed", pressed);
     };
@@ -902,6 +913,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       setAltCursor(false);
       linkProvider.dispose();
       input.dispose();
+      themeObserver.disconnect();
       terminal.dispose();
       focusWhenReady.current = null;
       void start.then(async () => {
