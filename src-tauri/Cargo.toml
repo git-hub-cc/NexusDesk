@@ -1,6 +1,6 @@
 [package]
 name = "nexusdesk"
-version = "0.1.44"
+version = "0.1.45"
 description = "A Tauri App"
 authors = ["git-hub-cc"]
 edition = "2024"
