@@ -2,6 +2,7 @@
   "keys": [
     "nexusdesk-workspace-storage",
     "nexusdesk.theme",
+    "nexusdesk.debugMode",
     "nexusdesk-terminal-profiles",
     "nexusdesk-browser-history",
     "nexusdesk.browser.downloadThreads",

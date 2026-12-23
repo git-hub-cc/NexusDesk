@@ -193,7 +193,34 @@ fn update(current: Option<&str>, key: &str, previous: Option<&str>, value: &str)
 
 #[tauri::command]
 pub async fn read_global_settings() -> Result<Settings, String> {
-    tauri::async_runtime::spawn_blocking(|| with_global_db(|conn| database_settings(conn)))
+    tauri::async_runtime::spawn_blocking(|| {
+        with_global_db(|conn| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|error| error.to_string())?;
+            let basic: Option<String> = tx
+                .query_row("SELECT value FROM global_settings WHERE key='nexusdesk.debugMode'", [], |row| row.get(0))
+                .optional()
+                .map_err(|error| error.to_string())?;
+            let browser: Option<String> = tx
+                .query_row("SELECT value FROM global_settings WHERE key='nexusdesk.browser.developerTools'", [], |row| row.get(0))
+                .optional()
+                .map_err(|error| error.to_string())?;
+            let repaired = basic.as_deref() == Some("true") && browser.as_deref() == Some("true");
+            if repaired {
+                tx.execute(
+                    "UPDATE global_settings SET value='false' WHERE key='nexusdesk.browser.developerTools'",
+                    [],
+                )
+                .map_err(|error| error.to_string())?;
+            }
+            tx.commit().map_err(|error| error.to_string())?;
+            if repaired {
+                crate::core::db::notify_global_settings_changed();
+            }
+            database_settings(conn)
+        })
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -224,6 +251,20 @@ pub async fn write_global_setting(
                 rusqlite::params![key, result],
             )
             .map_err(|error| error.to_string())?;
+            if result == "true" {
+                let conflicting_key = match key.as_str() {
+                    "nexusdesk.debugMode" => Some("nexusdesk.browser.developerTools"),
+                    "nexusdesk.browser.developerTools" => Some("nexusdesk.debugMode"),
+                    _ => None,
+                };
+                if let Some(conflicting_key) = conflicting_key {
+                    tx.execute(
+                        "INSERT INTO global_settings(key,value) VALUES (?1,'false') ON CONFLICT(key) DO UPDATE SET value='false'",
+                        [conflicting_key],
+                    )
+                    .map_err(|error| error.to_string())?;
+                }
+            }
             tx.commit().map_err(|error| error.to_string())?;
             crate::core::db::notify_global_settings_changed();
             Ok(result)

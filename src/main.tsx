@@ -55,6 +55,16 @@ window.addEventListener("keydown", event => {
 async function boot() {
   // 导入使用同步持久化的 Store 之前，先填充共享缓存。
   await initializeGlobalSettings();
+  window.addEventListener("keydown", event => {
+    if (event.key !== "F12" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || settingsStorage.getItem("nexusdesk.debugMode") !== "true") return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (isTauri()) void invoke("toggle_page_devtools").catch(error => console.error("无法切换页面调试工具:", error));
+  }, true);
+  window.addEventListener("global-settings-changed", () => {
+    if (settingsStorage.getItem("nexusdesk.debugMode") === "true") return;
+    void invoke("close_page_devtools").catch(error => console.error("无法关闭页面调试工具:", error));
+  });
   const savedTheme = settingsStorage.getItem("nexusdesk.theme");
   if (["dark", "light", "ocean", "forest", "contrast"].includes(savedTheme ?? "")) document.documentElement.dataset.theme = savedTheme!;
   if (isTauri() && new URLSearchParams(window.location.search).get("speech") === "global") {

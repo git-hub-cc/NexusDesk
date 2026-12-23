@@ -19,6 +19,23 @@ use tauri::{Emitter, Manager};
 static STT_SHORTCUT_USERS: OnceLock<Mutex<usize>> = OnceLock::new();
 
 #[tauri::command]
+fn toggle_page_devtools(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.is_devtools_open() {
+        window.close_devtools();
+    } else {
+        window.open_devtools();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn close_page_devtools(window: tauri::WebviewWindow) {
+    if window.is_devtools_open() {
+        window.close_devtools();
+    }
+}
+
+#[tauri::command]
 fn stt_shortcut_register(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -320,6 +337,8 @@ pub fn run() {
             commands::capture_cmds::capture_start,
             commands::capture_cmds::document_ocr,
             stt_shortcut_register,
+            toggle_page_devtools,
+            close_page_devtools,
             stt_shortcut_unregister,
             commands::browser_cmds::create_browser,
             commands::browser_cmds::browser_begin_session,

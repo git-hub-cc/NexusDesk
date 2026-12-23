@@ -13,9 +13,13 @@ export function BrowserSettings() {
   const [threads, setThreads] = useGlobalPreference("nexusdesk.browser.downloadThreads", normalizeDownloadThreads);
   const [developerTools, setDeveloperTools] = useGlobalPreference("nexusdesk.browser.developerTools", normalizeDeveloperTools);
 
+  const changeDeveloperTools = (enabled: boolean) => {
+    setDeveloperTools(enabled);
+  };
+
   return <SettingsPage title="浏览器" description="配置浏览器的下载行为和开发者工具。">
     <label className="mb-6 flex items-start gap-2">
-      <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={developerTools} onChange={event => setDeveloperTools(event.target.checked)} />
+      <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={developerTools} onChange={event => changeDeveloperTools(event.target.checked)} />
       <span>允许 F12 打开开发者工具<span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">开启后，在浏览器网页中按 F12 打开开发者工具。设置自动保存，对已打开的网页生效。</span></span>
     </label>
     <div className="space-y-3 text-ui-title">
