@@ -3,12 +3,13 @@ import { EXIT_MIRROR_FULLSCREEN, type ExitMirrorFullscreenEvent } from "@/hooks/
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, FolderOpen, Package } from "lucide-react";
+import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, FolderOpen, History, Package } from "lucide-react";
 import { refreshAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
 import { AndroidFileManager } from "./AndroidFileManager";
 import { AndroidAppManager } from "./AndroidAppManager";
+import { AndroidRecentApps } from "./AndroidRecentApps";
 
 type Device = AndroidDevice;
 const emptyDevices: Device[] = [];
@@ -143,6 +144,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const gestureCooldown = useRef(0);
   const [filesOpen, setFilesOpen] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
+  const [recentsOpen, setRecentsOpen] = useState(false);
   const [fps, setFps] = useState(0);
   const frameRate = useRef({ frames: 0, started: 0 });
   const fullscreenRequested = useRef(false);
@@ -1089,8 +1091,9 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       }}><Power size={14} /></button>
 
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
-      <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => { setFilesOpen(open => !open); setAppsOpen(false); }}><FolderOpen size={14} aria-hidden="true" /></button>
-      <button aria-label="应用管理" title="应用管理" aria-pressed={appsOpen} disabled={!serial} onClick={() => { setAppsOpen(open => !open); setFilesOpen(false); }}><Package size={14} aria-hidden="true" /></button>
+      <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => { setFilesOpen(open => !open); setAppsOpen(false); setRecentsOpen(false); }}><FolderOpen size={14} aria-hidden="true" /></button>
+      <button aria-label="应用管理" title="应用管理" aria-pressed={appsOpen} disabled={!serial} onClick={() => { setAppsOpen(open => !open); setFilesOpen(false); setRecentsOpen(false); }}><Package size={14} aria-hidden="true" /></button>
+      <button aria-label="最近任务投屏" title="最近任务投屏" aria-pressed={recentsOpen} disabled={!serial} onClick={() => { setRecentsOpen(open => !open); setFilesOpen(false); setAppsOpen(false); }}><History size={14} aria-hidden="true" /></button>
     </div>
     {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-sm bg-ide-video-bg/60 px-3 py-2 text-ui-sm/4 text-ide-text-on-accent">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
     {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-status-red">{error}</div>}
@@ -1252,6 +1255,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     </div>
     {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} visible={active && !fullscreen} onClose={() => setFilesOpen(false)} /></div>}
     {appsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidAppManager key={serial} serial={serial} onClose={() => setAppsOpen(false)} /></div>}
+    {recentsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidRecentApps key={serial} serial={serial} deviceReady={deviceReady} maxSize={maxSize} onClose={() => setRecentsOpen(false)} /></div>}
     </div>
     <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-ui-xs text-ide-text-muted`} role="status">
       {connected ? `${serial} · ${dimensions.width} × ${dimensions.height} · 自适应` : status === "stopping" ? "正在断开连接" : status === "connecting" ? "正在启动 scrcpy" : "未连接"}

@@ -1,6 +1,8 @@
 //! scrcpy 5.0.0+ 协议，统一转换为前端数据包格式。
 use super::mirror_display_power::DisplayWakeLock;
 use crate::core::process::hidden_command;
+#[path = "android_app_windows.rs"]
+pub mod app_windows;
 #[path = "mirror_video_socket.rs"]
 mod video_socket;
 use std::{
@@ -353,6 +355,7 @@ fn android_sdk_directories() -> Vec<PathBuf> {
 }
 
 const MIN_ANDROID_SDK: u32 = 33;
+const MIRROR_MAX_SIZES: [u32; 3] = [720, 1080, 1440];
 
 fn android_sdk(serial: &str) -> Result<u32, String> {
     let mut command = adb();
@@ -1720,15 +1723,7 @@ pub async fn android_launch_app(serial: String, package: String) -> Result<(), S
             return Err("无效的应用包名".into());
         }
         let mut command = adb();
-        command.args([
-            "-s",
-            &serial,
-            "shell",
-            "monkey",
-            "-p",
-            &package,
-            "1",
-        ]);
+        command.args(["-s", &serial, "shell", "monkey", "-p", &package, "1"]);
         output(command).map(|_| ())
     })
     .await
@@ -2382,7 +2377,7 @@ pub async fn mirror_start(
     if serial.is_empty()
         || serial.len() > 256
         || serial.starts_with('-')
-        || ![720, 1080, 1440].contains(&max_size)
+        || !MIRROR_MAX_SIZES.contains(&max_size)
     {
         return Err("无效的设备或分辨率".into());
     }

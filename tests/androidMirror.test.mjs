@@ -31,7 +31,7 @@ test("moving the mirror tab across panes preserves its React key and inactive ta
   assert.equal(panel(), undefined);
 });
 
-function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events.onmessage("ready"), delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false } = {}) {
+function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events.onmessage("ready"), delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke } = {}) {
   const states = [], refs = [], effects = [], calls = [], decoders = [];
   const audioEvents = [];
   const timers = new Set();
@@ -145,7 +145,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     bindings.clearTimeout = id => timeouts.delete(id);
   }
   bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
-  for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "Package", "Volume2", "VolumeX", "AndroidFileManager", "AndroidAppManager"]) bindings[name] = name;
+  for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "History", "Package", "Volume2", "VolumeX", "AndroidFileManager", "AndroidAppManager", "AndroidRecentApps"]) bindings[name] = name;
   const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
   const alertStore = Object.assign(() => ({}), { getState: () => ({}) });
   const settingsBindings = {
@@ -160,7 +160,26 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   const renderSettings = () => {
     si = ri = ei = 100;
     const tree = Settings();
-    runEffects(100);
+    runEffects(100, 200);
+    return flatten(tree);
+  };
+  let RecentApps;
+  if (recentAppsInvoke) {
+    const recentBindings = {
+      ...bindings, X: "X", invoke: recentAppsInvoke,
+      window: { ...bindings.window, setInterval: bindings.setInterval, clearInterval: bindings.clearInterval },
+      useCallback: (callback, deps) => {
+        const entry = bindings.useRef({ callback, deps });
+        if (deps.some((dep, index) => dep !== entry.current.deps[index])) entry.current = { callback, deps };
+        return entry.current.callback;
+      },
+    };
+    RecentApps = new Function(...Object.keys(recentBindings), `${compile("../src/components/editor/AndroidRecentApps.tsx")}\nreturn AndroidRecentApps;`)(...Object.values(recentBindings));
+  }
+  const renderRecentApps = () => {
+    si = ri = ei = 200;
+    const tree = RecentApps({ serial: "phone", deviceReady: true, maxSize: 1080 });
+    runEffects(200);
     return flatten(tree);
   };
   const render = (active = true, pane = "left") => {
@@ -179,7 +198,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     if (sentAtMs !== undefined) new DataView(buffer).setBigUint64(12 + bytes.length, BigInt(sentAtMs));
     currentChannel.onmessage(buffer);
   };
-  return { render, renderSettings, workspaceState, mirrorTab, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
+  return { render, renderSettings, renderRecentApps, workspaceState, mirrorTab, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
     refreshDevices: bindings.refreshAndroidDevices,
     deviceChange: () => deviceEvents?.onmessage(true),
     clipboardChange: text => { clipboardText = text; clipboardEvent?.(); },
@@ -202,6 +221,60 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const connect = tree => tree.find(node => node.type === "button" && node.children.includes("连接")).props.onClick();
+
+test("recent apps distinguish a phone-screen launch and clear a closed window's notice", async () => {
+  const app = { package: "com.example.video", user_id: 0, name: "Example" };
+  let windows = [];
+  let result = "phone_screen";
+  const h = harness({ recentAppsInvoke: async (command) => {
+    if (command === "android_recent_apps") return [app];
+    if (command === "android_app_windows") return windows;
+    assert.equal(command, "android_open_recent_app");
+    if (result === "protected_app_window") windows = [app];
+    return result;
+  } });
+  const open = () => h.renderRecentApps().find(node => node.type === "button" && node.children.includes("打开副屏")).props.onClick();
+  const hasText = text => h.renderRecentApps().some(node => node.children.includes(text));
+  h.renderRecentApps();
+  await tick();
+  await open();
+  await tick();
+  assert.equal(hasText("已在手机主屏打开。受保护的页面可能无法投屏显示。"), true);
+  assert.equal(hasText("1 个应用 · 0 个副屏"), true);
+
+  result = "protected_app_window";
+  await open();
+  await tick();
+  assert.equal(hasText("当前页面受保护，可能无法投屏显示。"), true);
+  assert.equal(hasText("1 个应用 · 1 个副屏"), true);
+  windows = [];
+  h.poll();
+  await tick();
+  assert.equal(hasText("当前页面受保护，可能无法投屏显示。"), false);
+  assert.equal(hasText("1 个应用 · 0 个副屏"), true);
+  h.unmount();
+});
+
+test("recent apps share the selected device and size limit with the main mirror", async () => {
+  const h = harness();
+  const recentPanel = tree => tree.find(node => node.type === "AndroidRecentApps");
+  h.render();
+  await tick();
+  h.render().find(node => node.props["aria-label"] === "最近任务投屏").props.onClick();
+  assert.equal(recentPanel(h.render()).props.serial, "phone");
+  assert.equal(recentPanel(h.render()).props.deviceReady, true);
+  assert.equal(recentPanel(h.render()).props.maxSize, 1080);
+  h.render().find(node => node.props["aria-label"] === "投屏最长边像素").props.onChange({ target: { value: "1440" } });
+  assert.equal(recentPanel(h.render()).props.maxSize, 1440);
+  connect(h.render());
+  await tick();
+  assert.equal(recentPanel(h.render()).props.deviceReady, true);
+  assert.equal(h.calls.find(call => call.command === "mirror_start").args.maxSize, 1440);
+  h.render().find(node => node.props["aria-label"] === "应用管理").props.onClick();
+  assert.equal(recentPanel(h.render()), undefined);
+  assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
+  h.unmount();
+});
 
 test("Android settings follow the mirror device list and selection until the tab closes", async () => {
   const devices = [

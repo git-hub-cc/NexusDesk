@@ -225,6 +225,7 @@ pub fn run() {
                 | tauri_plugin_window_state::StateFlags::MAXIMIZED)
             .build())
         .manage(commands::android_mirror::MirrorState::default())
+        .manage(commands::android_mirror::app_windows::AppWindows::default())
         .manage(commands::android_mirror::DeviceTracker::default())
         .manage(commands::android_mirror::MediaCacheLeases::default())
         .manage(commands::android_tab_audio::TabAudioState::default())
@@ -244,6 +245,7 @@ pub fn run() {
                 let app = window.app_handle();
                 app.state::<commands::android_tab_audio::TabAudioState>().close_window(window.label());
                 app.state::<commands::android_mirror::MirrorState>().close_window(window.label());
+                app.state::<commands::android_mirror::app_windows::AppWindows>().close_window(window.label());
                 app.state::<commands::android_mirror::DeviceTracker>().close_window(window.label());
                 app.state::<commands::android_mirror::MediaCacheLeases>().close_window(window.label());
                 app.state::<commands::terminal_output::TerminalOutputState>().close_window(window.label());
@@ -290,6 +292,10 @@ pub fn run() {
             commands::android_mirror::mirror_devices,
             commands::android_mirror::mirror_track_devices,
             commands::android_mirror::android_list_apps,
+            commands::android_mirror::app_windows::android_recent_apps,
+            commands::android_mirror::app_windows::android_app_windows,
+            commands::android_mirror::app_windows::android_open_recent_app,
+            commands::android_mirror::app_windows::android_close_app_window,
             commands::android_mirror::android_launch_app,
             commands::android_mirror::android_force_stop_app,
             commands::android_mirror::android_uninstall_app,
@@ -547,6 +553,7 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::Exit) {
                 use tauri::Manager;
                 app.state::<commands::android_mirror::MirrorState>().shutdown();
+                app.state::<commands::android_mirror::app_windows::AppWindows>().shutdown();
                 app.state::<commands::capture_cmds::CaptureState>().shutdown();
                 app.state::<commands::terminal_output::TerminalOutputState>().shutdown();
                 app.state::<commands::terminal_cmds::TerminalState>().shutdown();
