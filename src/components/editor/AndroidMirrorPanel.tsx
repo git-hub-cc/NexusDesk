@@ -655,7 +655,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       current.audio = undefined;
       if (mounted.current) setAudioStatus(reason);
     };
-    // 在连接按钮的用户手势期间恢复音频上下文，以允许音频播放。
+    // 在点击连接或打开副屏时恢复音频上下文，以允许音频播放。
     let audioReady: Promise<void> = Promise.resolve();
     try {
       current.audio = new MirrorAudio(id);
@@ -1256,7 +1256,10 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     </div>
     {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} visible={active && !fullscreen} onClose={() => setFilesOpen(false)} /></div>}
     {appsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidAppManager key={serial} serial={serial} onClose={() => setAppsOpen(false)} /></div>}
-    {recentsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidRecentApps key={serial} serial={serial} deviceReady={deviceReady} maxSize={maxSize} onClose={() => setRecentsOpen(false)} /></div>}
+    {recentsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidRecentApps
+      key={serial} serial={serial} deviceReady={deviceReady} maxSize={maxSize}
+      onOpenWindow={() => { if (status === "idle") void connect(); }} onClose={() => setRecentsOpen(false)}
+    /></div>}
     </div>
     <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-ui-xs text-ide-text-muted`} role="status">
       {connected ? `${serial} · ${dimensions.width} × ${dimensions.height} · 自适应` : status === "stopping" ? "正在断开连接" : status === "connecting" ? "正在启动 scrcpy" : "未连接"}

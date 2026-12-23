@@ -9,10 +9,11 @@ type Notice = { text: string; windowId?: string };
 
 const appId = (app: AppKey) => `${app.user_id}:${app.package}`;
 
-export function AndroidRecentApps({ serial, deviceReady, maxSize, onClose }: {
+export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, onClose }: {
   serial: string;
   deviceReady: boolean;
   maxSize: number;
+  onOpenWindow: () => void;
   onClose: () => void;
 }) {
   const [apps, setApps] = useState<RecentApp[]>([]);
@@ -138,7 +139,10 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onClose }: {
           </div>
           <div className="flex flex-wrap gap-1">
             <button className="ide-control rounded-sm px-2 py-1" disabled={Boolean(busy)}
-              onClick={() => void run(app)}>{busy === key ? "正在处理…" : action}</button>
+              onClick={() => {
+                if (!open) onOpenWindow();
+                void run(app);
+              }}>{busy === key ? "正在处理…" : action}</button>
             {open && <button className="ide-control rounded-sm px-2 py-1" disabled={Boolean(busy)} onClick={() => void run(app, true)}>关闭副屏</button>}
           </div>
         </li>;
