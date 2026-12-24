@@ -4,7 +4,6 @@ use super::{
 };
 use crate::core::process::hidden_command;
 use serde::Serialize;
-#[cfg(windows)]
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -40,33 +39,38 @@ pub enum OpenAppResult {
     Blocked,
 }
 
-#[cfg(windows)]
-type WindowKey = (String, AppKey);
+pub(crate) const WINDOW_PREFIX: &str = "android-app-";
 
-#[cfg(windows)]
-#[derive(Default)]
-struct WindowRegistry {
-    entries: HashMap<WindowKey, WindowEntry>,
-    shutting_down: bool,
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondaryTarget {
+    pub(super) serial: String,
+    pub(super) max_size: u32,
+    #[serde(skip)]
+    key: AppKey,
+    #[serde(skip)]
+    cancelled: Arc<AtomicBool>,
 }
 
-#[cfg(windows)]
-enum WindowEntry {
-    Starting {
-        owner: String,
-        cancelled: Arc<AtomicBool>,
-    },
-    Running(desktop::AppWindow),
-    Closing,
+struct AppWindow {
+    owner: String,
+    label: String,
+    target: SecondaryTarget,
+    ready: Option<tokio::sync::oneshot::Sender<Result<OpenAppResult, String>>>,
+    running: bool,
+}
+
+#[derive(Default)]
+struct WindowRegistry {
+    entries: HashMap<(String, AppKey), AppWindow>,
+    shutting_down: bool,
 }
 
 #[derive(Default)]
 pub struct AppWindows {
     labels: Mutex<HashMap<String, CachedLabels>>,
-    scrcpy_start: Mutex<()>,
     blocked_on_start: Mutex<HashMap<String, HashSet<AppKey>>>,
-    #[cfg(windows)]
-    windows: Arc<Mutex<WindowRegistry>>,
+    windows: Mutex<WindowRegistry>,
 }
 
 struct CachedLabels {
@@ -119,55 +123,56 @@ impl AppWindows {
         blocked
     }
 
-    pub fn close_window(&self, owner: &str) {
-        #[cfg(windows)]
-        {
-            let mut closing = Vec::new();
-            for (key, entry) in &mut self.windows.lock().unwrap().entries {
-                match entry {
-                    WindowEntry::Starting {
-                        owner: label,
-                        cancelled,
-                    } if label == owner => {
-                        cancelled.store(true, Ordering::Relaxed);
-                    }
-                    WindowEntry::Running(window) if window.owner == owner => {
-                        if let WindowEntry::Running(window) =
-                            std::mem::replace(entry, WindowEntry::Closing)
-                        {
-                            closing.push((key.clone(), window));
-                        }
-                    }
-                    _ => {}
-                }
+    pub fn close_window(&self, app: &tauri::AppHandle, label: &str) {
+        let mut children = Vec::new();
+        self.windows.lock().unwrap().entries.retain(|_, entry| {
+            if entry.owner != label && entry.label != label {
+                return true;
             }
-            if !closing.is_empty() {
-                let windows = Arc::clone(&self.windows);
-                tauri::async_runtime::spawn_blocking(move || {
-                    for (key, mut window) in closing {
-                        window.close();
-                        windows.lock().unwrap().entries.remove(&key);
-                    }
-                });
+            entry.target.cancelled.store(true, Ordering::Release);
+            if entry.owner == label {
+                children.push(entry.label.clone());
+            }
+            false
+        });
+        for label in children {
+            if let Some(window) = app.get_webview_window(&label) {
+                let _ = window.destroy();
             }
         }
-        #[cfg(not(windows))]
-        let _ = owner;
     }
 
     pub fn shutdown(&self) {
-        #[cfg(windows)]
-        {
-            let entries = {
-                let mut windows = self.windows.lock().unwrap();
-                windows.shutting_down = true;
-                std::mem::take(&mut windows.entries)
-            };
-            for entry in entries.into_values() {
-                if let WindowEntry::Starting { cancelled, .. } = entry {
-                    cancelled.store(true, Ordering::Relaxed);
-                }
-            }
+        let mut windows = self.windows.lock().unwrap();
+        windows.shutting_down = true;
+        for (_, entry) in windows.entries.drain() {
+            entry.target.cancelled.store(true, Ordering::Release);
+        }
+    }
+
+    pub(super) fn target(&self, label: &str) -> Result<SecondaryTarget, String> {
+        self.windows
+            .lock()
+            .unwrap()
+            .entries
+            .values()
+            .find(|entry| entry.label == label && entry.ready.is_some())
+            .map(|entry| entry.target.clone())
+            .ok_or_else(|| "安卓副屏已关闭或已启动。".into())
+    }
+
+    pub(super) fn finish_start(&self, label: &str, result: Result<OpenAppResult, String>) {
+        let mut windows = self.windows.lock().unwrap();
+        let Some(entry) = windows
+            .entries
+            .values_mut()
+            .find(|entry| entry.label == label)
+        else {
+            return;
+        };
+        if let Some(ready) = entry.ready.take() {
+            entry.running = matches!(result, Ok(OpenAppResult::AppWindow));
+            let _ = ready.send(result);
         }
     }
 
@@ -177,7 +182,6 @@ impl AppWindows {
         if let Some(entry) = cache.get(serial) {
             return entry.names.clone();
         }
-        let _startup = self.scrcpy_start.lock().unwrap();
         // 可以先通过包名展示最近任务，名称读取失败时下次刷新再试。
         let Ok(text) = scrcpy_command().and_then(|mut command| {
             command.args(["-s", serial, "--list-apps", "--force-adb-forward"]);
@@ -296,7 +300,6 @@ fn read_recents(serial: &str) -> Result<Vec<AppKey>, String> {
     parse_recents(&output_with_timeout(command, Duration::from_secs(4))?)
 }
 
-#[cfg(any(windows, test))]
 fn launcher_component(response: &str, package: &str) -> Option<String> {
     let (resolved_package, activity) = response.lines().last()?.trim().split_once('/')?;
     (resolved_package == package
@@ -386,7 +389,6 @@ fn read_windows(serial: &str) -> Result<String, String> {
     output_with_timeout(command, Duration::from_secs(1))
 }
 
-#[cfg(windows)]
 fn check_start_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
     if cancelled.load(Ordering::Relaxed) {
         return Err("安卓连接窗口已关闭。".into());
@@ -394,7 +396,6 @@ fn check_start_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(windows)]
 fn launch_app(
     serial: &str,
     key: &AppKey,
@@ -494,36 +495,32 @@ pub async fn android_recent_apps(
 }
 
 #[tauri::command]
-pub async fn android_app_windows(
-    app: tauri::AppHandle,
-    serial: String,
-) -> Result<Vec<AppKey>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(windows)]
-        {
-            let state = app.state::<AppWindows>();
-            let mut windows = state.windows.lock().unwrap();
-            windows.entries.retain(|_, entry| match entry {
-                WindowEntry::Running(window) => window.running(),
-                _ => true,
-            });
-            windows
-                .entries
-                .iter()
-                .filter(|((device, _), entry)| {
-                    device == &serial && matches!(entry, WindowEntry::Running(_))
-                })
-                .map(|((_, key), _)| key.clone())
-                .collect()
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (app, serial);
-            Vec::new()
-        }
-    })
-    .await
-    .map_err(|error| error.to_string())
+pub fn android_app_windows(app: tauri::AppHandle, serial: String) -> Vec<AppKey> {
+    let state = app.state::<AppWindows>();
+    let windows = state.windows.lock().unwrap();
+    windows
+        .entries
+        .iter()
+        .filter(|((device, _), entry)| device == &serial && entry.running)
+        .map(|((_, key), _)| key.clone())
+        .collect()
+}
+
+#[tauri::command]
+pub fn android_app_window_target(
+    window: tauri::Window,
+    state: tauri::State<'_, AppWindows>,
+) -> Result<SecondaryTarget, String> {
+    state.target(window.label())
+}
+
+#[tauri::command]
+pub fn android_app_window_start_failed(
+    window: tauri::Window,
+    state: tauri::State<'_, AppWindows>,
+    reason: String,
+) {
+    state.finish_start(window.label(), Err(reason));
 }
 
 #[tauri::command]
@@ -534,106 +531,129 @@ pub async fn android_open_recent_app(
     package: String,
     max_size: u32,
 ) -> Result<OpenAppResult, String> {
+    if !cfg!(windows) {
+        return Err("副屏窗口目前仅支持 Windows。".into());
+    }
     if !valid_package(&package) {
         return Err("无效的应用包名。".into());
     }
     if !super::MIRROR_MAX_SIZES.contains(&max_size) {
         return Err("无效的投屏最长边像素。".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(windows)]
-        {
-            let state = window.state::<AppWindows>();
-            require_supported_android(&serial)?;
-            let key = AppKey { user_id, package };
-            if state
-                .blocked_apps(&serial, std::slice::from_ref(&key))
-                .contains(&key)
-            {
-                return Ok(OpenAppResult::Blocked);
+
+    let app = window.app_handle().clone();
+    let state = app.state::<AppWindows>();
+    let key = AppKey { user_id, package };
+    let entry_key = (serial.clone(), key.clone());
+    let label = format!("{WINDOW_PREFIX}{}", uuid::Uuid::new_v4());
+    let (ready, result) = tokio::sync::oneshot::channel();
+    let target = SecondaryTarget {
+        serial,
+        max_size,
+        key,
+        cancelled: Arc::new(AtomicBool::new(false)),
+    };
+    let existing = {
+        let mut windows = state.windows.lock().unwrap();
+        if windows.shutting_down {
+            return Err("NexusDesk 正在退出。".into());
+        }
+        if let Some(entry) = windows.entries.get(&entry_key) {
+            if !entry.running {
+                return Err("该应用的副屏正在启动，请稍后重试。".into());
             }
-            let entry = (serial, key);
-            let cancelled = Arc::new(AtomicBool::new(false));
-            {
-                let mut windows = state.windows.lock().unwrap();
-                if windows.shutting_down {
-                    return Err("NexusDesk 正在退出。".into());
+            Some(entry.label.clone())
+        } else {
+            windows.entries.insert(
+                entry_key,
+                AppWindow {
+                    owner: window.label().into(),
+                    label: label.clone(),
+                    target: target.clone(),
+                    ready: Some(ready),
+                    running: false,
+                },
+            );
+            None
+        }
+    };
+    if let Some(existing) = existing {
+        let child = app
+            .get_webview_window(&existing)
+            .ok_or("副屏窗口已关闭。")?;
+        child.unminimize().map_err(|error| error.to_string())?;
+        child.set_focus().map_err(|error| error.to_string())?;
+        return Ok(OpenAppResult::AppWindow);
+    }
+
+    let started = async {
+        let prepared = tauri::async_runtime::spawn_blocking({
+            let app = app.clone();
+            let target = target.clone();
+            move || {
+                require_supported_android(&target.serial)?;
+                let state = app.state::<AppWindows>();
+                if state
+                    .blocked_apps(&target.serial, std::slice::from_ref(&target.key))
+                    .contains(&target.key)
+                {
+                    return Ok::<_, String>(None);
                 }
-                if let Some(existing) = windows.entries.get_mut(&entry) {
-                    let WindowEntry::Running(existing) = existing else {
-                        return Err("该应用的副屏正在启动或关闭，请稍后重试。".into());
-                    };
-                    if existing.running() {
-                        existing.activate()?;
-                        return Ok(OpenAppResult::AppWindow);
-                    }
-                }
-                windows.entries.insert(
-                    entry.clone(),
-                    WindowEntry::Starting {
-                        owner: window.label().into(),
-                        cancelled: Arc::clone(&cancelled),
-                    },
-                );
-            }
-            let (serial, key) = &entry;
-            let started = (|| {
-                if window.app_handle().get_window(window.label()).is_none() {
-                    return Err("安卓连接窗口已关闭。".into());
-                }
-                check_start_cancelled(&cancelled)?;
-                if !read_recents(serial)?.contains(key) {
+                if !read_recents(&target.serial)?.contains(&target.key) {
                     return Err("该应用已从最近任务移除，请刷新列表。".into());
                 }
-                let names = state.labels(serial);
-                let name = names
-                    .get(&key.package)
-                    .map(String::as_str)
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or(&key.package);
-                // scrcpy 客户端启动和读取应用名称时都会上传同一个设备端文件。
-                let _startup = state.scrcpy_start.lock().unwrap();
-                check_start_cancelled(&cancelled)?;
-                desktop::AppWindow::start(window.label(), serial, key, name, max_size, &cancelled)
-            })();
-            if matches!(&started, Ok((None, OpenAppResult::Blocked))) {
-                // 副屏关闭后无法再读取该窗口，记录这次启动检测结果。
-                state
-                    .blocked_on_start
-                    .lock()
-                    .unwrap()
-                    .entry(serial.clone())
-                    .or_default()
-                    .insert(key.clone());
+                let name = state
+                    .labels(&target.serial)
+                    .remove(&target.key.package)
+                    .unwrap_or_else(|| target.key.package.clone());
+                Ok(Some(name))
             }
-            let mut windows = state.windows.lock().unwrap();
-            if let Ok((Some(mut child), result)) = started {
-                let activation = if windows.shutting_down {
-                    Err("NexusDesk 正在退出。".into())
-                } else {
-                    check_start_cancelled(&cancelled).and_then(|()| child.activate())
-                };
-                if activation.is_ok() {
-                    windows.entries.insert(entry, WindowEntry::Running(child));
-                    return Ok(result);
-                }
-                drop(windows);
-                child.close();
-                state.windows.lock().unwrap().entries.remove(&entry);
-                return activation.map(|()| result);
-            }
-            windows.entries.remove(&entry);
-            check_start_cancelled(&cancelled)?;
-            started.map(|(_, result)| result)
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        let Some(name) = prepared else {
+            return Ok(OpenAppResult::Blocked);
+        };
+        check_start_cancelled(&target.cancelled)?;
+        let child = tauri::WebviewWindowBuilder::new(
+            &app,
+            &label,
+            tauri::WebviewUrl::App("index.html?android-app-window".into()),
+        )
+        .title(format!("NexusDesk · {name} ({user_id})"))
+        .inner_size(540.0, 800.0)
+        .visible(false)
+        .build()
+        .map_err(|error| error.to_string())?;
+        check_start_cancelled(&target.cancelled)?;
+        let outcome = tokio::time::timeout(Duration::from_secs(35), result)
+            .await
+            .map_err(|_| "安卓副屏启动超时。")?
+            .map_err(|_| "安卓副屏已关闭。")??;
+        if matches!(outcome, OpenAppResult::AppWindow) {
+            check_start_cancelled(&target.cancelled)?;
+            child.show().map_err(|error| error.to_string())?;
+            child.set_focus().map_err(|error| error.to_string())?;
         }
-        #[cfg(not(windows))]
-        {
-            let _ = (window, serial, user_id, package);
-            Err("副屏窗口目前仅支持 Windows。".into())
+        Ok(outcome)
+    }
+    .await;
+    if !matches!(started, Ok(OpenAppResult::AppWindow)) {
+        if matches!(started, Ok(OpenAppResult::Blocked)) {
+            state
+                .blocked_on_start
+                .lock()
+                .unwrap()
+                .entry(target.serial.clone())
+                .or_default()
+                .insert(target.key.clone());
         }
-    })
-    .await
-    .map_err(|error| error.to_string())?
+        state.close_window(&app, &label);
+        if let Some(child) = app.get_webview_window(&label) {
+            let _ = child.destroy();
+        }
+    }
+    started
 }
 
 #[tauri::command]
@@ -643,327 +663,62 @@ pub async fn android_close_app_window(
     user_id: u32,
     package: String,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(windows)]
-        {
-            let state = app.state::<AppWindows>();
-            let key = (serial, AppKey { user_id, package });
-            let entry = {
-                let mut windows = state.windows.lock().unwrap();
-                match windows.entries.get_mut(&key) {
-                    Some(entry @ WindowEntry::Running(_)) => {
-                        Some(std::mem::replace(entry, WindowEntry::Closing))
-                    }
-                    _ => None,
-                }
-            };
-            if let Some(WindowEntry::Running(mut window)) = entry {
-                window.close();
-                state.windows.lock().unwrap().entries.remove(&key);
-            }
+    let state = app.state::<AppWindows>();
+    let label = state
+        .windows
+        .lock()
+        .unwrap()
+        .entries
+        .get(&(serial, AppKey { user_id, package }))
+        .map(|entry| entry.label.clone());
+    if let Some(label) = label {
+        if let Some(child) = app.get_webview_window(&label) {
+            child.destroy().map_err(|error| error.to_string())?;
+        } else {
+            state.close_window(&app, &label);
         }
-        #[cfg(not(windows))]
-        let _ = (app, serial, user_id, package);
-    })
-    .await
-    .map_err(|error| error.to_string())
+    }
+    Ok(())
 }
 
-#[cfg(windows)]
-mod desktop {
-    use super::super::app_fullscreen::AppFullscreen;
-    use super::super::parse_version;
-    use super::{
-        AppKey, Duration, Instant, OpenAppResult, adb, check_start_cancelled, focused_app_displays,
-        is_secure_window, launch_app, output_with_timeout, read_windows, scrcpy_command,
-    };
-    use std::{
-        io::{self, BufRead, BufReader, Read},
-        mem::size_of_val,
-        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
-        process::{Child, Stdio},
-        ptr,
-        sync::{atomic::AtomicBool, mpsc},
-        thread,
-    };
-    use windows_sys::Win32::{
-        Foundation::{HWND, LPARAM},
-        System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JobObjectExtendedLimitInformation, SetInformationJobObject,
-        },
-        UI::WindowsAndMessaging::{
-            EnumWindows, GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindowVisible,
-            PostMessageW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
-            SetWindowPos, ShowWindowAsync, WM_CLOSE,
-        },
-    };
-
-    pub(super) struct AppWindow {
-        pub(super) owner: String,
-        fullscreen: Option<AppFullscreen>,
-        child: Child,
-        _job: OwnedHandle,
+impl SecondaryTarget {
+    pub(super) fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
     }
 
-    impl AppWindow {
-        pub(super) fn start(
-            owner: &str,
-            serial: &str,
-            key: &AppKey,
-            name: &str,
-            max_size: u32,
-            cancelled: &AtomicBool,
-        ) -> Result<(Option<Self>, OpenAppResult), String> {
-            let mut version = scrcpy_command()?;
-            version.arg("--version");
-            parse_version(&output_with_timeout(version, Duration::from_secs(3))?)?;
-            check_start_cancelled(cancelled)?;
-            let mut command = scrcpy_command()?;
-            let title = format!("NexusDesk · {name} ({})", key.user_id);
-            let job =
-                app_window_job().map_err(|error| format!("无法创建副屏进程的清理任务：{error}"))?;
-            let mut child = command
-                .args([
-                    "-s",
-                    serial,
-                    "--force-adb-forward",
-                    "--new-display",
-                    "--max-size",
-                    &max_size.to_string(),
-                    "--no-audio",
-                    "--max-fps=30",
-                    "--no-vd-destroy-content",
-                    "--pause-on-exit=false",
-                    "--window-title",
-                    &title,
-                ])
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .map_err(|error| format!("无法启动 scrcpy 副屏：{error}"))?;
-            if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } == 0
-            {
-                let error = io::Error::last_os_error();
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("无法管理 scrcpy 副屏进程：{error}"));
-            }
-            let mut window = Self {
-                owner: owner.into(),
-                fullscreen: None,
-                child,
-                _job: job,
-            };
-            match window.open(serial, key, cancelled) {
-                Ok(result @ OpenAppResult::AppWindow) => Ok((Some(window), result)),
-                Ok(result @ (OpenAppResult::PhoneScreen | OpenAppResult::Blocked)) => {
-                    window.close();
-                    Ok((None, result))
-                }
-                Err(error) => {
-                    window.close();
-                    Err(error)
-                }
-            }
-        }
-
-        fn open(
-            &mut self,
-            serial: &str,
-            key: &AppKey,
-            cancelled: &AtomicBool,
-        ) -> Result<OpenAppResult, String> {
-            let (sender, messages) = mpsc::channel();
-            if let Some(stdout) = self.child.stdout.take() {
-                read_logs(stdout, sender.clone());
-            }
-            if let Some(stderr) = self.child.stderr.take() {
-                read_logs(stderr, sender);
-            }
-            let deadline = Instant::now() + Duration::from_secs(8);
-            let mut last_error = None;
-            let display = loop {
-                check_start_cancelled(cancelled)?;
-                let left = deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    break None;
-                }
-                let line = match messages.recv_timeout(left.min(Duration::from_millis(100))) {
-                    Ok(line) => line,
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break None,
-                };
-                if let Some(display) = line
-                    .split_once("New display:")
-                    .and_then(|(_, line)| {
-                        let (_, id) = line.split_once("(id=")?;
-                        id.split(')').next()?.parse::<u32>().ok()
-                    })
-                    .filter(|id| *id != 0)
-                {
-                    break Some(display);
-                }
-                if line.contains("ERROR") {
-                    last_error = Some(format!("scrcpy 副屏启动失败：{line}"));
-                }
-            }
-            .ok_or_else(|| {
-                last_error
-                    .unwrap_or_else(|| "scrcpy 未能建立副屏，请确认设备支持在副屏启动应用。".into())
-            })?;
-            check_start_cancelled(cancelled)?;
-            launch_app(serial, key, display, cancelled)?;
-            let deadline = Instant::now() + Duration::from_secs(4);
-            let mut on_phone = false;
-            while self.running() && Instant::now() < deadline {
-                check_start_cancelled(cancelled)?;
-                let mut command = adb();
-                command.args(["-s", serial, "shell", "dumpsys", "window", "displays"]);
-                let left = deadline.saturating_duration_since(Instant::now());
-                if let Ok(response) = output_with_timeout(command, left.min(Duration::from_secs(1)))
-                {
-                    let mut on_requested_display = false;
-                    on_phone = false;
-                    for focus in focused_app_displays(&response, key) {
-                        if focus.display_id == display {
-                            on_requested_display = true;
-                            if focus.window_id.is_some_and(|id| {
-                                read_windows(serial)
-                                    .is_ok_and(|windows| is_secure_window(&windows, id, &focus))
-                            }) {
-                                return Ok(OpenAppResult::Blocked);
-                            }
-                            let hwnd = window_handle(self.child.id());
-                            if hwnd.is_null() {
-                                continue;
-                            }
-                            self.fullscreen =
-                                AppFullscreen::start(hwnd, self.child.id(), serial, display);
-                            return Ok(OpenAppResult::AppWindow);
+    pub(super) fn launch(&self, display: u32) -> Result<OpenAppResult, String> {
+        let serial = &self.serial;
+        let key = &self.key;
+        check_start_cancelled(&self.cancelled)?;
+        launch_app(serial, key, display, &self.cancelled)?;
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let mut on_phone = false;
+        while Instant::now() < deadline {
+            check_start_cancelled(&self.cancelled)?;
+            let mut command = adb();
+            command.args(["-s", serial, "shell", "dumpsys", "window", "displays"]);
+            if let Ok(response) = output_with_timeout(command, Duration::from_secs(1)) {
+                on_phone = false;
+                for focus in focused_app_displays(&response, key) {
+                    if focus.display_id == display {
+                        if focus.window_id.is_some_and(|id| {
+                            read_windows(serial)
+                                .is_ok_and(|windows| is_secure_window(&windows, id, &focus))
+                        }) {
+                            return Ok(OpenAppResult::Blocked);
                         }
-                        on_phone |= focus.display_id == 0;
+                        return Ok(OpenAppResult::AppWindow);
                     }
-                    on_phone &= !on_requested_display;
-                }
-                thread::sleep(Duration::from_millis(150));
-            }
-            check_start_cancelled(cancelled)?;
-            if on_phone {
-                return Ok(OpenAppResult::PhoneScreen);
-            }
-            let detail = messages.try_iter().find(|line| line.contains("ERROR"));
-            Err(detail.map_or_else(
-                || "未能确认应用已在副屏打开。".into(),
-                |line| format!("scrcpy 副屏启动失败：{line}"),
-            ))
-        }
-
-        pub(super) fn running(&mut self) -> bool {
-            matches!(self.child.try_wait(), Ok(None))
-        }
-
-        pub(super) fn activate(&self) -> Result<(), String> {
-            let hwnd = window_handle(self.child.id());
-            if hwnd.is_null() {
-                return Err("未找到 scrcpy 窗口，请刷新后重试。".into());
-            }
-            // Windows 可能保留当前前台应用的焦点，恢复最小化的窗口仍可正常完成。
-            unsafe {
-                if IsIconic(hwnd) != 0 {
-                    ShowWindowAsync(hwnd, SW_RESTORE);
-                }
-                if SetForegroundWindow(hwnd) == 0 {
-                    SetWindowPos(
-                        hwnd,
-                        HWND_TOP,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
-                    );
+                    on_phone |= focus.display_id == 0;
                 }
             }
-            Ok(())
+            std::thread::sleep(Duration::from_millis(150));
         }
-
-        pub(super) fn close(&mut self) {
-            self.fullscreen.take();
-            if !self.running() {
-                return;
-            }
-            let hwnd = window_handle(self.child.id());
-            if !hwnd.is_null() && unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) } != 0 {
-                let deadline = Instant::now() + Duration::from_secs(2);
-                while self.running() && Instant::now() < deadline {
-                    thread::sleep(Duration::from_millis(30));
-                }
-            }
-            if self.running() {
-                let _ = self.child.kill();
-                let _ = self.child.wait();
-            }
+        check_start_cancelled(&self.cancelled)?;
+        if on_phone {
+            return Ok(OpenAppResult::PhoneScreen);
         }
-    }
-
-    fn app_window_job() -> io::Result<OwnedHandle> {
-        let handle = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
-        if handle.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let job = unsafe { OwnedHandle::from_raw_handle(handle) };
-        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        // NexusDesk 退出时由 Windows 清理副屏进程，ADB 服务可以继续运行。
-        limits.BasicLimitInformation.LimitFlags =
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
-        if unsafe {
-            SetInformationJobObject(
-                job.as_raw_handle(),
-                JobObjectExtendedLimitInformation,
-                (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
-                size_of_val(&limits) as u32,
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(job)
-    }
-
-    fn read_logs(reader: impl Read + Send + 'static, sender: mpsc::Sender<String>) {
-        thread::spawn(move || {
-            for line in BufReader::new(reader).split(b'\n').map_while(Result::ok) {
-                let line = String::from_utf8_lossy(&line);
-                let _ = sender.send(line.trim().to_owned());
-                log::debug!(target: "android_mirror", "scrcpy app window: {}", line.trim());
-            }
-        });
-    }
-
-    fn window_handle(pid: u32) -> HWND {
-        struct Search {
-            pid: u32,
-            found: HWND,
-        }
-        unsafe extern "system" fn find(hwnd: HWND, param: LPARAM) -> i32 {
-            let search = unsafe { &mut *(param as *mut Search) };
-            let mut pid = 0;
-            unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-            if pid == search.pid && unsafe { IsWindowVisible(hwnd) } != 0 {
-                search.found = hwnd;
-                return 0;
-            }
-            1
-        }
-
-        let mut search = Search {
-            pid,
-            found: ptr::null_mut(),
-        };
-        unsafe { EnumWindows(Some(find), &mut search as *mut Search as LPARAM) };
-        search.found
+        Err("未能确认应用已在副屏打开。".into())
     }
 }
 

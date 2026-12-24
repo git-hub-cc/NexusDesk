@@ -11,6 +11,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { installFocusPolicy } from "./utils/focusPolicy";
 import { installRestartListener, requestApplicationRestart, setRestartPreparation } from "./utils/applicationRestart";
 import { showError } from "./utils/dialogs";
+import type { AndroidAppWindowTarget } from "./components/editor/android/AndroidMirrorPanel";
 
 installFocusPolicy();
 
@@ -70,6 +71,20 @@ async function boot() {
   });
   const savedTheme = settingsStorage.getItem("nexusdesk.theme");
   if (["dark", "light", "ocean", "forest", "contrast"].includes(savedTheme ?? "")) document.documentElement.dataset.theme = savedTheme!;
+  if (isTauri() && new URLSearchParams(window.location.search).has("android-app-window")) {
+    try {
+      const { AndroidMirrorPanel } = await import("./components/editor/android/AndroidMirrorPanel");
+      await import("./App.css");
+      const target = await invoke<AndroidAppWindowTarget>("android_app_window_target");
+      const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+      root.render(
+        <AppErrorBoundary><AndroidMirrorPanel active pane="left" secondary={target} /></AppErrorBoundary>,
+      );
+    } catch (reason) {
+      await invoke("android_app_window_start_failed", { reason: String(reason) });
+    }
+    return;
+  }
   if (isTauri() && new URLSearchParams(window.location.search).get("speech") === "global") {
     const { GlobalSpeechInput } = await import("./components/GlobalSpeechInput");
     await getCurrentWindow().onCloseRequested(event => {

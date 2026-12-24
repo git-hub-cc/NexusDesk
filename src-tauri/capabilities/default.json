@@ -5,6 +5,7 @@
   "windows": [
     "main",
     "nexusdesk-speech",
+    "android-app-*",
     "window-*"
   ],
   "permissions": [

@@ -184,9 +184,9 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     runEffects(200);
     return flatten(tree);
   };
-  const render = (active = true, pane = "left") => {
+  const render = (active = true, pane = "left", secondary) => {
     si = ri = ei = 0;
-    const tree = Component({ active, pane });
+    const tree = Component({ active, pane, secondary });
     tree.props.ref.current = panel;
     flatten(tree).find(node => node.type === "canvas").props.ref.current = canvas;
     runEffects(0, 100);
@@ -330,7 +330,7 @@ test("Android settings follow the mirror device list and selection until the tab
   h.unmount();
 });
 
-async function swipeHarness(fullscreen = true) {
+async function swipeHarness(fullscreen = true, secondary) {
   const pending = [];
   const h = harness({ controlledTimeouts: true, runGesture: () => new Promise(resolve => pending.push(resolve)) });
   h.gestures = () => h.calls.filter(call => call.command === "mirror_run_gesture").map(call => call.args);
@@ -340,7 +340,10 @@ async function swipeHarness(fullscreen = true) {
     pending.shift()();
     await tick();
   };
-  h.render(); await tick(); connect(h.render()); await tick();
+  const render = h.render;
+  h.render = (active = true, pane = "left") => render(active, pane, secondary);
+  h.render(); await tick();
+  if (!secondary) { connect(h.render()); await tick(); }
   h.decoders[0].options.output({ displayWidth: 1080, displayHeight: 1920, close() {} });
   if (fullscreen) h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick();
   h.render(); await tick();
@@ -505,8 +508,8 @@ test("dragging flushes the latest pointer movement before release without openin
   } finally { h.unmount(); await tick(); }
 });
 
-test("IME commits and paste preserve text in one message while ASCII typing uses text injection", async () => {
-  const h = await swipeHarness(false);
+for (const secondary of [undefined, { serial: "secondary-phone", maxSize: 720 }]) test(`${secondary ? "secondary" : "main"} mirror commits IME and paste once while ASCII uses text injection`, async () => {
+  const h = await swipeHarness(false, secondary);
   try {
     const canvas = h.render().find(node => node.type === "canvas");
     const target = { width: 1080, height: 1920, focus() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1080, height: 1920 }) };
@@ -526,6 +529,14 @@ test("IME commits and paste preserve text in one message while ASCII typing uses
     props.onPaste({ clipboardData: { getData: () => pasted }, preventDefault() {} });
     await tick();
     const packets = h.calls.filter(call => call.command === "mirror_control" && [1, 9].includes(call.args.data[0]));
+    if (secondary) {
+      const start = h.calls.find(call => call.command === "mirror_start");
+      assert.equal(start.args.serial, secondary.serial);
+      assert.equal(start.args.maxSize, secondary.maxSize);
+      assert.ok(packets.every(call => call.args.id === start.args.id));
+      assert.equal(h.calls.some(call => call.command === "mirror_audio_start"
+        || (call.command === "mirror_control" && call.args.data[0] === 10)), false);
+    }
     assert.deepEqual(packets.map(({ args: { data } }) => {
       const clipboard = data[0] === 9;
       if (clipboard) assert.equal(data[9], 1);

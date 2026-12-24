@@ -1,9 +1,6 @@
 //! scrcpy 5.0.0+ 协议，统一转换为前端数据包格式。
 use super::mirror_display_power::DisplayWakeLock;
 use crate::core::process::hidden_command;
-#[cfg(windows)]
-#[path = "android_app_fullscreen.rs"]
-mod app_fullscreen;
 #[path = "android_app_windows.rs"]
 pub mod app_windows;
 #[path = "mirror_gesture.rs"]
@@ -156,6 +153,7 @@ pub(super) fn start_audio(
                 format!("audio-{scid:08x}"),
                 serial.into(),
                 "audio-stdout",
+                None,
             );
         }
         if let Some(stderr) = child.stderr.take() {
@@ -164,6 +162,7 @@ pub(super) fn start_audio(
                 format!("audio-{scid:08x}"),
                 serial.into(),
                 "audio-stderr",
+                None,
             );
         }
         audio.child = Some(child);
@@ -290,6 +289,8 @@ struct Session {
     lifecycle: Arc<Mutex<()>>,
     owner: String,
     serial: String,
+    secondary: bool,
+    display_id: AtomicU32,
     port: Mutex<Option<String>>,
     child: Mutex<Option<Child>>,
     video: Mutex<Option<TcpStream>>,
@@ -1188,7 +1189,7 @@ impl Session {
         Ok(())
     }
 
-    // 调用方持有设备锁，确保旧会话资源释放后才启动新会话。
+    // 调用方持有会话生命周期锁，确保旧会话资源释放后才启动新会话。
     fn release_resources(&self, cleanup_forward: bool) {
         *self.display_wake.lock().unwrap() = DisplayWakeState::default();
         let started = Instant::now();
@@ -1231,6 +1232,7 @@ impl MirrorState {
         owner: &str,
         id: &str,
         serial: String,
+        secondary: bool,
     ) -> Result<(Arc<Session>, Vec<Arc<Session>>), String> {
         let mut map = self.0.lock().unwrap();
         if map.contains_key(id) {
@@ -1238,7 +1240,14 @@ impl MirrorState {
         }
         let previous: Vec<_> = map
             .values()
-            .filter(|session| session.serial == serial)
+            .filter(|session| {
+                session.serial == serial
+                    && if secondary {
+                        session.owner == owner
+                    } else {
+                        !session.secondary
+                    }
+            })
             .cloned()
             .collect();
         if previous
@@ -1248,7 +1257,12 @@ impl MirrorState {
             log::warn!(target: "android_mirror", "connect rejected id={id} serial={serial} owner={owner} reason=device_busy");
             return Err("该设备已有投屏会话，请先断开后再连接。".into());
         }
-        let lifecycle = {
+        let lifecycle = if secondary {
+            previous
+                .first()
+                .map(|session| session.lifecycle.clone())
+                .unwrap_or_else(|| Arc::new(Mutex::new(())))
+        } else {
             let mut locks = self.1.lock().unwrap();
             locks.retain(|_, lock| lock.strong_count() > 0);
             let lock = locks
@@ -1263,6 +1277,8 @@ impl MirrorState {
             lifecycle,
             owner: owner.into(),
             serial,
+            secondary,
+            display_id: AtomicU32::new(0),
             port: Mutex::new(None),
             child: Mutex::new(None),
             video: Mutex::new(None),
@@ -1976,11 +1992,17 @@ fn collect_server_logs(
     id: String,
     serial: String,
     stream: &'static str,
+    display: Option<std::sync::mpsc::SyncSender<u32>>,
 ) {
     thread::spawn(move || {
         for line in BufReader::new(reader).lines() {
             match line {
                 Ok(line) => {
+                    if let Some(sender) = &display
+                        && let Some(id) = new_display_id(&line)
+                    {
+                        let _ = sender.try_send(id);
+                    }
                     log::info!(target: "android_mirror", "server id={id} serial={serial} stream={stream} message={}", line.chars().take(2048).collect::<String>())
                 }
                 Err(error) => {
@@ -1990,6 +2012,13 @@ fn collect_server_logs(
             }
         }
     });
+}
+
+fn new_display_id(line: &str) -> Option<u32> {
+    let (_, display) = line.split_once("New display:")?;
+    let (_, id) = display.split_once("(id=")?;
+    let (id, _) = id.split_once(')')?;
+    id.parse::<u32>().ok().filter(|id| *id != 0)
 }
 
 fn read_clipboard_text(reader: &mut impl Read) -> io::Result<String> {
@@ -2028,6 +2057,10 @@ fn start(
     channel: Channel<Response>,
     clipboard_channel: Channel<String>,
     mut direct: Option<VideoSocket>,
+    mut secondary: Option<(
+        &app_windows::SecondaryTarget,
+        &mut app_windows::OpenAppResult,
+    )>,
 ) -> Result<(), String> {
     require_supported_android(&session.serial)?;
     let (server, version) = server_tools()?;
@@ -2080,11 +2113,15 @@ fn start(
             "control=true",
             "cleanup=true",
             "clipboard_autosync=true",
-            "max_fps=60",
+            if secondary.is_some() { "max_fps=30" } else { "max_fps=60" },
             "video_bit_rate=4000000",
             "video_codec_options=i-frame-interval=1",
             &format!("max_size={max_size}"),
         ]);
+        let (display_sender, display_receiver) = std::sync::mpsc::sync_channel(1);
+        if secondary.is_some() {
+            command.args(["new_display=", "vd_destroy_content=false"]);
+        }
         {
             log::info!(target: "android_mirror", "stage=launch-scrcpy serial={} port={port}", session.serial);
             let mut child = session.child.lock().unwrap();
@@ -2097,10 +2134,10 @@ fn start(
                 .spawn()
                 .map_err(|e| e.to_string())?;
             if let Some(stdout) = process.stdout.take() {
-                collect_server_logs(stdout, session.id.clone(), session.serial.clone(), "stdout");
+                collect_server_logs(stdout, session.id.clone(), session.serial.clone(), "stdout", secondary.is_some().then_some(display_sender.clone()));
             }
             if let Some(stderr) = process.stderr.take() {
-                collect_server_logs(stderr, session.id.clone(), session.serial.clone(), "stderr");
+                collect_server_logs(stderr, session.id.clone(), session.serial.clone(), "stderr", secondary.is_some().then_some(display_sender));
             }
             log::info!(target: "android_mirror", "server launched id={} serial={} child_pid={}", session.id, session.serial, process.id());
             *child = Some(process);
@@ -2168,6 +2205,24 @@ fn start(
         }
         // 静态画面可能长时间不产生任何帧。
         log::info!(target: "android_mirror", "video metadata serial={} header_bytes={}", session.serial, metadata.len());
+        if let Some((target, outcome)) = secondary.take() {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let display = loop {
+                if session.stopped.load(Ordering::Acquire) || target.cancelled() {
+                    return Err("安卓副屏启动已取消。".into());
+                }
+                match display_receiver.recv_timeout(Duration::from_millis(100)) {
+                    Ok(display) => break display,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+                    Err(_) => return Err("scrcpy 未返回安卓副屏编号。".into()),
+                }
+            };
+            session.display_id.store(display, Ordering::Release);
+            *outcome = target.launch(display)?;
+            if !matches!(outcome, app_windows::OpenAppResult::AppWindow) {
+                return Ok(());
+            }
+        }
         video.set_read_timeout(None).map_err(|e| e.to_string())?;
         let session = session.clone();
         thread::spawn(move || {
@@ -2391,8 +2446,21 @@ pub async fn mirror_start(
     {
         return Err("无效的设备或分辨率".into());
     }
+    let app = window.app_handle().clone();
+    let label = window.label().to_owned();
+    let app_windows = app.state::<app_windows::AppWindows>();
+    let target = label
+        .starts_with(app_windows::WINDOW_PREFIX)
+        .then(|| app_windows.target(&label))
+        .transpose()?;
+    if target
+        .as_ref()
+        .is_some_and(|target| target.serial != serial || target.max_size != max_size)
+    {
+        return Err("副屏连接参数不匹配。".into());
+    }
     let sessions = state.0.clone();
-    let (session, previous) = state.reserve(window.label(), &id, serial)?;
+    let (session, previous) = state.reserve(&label, &id, serial, target.is_some())?;
     let direct = if let (Some(endpoint), Ok(url)) = (video_endpoint, webview.url()) {
         match VideoSocket::bind(id.clone(), url.origin().ascii_serialization()).await {
             Ok((socket, address)) => endpoint
@@ -2410,14 +2478,24 @@ pub async fn mirror_start(
     };
     tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
-        let result = session.initialize(&previous, || start(&session, max_size, channel, clipboard_channel, direct));
+        let mut outcome = app_windows::OpenAppResult::AppWindow;
+        let result = session.initialize(&previous, || {
+            if target.as_ref().is_some_and(app_windows::SecondaryTarget::cancelled) {
+                return Err("安卓副屏启动已取消。".into());
+            }
+            let secondary = target.as_ref().map(|target| (target, &mut outcome));
+            start(&session, max_size, channel, clipboard_channel, direct, secondary)
+        });
         match &result {
             Ok(()) => log::info!(target: "android_mirror", "connect worker initialized id={id} serial={} elapsed_ms={}", session.serial, started.elapsed().as_millis()),
             Err(error) => log::error!(target: "android_mirror", "connect worker failed id={id} serial={} error={error}", session.serial),
         }
-        if result.is_err() {
+        if result.is_err() || !matches!(outcome, app_windows::OpenAppResult::AppWindow) {
             session.stop();
             remove_session(&sessions, &id, &session);
+        }
+        if target.is_some() {
+            app.state::<app_windows::AppWindows>().finish_start(&label, result.clone().map(|()| outcome));
         }
         result
     })
@@ -2483,7 +2561,9 @@ pub async fn mirror_keyboard_visible(
     state: tauri::State<'_, MirrorState>,
     id: String,
 ) -> Result<bool, String> {
-    let serial = state.session(window.label(), &id)?.serial.clone();
+    let session = state.session(window.label(), &id)?;
+    let display = session.display_id.load(Ordering::Acquire);
+    let serial = session.serial.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut command = adb();
         command
@@ -2491,7 +2571,11 @@ pub async fn mirror_keyboard_visible(
             .arg(serial)
             .args(["shell", "dumpsys", "input_method"]);
         let dump = output_with_timeout(command, Duration::from_secs(2))?;
-        Ok(input_method_visible(&dump))
+        Ok(if display == 0 {
+            input_method_visible(&dump)
+        } else {
+            secondary_keyboard_visible(&dump, display)
+        })
     })
     .await
     .map_err(|error| error.to_string())?
@@ -2570,6 +2654,32 @@ fn input_method_visible(dump: &str) -> bool {
         line.split_ascii_whitespace()
             .any(|field| matches!(field, "mInputShown=true" | "mInputViewShown=true"))
     })
+}
+
+fn secondary_keyboard_visible(dump: &str, display: u32) -> bool {
+    let focused = dump.split_ascii_whitespace().find_map(|field| {
+        field
+            .strip_prefix("mCurDisplayId=")
+            .or_else(|| field.strip_prefix("mSelectedDisplayId="))
+            .or_else(|| field.strip_prefix("mCurTokenDisplayId="))
+            .or_else(|| field.strip_prefix("mInputMethodDisplayId="))
+            .or_else(|| field.strip_prefix("mFocusedDisplayId="))
+            .and_then(|value| value.parse::<u32>().ok())
+    });
+    focused == Some(display)
+        && dump
+            .split_ascii_whitespace()
+            .find_map(|field| match field {
+                "mInputShown=true" => Some(true),
+                "mInputShown=false" => Some(false),
+                _ => None,
+            })
+            .unwrap_or_else(|| {
+                input_method_visible(dump)
+                    || dump
+                        .split_ascii_whitespace()
+                        .any(|field| field == "mIsInputViewShown=true")
+            })
 }
 
 #[tauri::command]

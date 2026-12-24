@@ -238,7 +238,7 @@ pub fn run() {
         .manage(commands::chat::chat_cmds::ChatRequests::default())
         .manage(commands::settings::settings_cmds::GlobalSettingsWatcher::default())
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Resized(_)) && is_project_window(window.label()) {
+            if matches!(event, tauri::WindowEvent::Resized(_)) && (is_project_window(window.label()) || window.label().starts_with(commands::android::android_mirror::app_windows::WINDOW_PREFIX)) {
                 window.state::<commands::android::android_mirror::MirrorState>().refresh_window_display_wake(window);
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
@@ -248,8 +248,8 @@ pub fn run() {
                 commands::browser::browser_cmds::close_window_popups(window);
                 let app = window.app_handle();
                 app.state::<commands::android::android_tab_audio::TabAudioState>().close_window(window.label());
+                app.state::<commands::android::android_mirror::app_windows::AppWindows>().close_window(app, window.label());
                 app.state::<commands::android::android_mirror::MirrorState>().close_window(window.label());
-                app.state::<commands::android::android_mirror::app_windows::AppWindows>().close_window(window.label());
                 app.state::<commands::android::android_mirror::DeviceTracker>().close_window(window.label());
                 app.state::<commands::android::android_mirror::MediaCacheLeases>().close_window(window.label());
                 app.state::<commands::terminal::terminal_output::TerminalOutputState>().close_window(window.label());
@@ -298,6 +298,8 @@ pub fn run() {
             commands::android::android_mirror::android_list_apps,
             commands::android::android_mirror::app_windows::android_recent_apps,
             commands::android::android_mirror::app_windows::android_app_windows,
+            commands::android::android_mirror::app_windows::android_app_window_target,
+            commands::android::android_mirror::app_windows::android_app_window_start_failed,
             commands::android::android_mirror::app_windows::android_open_recent_app,
             commands::android::android_mirror::app_windows::android_close_app_window,
             commands::android::android_mirror::android_launch_app,

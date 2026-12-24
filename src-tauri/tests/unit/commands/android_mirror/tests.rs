@@ -2,6 +2,38 @@ use super::*;
 use std::{io::Cursor, net::TcpListener};
 
 #[test]
+fn secondary_mirrors_coexist_with_the_main_mirror_and_close_independently() {
+    let state = MirrorState::default();
+    let (main, _) = state.reserve("main", "primary", "phone".into(), false).unwrap();
+    let (secondary, _) = state.reserve("android-app-one", "secondary", "phone".into(), true).unwrap();
+    let (other, _) = state.reserve("android-app-two", "other", "phone".into(), true).unwrap();
+
+    assert!(!Arc::ptr_eq(&main.lifecycle, &secondary.lifecycle));
+    assert!(!Arc::ptr_eq(&secondary.lifecycle, &other.lifecycle));
+    assert!(state.reserve("main", "duplicate-main", "phone".into(), false).is_err());
+    assert!(state.reserve("android-app-one", "duplicate-app", "phone".into(), true).is_err());
+    assert!(state.session("main", "secondary").is_err());
+
+    state.close_window("android-app-one");
+    assert!(state.session("android-app-one", "secondary").is_err());
+    assert!(state.session("main", "primary").is_ok());
+    assert!(state.session("android-app-two", "other").is_ok());
+}
+
+#[test]
+fn secondary_display_id_and_keyboard_state_are_display_specific() {
+    assert_eq!(new_display_id("[server] INFO: New display: 1080x1920/420 (id=25)"), Some(25));
+    assert_eq!(new_display_id("New display: 1080x1920/420 (id=0)"), None);
+    assert_eq!(new_display_id("New display: unknown"), None);
+
+    let visible = "mCurDisplayId=25\nmInputShown=true\nmIsInputViewShown=true";
+    assert!(secondary_keyboard_visible(visible, 25));
+    assert!(!secondary_keyboard_visible(visible, 0));
+    assert!(!secondary_keyboard_visible("mCurDisplayId=25\nmInputShown=false\nmIsInputViewShown=true", 25));
+    assert!(!secondary_keyboard_visible("mInputShown=true", 25));
+}
+
+#[test]
 fn physical_screen_power_ignores_virtual_and_external_displays() {
     assert_eq!(
         physical_screen_on(concat!(
@@ -374,6 +406,8 @@ fn session(owner: &str) -> Arc<Session> {
         lifecycle: Arc::new(Mutex::new(())),
         owner: owner.into(),
         serial: "test".into(),
+        secondary: false,
+        display_id: AtomicU32::new(0),
         port: Mutex::new(None),
         child: Mutex::new(None),
         video: Mutex::new(None),
@@ -559,7 +593,7 @@ fn installed_scrcpy_streams_h264_and_pcm_and_releases_its_forward() {
         Ok(())
     });
     let clipboard_channel = Channel::<String>::new(|_| Ok(()));
-    let started = start(&session, 720, channel, clipboard_channel, None);
+    let started = start(&session, 720, channel, clipboard_channel, None, None);
     if started.is_ok() {
         *session.audio_session.lock().unwrap() = Some(
             start_audio(
@@ -654,11 +688,11 @@ fn raw_audio_headers_and_packets_are_validated() {
 #[test]
 fn device_reservations_reject_active_sessions_and_serialize_reconnect_cleanup() {
     let state = MirrorState::default();
-    let (old, _) = state.reserve("main", "old", "phone".into()).unwrap();
-    assert!(state.reserve("main", "duplicate", "phone".into()).is_err());
+    let (old, _) = state.reserve("main", "old", "phone".into(), false).unwrap();
+    assert!(state.reserve("main", "duplicate", "phone".into(), false).is_err());
     assert!(
         state
-            .reserve("other-window", "foreign", "phone".into())
+            .reserve("other-window", "foreign", "phone".into(), false)
             .is_err()
     );
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -666,10 +700,10 @@ fn device_reservations_reject_active_sessions_and_serialize_reconnect_cleanup() 
     let (_server, _) = listener.accept().unwrap();
     *old.audio_session.lock().unwrap() = Some(audio_session(reader.try_clone().unwrap()));
     old.stopped.store(true, Ordering::Release);
-    let (next, previous) = state.reserve("main", "next", "phone".into()).unwrap();
+    let (next, previous) = state.reserve("main", "next", "phone".into(), false).unwrap();
     assert!(Arc::ptr_eq(&old.lifecycle, &next.lifecycle));
     let (other, _) = state
-        .reserve("main", "other", "second-phone".into())
+        .reserve("main", "other", "second-phone".into(), false)
         .unwrap();
     let guard = old.lifecycle.lock().unwrap();
     assert!(other.lifecycle.try_lock().is_ok());
@@ -701,10 +735,10 @@ fn device_reservations_reject_active_sessions_and_serialize_reconnect_cleanup() 
 #[test]
 fn late_cleanup_does_not_remove_a_replacement_with_the_same_id() {
     let state = MirrorState::default();
-    let (old, _) = state.reserve("main", "reused", "phone".into()).unwrap();
+    let (old, _) = state.reserve("main", "reused", "phone".into(), false).unwrap();
     old.stop();
     remove_session(&state.0, "reused", &old);
-    let (replacement, _) = state.reserve("main", "reused", "phone".into()).unwrap();
+    let (replacement, _) = state.reserve("main", "reused", "phone".into(), false).unwrap();
     assert!(Arc::ptr_eq(&old.lifecycle, &replacement.lifecycle));
     remove_session(&state.0, "reused", &old);
     assert!(state.session("main", "reused").is_ok());
@@ -714,7 +748,7 @@ fn late_cleanup_does_not_remove_a_replacement_with_the_same_id() {
 #[test]
 fn cancelled_reservations_never_start_a_server() {
     let state = MirrorState::default();
-    let (session, previous) = state.reserve("main", "cancelled", "phone".into()).unwrap();
+    let (session, previous) = state.reserve("main", "cancelled", "phone".into(), false).unwrap();
     session.stopped.store(true, Ordering::Release);
     assert_eq!(
         session
