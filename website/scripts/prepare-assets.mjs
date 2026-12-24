@@ -17,7 +17,7 @@ await cp(
   { recursive: true },
 );
 
-// 与桌面应用使用同一版本的 Lucide，并渲染共享的自定义图标模块。
+// 与桌面应用使用同一版本的 Lucide。
 const require = createRequire(import.meta.url);
 const loadModule = async (url) => {
   const source = await readFile(url, 'utf8');
@@ -43,29 +43,33 @@ const symbols = names.map((name) => {
   const svg = renderToStaticMarkup(createElement(icons[name]));
   return `<symbol id="${name}" viewBox="0 0 24 24">${svg.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</symbol>`;
 });
-// 只加载无业务依赖的图标模块，保留嵌套 SVG 和所有图形元素。
-for (const [file, names] of [
-  [
-    'LayoutIcons.tsx',
-    ['FullWidthBottomPanelIcon', 'SidebarBottomPanelIcon', 'ScreenshotIcon'],
-  ],
-  ['CliIcons.tsx', ['OpenAIIcon', 'CodexBrowserIcon']],
+const openAiSvg = await readFile(
+  new URL('../../src/assets/cli/openai.svg', import.meta.url),
+  'utf8',
+);
+for (const [name, file] of [
+  ['FullWidthBottomPanelIcon', 'layout/bottom-panel-full-width.svg'],
+  ['SidebarBottomPanelIcon', 'layout/bottom-panel-sidebar-width.svg'],
+  ['ScreenshotIcon', 'layout/screenshot.svg'],
+  ['OpenAIIcon', 'cli/openai.svg'],
+  ['CodexBrowserIcon', 'cli/codex-browser.svg'],
 ]) {
-  const customIcons = await loadModule(
-    new URL(`../../src/components/icons/${file}`, import.meta.url),
+  if (!workspaceIconNames.includes(name)) continue;
+  const svg = name === 'OpenAIIcon'
+    ? openAiSvg
+    : await readFile(new URL(`../../src/assets/${file}`, import.meta.url), 'utf8');
+  const [, attributes, content] = svg.trim().match(/^<svg([^>]*)>([\s\S]*)<\/svg>$/);
+  const symbolAttributes = attributes.replace(
+    /\s(?:xmlns|width|height|aria-hidden|style)="[^"]*"/g,
+    '',
   );
-  for (const name of names) {
-    if (!workspaceIconNames.includes(name)) continue;
-    const svg = renderToStaticMarkup(
-      createElement(customIcons[name], name === 'OpenAIIcon' ? { stroke: 'none' } : undefined),
-    );
-    const attributes = svg
-      .match(/^<svg([^>]*)>/)[1]
-      .replace(/\s(?:width|height|aria-hidden)="[^"]*"/g, '');
-    symbols.push(
-      `<symbol id="${name}"${attributes}>${svg.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</symbol>`,
-    );
-  }
+  const codexMark = name === 'CodexBrowserIcon'
+    ? openAiSvg.trim().replace(
+        /^<svg([^>]*)>/,
+        (_, attrs) => `<svg${attrs.replace(/\s(?:width|height|style)="[^"]*"/g, '')} x="7" y="10" width="10.8" height="10.8" stroke="none">`,
+      )
+    : '';
+  symbols.push(`<symbol id="${name}"${symbolAttributes}>${content}${codexMark}</symbol>`);
 }
 await writeFile(
   new URL('workspace-icons.svg', publicDirectory),

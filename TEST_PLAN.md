@@ -68,7 +68,8 @@ $testResults = @()
 $testResults += Invoke-TestStep -Name 'eslint' -Command 'npm.cmd' -CommandArgs @('run', 'lint')
 $testResults += Invoke-TestStep -Name 'build' -Command 'npm.cmd' -CommandArgs @('run', 'build')
 $testResults += Invoke-TestStep -Name 'node-tests' -Command 'npm.cmd' -CommandArgs @('test')
-$testResults += Invoke-TestStep -Name 'rust-format' -Command 'cargo' -CommandArgs @('fmt', '--manifest-path', 'src-tauri/Cargo.toml', '--check')
+$testToolchain = ((rustup show active-toolchain) -split '\s+')[0]
+$testResults += Invoke-TestStep -Name 'rust-format' -Command 'rustup' -CommandArgs @('run', $testToolchain, 'cargo', 'fmt', '--manifest-path', 'src-tauri/Cargo.toml', '--check')
 $testResults += Invoke-TestStep -Name 'clippy' -Command 'npm.cmd' -CommandArgs @('run', 'lint:rust')
 $testResults += Invoke-TestStep -Name 'rust-tests' -Command 'npm.cmd' -CommandArgs @('run', 'test:rust')
 $testSummary = $testResults | ConvertTo-Json -Depth 3
@@ -89,11 +90,16 @@ npm test -- tests/workspaceSave.test.mjs tests/workspaceWatcher.test.mjs
 npm run test:rust -- --list
 npm run test:rust -- <测试名称关键字>
 
+# 桌面验收退出后，使用本机 LibreOffice 补测旧版 Office 文档转换
+npm run test:libreoffice
+
 # 官网构建，包含类型检查、静态页面、搜索索引和链接检查
 npm --prefix website run build
 ```
 
 `<测试名称关键字>` 是待替换占位符。Rust 测试入口会生成测试宿主并注入测试映射，执行时使用项目的 `test:rust` 脚本。Clippy 脚本负责项目工具链和缓存配置。默认 Clippy 警告单独记录，退出码按脚本原有行为判定。
+
+顺序执行 Rust 自动化、桌面验收和 LibreOffice 补测。关闭本次 `tauri:dev` 启动的窗口并等命令结束，再执行 LibreOffice 补测。需要记录结果时，在同一日志目录调用 `Invoke-TestStep -Name 'libreoffice' -Command 'npm.cmd' -CommandArgs @('run', 'test:libreoffice')`。
 
 ## 模块选择
 
@@ -123,7 +129,7 @@ Rust 对应测试位于 `src-tauri/tests/`，包含文件读取、数据库、Gi
 | --- | --- | --- |
 | UI-01 | 启动应用，打开临时项目，再关闭并重新打开应用 | 主窗口可交互，项目及已保存的布局按设置恢复 |
 | UI-02 | 新建中文及含空格文件，编辑保存，关闭后重新打开 | 内容与磁盘一致，保存状态正确 |
-| UI-03 | 编辑同一文件后通过外部程序修改磁盘内容，再触发保存 | 按界面提供的冲突处理流程操作后，最终磁盘内容与所选版本一致 |
+| UI-03 | 编辑同一文件后通过外部程序修改磁盘内容，再触发保存并选择载入磁盘版本 | 冲突时编辑器保留未保存内容，磁盘保留外部写入内容。确认载入后，编辑器内容与磁盘一致 |
 | UI-04 | 打开两个文件、左右分屏、切换标签、执行搜索与定位 | 内容、光标、焦点及目标位置正确，输入作用于当前区域 |
 | UI-05 | 在临时项目中新建、重命名、移动、删除文件，执行支持的撤销操作 | 文件树、编辑标签和磁盘状态一致，撤销恢复内容正确 |
 | UI-06 | 在临时 Git 仓库修改、暂存、查看差异、提交并刷新状态 | 界面状态与命令行 Git 查询一致，提交包含选定内容 |
@@ -135,6 +141,31 @@ Rust 对应测试位于 `src-tauri/tests/`，包含文件读取、数据库、Gi
 | UI-12 | 按改动涉及的功能连接 Android、远程服务、语音模型或 AI 服务，完成一次操作并断开重连 | 成功路径、失败反馈、取消和资源释放均符合界面操作结果 |
 
 标准回归执行 UI-01 至 UI-05，并执行改动涉及的其他项目。外部服务、账号、设备、模型和 GUI 自动化能力缺失时记录 BLOCKED。发布验收补充目标安装包的首次安装、覆盖升级、启动、旧数据读取、卸载结果，并记录安装包版本和测试系统版本。
+
+### 自动执行 UI-03
+
+在仓库根目录的 PowerShell 会话创建临时项目，再通过独立的本机 WebView2 调试端口启动桌面应用。示例端口为 19473，占用时为两条命令选用同一个可用端口。
+
+```powershell
+$desktopRun = Join-Path ([IO.Path]::GetTempPath()) ('NexusDesk-desktop-' + [Guid]::NewGuid().ToString('N'))
+$desktopProject = Join-Path $desktopRun '桌面 回归项目'
+[void][IO.Directory]::CreateDirectory($desktopProject)
+[IO.File]::WriteAllText((Join-Path $desktopProject '桌面 回归夹具.txt'), 'NexusDesk desktop regression fixture', (New-Object Text.UTF8Encoding($false)))
+$desktopPreviousBrowserArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+try {
+    Write-Host $desktopProject
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=19473 --remote-debugging-address=127.0.0.1'
+    npm run tauri:dev -- --no-watch -- -- --project $desktopProject
+} finally {
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $desktopPreviousBrowserArguments
+}
+```
+
+窗口打开后，在另一个仓库根目录的 PowerShell 会话执行 `npm run test:desktop -- '<上一步输出的临时项目路径>' 19473`。脚本通过项目按钮的无障碍名称定位展开标题和紧凑徽标，在原生菜单 WebView 中创建冲突测试文件，并校验编辑缓冲区与磁盘内容。临时项目保留新建文件供复核。完成后关闭测试窗口并等开发命令退出。
+
+### Windows 原生拖放验收
+
+发布验收时，在 UI-05 的临时项目中新建文本文件和目标文件夹。打开文本文件，在物理文件树按住鼠标左键把它拖入目标文件夹。展开目标文件夹，核对文件树、打开的标签、源路径和目标路径上的磁盘状态。将焦点移回文件树，按 `Ctrl+Z`，核对原路径及文件内容恢复。记录 Windows 版本及实际结果。仅向 WebView 派发投放事件时，记录 Windows 原生拖放为待验证。
 
 ## 结果判定与报告
 

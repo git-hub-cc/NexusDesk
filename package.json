@@ -1,7 +1,7 @@
 {
   "name": "nexusdesk",
   "private": true,
-  "version": "0.1.46",
+  "version": "0.1.47",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -14,7 +14,9 @@
     "lint:fix": "eslint . --fix",
     "lint:rust": "node scripts/lint-rust.mjs",
     "test": "node --test",
+    "test:desktop": "node scripts/check-desktop.mjs",
     "test:rust": "node scripts/run-rust-tests.mjs",
+    "test:libreoffice": "npm run test:rust -- --lib libreoffice_converts_legacy_documents_through_modern_formats -- --ignored",
     "preview": "vite preview",
     "icons": "tauri icon src/assets/nexusdesk.svg",
     "tauri:dev": "node scripts/tauri-dev.mjs",

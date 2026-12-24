@@ -33,11 +33,11 @@ function titleBar({ rootPath = null, exists = async () => true, confirmed = fals
     ...Object.fromEntries(['Check', 'FolderTree', 'Link', 'PanelBottom', 'Minus', 'Square', 'X', 'ChevronDown', 'Trash2'].map(key => [key, key])),
     nexusdeskIcon: '', console,
   });
-  function render() {
+  function render(props) {
     cursor = 0;
     const nodes = [];
     function visit(node) { if (!React.isValidElement(node)) return; nodes.push(node); React.Children.forEach(node.props.children, visit); }
-    visit(exports.TitleBar());
+    visit(exports.TitleBar(props));
     return nodes;
   }
   return { render, prompts, errors, opened, checked, launched, state: () => state,
@@ -93,9 +93,14 @@ test('project badge shows two letters or one Chinese character and retains the f
     ['C:/笔记项目', '笔', '笔记项目'],
     [null, 'NE', 'NexusDesk'],
   ]) {
-    const badge = titleBar({ rootPath }).render().find(node => node.props.className?.includes('project-badge'));
+    const bar = titleBar({ rootPath });
+    const badge = bar.render().find(node => node.props.className?.includes('project-badge'));
+    const expanded = bar.render({ expanded: true }).find(node => node.props.className?.includes('project-name-button'));
     assert.equal(badge.props.children, shortName);
     assert.equal(badge.props.title, fullName);
+    assert.equal(expanded.props.title, fullName);
+    assert.equal(badge.props['aria-label'], '项目：' + fullName);
+    assert.equal(expanded.props['aria-label'], badge.props['aria-label']);
   }
 });
 
