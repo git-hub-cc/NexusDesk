@@ -1279,7 +1279,7 @@ async fn move_local_entry(
                 tokio::time::sleep(delay).await;
                 let attempt = work.clone();
                 match tauri::async_runtime::spawn_blocking(move || {
-                    commit_move_index(&attempt.1, &attempt.2)
+                    commit_move_index_with_rewrites(&attempt.1, &attempt.2, &attempt.0.rewrites)
                 })
                 .await
                 {
@@ -1302,16 +1302,196 @@ fn execute_local_move(
     connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
     plan: &fs::MovePlan,
     execute: impl FnOnce() -> fs::MoveOutcome,
-) -> Result<(fs::MoveOutcome, Option<Write>), String> {
+) -> Result<(fs::MoveOutcome, Option<PendingMoveIndex>), String> {
     let operation = Write::begin([plan.source.as_path(), plan.target.as_path()])?;
+    let (snapshots, external_paths) = collect_move_link_documents(connection, plan)?;
+    let linked_operation = if external_paths.is_empty() {
+        None
+    } else {
+        Some(Write::begin(external_paths.iter().map(PathBuf::as_path))?)
+    };
     let outcome = execute();
-    if !outcome.moved.is_empty()
-        && let Err(error) = commit_move_index(connection, &outcome.moved)
-    {
-        log::warn!("移动后的索引提交失败，将重试: {error}");
-        return Ok((outcome, Some(operation)));
+    if !outcome.moved.is_empty() {
+        let rewrites = prepare_link_rewrites(&snapshots, &outcome.moved);
+        if let Err(error) = commit_move_index_with_rewrites(connection, &outcome.moved, &rewrites) {
+            log::warn!("移动后的链接或索引提交失败，将重试: {error}");
+            return Ok((
+                outcome,
+                Some(PendingMoveIndex {
+                    _operation: operation,
+                    _linked_operation: linked_operation,
+                    rewrites,
+                }),
+            ));
+        }
     }
     Ok((outcome, None))
+}
+
+struct PreparedLinkRewrite {
+    path: PathBuf,
+    original: String,
+    rewritten: String,
+}
+
+struct PendingMoveIndex {
+    _operation: Write,
+    _linked_operation: Option<Write>,
+    rewrites: Vec<PreparedLinkRewrite>,
+}
+
+fn collect_move_link_documents(
+    connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
+    plan: &fs::MovePlan,
+) -> Result<(Vec<fs::LinkDocumentSnapshot>, Vec<PathBuf>), String> {
+    let mut snapshots = fs::collect_link_document_snapshots(&plan.source)?;
+    let inbound_sources = read_inbound_link_sources(connection, &plan.source)?;
+    let mut existing = snapshots
+        .iter()
+        .map(|snapshot| fs::index_path_key(&snapshot.path.to_string_lossy()))
+        .collect::<std::collections::HashSet<_>>();
+    let mut external_paths = Vec::new();
+    for path in inbound_sources {
+        if path_is_within(&path, &plan.source) {
+            continue;
+        }
+        let key = fs::index_path_key(&path.to_string_lossy());
+        if !existing.insert(key) {
+            continue;
+        }
+        let documents = fs::collect_link_document_snapshots(&path)?;
+        if documents.is_empty() {
+            continue;
+        }
+        external_paths.push(path);
+        snapshots.extend(documents);
+    }
+    Ok((snapshots, external_paths))
+}
+
+fn read_inbound_link_sources(
+    connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
+    source: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let guard = connection.lock().map_err(|error| error.to_string())?;
+    let Some(conn) = guard.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let table_exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='links')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if !table_exists {
+        return Ok(Vec::new());
+    }
+
+    let source_key = fs::index_path_key(&source.to_string_lossy());
+    let path_expression = db::indexed_path_expression("target_path");
+    let sql = if source.is_dir() {
+        format!(
+            "SELECT DISTINCT source_path FROM links WHERE {path_expression}=?1 OR ({path_expression}>=?2 AND {path_expression}<?3)"
+        )
+    } else {
+        format!("SELECT DISTINCT source_path FROM links WHERE {path_expression}=?1")
+    };
+    let mut statement = conn.prepare(&sql).map_err(|error| error.to_string())?;
+    let rows = if source.is_dir() {
+        statement
+            .query_map(
+                rusqlite::params![
+                    source_key,
+                    format!("{source_key}/"),
+                    format!("{source_key}0")
+                ],
+                |row| row.get::<_, String>(0),
+            )
+            .map_err(|error| error.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?
+    } else {
+        statement
+            .query_map([source_key], |row| row.get::<_, String>(0))
+            .map_err(|error| error.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?
+    };
+    Ok(rows.into_iter().map(PathBuf::from).collect())
+}
+
+fn path_is_within(path: &Path, parent: &Path) -> bool {
+    let path = fs::index_path_key(&path.to_string_lossy());
+    let parent = fs::index_path_key(&parent.to_string_lossy());
+    path == parent || path.starts_with(&format!("{}/", parent.trim_end_matches('/')))
+}
+
+fn prepare_link_rewrites(
+    snapshots: &[fs::LinkDocumentSnapshot],
+    moved: &[fs::MovedPath],
+) -> Vec<PreparedLinkRewrite> {
+    snapshots
+        .iter()
+        .filter_map(|snapshot| {
+            let path = fs::remap_moved_path(&snapshot.path, moved)
+                .unwrap_or_else(|| snapshot.path.clone());
+            let rewritten =
+                fs::rewrite_moved_document_links(&snapshot.content, &snapshot.path, moved);
+            (rewritten != snapshot.content).then(|| PreparedLinkRewrite {
+                path,
+                original: snapshot.content.clone(),
+                rewritten,
+            })
+        })
+        .collect()
+}
+
+fn apply_link_rewrites(rewrites: &[PreparedLinkRewrite]) -> Result<(), String> {
+    for rewrite in rewrites {
+        let current = match std::fs::read_to_string(&rewrite.path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.to_string()),
+        };
+        if current == rewrite.rewritten {
+            continue;
+        }
+        if current != rewrite.original {
+            return Err(format!(
+                "文件移动期间链接文件已被修改，无法自动更新：{}",
+                rewrite.path.display()
+            ));
+        }
+        let before = crate::core::text_file::metadata(&rewrite.path)?;
+        let encoding = crate::core::text_file::decode(
+            std::fs::read(&rewrite.path).map_err(|error| error.to_string())?,
+            None,
+        )?
+        .1;
+        let prepared = crate::core::text_file::prepare_write(
+            &rewrite.path,
+            &rewrite.rewritten,
+            encoding,
+            &before,
+        )?;
+        prepared.commit()?;
+    }
+    Ok(())
+}
+
+fn commit_move_index_with_rewrites(
+    connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
+    moved: &[fs::MovedPath],
+    rewrites: &[PreparedLinkRewrite],
+) -> Result<(), String> {
+    apply_link_rewrites(rewrites)?;
+    let updated_sources = rewrites
+        .iter()
+        .filter(|rewrite| rewrite.path.is_file())
+        .map(|rewrite| rewrite.path.as_path())
+        .collect::<Vec<_>>();
+    commit_move_index_with_sources(connection, moved, &updated_sources)
 }
 
 fn emit_move_index_updated(app: &tauri::AppHandle) {
@@ -1319,9 +1499,10 @@ fn emit_move_index_updated(app: &tauri::AppHandle) {
     let _ = app.emit("workspace-move-indexed", ());
 }
 
-fn commit_move_index(
+fn commit_move_index_with_sources(
     connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
     moved: &[fs::MovedPath],
+    updated_sources: &[&Path],
 ) -> Result<(), String> {
     let mut files = Vec::new();
     for path in moved {
@@ -1329,6 +1510,9 @@ fn commit_move_index(
         if path.subtree || target.is_file() {
             files.extend(fs::collect_workspace_metadata(target)?);
         }
+    }
+    for path in updated_sources {
+        files.extend(fs::collect_workspace_metadata(path)?);
     }
     let guard = connection.lock().map_err(|error| error.to_string())?;
     let Some(conn) = guard.as_ref() else {

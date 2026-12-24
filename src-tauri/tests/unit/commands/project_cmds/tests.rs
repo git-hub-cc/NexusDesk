@@ -44,7 +44,10 @@ fn project_survives_launcher_exit() {
 #[test]
 fn startup_path_is_one_literal_argument() {
     let path = PathBuf::from("C:/项目 notes/a & $(test) #?%");
-    let command = project_command(PathBuf::from("NexusDesk.exe"), path.clone());
+    let command = project_command(
+        PathBuf::from("NexusDesk.exe"),
+        path.to_string_lossy().into_owned(),
+    );
     let args: Vec<_> = command.get_args().map(OsString::from).collect();
     assert_eq!(
         args,

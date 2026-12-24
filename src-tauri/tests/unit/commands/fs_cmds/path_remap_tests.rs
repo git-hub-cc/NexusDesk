@@ -53,7 +53,114 @@ fn moving_files_leaves_database_available_and_invalidates_older_scan() {
     );
     let links = db::get_links(conn, &outcome.target, false).unwrap();
     assert_eq!(links.len(), 1);
-    assert!(links[0].0.ends_with("/to/next.md"));
+    assert_eq!(
+        fs::index_path_key(&links[0].0),
+        fs::index_path_key(&root.path().join("next.md").to_string_lossy())
+    );
+}
+
+#[test]
+fn moving_tree_file_rebases_relative_markdown_and_wiki_links() {
+    let root = tempfile::tempdir().unwrap();
+    let source_dir = root.path().join("trees/nested");
+    let target_dir = root.path().join("archive");
+    let docs = root.path().join("docs");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    std::fs::create_dir_all(&target_dir).unwrap();
+    std::fs::create_dir_all(&docs).unwrap();
+    let source = source_dir.join("map.tree");
+    let content = "map\n  [需求](../../docs/需求.md#范围)\n  [[../../docs/主题|主题]]";
+    std::fs::write(&source, content).unwrap();
+    let connection = std::sync::Mutex::new(Some(
+        db::init_db(root.path().to_str()).unwrap(),
+    ));
+    let opts = fs::TransferOptions::default();
+    let plan = fs::MovePlan::new(&source, &target_dir, None, &opts).unwrap();
+
+    let (outcome, pending) =
+        execute_local_move(&connection, &plan, || plan.execute(&opts)).unwrap();
+
+    assert!(pending.is_none());
+    let target = target_dir.join("map.tree");
+    let content = std::fs::read_to_string(&target).unwrap();
+    assert!(content.contains("[需求](../docs/需求.md#范围)"));
+    assert!(content.contains("[[../docs/主题.md|主题]]"));
+    let links = fs::collect_links(&target, &content).unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(
+        fs::index_path_key(&links[0].0),
+        fs::index_path_key(&docs.join("需求.md").to_string_lossy())
+    );
+    assert_eq!(
+        fs::index_path_key(&links[1].0),
+        fs::index_path_key(&docs.join("主题.md").to_string_lossy())
+    );
+}
+
+#[test]
+fn moving_directory_rebases_tree_links_and_external_backlinks() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("docs");
+    let target_dir = root.path().join("archive");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::create_dir_all(&target_dir).unwrap();
+    let tree_path = source.join("map.tree");
+    let internal_target = source.join("plan.md");
+    let external_target = root.path().join("shared.md");
+    let backlink_source = root.path().join("README.md");
+    std::fs::write(
+        &tree_path,
+        "map\n  [计划](plan.md)\n  [[../shared|共享]]",
+    )
+    .unwrap();
+    std::fs::write(&internal_target, "计划").unwrap();
+    std::fs::write(&external_target, "共享").unwrap();
+    std::fs::write(&backlink_source, "[图谱](docs/map.tree)").unwrap();
+    let conn = db::init_db(root.path().to_str()).unwrap();
+    let indexed = fs::collect_workspace_metadata(root.path()).unwrap();
+    fs::apply_workspace_metadata(&indexed, &conn).unwrap();
+    let connection = std::sync::Mutex::new(Some(conn));
+    let opts = fs::TransferOptions::default();
+    let plan = fs::MovePlan::new(&source, &target_dir, None, &opts).unwrap();
+
+    let (outcome, pending) =
+        execute_local_move(&connection, &plan, || plan.execute(&opts)).unwrap();
+
+    assert!(pending.is_none());
+    let moved_tree = target_dir.join("docs/map.tree");
+    let content = std::fs::read_to_string(&moved_tree).unwrap();
+    assert!(content.contains("[计划](plan.md)"));
+    assert!(content.contains("[[../../shared.md|共享]]"));
+    let links = fs::collect_links(&moved_tree, &content).unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(
+        fs::index_path_key(&links[0].0),
+        fs::index_path_key(&target_dir.join("docs/plan.md").to_string_lossy())
+    );
+    assert_eq!(
+        fs::index_path_key(&links[1].0),
+        fs::index_path_key(&external_target.to_string_lossy())
+    );
+    assert_eq!(
+        std::fs::read_to_string(&backlink_source).unwrap(),
+        "[图谱](archive/docs/map.tree)"
+    );
+    let guard = connection.lock().unwrap();
+    let conn = guard.as_ref().unwrap();
+    assert_eq!(
+        db::get_links(conn, &external_target.to_string_lossy(), true).unwrap(),
+        vec![(
+            fs::index_path_key(&moved_tree.to_string_lossy()).replace('/', "\\"),
+            String::new()
+        )]
+    );
+    assert_eq!(
+        db::get_links(conn, &moved_tree.to_string_lossy(), true).unwrap(),
+        vec![(
+            fs::index_path_key(&backlink_source.to_string_lossy()).replace('/', "\\"),
+            String::new()
+        )]
+    );
 }
 
 #[test]

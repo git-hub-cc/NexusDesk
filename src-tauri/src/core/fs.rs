@@ -5,6 +5,7 @@ use gray_matter::engine::YAML;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -143,6 +144,10 @@ pub struct FileLink {
     anchor: String,
     label: String,
     missing: bool,
+    #[serde(skip)]
+    path_range: Option<Range<usize>>,
+    #[serde(skip)]
+    markdown: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -150,6 +155,290 @@ pub struct TreeFileLinks {
     line: usize,
     title: String,
     files: Vec<FileLink>,
+}
+
+#[derive(Clone)]
+pub struct LinkDocumentSnapshot {
+    pub path: PathBuf,
+    pub content: String,
+}
+
+pub fn collect_link_document_snapshots(path: &Path) -> Result<Vec<LinkDocumentSnapshot>, String> {
+    fn collect(path: &Path, documents: &mut Vec<LinkDocumentSnapshot>) -> Result<(), String> {
+        let metadata = match fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.to_string()),
+        };
+        if metadata.file_type().is_symlink() {
+            return Ok(());
+        }
+        if metadata.is_file() {
+            if is_link_document(path)
+                && let Ok(content) = fs::read_to_string(path)
+            {
+                documents.push(LinkDocumentSnapshot {
+                    path: path.to_path_buf(),
+                    content,
+                });
+            }
+            return Ok(());
+        }
+        if !metadata.is_dir()
+            || path
+                .file_name()
+                .is_some_and(|name| matches!(name.to_str(), Some(".git" | ".nexus")))
+        {
+            return Ok(());
+        }
+        for entry in fs::read_dir(path).map_err(|error| error.to_string())? {
+            collect(&entry.map_err(|error| error.to_string())?.path(), documents)?;
+        }
+        Ok(())
+    }
+
+    let mut documents = Vec::new();
+    collect(path, &mut documents)?;
+    Ok(documents)
+}
+
+pub fn remap_moved_path(path: &Path, moved: &[MovedPath]) -> Option<PathBuf> {
+    moved
+        .iter()
+        .filter_map(|item| {
+            let suffix = path_suffix(path, Path::new(&item.source))?;
+            if !suffix.as_os_str().is_empty() && !item.subtree {
+                return None;
+            }
+            Some((item.source.len(), Path::new(&item.target).join(suffix)))
+        })
+        .max_by_key(|(source_length, _)| *source_length)
+        .map(|(_, path)| path)
+}
+
+pub fn rewrite_moved_document_links(
+    content: &str,
+    source_path: &Path,
+    moved: &[MovedPath],
+) -> String {
+    let new_source_path =
+        remap_moved_path(source_path, moved).unwrap_or_else(|| source_path.to_path_buf());
+    let mut links = document_links(source_path, content);
+    links.extend(markdown_reference_links(content));
+    links.sort_by_key(|link| link.path_range.as_ref().map(|range| range.start));
+
+    let mut rewrites = Vec::new();
+    let mut occupied_until = 0;
+    for link in links {
+        let Some(range) = link.path_range else {
+            continue;
+        };
+        if range.start < occupied_until || range.end > content.len() {
+            continue;
+        }
+        let raw_path = &content[range.clone()];
+        if raw_path.is_empty() || is_external_link(raw_path) {
+            continue;
+        }
+        let old_target = PathBuf::from(&link.path);
+        let new_target = remap_moved_path(&old_target, moved).unwrap_or(old_target);
+        let target_moved = new_target != PathBuf::from(&link.path);
+        let raw_is_absolute = Path::new(raw_path).is_absolute();
+        if !target_moved && new_source_path == source_path {
+            continue;
+        }
+        if raw_is_absolute && !target_moved {
+            continue;
+        }
+
+        let replacement = if raw_is_absolute {
+            display_link_path(&new_target, link.markdown)
+        } else {
+            let parent = new_source_path.parent().unwrap_or(Path::new("."));
+            let relative =
+                relative_path(parent, &new_target).unwrap_or_else(|| new_target.to_path_buf());
+            display_link_path(&relative, link.markdown)
+        };
+        if replacement != raw_path {
+            occupied_until = range.end;
+            rewrites.push((range, replacement));
+        }
+    }
+
+    let mut result = content.to_owned();
+    for (range, replacement) in rewrites.into_iter().rev() {
+        result.replace_range(range, &replacement);
+    }
+    result
+}
+
+fn markdown_reference_links(content: &str) -> Vec<FileLink> {
+    use pulldown_cmark::{Options, Parser};
+
+    Parser::new_ext(content, Options::ENABLE_FOOTNOTES)
+        .reference_definitions()
+        .iter()
+        .filter_map(|(_, definition)| {
+            let destination = definition.dest.as_ref();
+            if destination.is_empty() || is_external_link(destination) {
+                return None;
+            }
+            let target = resolve_link_path(Path::new("."), destination, false);
+            let path_end = destination
+                .char_indices()
+                .find_map(|(index, character)| matches!(character, '#' | '?').then_some(index))
+                .unwrap_or(destination.len());
+            let span = definition.span.clone();
+            let line = content.get(span.clone())?;
+            let open = line.find(']')?;
+            let after_label = line[open + 1..].trim_start();
+            let leading = line[open + 1..].len() - after_label.len();
+            let destination_start = span.start + open + 1 + leading;
+            let destination_start = if after_label.starts_with('<') {
+                destination_start + 1
+            } else {
+                destination_start
+            };
+            Some(FileLink {
+                path: target,
+                anchor: String::new(),
+                label: String::new(),
+                missing: false,
+                path_range: Some(destination_start..destination_start + path_end),
+                markdown: true,
+            })
+        })
+        .collect()
+}
+
+fn document_links(path: &Path, content: &str) -> Vec<FileLink> {
+    if !is_tree_document(path) {
+        return parse_file_links(path, content)
+            .into_iter()
+            .map(|(_, link)| link)
+            .collect();
+    }
+
+    let bom_offset = usize::from(content.starts_with('\u{feff}'));
+    let mut offset = bom_offset;
+    let mut links = Vec::new();
+    for segment in content[bom_offset..].split_inclusive('\n') {
+        let line = segment
+            .strip_suffix('\n')
+            .unwrap_or(segment)
+            .strip_suffix('\r')
+            .unwrap_or_else(|| segment.strip_suffix('\n').unwrap_or(segment));
+        for (_, mut link) in parse_file_links(path, line) {
+            if let Some(range) = &mut link.path_range {
+                range.start += offset;
+                range.end += offset;
+            }
+            links.push(link);
+        }
+        offset += segment.len();
+    }
+    links
+}
+
+fn path_suffix(path: &Path, prefix: &Path) -> Option<PathBuf> {
+    let path = normalized_move_path(path);
+    let prefix = normalized_move_path(prefix);
+    let path_key = index_path_key(&path);
+    let prefix_key = index_path_key(&prefix);
+    if path_key == prefix_key {
+        return Some(PathBuf::new());
+    }
+    let prefix_boundary = format!("{}/", prefix_key.trim_end_matches('/'));
+    if !path_key.starts_with(&prefix_boundary) {
+        return None;
+    }
+    let suffix_start = prefix.trim_end_matches('/').len() + 1;
+    Some(PathBuf::from(&path[suffix_start..]))
+}
+
+fn normalized_move_path(path: &Path) -> String {
+    let value = path.to_string_lossy().replace('\\', "/");
+    if cfg!(windows)
+        && value
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("//?/UNC/"))
+    {
+        format!("//{}", &value[8..])
+    } else if cfg!(windows)
+        && value
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("//?/"))
+    {
+        value[4..].to_owned()
+    } else {
+        value
+    }
+}
+
+fn relative_path(from: &Path, to: &Path) -> Option<PathBuf> {
+    let from_components = from.components().collect::<Vec<_>>();
+    let to_components = to.components().collect::<Vec<_>>();
+    let common = from_components
+        .iter()
+        .zip(&to_components)
+        .take_while(|(left, right)| path_components_equal(left, right))
+        .count();
+    if common == 0 {
+        return None;
+    }
+
+    let mut relative = PathBuf::new();
+    for component in &from_components[common..] {
+        if matches!(component, std::path::Component::Normal(_)) {
+            relative.push("..");
+        }
+    }
+    for component in &to_components[common..] {
+        relative.push(component.as_os_str());
+    }
+    Some(relative)
+}
+
+fn path_components_equal(
+    left: &std::path::Component<'_>,
+    right: &std::path::Component<'_>,
+) -> bool {
+    if cfg!(windows) {
+        left.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&right.as_os_str().to_string_lossy())
+    } else {
+        left == right
+    }
+}
+
+fn display_link_path(path: &Path, markdown: bool) -> String {
+    let value = path.to_string_lossy().replace('\\', "/");
+    if markdown {
+        const ENCODE_SET: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
+            .add(b' ')
+            .add(b'%')
+            .add(b'#')
+            .add(b'?')
+            .add(b'(')
+            .add(b')')
+            .add(b'<')
+            .add(b'>')
+            .add(b'[')
+            .add(b']');
+        percent_encoding::utf8_percent_encode(&value, ENCODE_SET).to_string()
+    } else {
+        value
+    }
+}
+
+fn is_external_link(path: &str) -> bool {
+    path.starts_with("//") || {
+        static SCHEME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        SCHEME
+            .get_or_init(|| regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").unwrap())
+            .is_match(path)
+    }
 }
 
 pub fn is_missing_link_target(path: &str) -> bool {
@@ -264,6 +553,8 @@ fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, 
                 anchor,
                 label,
                 missing: false,
+                path_range: cap.get(1).map(|value| value.range()),
+                markdown: false,
             },
         ));
     }
@@ -289,6 +580,7 @@ fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, 
             .map_or(raw.as_ref(), |(label, _)| label)
             .trim()
             .to_owned();
+        let path_range = markdown_path_range(content, &range);
         links.push((
             range,
             FileLink {
@@ -296,10 +588,54 @@ fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, 
                 anchor: anchor.into_owned(),
                 label,
                 missing: false,
+                path_range,
+                markdown: true,
             },
         ));
     }
     links
+}
+
+fn markdown_path_range(content: &str, link_range: &Range<usize>) -> Option<Range<usize>> {
+    let source = content.get(link_range.clone())?;
+    let destination_start = source.find("](")? + 2;
+    let destination = &source[destination_start..];
+    let (path_start, path_end) = if let Some(destination) = destination.strip_prefix('<') {
+        let end = destination.find('>')?;
+        (destination_start + 1, destination_start + 1 + end)
+    } else {
+        let mut depth = 0usize;
+        let mut escaped = false;
+        let mut end = destination.len();
+        for (index, character) in destination.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match character {
+                '\\' => escaped = true,
+                '(' => depth += 1,
+                ')' if depth == 0 => {
+                    end = index;
+                    break;
+                }
+                ')' => depth -= 1,
+                character if character.is_whitespace() && depth == 0 => {
+                    end = index;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        (destination_start, destination_start + end)
+    };
+    let raw_destination =
+        content.get(link_range.start + path_start..link_range.start + path_end)?;
+    let path_end = raw_destination
+        .char_indices()
+        .find_map(|(index, character)| matches!(character, '#' | '?').then_some(index))
+        .unwrap_or(raw_destination.len());
+    Some(link_range.start + path_start..link_range.start + path_start + path_end)
 }
 
 fn resolve_link_path(path: &Path, raw: &str, infer_markdown: bool) -> String {
