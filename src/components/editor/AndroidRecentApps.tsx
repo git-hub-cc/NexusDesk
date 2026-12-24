@@ -132,7 +132,7 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
             </div>
             {app.secondary_display_blocked && (
               <div className="mt-1 text-ui-xs text-ide-status-yellow">
-                该应用受 Android 安全窗口保护（FLAG_SECURE）限制，无法在副屏打开。
+                该应用受Android安全窗口保护（FLAG_SECURE）限制。
               </div>
             )}
           </div>

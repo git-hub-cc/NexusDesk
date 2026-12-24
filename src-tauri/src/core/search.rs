@@ -282,7 +282,7 @@ pub async fn search_everywhere(
     if query.chars().count() > 256 {
         return Err("搜索词不能超过 256 个字符".into());
     }
-    if query.trim().is_empty() {
+    if query.is_empty() || (!options.regex && query.trim().is_empty()) {
         return Ok(Vec::new());
     }
     let token = Arc::new(AtomicBool::new(false));

@@ -66,7 +66,7 @@ function ItemCards({
         (role === "all" || item.role === role) &&
         `${item.role} ${messageLabel(item.role)} ${item.type} ${messageLabel(item.type)} ${item.text} ${pretty(item.value)}`
           .toLowerCase()
-          .includes(filter.toLowerCase()),
+          .includes(filter),
     );
   return (
     <div className="space-y-3">
@@ -177,6 +177,7 @@ function MessagePane({
   );
   const [view, setView] = useState("read");
   const [filter, setFilter] = useState("");
+  const term = filter.trim().toLowerCase();
   const [eventType, setEventType] = useState("all");
   const [limit, setLimit] = useState(100);
   const eventTypes = [...new Set(parsed.events.map((event) => event.type))];
@@ -185,7 +186,7 @@ function MessagePane({
       (eventType === "all" || event.type === eventType) &&
       `${event.type} ${event.data}`
         .toLowerCase()
-        .includes(filter.toLowerCase()),
+        .includes(term),
   );
   const tabs = [
     ["read", "阅读"],
@@ -345,7 +346,7 @@ function MessagePane({
               )}
             </div>
           ) : items.length ? (
-            <ItemCards items={items} copy={copy} filter={filter} sticky />
+            <ItemCards items={items} copy={copy} filter={term} sticky />
           ) : (
             <>
               <p className="mb-3 text-ide-text-muted">

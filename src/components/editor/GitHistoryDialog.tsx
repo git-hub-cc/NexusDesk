@@ -62,7 +62,8 @@ export function GitHistoryDialog({ path, onClose }: { path: string; onClose: () 
       .catch(e => { if (alive) setDiffError(String(e)); }).finally(() => { if (alive) setDiffLoading(false); });
     return () => { alive = false; };
   }, [history, selected, file]);
-  const filtered = history?.entries.filter(({ commit }) => `${commit.id} ${commit.author} ${commit.message}`.toLowerCase().includes(query.toLowerCase())) ?? [];
+  const term = query.trim().toLowerCase();
+  const filtered = history?.entries.filter(({ commit }) => `${commit.id} ${commit.author} ${commit.message}`.toLowerCase().includes(term)) ?? [];
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogShell purpose="detail" className="history-dialog" aria-describedby="git-history-description">
       <div className="flex items-center gap-4 p-3 border-b border-ide-panel-border text-ui-title">
@@ -87,7 +88,7 @@ export function GitHistoryDialog({ path, onClose }: { path: string; onClose: () 
               <div className="mt-1 truncate text-ide-text-secondary" title={commit.author}>{commit.author}<span className="ml-2 text-ide-text-muted">{commit.id.slice(0, 8)}</span></div>
               <div className="mt-1 text-ide-text-muted">{new Date(commit.time * 1000).toLocaleString()}</div>
             </button>)}
-            {!filtered.length && !loading && !error && <p className="p-3 text-ui-sm/4 text-ide-text-secondary">{query ? "没有匹配的提交" : "暂无影响此路径的 Git 提交"}</p>}
+            {!filtered.length && !loading && !error && <p className="p-3 text-ui-sm/4 text-ide-text-secondary">{term ? "没有匹配的提交" : "暂无影响此路径的 Git 提交"}</p>}
             {loading && <p role="status" className="p-3 text-ui-sm/4">正在加载…</p>}
           </div>
           {!!history?.entries.length && history.entries.length >= limit && limit < 2000 && <button disabled={loading} onClick={() => setLimit(value => value + 100)} className="p-2 text-ui-sm/4 disabled:opacity-40">加载更多</button>}

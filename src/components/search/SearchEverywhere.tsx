@@ -36,13 +36,14 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
     }, [mode, logicalTree, partitionSelection, root]);
     const selectedScope = useWorkspaceStore(state => state.searchScopePath);
     const scope = mode === "physical" && !recent && selectedScope && root && (selectedScope === root || selectedScope.replace(/\\/g, "/").startsWith(root.replace(/\\/g, "/").replace(/\/$/, "") + "/")) ? selectedScope : null;
-    const [query, setQuery] = useState("");
+    const [inputValue, setInputValue] = useState("");
     const [results, setResults] = useState<SearchResult[]>([]);
     const [selected, setSelected] = useState(0);
     const [loading, setLoading] = useState(false);
     const [opening, setOpening] = useState(false);
     const [error, setError] = useState("");
     const [options, setOptions] = useGlobalPreference("nexusdesk.search.options", normalizeSearchOptions);
+    const query = !recent && options.regex ? inputValue : inputValue.trim();
     const cancelCurrent = useRef<(() => void) | null>(null);
     const [stopped, setStopped] = useState(false);
     const input = useRef<HTMLInputElement>(null);
@@ -63,8 +64,8 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
         setResults([]);
         setSelected(0);
         setError("");
-        setLoading(!!root && (recent || !!query.trim()));
-        if (!root || (!recent && (!query.trim() || (mode !== "physical" && !partitionPaths.length)))) { setLoading(false); return; }
+        setLoading(!!root && (recent || !!query));
+        if (!root || (!recent && (!query || (mode !== "physical" && !partitionPaths.length)))) { setLoading(false); return; }
         const paths = mode !== "physical" ? partitionPaths : scope ? [scope] : undefined;
         const search = () => {
             started = true;
@@ -132,11 +133,11 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
                                 }
                             }}>
                 <header><Dialog.Title asChild><span>{recent ? "最近打开的文件" : "Search Everywhere"}</span></Dialog.Title><span className="search-scope">{recent ? "最近文件" : `搜索范围：${mode !== "physical" ? `${mode === "logical" ? "\u903b\u8f91\u5206\u533a" : "\u56fe\u8c31\u5206\u533a"}${partitionSelection ? "\u6240\u9009\u76ee\u5f55" : "\u5168\u90e8\u5185\u5bb9"}` : scope ? scope.slice(root!.length).replace(/^[\\/]+/, "") || scope : "当前项目"} · ${options.includeIgnored ? "包含 .gitignore 文件与目录" : "忽略 .gitignore 文件与目录"}`}</span><Dialog.Close asChild><button aria-label="关闭搜索"><X size={16} /></button></Dialog.Close></header>
-                <div className="search-input"><Search size={20} /><input ref={input} value={query} maxLength={256}
+                <div className="search-input"><Search size={20} /><input ref={input} value={inputValue} maxLength={256}
                                                                          placeholder={recent ? "搜索最近文件…" : "搜索文件名、路径或正文…"} aria-label={recent ? "搜索最近文件" : "搜索文件名、路径或正文"}
                                                                          role="combobox" aria-expanded={results.length > 0} aria-controls="search-results"
                                                                          aria-autocomplete="list" aria-activedescendant={results[selected] ? `search-result-${selected}` : undefined}
-                                                                         onChange={event => setQuery(event.target.value)} />{recent && <kbd>Ctrl + E</kbd>}</div>
+                                                                         onChange={event => setInputValue(event.target.value)} />{recent && <kbd>Ctrl + E</kbd>}</div>
                 {!recent && <div className="search-options">
                     <input className="ide-control" aria-label="限制文件后缀" placeholder="文件后缀：.md, .ts, .tsx" value={options.extensions}
                            onChange={event => setOptions(value => ({ ...value, extensions: event.target.value }))} />
@@ -160,7 +161,7 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
                         <p title={result.snippet}><HighlightedText text={result.snippet} query={query} options={recent ? undefined : options} /></p>
                     </div>
                     </div>)}
-                    {!results.length && <div className="search-empty" role="status">{!root ? "请先打开项目目录" : stopped ? "搜索已取消" : loading ? "正在搜索…" : recent ? "暂无最近文件" : query.trim() ? "没有匹配的文件" : "输入关键词，搜索当前项目的文件名、路径和正文"}</div>}
+                    {!results.length && <div className="search-empty" role="status">{!root ? "请先打开项目目录" : stopped ? "搜索已取消" : loading ? "正在搜索…" : recent ? "暂无最近文件" : query ? "没有匹配的文件" : "输入关键词，搜索当前项目的文件名、路径和正文"}</div>}
                 </div>
                 {error && <div className="search-error" role="alert">{error}</div>}
                 <footer><span>{opening ? "正在打开…" : loading ? "正在搜索…" : `最多显示 50 条 · 当前 ${results.length} 条`}</span><span>↑ ↓ 选择 Enter 打开 Esc 关闭</span></footer>

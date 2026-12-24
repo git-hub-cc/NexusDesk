@@ -1,6 +1,6 @@
 import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { EXIT_MIRROR_FULLSCREEN, type ExitMirrorFullscreenEvent } from "@/hooks/useEditorFullscreen";
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, FolderOpen, History, Package } from "lucide-react";
@@ -141,9 +141,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const [audioStatus, setAudioStatus] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [wifiBusy, setWifiBusy] = useState(false);
-  const wifiHintId = useId();
   const isUsbDevice = Boolean(serial) && !serial.includes(":");
-  const showWifiHint = isUsbDevice && status !== "idle";
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenHint, setFullscreenHint] = useState(false);
   const gesture = useRef<Gesture | null>(null);
@@ -1058,7 +1056,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         </option>)}
       </select>
       {status === "idle" && <button aria-label="刷新设备" title="刷新设备并尝试恢复离线连接" disabled={refreshing} onClick={() => void refresh(true)}><RefreshCw size={14} className={refreshing ? "animate-spin" : ""} /></button>}
-      {isUsbDevice && <button type="button" disabled={status !== "idle" || wifiBusy || !deviceReady} aria-describedby={showWifiHint ? wifiHintId : undefined} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
+      {isUsbDevice && <button type="button" disabled={status !== "idle" || wifiBusy || !deviceReady} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
       <select aria-label="投屏最长边像素" title="最长边像素，断开后可调整" className="rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={maxSize} disabled={status !== "idle"} onChange={e => setMaxSize(Number(e.target.value))}>
         {[720, 1080, 1440].map(size => <option key={size} value={size}>{size}px</option>)}
       </select>
@@ -1076,7 +1074,6 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       <button aria-label="应用管理" title="应用管理" aria-pressed={appsOpen} disabled={!serial} onClick={() => { setAppsOpen(open => !open); setFilesOpen(false); setRecentsOpen(false); }}><Package size={14} aria-hidden="true" /></button>
       <button aria-label="最近任务投屏" title="最近任务投屏" aria-pressed={recentsOpen} disabled={!serial} onClick={() => { setRecentsOpen(open => !open); setFilesOpen(false); setAppsOpen(false); }}><History size={14} aria-hidden="true" /></button>
     </div>
-    {!fullscreen && showWifiHint && <div id={wifiHintId} className="shrink-0 border-b border-ide-panel-border px-2 py-1 text-ui-xs text-ide-text-muted">断开投屏后可切换到 Wi-Fi，请保持 USB 连接。</div>}
     {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-sm bg-ide-video-bg/60 px-3 py-2 text-ui-sm/4 text-ide-text-on-accent">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
     {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-status-red">{error}</div>}
     {status === "idle" && deviceError && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-status-red">{deviceError}</div>}

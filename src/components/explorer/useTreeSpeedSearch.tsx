@@ -48,14 +48,15 @@ type NameSearchOptions = {
 };
 
 export function useNameSpeedSearch(options: NameSearchOptions, workspace: string | null) {
-  const [query, setQuery] = useState("");
+  const [inputValue, setInputValue] = useState("");
+  const query = inputValue.trim();
   const [searchOpen, setSearchOpen] = useState(false);
   const [filterEnabled, setFilterEnabled] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const latestOptions = useRef(options);
   latestOptions.current = options;
   const matches = () => options.entries().filter(node => matchTreeName(node.name, query));
-  const reset = useCallback(() => { setSearchOpen(false); setQuery(""); setFilterEnabled(false); }, []);
+  const reset = useCallback(() => { setSearchOpen(false); setInputValue(""); setFilterEnabled(false); }, []);
   const close = () => { reset(); options.focus(); };
 
   useEffect(reset, [workspace, reset]);
@@ -76,14 +77,14 @@ export function useNameSpeedSearch(options: NameSearchOptions, workspace: string
     event.preventDefault();
     event.stopPropagation();
     setSearchOpen(true);
-    setQuery(event.key);
+    setInputValue(event.key);
   };
 
   const searchBox = searchOpen ? (
     <div className="absolute right-2 top-1 z-20 flex max-w-[calc(100%-16px)] items-center gap-2 rounded-sm border border-ide-panel-border bg-ide-panel-bg px-2 py-1 text-ui-sm/4 shadow-popover">
-      <input ref={inputRef} aria-label={options.label ?? "文件树快速搜索"} value={query}
-        className="min-w-0 w-36 bg-transparent outline-none" onChange={event => setQuery(event.target.value)}
-        onBlur={() => { if (!filterEnabled) { setSearchOpen(false); setQuery(""); } }}
+      <input ref={inputRef} aria-label={options.label ?? "文件树快速搜索"} value={inputValue}
+        className="min-w-0 w-36 bg-transparent outline-none" onChange={event => setInputValue(event.target.value)}
+        onBlur={() => { if (!filterEnabled) { setSearchOpen(false); setInputValue(""); } }}
         onKeyDown={event => {
           event.stopPropagation();
           if (event.nativeEvent.isComposing) return;
@@ -124,7 +125,7 @@ export function useNameSpeedSearch(options: NameSearchOptions, workspace: string
   };
   return {
     reset,
-    search: (text: string) => { setSearchOpen(true); setQuery(text); },
+    search: (text: string) => { setSearchOpen(true); setInputValue(text); },
     onKeyDownCapture, searchBox, highlight,
     filterTerm: filterEnabled ? query : "",
   };
