@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, FolderOpen, History, Package } from "lucide-react";
+import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
 import { refreshAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
@@ -1254,7 +1255,12 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="text-ide-status-yellow">无法读取 Android 版本，请刷新设备</p>}
       </div>}
     </div>
-    {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidFileManager key={serial} serial={serial} visible={active && !fullscreen} onClose={() => setFilesOpen(false)} /></div>}
+    {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}>
+      <PanelErrorBoundary key={serial} panelName="手机文件管理" className="h-full w-80 max-w-[55%] shrink-0 border-l border-ide-panel-border"
+        onClose={() => setFilesOpen(false)}>
+        <AndroidFileManager serial={serial} visible={active && !fullscreen} onClose={() => setFilesOpen(false)} />
+      </PanelErrorBoundary>
+    </div>}
     {appsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidAppManager key={serial} serial={serial} onClose={() => setAppsOpen(false)} /></div>}
     {recentsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidRecentApps
       key={serial} serial={serial} deviceReady={deviceReady} maxSize={maxSize}

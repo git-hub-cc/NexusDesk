@@ -1,6 +1,7 @@
 import { PanelMinimizeButton } from "./PanelMinimizeButton";
 import React, { useEffect, useMemo, useState } from "react";
 import { Folder, Tags, LocateFixed, Network } from "lucide-react";
+import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
 import { GraphView } from "@/components/relations/GraphView";
 import { PhysicalTree } from "@/components/explorer/PhysicalTree";
 import { LogicalTree } from "@/components/explorer/LogicalTree";
@@ -128,10 +129,10 @@ export const Sidebar: React.FC = () => {
 
             <div className="flex-1 relative overflow-hidden">
                 <div className={`absolute inset-0 ${sidebarMode === "physical" ? "block" : "hidden"}`}>
-                    <PhysicalTree />
+                    <PanelErrorBoundary panelName="物理文件树"><PhysicalTree /></PanelErrorBoundary>
                 </div>
                 <div className={`absolute inset-0 ${sidebarMode === "logical" ? "block" : "hidden"}`}>
-                    <LogicalTree />
+                    <PanelErrorBoundary panelName="逻辑文件树"><LogicalTree /></PanelErrorBoundary>
                 </div>
                 <div className={`absolute inset-0 ${sidebarMode === "graph" ? "block" : "hidden"}`}>
                     {!remote && <GraphView key={rootPath} active={sidebarMode === "graph"} data={graphData} />}

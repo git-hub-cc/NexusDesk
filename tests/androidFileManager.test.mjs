@@ -20,6 +20,7 @@ const React = { createElement: (type, props, ...children) => ({ type, props: pro
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
   : node && typeof node === "object" ? [node, ...flatten(node.children)] : [];
 const tick = () => new Promise(resolve => setImmediate(resolve));
+const treeDndManager = {};
 
 function harness({ confirmed = true, failDelete = false, failMove = false } = {}) {
   const states = [], refs = [], calls = [], tabs = [], confirmations = [];
@@ -38,6 +39,7 @@ function harness({ confirmed = true, failDelete = false, failMove = false } = {}
     parseAndroidFiles,
     flushPendingWrites: async () => {},
     readFileDrag,
+    treeDndManager,
     uploadLocalFiles: async (serial, paths, remoteDir) => {
       calls.push({ command: "upload", args: { serial, paths, remoteDir } });
       return { count: paths.length, renamed: [] };
@@ -75,8 +77,10 @@ function harness({ confirmed = true, failDelete = false, failMove = false } = {}
 
 test("Android images open with image data while SVG keeps editable source text", async () => {
   const h = harness();
+  const tree = h.render().find(node => node.type === "tree");
+  assert.equal(tree.props.dndManager, treeDndManager);
   for (const name of ["中文.png", "icon.svg"]) {
-    h.render().find(node => node.type === "tree").props.onActivate({ data: { name, path: `/sdcard/${name}`, is_dir: false } });
+    tree.props.onActivate({ data: { name, path: `/sdcard/${name}`, is_dir: false } });
     await tick();
   }
   assert.deepEqual(h.calls.map(call => call.command), ["mirror_read_image", "mirror_read_file"]);

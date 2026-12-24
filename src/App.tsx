@@ -1,4 +1,3 @@
-import { AppDialog } from "@/components/AppDialog";
 import { useWorkspaceWatcher } from "@/hooks/useWorkspaceWatcher";
 import { Workspace } from "@/components/layout/Workspace";
 import { useShortcuts } from "@/hooks/useShortcuts";
@@ -184,7 +183,6 @@ function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen min-w-[640px] overflow-hidden bg-ide-bg text-ide-fg">
-      <AppDialog />
       {recentOpen && <SearchEverywhere recent onClose={() => setRecentOpen(false)} />}
       {searchOpen && <SearchEverywhere onClose={closeSearch} />}
       <div className="flex-1 min-h-0 overflow-hidden">

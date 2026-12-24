@@ -20,6 +20,7 @@ import { openBrowserAndWait } from "@/utils/browserPool";
 import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/codexReview";
 import { getTerminalIcon, useTerminalStore, type SessionInfo, type TerminalProfile } from "@/stores/terminalStore";
 import { GitPanel } from "@/components/git/GitPanel";
+import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
 import { TerminalSession } from "./TerminalSession";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -239,7 +240,10 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     ?? { id: "codex", name: "Codex", command: "codex" };
   const launchProfiles = [terminalProfile, codexProfile, ...profiles.filter(profile => profile !== terminalProfile && profile !== codexProfile)];
   const browserLaunchLabel = `打开 Codex 并打开新网页（浏览器 MCP ${browserMcpEnabled ? "已启用" : "已关闭"}）`;
-  if (isSnapshot) return <div className="flex flex-col h-full"><div className="flex items-center justify-between px-3 h-8 shrink-0 border-b border-ide-panel-border text-ui-sm/4"><span>历史快照 · 只读（终端已禁用）</span><PanelMinimizeButton panel="bottom" /></div><div className="flex-1 min-h-0"><GitPanel /></div></div>;
+  if (isSnapshot) return <div className="flex flex-col h-full">
+    <div className="flex items-center justify-between px-3 h-8 shrink-0 border-b border-ide-panel-border text-ui-sm/4"><span>历史快照 · 只读（终端已禁用）</span><PanelMinimizeButton panel="bottom" /></div>
+    <div className="flex-1 min-h-0"><PanelErrorBoundary panelName="Git 面板"><GitPanel /></PanelErrorBoundary></div>
+  </div>;
 
   return <div className="group/panel flex flex-col h-full">
     <div className="flex h-9 shrink-0 items-center justify-between border-b border-ide-panel-border bg-ide-tab-bg pr-2 text-ui-sm/4">
@@ -344,7 +348,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
       <button onClick={clearLaunchError} aria-label="关闭错误提示"><X size={14} /></button>
     </div>}
     <div className="flex-1 min-h-0 overflow-hidden">
-      {gitInstalled && activeTab === "git" && <GitPanel />}
+      {gitInstalled && activeTab === "git" && <PanelErrorBoundary panelName="Git 面板"><GitPanel /></PanelErrorBoundary>}
       {sessions.map(session => {
         const active = activeTab === "terminal" && activeSessionId === session.id;
         return <TerminalSession key={session.id} session={session} active={active}

@@ -6,8 +6,7 @@ import ts from "typescript";
 const source = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
 const handlerSource = source.slice(source.indexOf("    let closing = false;"),
   source.indexOf("\n  }\n  ReactDOM.createRoot"))
-  .replaceAll('await import("./stores/workspaceStore")', "workspace")
-  .replaceAll('await import("./utils/dialogs")', "dialogs");
+  .replaceAll('await import("./stores/workspaceStore")', "workspace");
 const handlerScript = ts.transpileModule(handlerSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
@@ -15,7 +14,7 @@ const handlerScript = ts.transpileModule(handlerSource, {
 async function harness(search = "") {
   const calls = [];
   let handler, finishStop;
-  const state = { allowClose: true, failStop: false };
+  const state = { allowClose: true, failSave: false, failStop: false };
   const stopped = new Promise(resolve => { finishStop = resolve; });
   const host = {
     async onCloseRequested(callback) { handler = callback; },
@@ -23,14 +22,17 @@ async function harness(search = "") {
   };
   const workspace = {
     async confirmOpenDatabaseChanges() { calls.push("confirm"); return state.allowClose; },
-    async flushPendingWrites() { calls.push("files"); },
+    async flushPendingWrites() {
+      calls.push("files");
+      if (state.failSave) throw new Error("save conflict");
+    },
   };
   const useWorkspaceStore = { getState: () => ({ rootPath: null }) };
   const bindings = {
     window: { location: { search } },
     getCurrentWindow: () => host, workspace, useWorkspaceStore,
     setRestartPreparation() {},
-    dialogs: { showError: message => calls.push(message) },
+    showError: message => calls.push(message),
     snapshotUI() {},
     async flushSettingsAutosaves() { calls.push("autosaves"); },
     async flushGlobalSettings() { calls.push("settings"); },
@@ -70,6 +72,19 @@ test("cancelling window closure keeps the Android connection intact", async () =
   h.state.allowClose = false;
   await h.close();
   assert.deepEqual(h.calls, ["prevent", "confirm"]);
+});
+
+test("file save failure reports the conflict and allows closure after retry", async () => {
+  const h = await harness();
+  h.state.failSave = true;
+  await h.close();
+  assert.equal(h.calls.includes("stop"), false);
+  assert.equal(h.calls.includes("close"), false);
+  assert.match(h.calls.at(-1), /文件保存失败[\s\S]*save conflict/);
+  h.state.failSave = false;
+  h.finishStop();
+  await h.close();
+  assert.equal(h.calls.at(-1), "close");
 });
 
 test("Android cleanup failure keeps the window open and allows retry", async () => {

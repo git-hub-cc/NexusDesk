@@ -35,6 +35,7 @@ function harness(installed) {
     '@/stores/terminalStore': { getTerminalIcon: profile => profile.icon ?? 'terminal', useTerminalStore: Object.assign(() => terminal, { getState: () => terminal, setState: () => {} }) },
     '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: 'C:/workspace' }) } },
     '@/components/git/GitPanel': { GitPanel },
+    '@/components/AppErrorBoundary': { PanelErrorBoundary: 'PanelErrorBoundary' },
     '@dnd-kit/core': { DndContext: 'DndContext', PointerSensor: 'PointerSensor', closestCenter: () => {}, useSensor: () => ({}), useSensors: () => [] },
     '@dnd-kit/sortable': { SortableContext: 'SortableContext', horizontalListSortingStrategy: () => {}, useSortable: () => ({}) },
     '@dnd-kit/utilities': { CSS: { Transform: { toString: () => '' } } },

@@ -1,6 +1,7 @@
 import "./utils/logging";
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { AppDialog } from "./components/AppDialog";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { flushGlobalSettings, initializeGlobalSettings, settingsStorage } from "./utils/globalSettings";
 import { flushSettingsAutosaves } from "./utils/useSettingsAutosave";
@@ -9,6 +10,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { installFocusPolicy } from "./utils/focusPolicy";
 import { installRestartListener, requestApplicationRestart, setRestartPreparation } from "./utils/applicationRestart";
+import { showError } from "./utils/dialogs";
 
 installFocusPolicy();
 
@@ -168,7 +170,6 @@ async function boot() {
       }
       catch (error) {
         closeReady = false;
-        const { showError } = await import("./utils/dialogs");
         showError(`${savingFiles ? "文件保存失败，请先处理文件保存问题。" : stoppingMirror ? "安卓连接清理失败，请重试关闭窗口。" : "全局配置保存失败，请重试关闭窗口。"}\n${String(error)}`);
         return false;
       } finally { closing = false; }
@@ -185,7 +186,10 @@ async function boot() {
     });
   }
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-    <React.StrictMode><AppErrorBoundary><App /></AppErrorBoundary></React.StrictMode>,
+    <React.StrictMode>
+      <AppDialog />
+      <AppErrorBoundary><App /></AppErrorBoundary>
+    </React.StrictMode>,
   );
 }
 void boot().catch(async error => {
