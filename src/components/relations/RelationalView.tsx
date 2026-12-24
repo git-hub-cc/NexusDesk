@@ -5,6 +5,7 @@ import { Link, Activity, ChevronDown, ChevronRight } from "lucide-react";
 import { fsApi } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { NetworkMonitor } from "@/components/NetworkMonitor";
+import { isWithinPath } from "@/utils/paths";
 
 type FileLink = [string, string];
 type Relations = { path: string; root: string | null; backlinks: FileLink[]; outgoing: FileLink[]; error?: string };
@@ -18,6 +19,7 @@ export const RelationalView: React.FC = () => {
   const root = useWorkspaceStore(state => state.rootPath);
   const pane = useWorkspaceStore(state => state.focusedPane);
   const indexRevision = useWorkspaceStore(state => state.indexRevision);
+  const isExternalFile = !!path && !!root && !isWithinPath(path, root);
   const [relations, setRelations] = useState<Relations | null>(null);
   const [navigationError, setNavigationError] = useState("");
   const [relationsOpen, setRelationsOpen] = useState(true);
@@ -26,7 +28,7 @@ export const RelationalView: React.FC = () => {
   useEffect(() => {
     let live = true;
     setNavigationError("");
-    if (!path) { setRelations(null); return; }
+    if (!path || root && !isWithinPath(path, root)) { setRelations(null); return; }
     Promise.all([fsApi.getFileLinks(path, true), fsApi.getFileLinks(path, false)])
       .then(([backlinks, outgoing]) => {
         if (live) setRelations({ path, root, backlinks, outgoing });
@@ -57,7 +59,7 @@ export const RelationalView: React.FC = () => {
         <PanelMinimizeButton panel="right" className="!ml-auto" />
       </header>
       <div className={`min-h-0 overflow-auto py-2 pl-6 pr-2 text-ui-title ${relationsOpen ? "" : "hidden"}`}>
-      {!path ? <p className="text-ide-text-muted">请选择文件</p> : !current ? <p className="text-ide-text-muted">正在加载关联…</p> : <>{group("反向链接", current.backlinks)}{group("正向链接", current.outgoing)}</>}
+      {!path ? <p className="text-ide-text-muted">请选择文件</p> : isExternalFile ? <p role="status" className="text-ide-status-yellow">当前文件不属于项目，外部文件不支持关联显示。</p> : !current ? <p className="text-ide-text-muted">正在加载关联…</p> : <>{group("反向链接", current.backlinks)}{group("正向链接", current.outgoing)}</>}
       {(current?.error || navigationError) && <p role="alert" className="text-ui-sm/4 text-ide-status-red break-words">{navigationError || current?.error}</p>}
       </div>
     </section>
