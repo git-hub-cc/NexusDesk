@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import svgr from "vite-plugin-svgr";
 import path from "path";
 import process from "node:process";
 
@@ -8,7 +9,7 @@ const buildTimingWarningThresholdMs = 5000;
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
-  plugins: [react()],
+  plugins: [react(), svgr()],
   define: {
     // Tauri 调试包也通过 vite build 生成前端。
     "import.meta.env.APP_DEBUG": JSON.stringify(command === "serve" || process.env.TAURI_ENV_DEBUG === "true"),

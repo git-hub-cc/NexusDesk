@@ -6,7 +6,11 @@ import { isSnapshot } from "@/utils/snapshot";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { gitApi } from "@/utils/api";
 import { ClipboardCheck, GitBranch, Terminal, X, CircleDot, ChevronDown, Pin } from "lucide-react";
-import { ClaudeIcon, CodexBrowserIcon, CopilotIcon, GeminiIcon, OpenAIIcon } from "@/components/icons/CliIcons";
+import ClaudeIcon from "@/assets/cli/claude-outline.svg?react";
+import CodexBrowserOutline from "@/assets/cli/codex-browser.svg?react";
+import CopilotIcon from "@/assets/cli/copilot-outline.svg?react";
+import GeminiIcon from "@/assets/cli/gemini-outline.svg?react";
+import OpenAIIcon from "@/assets/cli/openai.svg?react";
 import { DndContext, DragOverlay, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type Modifier } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, useSortable, type SortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -31,12 +35,21 @@ function SessionTab({ id, pinned, children }: { id: string; pinned: boolean; chi
   </div>;
 }
 
+function CodexBrowserIcon({ showCodex = true, className }: { showCodex?: boolean; className: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <CodexBrowserOutline width={24} height={24} />
+      {showCodex && <OpenAIIcon x={7} y={10} width={10.8} height={10.8} />}
+    </svg>
+  );
+}
+
 function ToolIcon({ icon }: { icon?: string }) {
   if (icon === "codex-browser") return <CodexBrowserIcon className="h-3.5 w-3.5 shrink-0" />;
-  if (icon === "codex") return <OpenAIIcon className="h-3.5 w-3.5 shrink-0" />;
-  if (icon === "claude") return <ClaudeIcon className="h-3.5 w-3.5 shrink-0" />;
-  if (icon === "gemini") return <GeminiIcon className="h-3.5 w-3.5 shrink-0" />;
-  if (icon === "copilot") return <CopilotIcon className="h-3.5 w-3.5 shrink-0" />;
+  if (icon === "codex") return <OpenAIIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  if (icon === "claude") return <ClaudeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  if (icon === "gemini") return <GeminiIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  if (icon === "copilot") return <CopilotIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
   return <Terminal size={14} />;
 }
 

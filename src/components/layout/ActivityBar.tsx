@@ -1,6 +1,8 @@
 import { PanelRight, Settings, Mic, PanelLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { FullWidthBottomPanelIcon, SidebarBottomPanelIcon, ScreenshotIcon } from "@/components/icons/LayoutIcons";
+import FullWidthBottomPanelIcon from "@/assets/layout/bottom-panel-full-width.svg?react";
+import SidebarBottomPanelIcon from "@/assets/layout/bottom-panel-sidebar-width.svg?react";
+import ScreenshotIcon from "@/assets/layout/screenshot.svg?react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { SpeechToText } from "@/components/editor/SpeechToText";
@@ -145,7 +147,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
               layout.openBottomPanel(layout.bottomPanelTab);
               onLeaveSettings();
             }}>
-            <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+            <Icon width={20} height={20} aria-hidden="true" />
           </button>
         ))}
         <button
@@ -156,7 +158,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
           title="截图（Alt+A）"
           onClick={() => void invoke("capture_start").catch(error => console.error("无法启动截图:", error))}
         >
-          <ScreenshotIcon size={20} strokeWidth={1.75} aria-hidden="true" />
+          <ScreenshotIcon width={20} height={20} aria-hidden="true" />
         </button>
         <button
           type="button"
