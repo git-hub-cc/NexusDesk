@@ -117,6 +117,7 @@ fn cancellation_interrupts_network_wait_and_checkout() {
             }
         };
         if stage == "network" {
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();

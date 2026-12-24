@@ -31,7 +31,7 @@ test("moving the mirror tab across panes preserves its React key and inactive ta
   assert.equal(panel(), undefined);
 });
 
-function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke } = {}) {
+function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke, runGesture = () => {} } = {}) {
   const states = [], refs = [], effects = [], calls = [], decoders = [];
   const audioEvents = [];
   const timers = new Set();
@@ -127,6 +127,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
       if (command === "mirror_audio_start") return audioStart(args);
       if (command === "android_tab_audio_start") return tabAudioStart(args);
       if (command === "mirror_stop") return stop;
+      if (command === "mirror_run_gesture") return runGesture(args);
       if (command === "mirror_toggle_screen_power") return toggleScreenPower();
       if (command === "mirror_control" && args.data[0] === 10 && args.data[1] === 0) return screenOff;
       if (command === "mirror_control" && args.data[0] === 0) return key;
@@ -232,7 +233,7 @@ test("recent apps distinguish a phone-screen launch and clear a closed window's 
     if (command === "android_recent_apps") return [app];
     if (command === "android_app_windows") return windows;
     assert.equal(command, "android_open_recent_app");
-    if (result === "protected_app_window") windows = [app];
+    if (result === "app_window") windows = [app];
     return result;
   } });
   let openWindowCalls = 0;
@@ -244,19 +245,26 @@ test("recent apps distinguish a phone-screen launch and clear a closed window's 
   assert.equal(h.renderRecentApps().some(node => node.type === "summary" && node.children.includes("副屏控制快捷键")), false);
   await open();
   await tick();
-  assert.equal(hasText("已在手机主屏打开。受保护的页面可能无法投屏显示。"), true);
+  assert.equal(hasText("已在手机主屏打开。"), true);
   assert.equal(hasText("1 个应用 · 0 个副屏"), true);
 
-  result = "protected_app_window";
+  result = "app_window";
   await open();
   await tick();
-  assert.equal(hasText("当前页面受保护，可能无法投屏显示。"), true);
+  assert.equal(hasText("副屏窗口已打开"), true);
   assert.equal(hasText("1 个应用 · 1 个副屏"), true);
   assert.equal(openWindowCalls, 2);
   windows = [];
   h.poll();
   await tick();
-  assert.equal(hasText("当前页面受保护，可能无法投屏显示。"), false);
+  assert.equal(hasText("副屏窗口已打开"), false);
+  assert.equal(hasText("1 个应用 · 0 个副屏"), true);
+
+  result = "blocked";
+  await open();
+  await tick();
+  assert.equal(hasText("该应用受Android安全窗口保护（FLAG_SECURE）限制。"), true);
+  assert.equal(hasText("打开副屏"), false);
   assert.equal(hasText("1 个应用 · 0 个副屏"), true);
   h.unmount();
 });
@@ -323,7 +331,15 @@ test("Android settings follow the mirror device list and selection until the tab
 });
 
 async function swipeHarness(fullscreen = true) {
-  const h = harness({ controlledTimeouts: true });
+  const pending = [];
+  const h = harness({ controlledTimeouts: true, runGesture: () => new Promise(resolve => pending.push(resolve)) });
+  h.gestures = () => h.calls.filter(call => call.command === "mirror_run_gesture").map(call => call.args);
+  h.cancellations = () => h.calls.filter(call => call.command === "mirror_cancel_gesture").map(call => call.args);
+  h.finishGesture = async () => {
+    assert.equal(pending.length, 1);
+    pending.shift()();
+    await tick();
+  };
   h.render(); await tick(); connect(h.render()); await tick();
   h.decoders[0].options.output({ displayWidth: 1080, displayHeight: 1920, close() {} });
   if (fullscreen) h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick();
@@ -414,7 +430,7 @@ test("global Tab navigation leaves mirror focus intact so fullscreen shortcuts k
     h.calls.length = 0;
     assert.equal(h.press("ArrowUp").prevented, true);
     await tick();
-    assert.equal(h.touches().length, 1);
+    assert.equal(h.gestures()[0]?.gesture, "up");
     navigate({ key: "Tab", target: new Element({}), preventDefault() {} });
     assert.equal(focused, 1);
   } finally { h.unmount(); await tick(); }
@@ -433,59 +449,37 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
   } finally { h.unmount(); await tick(); }
 });
 
-for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "windowed"} arrows generate paced swipes in both directions and ignore repeats, overlap and cooldown`, async () => {
+for (const fullscreen of [false, true]) test((fullscreen ? "fullscreen" : "windowed") + " arrows dispatch gestures serially and retain the latest pending direction", async () => {
   const h = await swipeHarness(fullscreen);
   try {
     assert.equal(h.press("ArrowUp", { repeat: true }).prevented, true);
-    await tick(); assert.equal(h.touches().length, 0);
+    await tick();
+    assert.deepEqual(h.gestures(), []);
     assert.equal(h.press("ArrowUp").stopped, true);
-    await tick(); assert.equal(h.touches().length, 1);
-    h.press("ArrowDown"); await tick(); assert.equal(h.touches().length, 1);
-    const pointer = h.render().find(node => node.type === "canvas");
-    pointer.props.onPointerDown({});
-    for (let i = 0; i < 10; i++) await h.runTimeouts(25);
-    const packets = h.touches().map(call => new DataView(Uint8Array.from(call.args.data).buffer));
-    assert.deepEqual(packets.map(view => view.getUint8(1)), [0, ...Array(10).fill(2), 1]);
-    const assertSwipe = (views, axis, start, end, crossCenter) => {
-      const positions = views.map(view => view.getUint32(axis));
-      const crossAxis = axis === 10 ? 14 : 10;
-      const offsets = views.map(view => view.getUint32(crossAxis) - crossCenter);
-      assert.equal(positions[0], start);
-      assert.equal(positions.at(-2), end);
-      assert.equal(positions.at(-1), end);
-      assert.equal(offsets[0], 0);
-      assert.equal(offsets.at(-2), 0);
-      assert.equal(offsets.at(-1), 0);
-      assert.ok(offsets.every(offset => Math.abs(offset) <= Math.ceil(Math.abs(end - start) * 0.01)));
-      assert.ok(offsets.some(offset => offset !== 0));
-      const direction = Math.sign(end - start);
-      const distances = positions.slice(1, -1).map((position, index) => (position - positions[index]) * direction);
-      assert.ok(distances.every(distance => distance > 0));
-      assert.ok(distances[4] > distances[0] && distances[4] > distances.at(-1));
-    };
-    assertSwipe(packets, 14, 1440, 480, 540);
-    for (const view of packets) {
-      assert.equal(view.getUint16(18), 1080);
-      assert.equal(view.getUint16(20), 1920);
-    }
-    assert.equal(packets.at(-1).getUint16(22), 0);
-    assert.equal(packets.at(-1).getUint32(28), 0);
-    await h.runTimeouts(200);
-    h.press("ArrowLeft"); await tick();
-    for (let i = 0; i < 10; i++) await h.runTimeouts(25);
-    const left = h.touches().slice(12).map(call => new DataView(Uint8Array.from(call.args.data).buffer));
-    assertSwipe(left, 10, 810, 270, 960);
-    await h.runTimeouts(200);
-    h.press("ArrowRight"); await tick();
-    for (let i = 0; i < 10; i++) await h.runTimeouts(25);
-    const right = h.touches().slice(24).map(call => new DataView(Uint8Array.from(call.args.data).buffer));
-    assertSwipe(right, 10, 270, 810, 960);
-    h.press("ArrowDown"); await tick(); assert.equal(h.touches().length, 36);
-    await h.runTimeouts(200);
-    h.press("ArrowDown"); await tick();
-    for (let i = 0; i < 10; i++) await h.runTimeouts(25);
-    const down = h.touches().slice(36).map(call => new DataView(Uint8Array.from(call.args.data).buffer));
-    assertSwipe(down, 14, 480, 1440, 540);
+    await tick();
+    const [{ id, gestureId }] = h.gestures();
+    assert.deepEqual(h.gestures(), [{ id, gestureId, gesture: "up", width: 1080, height: 1920 }]);
+    assert.equal(id, h.calls.find(call => call.command === "mirror_start").args.id);
+    assert.ok(gestureId > 0);
+
+    h.press("ArrowDown");
+    h.press("ArrowLeft");
+    h.press("ArrowRight", { repeat: true });
+    h.render().find(node => node.type === "canvas").props.onPointerDown({});
+    await tick();
+    assert.equal(h.gestures().length, 1);
+    await h.finishGesture();
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["up", "left"]);
+    assert.ok(h.gestures()[1].gestureId > gestureId);
+    await h.finishGesture();
+
+    h.press("ArrowRight");
+    await tick();
+    await h.finishGesture();
+    h.press("ArrowDown");
+    await tick();
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["up", "left", "right", "down"]);
+    assert.equal(h.touches().length, 0);
     assert.equal(h.calls.some(call => call.command === "mirror_control" && call.args.data[0] === 0), false);
     await h.runTimeouts(3000);
     assert.equal(h.render().some(node => node.children.includes("方向键滑动 · 空格单击，连按两次双击 · Esc 退出")), false);
@@ -562,18 +556,24 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
     input.value = "pending";
     assert.equal(h.press("ArrowUp", { target: input }).prevented, undefined);
     input.value = "";
-    await tick(); assert.equal(h.touches().length, 2);
+    await tick();
+    assert.equal(h.touches().length, 2);
+    assert.deepEqual(h.gestures(), []);
     assert.equal(h.press("ArrowUp", { target: input }).prevented, true);
-    await tick(); assert.equal(h.touches().length, 3);
+    await tick();
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["up"]);
   } finally { h.unmount(); await tick(); }
 });
 
-for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "windowed"} swipe cancellation releases the touch and prevents remaining moves across focus, visibility and rotation changes`, async () => {
+for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "windowed"} gesture cancellation sends the matching ID and drops pending input`, async () => {
   const reasons = [...(fullscreen ? ["escape"] : []), "blur", "hidden", "inactive", "rotation", "disconnect", "unmount"];
   for (const [key, reason] of ["ArrowUp", " "].flatMap(key => reasons.map(reason => [key, reason]))) {
     const h = await swipeHarness(fullscreen);
-    h.press(key); await tick(); await h.runTimeouts(25);
-    if (key === " ") h.press(" ");
+    h.press(key);
+    await tick();
+    const [{ id, gestureId, gesture }] = h.gestures();
+    assert.equal(gesture, key === " " ? "tap" : "up");
+    h.press(key === " " ? " " : "ArrowDown");
     if (reason === "escape") h.press("Escape");
     if (reason === "blur") h.blur();
     if (reason === "hidden") h.visibility(true);
@@ -585,64 +585,59 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
     if (reason === "disconnect") h.render().find(node => node.children.includes("断开")).props.onClick();
     if (reason === "unmount") h.unmount();
     await tick();
-    const count = h.touches().length;
+    assert.deepEqual(h.cancellations(), [{ id, gestureId }], reason);
+    await h.finishGesture();
     await h.runTimeouts(1000);
-    assert.equal(h.touches().length, count, reason);
-    if (reason !== "disconnect" && reason !== "unmount") assert.equal(h.touches().at(-1).args.data[1], 1, reason);
+    assert.equal(h.gestures().length, 1, reason);
     if (reason === "escape") assert.equal(h.press("ArrowDown").prevented, true);
     if (reason === "blur") assert.equal(h.press("ArrowDown").prevented, undefined);
     if (reason === "disconnect") {
       connect(h.render()); await tick();
       await h.runTimeouts(1000);
-      assert.equal(h.touches().length, count);
+      assert.equal(h.gestures().length, 1);
     }
     if (reason !== "unmount") h.unmount();
     await tick();
   }
 });
 
-for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "windowed"} each space taps the screen center once, queues rapid presses and ignores held keys`, async () => {
+for (const fullscreen of [false, true]) test((fullscreen ? "fullscreen" : "windowed") + " queues space taps and ignores held keys", async () => {
   const h = await swipeHarness(fullscreen);
   try {
-    h.press(" ", { repeat: true }); await tick(); assert.equal(h.touches().length, 0);
-    const input = { value: "", focus() {}, closest: () => ({}) };
+    h.press(" ", { repeat: true });
+    await tick();
+    assert.deepEqual(h.gestures(), []);
+
     const canvas = h.render().find(node => node.type === "canvas");
     const target = { width: 1080, height: 1920, focus() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1080, height: 1920 }) };
     const pointer = { pointerId: 1, button: 0, clientX: 540, clientY: 960, currentTarget: target, preventDefault() {} };
     canvas.props.onPointerDown(pointer); canvas.props.onPointerUp(pointer); await tick();
     h.calls.length = 0;
+    const input = { value: "", focus() {}, closest: () => ({}) };
     h.render().find(node => node.type === "input").props.ref.current = input;
     assert.equal(h.press(" ", { target: input }).prevented, true);
+    h.press(" ");
+    h.press(" ", { repeat: true });
     await tick();
-    h.press("ArrowUp"); h.press(" ", { repeat: true }); await tick();
-    assert.equal(h.touches().length, 1);
-    await h.runTimeouts(40);
-    assert.deepEqual(h.touches().map(call => call.args.data[1]), [0, 1]);
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["tap"]);
+    await h.finishGesture();
+    await h.runTimeouts(39);
+    assert.equal(h.gestures().length, 1);
+    await h.runTimeouts(1);
+    assert.equal(h.gestures().length, 2);
+    const [first, second] = h.gestures();
+    assert.deepEqual(second, first);
+    await h.finishGesture();
     await h.runTimeouts(1000);
-    assert.deepEqual(h.touches().map(call => call.args.data[1]), [0, 1]);
-    h.calls.length = 0;
-    h.press(" "); h.press(" "); await tick();
-    assert.deepEqual(h.touches().map(call => call.args.data[1]), [0]);
-    await h.runTimeouts(40);
-    assert.deepEqual(h.touches().map(call => call.args.data[1]), [0, 1]);
-    await h.runTimeouts(40);
-    assert.deepEqual(h.touches().map(call => call.args.data[1]), [0, 1, 0]);
-    await h.runTimeouts(40);
-    assert.deepEqual(h.touches().map(call => call.args.data[1]), [0, 1, 0, 1]);
-    await h.runTimeouts(1000);
-    assert.equal(h.touches().length, 4);
-    for (const call of h.touches()) {
-      const view = new DataView(Uint8Array.from(call.args.data).buffer);
-      assert.equal(view.getUint32(10), 540);
-      assert.equal(view.getUint32(14), 960);
-      assert.equal(view.getUint16(22), call.args.data[1] === 1 ? 0 : 65535);
-    }
+    assert.equal(h.gestures().length, 2);
+
+    h.press("ArrowUp");
+    h.press(" ");
+    await tick();
+    await h.finishGesture();
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["tap", "tap", "up"]);
+    assert.equal(h.touches().length, 0);
     assert.equal(h.calls.some(call => call.command === "mirror_control" && [0, 1, 9].includes(call.args.data[0])), false);
-    h.press(" "); await tick(); assert.equal(h.touches().length, 5);
-    await h.runTimeouts(40);
-    assert.equal(h.touches().length, 6);
-    h.press("ArrowUp"); await tick(); assert.equal(h.touches().length, 7);
-    h.press(" "); await tick(); assert.equal(h.touches().length, 7);
   } finally { h.unmount(); await tick(); }
 });
 
@@ -672,14 +667,18 @@ test("space preserves text input, works after exiting fullscreen, and cancellati
     for (const extra of [{ nativeEvent: { isComposing: true } }, { ctrlKey: true }, { shiftKey: true }, { target: { closest: () => ({}) } }]) {
       assert.equal(h.press(" ", extra).prevented, undefined);
     }
-    h.press(" "); h.press(" "); await tick(); await h.runTimeouts(40);
+    h.press(" "); h.press(" "); await tick();
+    await h.finishGesture();
     h.blur(); await h.runTimeouts(1000);
-    assert.deepEqual(h.touches().map(call => call.args.data[1]), [0, 1]);
+    const [{ id, gestureId }] = h.gestures();
+    assert.deepEqual(h.cancellations(), [{ id, gestureId }]);
+    assert.equal(h.gestures().length, 1);
     h.document.focused = true;
     h.press("Escape");
     assert.equal(h.press(" ").prevented, true);
     await tick();
-    assert.deepEqual(h.touches().map(call => call.args.data[1]), [0, 1, 0]);
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["tap", "tap"]);
+    assert.ok(h.gestures()[1].gestureId > gestureId);
   } finally { h.unmount(); await tick(); }
 });
 
