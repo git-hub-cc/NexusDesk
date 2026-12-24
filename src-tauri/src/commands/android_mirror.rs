@@ -2498,6 +2498,56 @@ pub async fn mirror_keyboard_visible(
 }
 
 #[tauri::command]
+pub async fn mirror_toggle_screen_power(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+) -> Result<(), String> {
+    let session = state.session(window.label(), &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut command = adb();
+        command.args([
+            "-s",
+            &session.serial,
+            "shell",
+            "dumpsys",
+            "SurfaceFlinger",
+            "--displays",
+        ]);
+        let dump = output_with_timeout(command, Duration::from_secs(2))?;
+        let screen_on = physical_screen_on(&dump).ok_or("无法读取手机物理屏幕的电源状态")?;
+        session.write_control(&[10, if screen_on { 0 } else { 2 }])
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn physical_screen_on(dump: &str) -> Option<bool> {
+    let mut internal = false;
+    let mut screen_on = None;
+    for line in dump.lines().map(str::trim) {
+        // 旧版在显示器标题中标记内屏，新版则单独列出连接类型。
+        if line.starts_with("Display ") || line.starts_with("+ DisplayDevice{") {
+            internal = line.contains("(internal,") || line.contains(", internal,");
+        } else if line.starts_with("Virtual Display ") {
+            internal = false;
+        } else if let Some(connection_type) = line.strip_prefix("connectionType=") {
+            internal = connection_type == "Internal";
+        } else if let Some(mode) = line.strip_prefix("powerMode=").filter(|_| internal) {
+            let mode = mode.split([' ', ',', '(']).next().unwrap_or("");
+            match mode.to_ascii_uppercase().as_str() {
+                "ON" | "DOZE" | "DOZE_SUSPEND" | "DOZESUSPEND" | "ON_SUSPEND" | "ONSUSPEND" => {
+                    return Some(true);
+                }
+                "OFF" => screen_on = Some(false),
+                _ => {}
+            }
+        }
+    }
+    screen_on
+}
+
+#[tauri::command]
 pub fn mirror_keep_display_awake(
     window: tauri::Window,
     state: tauri::State<'_, MirrorState>,

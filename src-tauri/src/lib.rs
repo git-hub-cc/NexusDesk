@@ -323,6 +323,7 @@ pub fn run() {
             commands::android_mirror::mirror_close_window,
             commands::android_mirror::mirror_visible,
             commands::android_mirror::mirror_keyboard_visible,
+            commands::android_mirror::mirror_toggle_screen_power,
             commands::clipboard_cmds::watch_desktop_clipboard,
             commands::android_mirror::mirror_keep_display_awake,
             commands::android_mirror::mirror_run_gesture,

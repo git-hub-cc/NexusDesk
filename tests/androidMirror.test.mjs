@@ -9,7 +9,6 @@ const compile = path => ts.transpileModule(readFileSync(new URL(path, import.met
   compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
 }).outputText;
 const React = { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) };
-const DropdownMenu = Object.fromEntries(["Root", "Trigger", "Portal", "Content", "Item"].map(name => [name, `DropdownMenu.${name}`]));
 const EXIT_MIRROR_FULLSCREEN = "nexusdesk-exit-mirror-fullscreen";
 const metrics = new Function(`${compile("../src/components/editor/mirrorVideoMetrics.ts")}\nreturn { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket };`)();
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
@@ -32,7 +31,7 @@ test("moving the mirror tab across panes preserves its React key and inactive ta
   assert.equal(panel(), undefined);
 });
 
-function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events.onmessage("ready"), delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke } = {}) {
+function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke } = {}) {
   const states = [], refs = [], effects = [], calls = [], decoders = [];
   const audioEvents = [];
   const timers = new Set();
@@ -87,7 +86,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
       setState: patch => Object.assign(audioState, typeof patch === "function" ? patch(audioState) : patch),
     }),
     ...metrics, EXIT_MIRROR_FULLSCREEN,
-    React, DropdownMenu, TextEncoder, crypto, document, performance: { now: () => now }, getCurrentWindow: () => host,
+    React, TextEncoder, crypto, document, performance: { now: () => now }, getCurrentWindow: () => host,
     MirrorAudio: class { async resume() {} reset() { audioEvents.push("reset"); } play() { audioEvents.push("play"); } close() { audioEvents.push("close"); return audioClose; } },
     setInterval: callback => { timers.add(callback); return callback; },
     clearInterval: callback => timers.delete(callback),
@@ -128,6 +127,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
       if (command === "mirror_audio_start") return audioStart(args);
       if (command === "android_tab_audio_start") return tabAudioStart(args);
       if (command === "mirror_stop") return stop;
+      if (command === "mirror_toggle_screen_power") return toggleScreenPower();
       if (command === "mirror_control" && args.data[0] === 10 && args.data[1] === 0) return screenOff;
       if (command === "mirror_control" && args.data[0] === 0) return key;
     },
@@ -222,7 +222,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const connect = tree => tree.find(node => node.type === "button" && node.children.includes("连接")).props.onClick();
-const screenPowerAction = (tree, label) => tree.find(node => node.type === DropdownMenu.Item && node.children.includes(label));
+const screenPowerButton = tree => tree.find(node => node.type === "button" && node.props["aria-label"] === "手机屏幕电源");
 
 test("recent apps distinguish a phone-screen launch and clear a closed window's notice", async () => {
   const app = { package: "com.example.video", user_id: 0, name: "Example" };
@@ -792,27 +792,31 @@ test("reconnecting at the same resolution shows the first frame and ignores fram
   h.unmount();
 });
 
-test("screen power actions send their selected mode independently of previous requests", async () => {
-  const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
-  const screenPowerCommands = () => h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data);
-  assert.deepEqual(screenPowerCommands(), [[10, 0]]);
+test("screen power button sends one toggle per click and stays disabled while pending", async () => {
+  let releaseToggle;
+  const pending = new Promise(resolve => { releaseToggle = resolve; });
+  const h = harness({ toggleScreenPower: () => pending });
+  h.render(); await tick(); connect(h.render()); await tick();
+  const toggles = () => h.calls.filter(call => call.command === "mirror_toggle_screen_power").map(call => call.args.id);
+  const id = h.calls.find(call => call.command === "mirror_start").args.id;
+  assert.deepEqual(toggles(), []);
   const tree = h.render();
-  const trigger = tree.find(node => node.type === DropdownMenu.Trigger && node.props["aria-label"] === "手机屏幕电源");
-  assert.equal(trigger.props.disabled, false);
-  assert.equal(trigger.props["aria-pressed"], undefined);
+  const button = screenPowerButton(tree);
+  assert.equal(button.props.disabled, false);
+  assert.equal(button.props["aria-pressed"], undefined);
   assert.equal(tree.some(node => node.props["aria-label"] === "旋转"), false);
-  for (const label of ["关闭手机屏幕（投屏继续）", "点亮手机屏幕", "点亮手机屏幕", "关闭手机屏幕（投屏继续）"]) {
-    const action = screenPowerAction(h.render(), label);
-    assert.equal(action.props.disabled, false);
-    action.props.onSelect();
-  }
+  button.props.onClick();
   await tick();
-  assert.deepEqual(screenPowerCommands(), [[10, 0], [10, 0], [10, 2], [10, 2], [10, 0]]);
+  assert.deepEqual(toggles(), [id]);
+  assert.equal(screenPowerButton(h.render()).props.disabled, true);
+  releaseToggle();
+  await tick();
+  assert.equal(screenPowerButton(h.render()).props.disabled, false);
+  screenPowerButton(h.render()).props.onClick();
+  await tick();
+  assert.deepEqual(toggles(), [id, id]);
   h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
-  const disconnected = h.render();
-  assert.equal(disconnected.find(node => node.type === DropdownMenu.Trigger).props.disabled, true);
-  assert.equal(screenPowerAction(disconnected, "点亮手机屏幕").props.disabled, true);
-  assert.equal(screenPowerAction(disconnected, "关闭手机屏幕（投屏继续）").props.disabled, true);
+  assert.equal(screenPowerButton(h.render()).props.disabled, true);
   h.unmount();
 });
 
@@ -1022,31 +1026,40 @@ test("unmount delegates screen restoration to backend stop", async () => {
   assert.equal(h.calls.filter(call => call.command === "mirror_refresh_brightness").length, 0);
 });
 
-for (const turnOffAgain of [false, true]) {
-  test(`completed wake ${turnOffAgain ? "followed by screen-off retains" : "clears"} disconnect restoration`, async () => {
+for (const toggleAgain of [false, true]) {
+  test(`disconnect delegates screen restoration after ${toggleAgain ? "two toggles" : "one toggle"}`, async () => {
     const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
-    screenPowerAction(h.render(), "点亮手机屏幕").props.onSelect();
-    if (turnOffAgain) screenPowerAction(h.render(), "关闭手机屏幕（投屏继续）").props.onSelect();
+    screenPowerButton(h.render()).props.onClick();
     await tick();
+    if (toggleAgain) {
+      screenPowerButton(h.render()).props.onClick();
+      await tick();
+    }
     h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
     await tick(); await tick();
-    assert.deepEqual(h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data),
-      turnOffAgain ? [[10, 0], [10, 2], [10, 0]] : [[10, 0], [10, 2]]);
+    const commands = h.calls.filter(call => ["mirror_control", "mirror_toggle_screen_power", "mirror_stop"].includes(call.command));
+    assert.deepEqual(commands.map(call => call.command), [
+      "mirror_control", "mirror_toggle_screen_power",
+      ...(toggleAgain ? ["mirror_toggle_screen_power"] : []),
+      "mirror_stop", "mirror_stop",
+    ]);
+    assert.deepEqual(commands[0].args.data, [10, 0]);
     h.unmount();
   });
 }
 
 for (const unmount of [false, true]) {
-  test(`${unmount ? "unmounting" : "disconnecting"} while wake is queued still restores the phone`, async () => {
+  test(`${unmount ? "unmounting" : "disconnecting"} skips a queued screen power toggle`, async () => {
     const h = harness({ delayedKey: true });
     h.render(); await tick(); connect(h.render()); await tick();
     h.render().find(node => node.props["aria-label"] === "主页").props.onClick();
     await tick();
-    screenPowerAction(h.render(), "点亮手机屏幕").props.onSelect();
+    screenPowerButton(h.render()).props.onClick();
     await tick();
     if (unmount) h.unmount();
     else h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
     h.releaseKey(); await tick(); await tick();
+    assert.equal(h.calls.some(call => call.command === "mirror_toggle_screen_power"), false);
     assert.deepEqual(h.calls.filter(call => call.command === "mirror_stop" || (call.command === "mirror_control" && call.args.data[0] === 10))
       .map(call => [call.command, call.args.data]), [
       ["mirror_control", [10, 0]],

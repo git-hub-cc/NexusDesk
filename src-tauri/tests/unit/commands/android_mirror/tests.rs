@@ -2,6 +2,32 @@ use super::*;
 use std::{io::Cursor, net::TcpListener};
 
 #[test]
+fn physical_screen_power_ignores_virtual_and_external_displays() {
+    assert_eq!(
+        physical_screen_on(concat!(
+            "Display 1\n    connectionType=Internal\n    powerMode=Off\n\n",
+            "Display 2\n    connectionType=External\n    powerMode=On\n\n",
+            "Virtual Display 3\n    powerMode=On",
+        )),
+        Some(false)
+    );
+    assert_eq!(
+        physical_screen_on("Display 1 (internal, primary, \"Panel\")\n   powerMode=DOZE"),
+        Some(true)
+    );
+    assert_eq!(
+        physical_screen_on(
+            "+ DisplayDevice{1, internal, primary, \"Panel\"}\n   powerMode=OFF (0),"
+        ),
+        Some(false)
+    );
+    assert_eq!(
+        physical_screen_on("Virtual Display 1\n    powerMode=On"),
+        None
+    );
+}
+
+#[test]
 fn startup_discovery_retries_adb_errors_and_empty_lists() {
     let mut attempts = [
         Err("ADB server failed to start".to_owned()),
