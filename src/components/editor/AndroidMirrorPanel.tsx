@@ -5,6 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, FolderOpen, History, Package } from "lucide-react";
 import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
+import * as DropdownMenu from "@/utils/nativeDropdownMenu";
 import { refreshAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
@@ -153,7 +154,6 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const fullscreenQueue = useRef(Promise.resolve());
   const displayWakeQueue = useRef(Promise.resolve());
   const previousWindow = useRef<{ fullscreen: boolean; maximized: boolean } | null>(null);
-  const [screenOff, setScreenOff] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const mirrorStage = useRef<HTMLDivElement>(null);
   const refreshRequest = useRef(0);
@@ -336,7 +336,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       canvas.current?.getContext("2d")?.clearRect(0, 0, canvas.current.width, canvas.current.height);
     }
     frameRate.current = { frames: 0, started: performance.now() };
-    if (mounted.current) { setFps(0); setStatus(stopping.current ? "stopping" : "idle"); setAudioStatus(""); setScreenOff(false); setDimensions({ width: 0, height: 0 }); }
+    if (mounted.current) { setFps(0); setStatus(stopping.current ? "stopping" : "idle"); setAudioStatus(""); setDimensions({ width: 0, height: 0 }); }
   };
 
   useEffect(() => {
@@ -826,7 +826,6 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         // 后端在发送熄屏命令前记录恢复责任。
         await send(new Uint8Array([10, 0]));
         if (current.ended || connection.current !== current) return;
-        setScreenOff(true);
         console.info("[android-mirror] connect established", { id, serial });
         setStatus("connected");
       }
@@ -1052,10 +1051,17 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       </button>
       {([["返回", ArrowLeft, sendAndroidBack], ["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
         <button key={label} aria-label={label} aria-keyshortcuts={label === "返回" ? "Escape" : undefined} title={label === "返回" ? "返回（Esc）" : label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
-      <button aria-label={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} title={screenOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）"} aria-pressed={connected && !screenOff} disabled={!connected} onClick={() => {
-        void send(new Uint8Array([10, screenOff ? 2 : 0]));
-        setScreenOff(!screenOff);
-      }}><Power size={14} /></button>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger aria-label="手机屏幕电源" title="手机屏幕电源" disabled={!connected}>
+          <Power size={14} aria-hidden="true" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className="ide-menu" aria-label="手机屏幕电源操作">
+            <DropdownMenu.Item className="ide-menu-item" disabled={!connected} onSelect={() => void send(new Uint8Array([10, 2]))}>点亮手机屏幕</DropdownMenu.Item>
+            <DropdownMenu.Item className="ide-menu-item" disabled={!connected} onSelect={() => void send(new Uint8Array([10, 0]))}>关闭手机屏幕（投屏继续）</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
 
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
       <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => { setFilesOpen(open => !open); setAppsOpen(false); setRecentsOpen(false); }}><FolderOpen size={14} aria-hidden="true" /></button>

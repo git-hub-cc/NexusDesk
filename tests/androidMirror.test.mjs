@@ -9,6 +9,7 @@ const compile = path => ts.transpileModule(readFileSync(new URL(path, import.met
   compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
 }).outputText;
 const React = { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) };
+const DropdownMenu = Object.fromEntries(["Root", "Trigger", "Portal", "Content", "Item"].map(name => [name, `DropdownMenu.${name}`]));
 const EXIT_MIRROR_FULLSCREEN = "nexusdesk-exit-mirror-fullscreen";
 const metrics = new Function(`${compile("../src/components/editor/mirrorVideoMetrics.ts")}\nreturn { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket };`)();
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
@@ -86,7 +87,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
       setState: patch => Object.assign(audioState, typeof patch === "function" ? patch(audioState) : patch),
     }),
     ...metrics, EXIT_MIRROR_FULLSCREEN,
-    React, TextEncoder, crypto, document, performance: { now: () => now }, getCurrentWindow: () => host,
+    React, DropdownMenu, TextEncoder, crypto, document, performance: { now: () => now }, getCurrentWindow: () => host,
     MirrorAudio: class { async resume() {} reset() { audioEvents.push("reset"); } play() { audioEvents.push("play"); } close() { audioEvents.push("close"); return audioClose; } },
     setInterval: callback => { timers.add(callback); return callback; },
     clearInterval: callback => timers.delete(callback),
@@ -221,6 +222,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const connect = tree => tree.find(node => node.type === "button" && node.children.includes("连接")).props.onClick();
+const screenPowerAction = (tree, label) => tree.find(node => node.type === DropdownMenu.Item && node.children.includes(label));
 
 test("recent apps distinguish a phone-screen launch and clear a closed window's notice", async () => {
   const app = { package: "com.example.video", user_id: 0, name: "Example" };
@@ -790,23 +792,27 @@ test("reconnecting at the same resolution shows the first frame and ignores fram
   h.unmount();
 });
 
-test("one screen power button alternates off and on, then resets after disconnect", async () => {
+test("screen power actions send their selected mode independently of previous requests", async () => {
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
-  let tree = h.render();
-  assert.deepEqual(h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data), [[10, 0]]);
-  assert.ok(tree.find(node => node.props["aria-label"] === "点亮手机屏幕"));
-  assert.equal(tree.filter(node => node.type === "button" && ["关闭手机屏幕（投屏继续）", "点亮手机屏幕"].includes(node.props["aria-label"])).length, 1);
+  const screenPowerCommands = () => h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data);
+  assert.deepEqual(screenPowerCommands(), [[10, 0]]);
+  const tree = h.render();
+  const trigger = tree.find(node => node.type === DropdownMenu.Trigger && node.props["aria-label"] === "手机屏幕电源");
+  assert.equal(trigger.props.disabled, false);
+  assert.equal(trigger.props["aria-pressed"], undefined);
   assert.equal(tree.some(node => node.props["aria-label"] === "旋转"), false);
-  tree.find(node => node.props["aria-label"] === "点亮手机屏幕").props.onClick();
-  tree = h.render();
-  tree.find(node => node.props["aria-label"] === "关闭手机屏幕（投屏继续）").props.onClick();
+  for (const label of ["关闭手机屏幕（投屏继续）", "点亮手机屏幕", "点亮手机屏幕", "关闭手机屏幕（投屏继续）"]) {
+    const action = screenPowerAction(h.render(), label);
+    assert.equal(action.props.disabled, false);
+    action.props.onSelect();
+  }
   await tick();
-  assert.deepEqual(h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data), [[10, 0], [10, 2], [10, 0]]);
-  tree = h.render();
-  tree.find(node => node.props["aria-label"] === "点亮手机屏幕").props.onClick();
-  tree = h.render();
-  tree.find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
-  assert.ok(h.render().find(node => node.props["aria-label"] === "关闭手机屏幕（投屏继续）"));
+  assert.deepEqual(screenPowerCommands(), [[10, 0], [10, 0], [10, 2], [10, 2], [10, 0]]);
+  h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+  const disconnected = h.render();
+  assert.equal(disconnected.find(node => node.type === DropdownMenu.Trigger).props.disabled, true);
+  assert.equal(screenPowerAction(disconnected, "点亮手机屏幕").props.disabled, true);
+  assert.equal(screenPowerAction(disconnected, "关闭手机屏幕（投屏继续）").props.disabled, true);
   h.unmount();
 });
 
@@ -1019,8 +1025,8 @@ test("unmount delegates screen restoration to backend stop", async () => {
 for (const turnOffAgain of [false, true]) {
   test(`completed wake ${turnOffAgain ? "followed by screen-off retains" : "clears"} disconnect restoration`, async () => {
     const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
-    h.render().find(node => node.props["aria-label"] === "点亮手机屏幕").props.onClick();
-    if (turnOffAgain) h.render().find(node => node.props["aria-label"] === "关闭手机屏幕（投屏继续）").props.onClick();
+    screenPowerAction(h.render(), "点亮手机屏幕").props.onSelect();
+    if (turnOffAgain) screenPowerAction(h.render(), "关闭手机屏幕（投屏继续）").props.onSelect();
     await tick();
     h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
     await tick(); await tick();
@@ -1036,7 +1042,7 @@ for (const unmount of [false, true]) {
     h.render(); await tick(); connect(h.render()); await tick();
     h.render().find(node => node.props["aria-label"] === "主页").props.onClick();
     await tick();
-    h.render().find(node => node.props["aria-label"] === "点亮手机屏幕").props.onClick();
+    screenPowerAction(h.render(), "点亮手机屏幕").props.onSelect();
     await tick();
     if (unmount) h.unmount();
     else h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
