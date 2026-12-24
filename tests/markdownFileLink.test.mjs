@@ -12,6 +12,7 @@ globalThis.__markdownLinkTest = {
 const runtime = "data:text/javascript,export const { openWorkspaceFile, openPath, invoke } = globalThis.__markdownLinkTest;";
 const { resolveMarkdownFileLink: resolve, openMarkdownFileLink: open } = await import(moduleUrl("utils/markdownFileLink.ts", {
   "./assets": assetsUrl, "./workspaceFile": runtime,
+  "./paths": moduleUrl("utils/paths.ts"),
   "@tauri-apps/plugin-opener": runtime, "@tauri-apps/api/core": runtime,
 }));
 
@@ -22,6 +23,15 @@ test("local links resolve dot segments, encoded filenames and fragments separate
   assert.equal(resolve("/home/docs/readme.md", "../video.mp4").path, "/home/video.mp4");
   assert.equal(resolve("C:/docs/readme.md", "file:///C:/other/a.md").path, "C:/other/a.md");
   assert.throws(() => resolve("C:/docs/readme.md", "javascript:alert(1)"));
+});
+
+test("rewritten Windows links open across drives and network shares", () => {
+  assert.deepEqual(resolve("D:/archive/readme.md", "C%3A/docs/a%20b.md#标题"), {
+    path: "C:/docs/a b.md", fragment: "标题",
+  });
+  assert.equal(resolve("D:/archive/readme.md", "%2F%2Fserver/share/docs/a.md").path, "//server/share/docs/a.md");
+  assert.equal(resolve("//server/share/readme.md", "C%3A/docs/a.md").path, "C:/docs/a.md");
+  assert.equal(resolve("\\\\?\\UNC\\server\\share\\readme.md", "./a.md").path, "//server/share/a.md");
 });
 
 test("text and media open internally in the requested pane; only unsupported content falls back", async () => {

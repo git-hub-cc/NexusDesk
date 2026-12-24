@@ -2,7 +2,7 @@ import type { FileTreeEntry, HiddenLogicalFiles } from "@/utils/fileTree";
 import { isWithinPath, normalizePath, parentPath, pathKey, pathName, pathTitles, samePath } from "@/utils/paths";
 import { isSnapshot } from "@/utils/snapshot";
 import { fileOperationHistory, type FileOperationHistory } from "@/utils/fileOperationHistory";
-import { confirmAction, showError } from "@/utils/dialogs";
+import { confirmAction, showError, showMessage } from "@/utils/dialogs";
 import { confirmDatabaseChanges, databaseEditors, type DatabaseEditorActions } from "@/utils/databaseEditor";
 import { isDatabase } from "@/utils/assets";
 import { create } from "zustand";
@@ -1195,6 +1195,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const error = remote ? null : result.error;
         if (error && !moved.length) throw error;
         if (version !== projectVersion) return !remote && result.indexPending;
+        if (!remote && result.linkWarnings.length) {
+          showMessage(result.linkWarnings.join("\n"), "部分文件的链接未能更新");
+        }
+        if (!remote && result.indexWarning) {
+          showMessage(result.indexWarning, "文件已移动，工作区索引未能更新");
+        }
         history.selectProject(get().rootPath);
         if (error || (opts && (opts.mergeFolders || opts.overwriteAll || opts.overwritePaths?.length || opts.skipAll || opts.skipPaths?.length))) {
           history.clear();

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-type Database = Mutex<Option<Connection>>;
+pub(crate) type Database = Mutex<Option<Connection>>;
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub fn global_db() -> &'static Arc<Database> {

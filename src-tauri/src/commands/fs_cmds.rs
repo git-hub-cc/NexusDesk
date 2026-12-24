@@ -2,7 +2,9 @@ use crate::core::db;
 use crate::core::fs::{self, FileNode};
 use crate::core::path_operations::{self, Scan, Write};
 use crate::state::AppState;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tauri::{Emitter, State};
 
 use super::graph_cmds::{self, GraphSyncFile};
@@ -1254,10 +1256,10 @@ async fn move_local_entry(
     name: Option<String>,
     opts: Option<fs::TransferOptions>,
     app: tauri::AppHandle,
-    connection: std::sync::Arc<std::sync::Mutex<Option<rusqlite::Connection>>>,
+    connection: Arc<Mutex<Option<rusqlite::Connection>>>,
 ) -> Result<fs::MoveOutcome, String> {
     let database = connection.clone();
-    let (mut outcome, retry) = tauri::async_runtime::spawn_blocking(move || {
+    let (outcome, retry) = tauri::async_runtime::spawn_blocking(move || {
         let opts = opts.unwrap_or_default();
         let plan = fs::MovePlan::new(
             std::path::Path::new(&source_path),
@@ -1269,30 +1271,39 @@ async fn move_local_entry(
     })
     .await
     .map_err(|error| error.to_string())??;
-    if let Some(operation) = retry {
-        outcome.index_pending = true;
-        let moved = outcome.moved.clone();
+    if let Some(queue) = retry {
         tauri::async_runtime::spawn(async move {
             let mut delay = std::time::Duration::from_millis(250);
-            let work = std::sync::Arc::new((operation, connection, moved));
-            loop {
+            for attempt in 1..=8 {
                 tokio::time::sleep(delay).await;
-                let attempt = work.clone();
-                match tauri::async_runtime::spawn_blocking(move || {
-                    commit_move_index_with_rewrites(&attempt.1, &attempt.2, &attempt.0.rewrites)
+                let queue = queue.clone();
+                let connection = connection.clone();
+                let result = tauri::async_runtime::spawn_blocking(move || {
+                    retry_move_index(&connection, &queue, attempt == 8)
                 })
-                .await
-                {
-                    Ok(Ok(())) => break,
-                    Ok(Err(error)) => log::warn!("移动后的索引重试失败: {error}"),
-                    Err(error) => log::warn!("移动后的索引重试任务失败: {error}"),
+                .await;
+                match result {
+                    Ok(Ok(true)) => {
+                        emit_move_index_updated(&app);
+                        return;
+                    }
+                    Ok(Ok(false)) => {}
+                    Ok(Err(error)) => {
+                        log::warn!("移动后的索引提交失败: {error}");
+                        let _ = app.emit("workspace-move-index-failed", error);
+                        return;
+                    }
+                    Err(error) => {
+                        log::warn!("移动后的索引重试任务失败: {error}");
+                        let _ = app.emit("workspace-move-index-failed", error.to_string());
+                        return;
+                    }
                 }
                 delay = (delay * 2).min(std::time::Duration::from_secs(30));
             }
-            drop(work);
-            emit_move_index_updated(&app);
         });
-    } else if !outcome.moved.is_empty() {
+    } else if !outcome.index_pending && outcome.index_warning.is_none() && !outcome.moved.is_empty()
+    {
         emit_move_index_updated(&app);
     }
     Ok(outcome)
@@ -1302,27 +1313,62 @@ fn execute_local_move(
     connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
     plan: &fs::MovePlan,
     execute: impl FnOnce() -> fs::MoveOutcome,
-) -> Result<(fs::MoveOutcome, Option<PendingMoveIndex>), String> {
-    let operation = Write::begin([plan.source.as_path(), plan.target.as_path()])?;
-    let (snapshots, external_paths) = collect_move_link_documents(connection, plan)?;
-    let linked_operation = if external_paths.is_empty() {
-        None
-    } else {
-        Some(Write::begin(external_paths.iter().map(PathBuf::as_path))?)
-    };
-    let outcome = execute();
-    if !outcome.moved.is_empty() {
-        let rewrites = prepare_link_rewrites(&snapshots, &outcome.moved);
-        if let Err(error) = commit_move_index_with_rewrites(connection, &outcome.moved, &rewrites) {
-            log::warn!("移动后的链接或索引提交失败，将重试: {error}");
-            return Ok((
-                outcome,
-                Some(PendingMoveIndex {
-                    _operation: operation,
-                    _linked_operation: linked_operation,
-                    rewrites,
-                }),
-            ));
+) -> Result<(fs::MoveOutcome, Option<MoveIndexQueue>), String> {
+    let queue = move_index_queue(connection)?;
+    let mut pending = queue.lock().map_err(|error| error.to_string())?;
+    let mut external_paths = read_inbound_link_sources(connection, &plan.source)?;
+    for entry in pending.iter() {
+        for path in &mut external_paths {
+            if let Some(target) = fs::remap_moved_path(path, &entry.moved) {
+                *path = target;
+            }
+        }
+        external_paths.extend(entry.updated_sources.iter().cloned());
+    }
+    let mut seen = std::collections::HashSet::new();
+    external_paths.retain(|path| {
+        !path_is_within(path, &plan.source)
+            && seen.insert(fs::index_path_key(&path.to_string_lossy()))
+    });
+
+    let paths = [plan.source.as_path(), plan.target.as_path()]
+        .into_iter()
+        .chain(external_paths.iter().map(PathBuf::as_path));
+    let _operation = Write::begin(paths)?;
+    let mut snapshots = fs::collect_link_document_snapshots(&plan.source)?;
+    for path in external_paths {
+        snapshots.extend(fs::collect_link_document_snapshots(&path)?);
+    }
+
+    let mut outcome = execute();
+    if outcome.moved.is_empty() {
+        return Ok((outcome, None));
+    }
+    let rewrites = prepare_link_rewrites(&snapshots, &outcome.moved);
+    let updated_sources = rewrites
+        .iter()
+        .map(|rewrite| rewrite.path.clone())
+        .collect();
+    outcome.link_warnings = apply_link_rewrites(&rewrites);
+
+    let has_worker = !pending.is_empty();
+    pending.push(PendingMoveIndex {
+        moved: outcome.moved.clone(),
+        updated_sources,
+    });
+    if has_worker {
+        outcome.index_pending = true;
+        return Ok((outcome, None));
+    }
+    match commit_move_index(connection, &pending) {
+        Ok(()) => pending.clear(),
+        Err(MoveIndexError::Busy(_)) => {
+            outcome.index_pending = true;
+            return Ok((outcome, Some(queue.clone())));
+        }
+        Err(MoveIndexError::Failed(error)) => {
+            pending.clear();
+            outcome.index_warning = Some(error);
         }
     }
     Ok((outcome, None))
@@ -1332,41 +1378,62 @@ struct PreparedLinkRewrite {
     path: PathBuf,
     original: String,
     rewritten: String,
+    encoding: crate::core::text_file::TextEncoding,
 }
 
 struct PendingMoveIndex {
-    _operation: Write,
-    _linked_operation: Option<Write>,
-    rewrites: Vec<PreparedLinkRewrite>,
+    moved: Vec<fs::MovedPath>,
+    updated_sources: Vec<PathBuf>,
 }
 
-fn collect_move_link_documents(
-    connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
-    plan: &fs::MovePlan,
-) -> Result<(Vec<fs::LinkDocumentSnapshot>, Vec<PathBuf>), String> {
-    let mut snapshots = fs::collect_link_document_snapshots(&plan.source)?;
-    let inbound_sources = read_inbound_link_sources(connection, &plan.source)?;
-    let mut existing = snapshots
-        .iter()
-        .map(|snapshot| fs::index_path_key(&snapshot.path.to_string_lossy()))
-        .collect::<std::collections::HashSet<_>>();
-    let mut external_paths = Vec::new();
-    for path in inbound_sources {
-        if path_is_within(&path, &plan.source) {
-            continue;
-        }
-        let key = fs::index_path_key(&path.to_string_lossy());
-        if !existing.insert(key) {
-            continue;
-        }
-        let documents = fs::collect_link_document_snapshots(&path)?;
-        if documents.is_empty() {
-            continue;
-        }
-        external_paths.push(path);
-        snapshots.extend(documents);
+type PendingMoveIndexes = Mutex<Vec<PendingMoveIndex>>;
+type MoveIndexQueue = Arc<PendingMoveIndexes>;
+
+fn move_index_queue(connection: &db::Database) -> Result<MoveIndexQueue, String> {
+    static QUEUES: OnceLock<Mutex<HashMap<usize, Weak<PendingMoveIndexes>>>> = OnceLock::new();
+    let mut queues = QUEUES
+        .get_or_init(Mutex::default)
+        .lock()
+        .map_err(|error| error.to_string())?;
+    queues.retain(|_, queue| queue.strong_count() > 0);
+    let key = std::ptr::from_ref(connection) as usize;
+    if let Some(queue) = queues.get(&key).and_then(Weak::upgrade) {
+        return Ok(queue);
     }
-    Ok((snapshots, external_paths))
+    let queue = Arc::new(Mutex::new(Vec::new()));
+    queues.insert(key, Arc::downgrade(&queue));
+    Ok(queue)
+}
+
+fn retry_move_index(
+    connection: &db::Database,
+    queue: &MoveIndexQueue,
+    last: bool,
+) -> Result<bool, String> {
+    let mut pending = queue.lock().map_err(|error| error.to_string())?;
+    let result = {
+        let paths = pending.iter().flat_map(|entry| {
+            entry
+                .moved
+                .iter()
+                .flat_map(|path| [Path::new(&path.source), Path::new(&path.target)])
+                .chain(entry.updated_sources.iter().map(PathBuf::as_path))
+        });
+        Write::begin(paths)
+            .map_err(MoveIndexError::Busy)
+            .and_then(|_operation| commit_move_index(connection, &pending))
+    };
+    match result {
+        Ok(()) => {
+            pending.clear();
+            Ok(true)
+        }
+        Err(MoveIndexError::Busy(_)) if !last => Ok(false),
+        Err(MoveIndexError::Busy(error) | MoveIndexError::Failed(error)) => {
+            pending.clear();
+            Err(error)
+        }
+    }
 }
 
 fn read_inbound_link_sources(
@@ -1434,64 +1501,72 @@ fn prepare_link_rewrites(
     snapshots
         .iter()
         .filter_map(|snapshot| {
-            let path = fs::remap_moved_path(&snapshot.path, moved)
-                .unwrap_or_else(|| snapshot.path.clone());
+            let path = match fs::remap_moved_path(&snapshot.path, moved) {
+                Some(path) => path,
+                None if fs::move_replaced_path(&snapshot.path, moved) => return None,
+                None => snapshot.path.clone(),
+            };
             let rewritten =
                 fs::rewrite_moved_document_links(&snapshot.content, &snapshot.path, moved);
             (rewritten != snapshot.content).then(|| PreparedLinkRewrite {
                 path,
                 original: snapshot.content.clone(),
                 rewritten,
+                encoding: snapshot.encoding,
             })
         })
         .collect()
 }
 
-fn apply_link_rewrites(rewrites: &[PreparedLinkRewrite]) -> Result<(), String> {
-    for rewrite in rewrites {
-        let current = match std::fs::read_to_string(&rewrite.path) {
-            Ok(content) => content,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error.to_string()),
-        };
-        if current == rewrite.rewritten {
-            continue;
-        }
-        if current != rewrite.original {
-            return Err(format!(
-                "文件移动期间链接文件已被修改，无法自动更新：{}",
-                rewrite.path.display()
-            ));
-        }
-        let before = crate::core::text_file::metadata(&rewrite.path)?;
-        let encoding = crate::core::text_file::decode(
-            std::fs::read(&rewrite.path).map_err(|error| error.to_string())?,
-            None,
-        )?
-        .1;
-        let prepared = crate::core::text_file::prepare_write(
-            &rewrite.path,
-            &rewrite.rewritten,
-            encoding,
-            &before,
-        )?;
-        prepared.commit()?;
-    }
-    Ok(())
+fn apply_link_rewrites(rewrites: &[PreparedLinkRewrite]) -> Vec<String> {
+    rewrites
+        .iter()
+        .filter_map(|rewrite| {
+            apply_link_rewrite(rewrite).err().map(|error| {
+                let warning = format!("{}（{error}）", rewrite.path.display());
+                log::warn!("未能更新移动相关链接: {warning}");
+                warning
+            })
+        })
+        .collect()
 }
 
-fn commit_move_index_with_rewrites(
-    connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
-    moved: &[fs::MovedPath],
-    rewrites: &[PreparedLinkRewrite],
-) -> Result<(), String> {
-    apply_link_rewrites(rewrites)?;
-    let updated_sources = rewrites
-        .iter()
-        .filter(|rewrite| rewrite.path.is_file())
-        .map(|rewrite| rewrite.path.as_path())
-        .collect::<Vec<_>>();
-    commit_move_index_with_sources(connection, moved, &updated_sources)
+fn apply_link_rewrite(rewrite: &PreparedLinkRewrite) -> Result<(), String> {
+    use crate::core::text_file;
+
+    let before = std::fs::symlink_metadata(&rewrite.path).map_err(|error| error.to_string())?;
+    if !before.is_file() {
+        return Err("链接文档已被替换".into());
+    }
+    let bytes = fs::read_text_bytes(&rewrite.path)?;
+    let (current, encoding) = fs::decode_text_file(bytes, None)?;
+    if current == rewrite.rewritten && encoding == rewrite.encoding {
+        return Ok(());
+    }
+    if current != rewrite.original || encoding != rewrite.encoding {
+        return Err("文件移动期间链接文档已被修改".into());
+    }
+    let prepared =
+        text_file::prepare_write(&rewrite.path, &rewrite.rewritten, encoding, &Some(before))?;
+    prepared.commit()
+}
+
+enum MoveIndexError {
+    Busy(String),
+    Failed(String),
+}
+
+impl From<rusqlite::Error> for MoveIndexError {
+    fn from(error: rusqlite::Error) -> Self {
+        if matches!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+        ) {
+            Self::Busy(error.to_string())
+        } else {
+            Self::Failed(error.to_string())
+        }
+    }
 }
 
 fn emit_move_index_updated(app: &tauri::AppHandle) {
@@ -1499,43 +1574,51 @@ fn emit_move_index_updated(app: &tauri::AppHandle) {
     let _ = app.emit("workspace-move-indexed", ());
 }
 
-fn commit_move_index_with_sources(
-    connection: &std::sync::Mutex<Option<rusqlite::Connection>>,
-    moved: &[fs::MovedPath],
-    updated_sources: &[&Path],
-) -> Result<(), String> {
+fn commit_move_index(
+    connection: &db::Database,
+    pending: &[PendingMoveIndex],
+) -> Result<(), MoveIndexError> {
+    let mut paths = std::collections::HashSet::new();
+    for entry in pending {
+        paths.extend(entry.moved.iter().filter_map(|path| {
+            let target = Path::new(&path.target);
+            (path.subtree || target.is_file()).then_some(target)
+        }));
+        paths.extend(entry.updated_sources.iter().map(PathBuf::as_path));
+    }
     let mut files = Vec::new();
-    for path in moved {
-        let target = std::path::Path::new(&path.target);
-        if path.subtree || target.is_file() {
-            files.extend(fs::collect_workspace_metadata(target)?);
+    for path in paths {
+        if path.exists() {
+            files.extend(fs::collect_workspace_metadata(path).map_err(MoveIndexError::Failed)?);
         }
     }
-    for path in updated_sources {
-        files.extend(fs::collect_workspace_metadata(path)?);
-    }
-    let guard = connection.lock().map_err(|error| error.to_string())?;
+    let guard = connection
+        .lock()
+        .map_err(|error| MoveIndexError::Failed(error.to_string()))?;
     let Some(conn) = guard.as_ref() else {
         return Ok(());
     };
     // 其他进程占用写锁时，交给后台重试，避免阻塞此进程的其他数据库操作。
-    conn.busy_timeout(std::time::Duration::ZERO)
-        .map_err(|error| error.to_string())?;
+    conn.busy_timeout(std::time::Duration::ZERO)?;
     let result = (|| {
         let tx =
-            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
-                .map_err(|error| error.to_string())?;
-        update_moved_paths(&tx, moved)?;
-        clear_moved_links(&tx, moved)?;
-        fs::apply_workspace_metadata(&files, &tx)?;
-        tx.commit().map_err(|error| error.to_string())
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        for entry in pending {
+            update_moved_paths(&tx, &entry.moved)?;
+            clear_moved_links(&tx, &entry.moved)?;
+        }
+        fs::apply_workspace_metadata(&files, &tx).map_err(MoveIndexError::Failed)?;
+        tx.commit()?;
+        Ok(())
     })();
-    conn.busy_timeout(db::BUSY_TIMEOUT)
-        .map_err(|error| error.to_string())?;
+    conn.busy_timeout(db::BUSY_TIMEOUT)?;
     result
 }
 
-fn update_moved_paths(conn: &rusqlite::Connection, moved: &[fs::MovedPath]) -> Result<(), String> {
+fn update_moved_paths(
+    conn: &rusqlite::Connection,
+    moved: &[fs::MovedPath],
+) -> rusqlite::Result<()> {
     for table in [
         "file_meta",
         "logical_refs",
@@ -1545,13 +1628,11 @@ fn update_moved_paths(conn: &rusqlite::Connection, moved: &[fs::MovedPath]) -> R
         "local_history_heads",
         "graph_files",
     ] {
-        let exists: bool = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-                [table],
-                |row| row.get(0),
-            )
-            .map_err(|e| e.to_string())?;
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            [table],
+            |row| row.get(0),
+        )?;
         if !exists {
             continue;
         }
@@ -1563,51 +1644,40 @@ fn update_moved_paths(conn: &rusqlite::Connection, moved: &[fs::MovedPath]) -> R
             suffix
         };
         let updated = format!("?2 || {}", suffix);
-        let mut exact = conn
-            .prepare_cached(&format!(
-                "UPDATE OR REPLACE {table} SET path=?2 WHERE {path_expr}=?1"
-            ))
-            .map_err(|error| error.to_string())?;
+        let mut exact = conn.prepare_cached(&format!(
+            "UPDATE OR REPLACE {table} SET path=?2 WHERE {path_expr}=?1"
+        ))?;
         let mut descendants = conn.prepare_cached(&format!(
             "UPDATE OR REPLACE {table} SET path={updated} WHERE {path_expr}>=?3 AND {path_expr}<?4"
-        )).map_err(|error| error.to_string())?;
+        ))?;
         for path in moved {
             let source = fs::index_path_key(&path.source);
             let target = &path.target;
-            exact
-                .execute(rusqlite::params![source, target])
-                .map_err(|error| error.to_string())?;
+            exact.execute(rusqlite::params![source, target])?;
             if path.subtree {
-                descendants
-                    .execute(rusqlite::params![
-                        source,
-                        target,
-                        format!("{source}/"),
-                        format!("{source}0")
-                    ])
-                    .map_err(|error| error.to_string())?;
+                descendants.execute(rusqlite::params![
+                    source,
+                    target,
+                    format!("{source}/"),
+                    format!("{source}0")
+                ])?;
             }
         }
     }
     Ok(())
 }
 
-fn clear_moved_links(conn: &rusqlite::Connection, moved: &[fs::MovedPath]) -> Result<(), String> {
+fn clear_moved_links(conn: &rusqlite::Connection, moved: &[fs::MovedPath]) -> rusqlite::Result<()> {
     let path = db::indexed_path_expression("source_path");
-    let mut exact = conn
-        .prepare_cached(&format!("DELETE FROM links WHERE {path}=?1"))
-        .map_err(|error| error.to_string())?;
-    let mut descendants = conn
-        .prepare_cached(&format!("DELETE FROM links WHERE {path}>=?1 AND {path}<?2"))
-        .map_err(|error| error.to_string())?;
+    let mut exact = conn.prepare_cached(&format!("DELETE FROM links WHERE {path}=?1"))?;
+    let mut descendants =
+        conn.prepare_cached(&format!("DELETE FROM links WHERE {path}>=?1 AND {path}<?2"))?;
     for path in moved {
         for name in [&path.source, &path.target] {
             let key = fs::index_path_key(name);
-            exact.execute([&key]).map_err(|error| error.to_string())?;
+            exact.execute([&key])?;
             if path.subtree {
-                descendants
-                    .execute([format!("{key}/"), format!("{key}0")])
-                    .map_err(|error| error.to_string())?;
+                descendants.execute([format!("{key}/"), format!("{key}0")])?;
             }
         }
     }

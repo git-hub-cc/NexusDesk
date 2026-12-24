@@ -161,6 +161,7 @@ pub struct TreeFileLinks {
 pub struct LinkDocumentSnapshot {
     pub path: PathBuf,
     pub content: String,
+    pub encoding: TextEncoding,
 }
 
 pub fn collect_link_document_snapshots(path: &Path) -> Result<Vec<LinkDocumentSnapshot>, String> {
@@ -175,11 +176,13 @@ pub fn collect_link_document_snapshots(path: &Path) -> Result<Vec<LinkDocumentSn
         }
         if metadata.is_file() {
             if is_link_document(path)
-                && let Ok(content) = fs::read_to_string(path)
+                && let Ok((content, encoding)) =
+                    read_text_bytes(path).and_then(|bytes| decode_text_file(bytes, None))
             {
                 documents.push(LinkDocumentSnapshot {
                     path: path.to_path_buf(),
                     content,
+                    encoding,
                 });
             }
             return Ok(());
@@ -210,10 +213,22 @@ pub fn remap_moved_path(path: &Path, moved: &[MovedPath]) -> Option<PathBuf> {
             if !suffix.as_os_str().is_empty() && !item.subtree {
                 return None;
             }
-            Some((item.source.len(), Path::new(&item.target).join(suffix)))
+            let target = if suffix.as_os_str().is_empty() {
+                PathBuf::from(&item.target)
+            } else {
+                Path::new(&item.target).join(suffix)
+            };
+            Some((item.source.len(), target))
         })
         .max_by_key(|(source_length, _)| *source_length)
         .map(|(_, path)| path)
+}
+
+pub fn move_replaced_path(path: &Path, moved: &[MovedPath]) -> bool {
+    moved.iter().any(|item| {
+        path_suffix(path, Path::new(&item.target))
+            .is_some_and(|suffix| item.subtree || suffix.as_os_str().is_empty())
+    })
 }
 
 pub fn rewrite_moved_document_links(
@@ -224,7 +239,9 @@ pub fn rewrite_moved_document_links(
     let new_source_path =
         remap_moved_path(source_path, moved).unwrap_or_else(|| source_path.to_path_buf());
     let mut links = document_links(source_path, content);
-    links.extend(markdown_reference_links(content));
+    if is_markdown_document(source_path) {
+        links.extend(markdown_reference_links(source_path, content));
+    }
     links.sort_by_key(|link| link.path_range.as_ref().map(|range| range.start));
 
     let mut rewrites = Vec::new();
@@ -237,14 +254,25 @@ pub fn rewrite_moved_document_links(
             continue;
         }
         let raw_path = &content[range.clone()];
-        if raw_path.is_empty() || is_external_link(raw_path) {
+        let destination = if link.markdown {
+            percent_encoding::percent_decode_str(raw_path).decode_utf8_lossy()
+        } else {
+            raw_path.trim().into()
+        };
+        let raw_is_absolute = Path::new(destination.as_ref()).is_absolute();
+        if destination.is_empty()
+            || (is_external_link(raw_path) && (link.markdown || !raw_is_absolute))
+        {
             continue;
         }
-        let old_target = PathBuf::from(&link.path);
-        let new_target = remap_moved_path(&old_target, moved).unwrap_or(old_target);
-        let target_moved = new_target != PathBuf::from(&link.path);
-        let raw_is_absolute = Path::new(raw_path).is_absolute();
-        if !target_moved && new_source_path == source_path {
+        let old_target = Path::new(&link.path);
+        let new_target = remap_moved_path(old_target, moved);
+        let target_moved = new_target.as_deref().is_some_and(|path| path != old_target);
+        let new_target = new_target.as_deref().unwrap_or(old_target);
+        if !target_moved
+            && index_path_key(&new_source_path.to_string_lossy())
+                == index_path_key(&source_path.to_string_lossy())
+        {
             continue;
         }
         if raw_is_absolute && !target_moved {
@@ -252,12 +280,11 @@ pub fn rewrite_moved_document_links(
         }
 
         let replacement = if raw_is_absolute {
-            display_link_path(&new_target, link.markdown)
+            display_link_path(new_target, link.markdown)
         } else {
             let parent = new_source_path.parent().unwrap_or(Path::new("."));
-            let relative =
-                relative_path(parent, &new_target).unwrap_or_else(|| new_target.to_path_buf());
-            display_link_path(&relative, link.markdown)
+            let relative = relative_path(parent, new_target);
+            display_link_path(relative.as_deref().unwrap_or(new_target), link.markdown)
         };
         if replacement != raw_path {
             occupied_until = range.end;
@@ -272,39 +299,42 @@ pub fn rewrite_moved_document_links(
     result
 }
 
-fn markdown_reference_links(content: &str) -> Vec<FileLink> {
-    use pulldown_cmark::{Options, Parser};
+fn markdown_reference_links(path: &Path, content: &str) -> Vec<FileLink> {
+    use pulldown_cmark::Parser;
 
-    Parser::new_ext(content, Options::ENABLE_FOOTNOTES)
+    Parser::new(content)
         .reference_definitions()
         .iter()
         .filter_map(|(_, definition)| {
-            let destination = definition.dest.as_ref();
-            if destination.is_empty() || is_external_link(destination) {
+            let (raw_path, _) = markdown_destination(&definition.dest)?;
+            if raw_path.is_empty() {
                 return None;
             }
-            let target = resolve_link_path(Path::new("."), destination, false);
-            let path_end = destination
-                .char_indices()
-                .find_map(|(index, character)| matches!(character, '#' | '?').then_some(index))
-                .unwrap_or(destination.len());
-            let span = definition.span.clone();
-            let line = content.get(span.clone())?;
-            let open = line.find(']')?;
-            let after_label = line[open + 1..].trim_start();
-            let leading = line[open + 1..].len() - after_label.len();
-            let destination_start = span.start + open + 1 + leading;
-            let destination_start = if after_label.starts_with('<') {
-                destination_start + 1
-            } else {
-                destination_start
+            let source = content.get(definition.span.clone())?;
+            let mut characters = source.char_indices();
+            let separator = loop {
+                let (index, character) = characters.next()?;
+                if character == '\\' {
+                    characters.next();
+                } else if character == ']' && source[index + 1..].starts_with(':') {
+                    break index + 2;
+                }
             };
+            let after_label = &source[separator..];
+            let mut destination = after_label.trim_start();
+            if after_label[..after_label.len() - destination.len()].contains('\n') {
+                while let Some(quoted) = destination.strip_prefix('>') {
+                    destination = quoted.trim_start();
+                }
+            }
+            let start = source.len() - destination.len();
+            let range = markdown_destination_range(source, start, definition.span.start)?;
             Some(FileLink {
-                path: target,
+                path: resolve_link_path(path, &raw_path, false),
                 anchor: String::new(),
                 label: String::new(),
                 missing: false,
-                path_range: Some(destination_start..destination_start + path_end),
+                path_range: Some(range),
                 markdown: true,
             })
         })
@@ -319,19 +349,16 @@ fn document_links(path: &Path, content: &str) -> Vec<FileLink> {
             .collect();
     }
 
-    let bom_offset = usize::from(content.starts_with('\u{feff}'));
+    let bom_offset = content.len() - content.trim_start_matches('\u{feff}').len();
     let mut offset = bom_offset;
     let mut links = Vec::new();
     for segment in content[bom_offset..].split_inclusive('\n') {
-        let line = segment
-            .strip_suffix('\n')
-            .unwrap_or(segment)
-            .strip_suffix('\r')
-            .unwrap_or_else(|| segment.strip_suffix('\n').unwrap_or(segment));
+        let line = segment.trim();
+        let indentation = segment.len() - segment.trim_start().len();
         for (_, mut link) in parse_file_links(path, line) {
             if let Some(range) = &mut link.path_range {
-                range.start += offset;
-                range.end += offset;
+                range.start += offset + indentation;
+                range.end += offset + indentation;
             }
             links.push(link);
         }
@@ -376,6 +403,15 @@ fn normalized_move_path(path: &Path) -> String {
 }
 
 fn relative_path(from: &Path, to: &Path) -> Option<PathBuf> {
+    let normalized_from;
+    let normalized_to;
+    let (from, to) = if cfg!(windows) {
+        normalized_from = normalized_move_path(from);
+        normalized_to = normalized_move_path(to);
+        (Path::new(&normalized_from), Path::new(&normalized_to))
+    } else {
+        (from, to)
+    };
     let from_components = from.components().collect::<Vec<_>>();
     let to_components = to.components().collect::<Vec<_>>();
     let common = from_components
@@ -413,7 +449,7 @@ fn path_components_equal(
 }
 
 fn display_link_path(path: &Path, markdown: bool) -> String {
-    let value = path.to_string_lossy().replace('\\', "/");
+    let value = normalized_move_path(path);
     if markdown {
         const ENCODE_SET: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
             .add(b' ')
@@ -426,6 +462,22 @@ fn display_link_path(path: &Path, markdown: bool) -> String {
             .add(b'>')
             .add(b'[')
             .add(b']');
+        if cfg!(windows) {
+            // 保持绝对路径可被预览识别为本地链接。
+            if let Some(unc) = value.strip_prefix("//") {
+                return format!(
+                    "%2F%2F{}",
+                    percent_encoding::utf8_percent_encode(unc, ENCODE_SET)
+                );
+            }
+            if Path::new(&value).is_absolute() && value.as_bytes().get(1) == Some(&b':') {
+                return format!(
+                    "{}%3A{}",
+                    &value[..1],
+                    percent_encoding::utf8_percent_encode(&value[2..], ENCODE_SET)
+                );
+            }
+        }
         percent_encoding::utf8_percent_encode(&value, ENCODE_SET).to_string()
     } else {
         value
@@ -433,6 +485,9 @@ fn display_link_path(path: &Path, markdown: bool) -> String {
 }
 
 fn is_external_link(path: &str) -> bool {
+    if cfg!(windows) && !path.starts_with("//") && Path::new(path).is_absolute() {
+        return false;
+    }
     path.starts_with("//") || {
         static SCHEME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
         SCHEME
@@ -503,7 +558,7 @@ pub fn tree_file_links(path: &Path, content: &str) -> Vec<TreeFileLinks> {
 }
 
 fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, FileLink)> {
-    use pulldown_cmark::{Event, Parser, Tag};
+    use pulldown_cmark::{Event, LinkType, Parser, Tag};
 
     static LINKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = LINKS.get_or_init(|| {
@@ -514,7 +569,13 @@ fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, 
     for (event, range) in Parser::new(content).into_offset_iter() {
         match event {
             Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => code_ranges.push(range),
-            Event::Start(Tag::Link { dest_url, .. }) => markdown_links.push((range, dest_url)),
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                ..
+            }) => {
+                markdown_links.push((range, link_type, dest_url));
+            }
             _ => {}
         }
     }
@@ -558,21 +619,10 @@ fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, 
             },
         ));
     }
-    // URL 协议和协议相对地址不是项目文件关系。
-    static SCHEME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let scheme = SCHEME.get_or_init(|| regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").unwrap());
-    for (range, dest_url) in markdown_links {
-        let destination = dest_url.trim();
-        if destination.starts_with("//") || scheme.is_match(destination) {
+    for (range, link_type, dest_url) in markdown_links {
+        let Some((raw, anchor)) = markdown_destination(&dest_url) else {
             continue;
-        }
-        let (raw, anchor) = destination.split_once('#').unwrap_or((destination, ""));
-        let raw = raw.split_once('?').map_or(raw, |(path, _)| path);
-        if raw.is_empty() && anchor.is_empty() {
-            continue;
-        }
-        let raw = percent_encoding::percent_decode_str(raw).decode_utf8_lossy();
-        let anchor = percent_encoding::percent_decode_str(anchor).decode_utf8_lossy();
+        };
         // Markdown 链接使用完整文件名，不能给 LICENSE 等无扩展名文件补 .md。
         let label = content[range.clone()]
             .strip_prefix('[')
@@ -580,12 +630,14 @@ fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, 
             .map_or(raw.as_ref(), |(label, _)| label)
             .trim()
             .to_owned();
-        let path_range = markdown_path_range(content, &range);
+        let path_range = (link_type == LinkType::Inline)
+            .then(|| markdown_path_range(content, &range))
+            .flatten();
         links.push((
             range,
             FileLink {
                 path: resolve_link_path(path, &raw, false),
-                anchor: anchor.into_owned(),
+                anchor,
                 label,
                 missing: false,
                 path_range,
@@ -596,12 +648,45 @@ fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, 
     links
 }
 
+fn markdown_destination(destination: &str) -> Option<(std::borrow::Cow<'_, str>, String)> {
+    let destination = destination.trim();
+    if is_external_link(destination) {
+        return None;
+    }
+    let (path, anchor) = destination.split_once('#').unwrap_or((destination, ""));
+    let path = path.split_once('?').map_or(path, |(path, _)| path);
+    if path.is_empty() && anchor.is_empty() {
+        return None;
+    }
+    Some((
+        percent_encoding::percent_decode_str(path).decode_utf8_lossy(),
+        percent_encoding::percent_decode_str(anchor)
+            .decode_utf8_lossy()
+            .into_owned(),
+    ))
+}
+
 fn markdown_path_range(content: &str, link_range: &Range<usize>) -> Option<Range<usize>> {
     let source = content.get(link_range.clone())?;
     let destination_start = source.find("](")? + 2;
-    let destination = &source[destination_start..];
+    markdown_destination_range(source, destination_start, link_range.start)
+}
+
+fn markdown_destination_range(source: &str, start: usize, offset: usize) -> Option<Range<usize>> {
+    let destination = source.get(start..)?.trim_start();
+    let destination_start = source.len() - destination.len();
     let (path_start, path_end) = if let Some(destination) = destination.strip_prefix('<') {
-        let end = destination.find('>')?;
+        let mut characters = destination.char_indices();
+        let end = loop {
+            let (index, character) = characters.next()?;
+            match character {
+                '\\' => {
+                    characters.next();
+                }
+                '>' => break index,
+                _ => {}
+            }
+        };
         (destination_start + 1, destination_start + 1 + end)
     } else {
         let mut depth = 0usize;
@@ -629,16 +714,41 @@ fn markdown_path_range(content: &str, link_range: &Range<usize>) -> Option<Range
         }
         (destination_start, destination_start + end)
     };
-    let raw_destination =
-        content.get(link_range.start + path_start..link_range.start + path_end)?;
-    let path_end = raw_destination
-        .char_indices()
-        .find_map(|(index, character)| matches!(character, '#' | '?').then_some(index))
+    let raw_destination = source.get(path_start..path_end)?;
+    static SUFFIX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let suffix = SUFFIX.get_or_init(|| {
+        regex::Regex::new(r"&(?:#[xX][0-9a-fA-F]+|#[0-9]+|num|quest);|\\[\\#?]|[#?]").unwrap()
+    });
+    let path_end = suffix
+        .find_iter(raw_destination)
+        .find_map(|token| {
+            let starts_suffix = match token.as_str() {
+                "#" | "?" | r"\#" | r"\?" | "&num;" | "&quest;" => true,
+                entity if entity.starts_with("&#") => {
+                    let digits = &entity[2..entity.len() - 1];
+                    let number = if let Some(hex) = digits.strip_prefix(['x', 'X']) {
+                        u32::from_str_radix(hex, 16)
+                    } else {
+                        digits.parse::<u32>()
+                    };
+                    matches!(number, Ok(35 | 63))
+                }
+                _ => false,
+            };
+            starts_suffix.then_some(token.start())
+        })
         .unwrap_or(raw_destination.len());
-    Some(link_range.start + path_start..link_range.start + path_start + path_end)
+    Some(offset + path_start..offset + path_start + path_end)
 }
 
 fn resolve_link_path(path: &Path, raw: &str, infer_markdown: bool) -> String {
+    let normalized_path;
+    let path = if cfg!(windows) {
+        normalized_path = normalized_move_path(path);
+        Path::new(&normalized_path)
+    } else {
+        path
+    };
     let mut target = if raw.is_empty() {
         path.to_path_buf()
     } else {
@@ -956,7 +1066,7 @@ fn collect_directory_metadata_in(
         let path = entry.path();
         if is_link_document(path) {
             let revision = index_revision(&path.to_string_lossy());
-            if let Ok(content) = fs::read_to_string(path) {
+            if let Ok(content) = read_markdown_file(path) {
                 let metadata = fs::metadata(path).map_err(|e| e.to_string())?;
                 let modified = metadata
                     .modified()
@@ -1079,6 +1189,8 @@ pub struct MoveOutcome {
     pub moved: Vec<MovedPath>,
     pub error: Option<String>,
     pub index_pending: bool,
+    pub link_warnings: Vec<String>,
+    pub index_warning: Option<String>,
 }
 
 pub(super) fn transfer_path(path: &Path) -> String {
@@ -1113,6 +1225,8 @@ impl MovePlan {
             moved,
             error,
             index_pending: false,
+            link_warnings: Vec::new(),
+            index_warning: None,
         }
     }
 }

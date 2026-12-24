@@ -1,13 +1,21 @@
 import { canPreview, canReadAsText } from "./assets";
 import { openWorkspaceFile } from "./workspaceFile";
+import { normalizePath } from "./paths";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { invoke } from "@tauri-apps/api/core";
 
 export function resolveMarkdownFileLink(note: string, href: string) {
-  const base = note.replace(/\\/g, "/").split("/").map(part => encodeURIComponent(part).replace(/%3A/gi, ":")).join("/");
-  const baseUrl = base.startsWith("//") ? `file:${base}`
-    : /^[a-z]:\//i.test(base) ? `file:///${base}` : `file://${base}`;
-  const target = new URL(href.replace(/\\/g, "/"), baseUrl);
+  const base = normalizePath(note).split("/").map(part => encodeURIComponent(part).replace(/%3A/gi, ":")).join("/");
+  const uncBase = base.startsWith("//");
+  const driveBase = /^[a-z]:\//i.test(base);
+  const baseUrl = driveBase ? `file:///${base}` : `file:${uncBase ? "" : "//"}${base}`;
+  let destination = href.replace(/\\/g, "/");
+  if (driveBase || uncBase) {
+    destination = destination
+      .replace(/^([a-z])(?::|%3a)(?=\/)/i, "file:///$1:")
+      .replace(/^%2f%2f/i, "file://");
+  }
+  const target = new URL(destination, baseUrl);
   if (target.protocol !== "file:") throw new Error("不支持的文件链接协议");
   let path = decodeURIComponent(target.pathname);
   if (target.hostname) path = `//${target.hostname}${path}`;

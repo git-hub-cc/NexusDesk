@@ -12,6 +12,7 @@ fn remap_entry_paths(
             target: target.into(),
             subtree: true,
         }],
-    )?;
+    )
+    .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())
 }

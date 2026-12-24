@@ -6,6 +6,7 @@ import debounce from "lodash/debounce";
 import { fsApi, gitApi } from "@/utils/api";
 import { canReadAsText } from "@/utils/assets";
 import { logTreeDiagnostic } from "@/utils/treeDiagnostics";
+import { showMessage } from "@/utils/dialogs";
 import { isNonLocalFilePath, isWithinPath, pathKey } from "@/utils/paths";
 import { refreshOpenFiles, useWorkspaceStore, type FileRefreshMetadata, type Tab } from "@/stores/workspaceStore";
 
@@ -103,6 +104,9 @@ export function useWorkspaceWatcher() {
     });
     const graphSub = listen("workspace-move-indexed", () => {
       if (!disposed) window.dispatchEvent(new Event("nexusdesk-graph-data-changed"));
+    });
+    const moveIndexFailureSub = listen<string>("workspace-move-index-failed", ({ payload }) => {
+      if (!disposed) showMessage(payload, "文件已移动，工作区索引未能更新");
     });
 
     let refreshingDirectories = false;
@@ -224,6 +228,7 @@ export function useWorkspaceWatcher() {
       void subscription.then(unlisten => unlisten?.());
       void logicalTreeSub.then(unlisten => unlisten());
       void graphSub.then(unlisten => unlisten());
+      void moveIndexFailureSub.then(unlisten => unlisten());
     };
   }, []);
 }

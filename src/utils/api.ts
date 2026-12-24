@@ -22,6 +22,8 @@ export interface MoveOutcome {
     moved: { source: string; target: string; subtree: boolean }[];
     error: string | null;
     indexPending: boolean;
+    linkWarnings: string[];
+    indexWarning: string | null;
 }
 
 export interface TransferOptions {
