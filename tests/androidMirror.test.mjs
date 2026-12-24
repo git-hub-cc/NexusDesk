@@ -239,7 +239,7 @@ test("recent apps distinguish a phone-screen launch and clear a closed window's 
   const hasText = text => h.renderRecentApps().some(node => node.children.includes(text));
   h.renderRecentApps();
   await tick();
-  assert.ok(h.renderRecentApps().some(node => node.type === "summary" && node.children.includes("副屏控制快捷键")));
+  assert.equal(h.renderRecentApps().some(node => node.type === "summary" && node.children.includes("副屏控制快捷键")), false);
   await open();
   await tick();
   assert.equal(hasText("已在手机主屏打开。受保护的页面可能无法投屏显示。"), true);

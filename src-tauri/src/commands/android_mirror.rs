@@ -6,6 +6,8 @@ use crate::core::process::hidden_command;
 mod app_fullscreen;
 #[path = "android_app_windows.rs"]
 pub mod app_windows;
+#[path = "mirror_gesture.rs"]
+pub mod mirror_gesture;
 #[path = "mirror_video_socket.rs"]
 mod video_socket;
 use std::{
@@ -297,6 +299,8 @@ struct Session {
     restore_screen: AtomicBool,
     visible: AtomicBool,
     display_wake: Mutex<DisplayWakeState>,
+    gestures: Mutex<mirror_gesture::GesturePlanner>,
+    cancelled_gesture: AtomicU32,
 }
 
 fn adb() -> Command {
@@ -1268,6 +1272,8 @@ impl MirrorState {
             restore_screen: AtomicBool::new(false),
             visible: AtomicBool::new(true),
             display_wake: Mutex::new(DisplayWakeState::default()),
+            gestures: Mutex::default(),
+            cancelled_gesture: AtomicU32::new(0),
         });
         map.insert(id.into(), session.clone());
         Ok((session, previous))
@@ -2129,6 +2135,7 @@ fn start(
         control
             .set_write_timeout(Some(Duration::from_secs(2)))
             .map_err(|e| e.to_string())?;
+        control.set_nodelay(true).map_err(|e| e.to_string())?;
         video
             .set_read_timeout(Some(Duration::from_secs(10)))
             .map_err(|e| e.to_string())?;
@@ -2513,6 +2520,105 @@ fn input_method_visible(dump: &str) -> bool {
         line.split_ascii_whitespace()
             .any(|field| matches!(field, "mInputShown=true" | "mInputViewShown=true"))
     })
+}
+
+#[tauri::command]
+pub async fn mirror_run_gesture(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+    gesture_id: u32,
+    gesture: mirror_gesture::Gesture,
+    width: u16,
+    height: u16,
+) -> Result<(), String> {
+    if width == 0 || height == 0 || gesture_id == 0 {
+        return Err("无效的投屏手势尺寸".into());
+    }
+    let session = state.session(window.label(), &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut planner = session.gestures.lock().unwrap();
+        let started = Instant::now();
+        let mut deadline = started;
+        let mut pressed = None;
+        let mut moves = 0;
+        log::debug!(target: "android_mirror", "gesture accepted id={id} gesture_id={gesture_id} direction={gesture:?}");
+        for step in planner.plan(gesture, width.into(), height.into()) {
+            thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            if session.cancelled_gesture.load(Ordering::Acquire) >= gesture_id {
+                if let Some((x, y)) = pressed {
+                    session.write_control(&gesture_touch_message(x, y, width, height, 1))?;
+                }
+                log::debug!(target: "android_mirror", "gesture cancelled id={id} gesture_id={gesture_id} moves={moves} elapsed_ms={}", started.elapsed().as_millis());
+                return Ok(());
+            }
+            let action = match step.phase {
+                mirror_gesture::Phase::Press => 0,
+                mirror_gesture::Phase::Move => 2,
+                mirror_gesture::Phase::Release => 1,
+            };
+            let result = session.write_control(&gesture_touch_message(step.x, step.y, width, height, action));
+            if let Err(error) = result {
+                log::warn!(target: "android_mirror", "gesture write failed id={id} gesture_id={gesture_id} action={action} moves={moves}: {error}");
+                return Err(error);
+            }
+            pressed = (action != 1).then_some((step.x, step.y));
+            if action != 2 || moves == 0 {
+                log::debug!(target: "android_mirror", "gesture written id={id} gesture_id={gesture_id} action={action} moves={moves} elapsed_ms={}", started.elapsed().as_millis());
+            }
+            moves += u32::from(action == 2);
+            deadline += Duration::from_millis(step.delay_ms);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn mirror_cancel_gesture(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+    gesture_id: u32,
+) -> Result<(), String> {
+    let session = state.session(window.label(), &id)?;
+    session
+        .cancelled_gesture
+        .fetch_max(gesture_id, Ordering::AcqRel);
+    Ok(())
+}
+
+fn gesture_touch_message(x: i32, y: i32, width: u16, height: u16, action: u8) -> [u8; 32] {
+    let mut bytes = [0; 32];
+    bytes[0] = 2;
+    bytes[1] = action;
+    bytes[2..10].copy_from_slice(&u64::MAX.to_be_bytes());
+    bytes[10..14].copy_from_slice(&(x.clamp(0, i32::from(width) - 1) as u32).to_be_bytes());
+    bytes[14..18].copy_from_slice(&(y.clamp(0, i32::from(height) - 1) as u32).to_be_bytes());
+    bytes[18..20].copy_from_slice(&width.to_be_bytes());
+    bytes[20..22].copy_from_slice(&height.to_be_bytes());
+    bytes[22..24].copy_from_slice(&(if action == 1 { 0 } else { u16::MAX }).to_be_bytes());
+    bytes[27] = u8::from(action != 2);
+    bytes[31] = u8::from(action != 1);
+    bytes
+}
+
+#[cfg(test)]
+#[test]
+fn gesture_touch_message_matches_scrcpy_protocol() {
+    let expected = [
+        2, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 3, 231, 1, 244, 3, 232,
+        255, 255, 0, 0, 0, 1, 0, 0, 0, 1,
+    ];
+    assert_eq!(gesture_touch_message(-1, 1000, 500, 1000, 0), expected);
+    let moved = gesture_touch_message(-1, 1000, 500, 1000, 2);
+    assert_eq!((moved[1], moved[27], moved[31]), (2, 0, 1));
+    let released = gesture_touch_message(-1, 1000, 500, 1000, 1);
+    assert_eq!(
+        (released[1], released[22], released[23], released[31]),
+        (1, 0, 0, 0)
+    );
 }
 
 #[tauri::command]

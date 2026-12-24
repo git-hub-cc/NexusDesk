@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw, X } from "lucide-react";
 
 type AppKey = { package: string; user_id: number };
-type RecentApp = AppKey & { name: string };
+type RecentApp = AppKey & { name: string; warning?: string };
 type OpenAppResult = "app_window" | "phone_screen" | "protected_app_window";
 type Notice = { text: string; windowId?: string };
 
@@ -72,6 +72,7 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
   }, [busy, deviceReady, serial]);
 
   const run = async (app: RecentApp, close = false) => {
+    if (!close && app.warning && !window.confirm(`${app.warning}\n\n仍要打开副屏吗？`)) return;
     setBusy(appId(app));
     setError("");
     setNotice(null);
@@ -102,7 +103,7 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
   const recentIds = new Set(apps.map(appId));
   const rows = [
     ...apps,
-    ...windows.filter(app => !recentIds.has(appId(app))).map(app => ({ ...app, name: app.package })),
+    ...windows.filter(app => !recentIds.has(appId(app))).map(app => ({ ...app, name: app.package, warning: undefined })),
   ];
 
   return <aside aria-label="最近任务" className="android-mirror-sidebar flex h-full flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
@@ -114,16 +115,6 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
       <button title="关闭最近任务" aria-label="关闭最近任务" onClick={onClose}><X size={14} /></button>
     </div>
     {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}
-    {deviceReady && rows.length > 0 && <details className="border-b border-ide-panel-border p-2 text-ui-xs text-ide-text-secondary">
-      <summary className="cursor-pointer">副屏控制快捷键</summary>
-      <ul className="mt-1 space-y-1">
-        <li><kbd>Ctrl</kbd> + 左键拖动，双指缩放或旋转</li>
-        <li><kbd>Shift</kbd> + 左键拖动，双指纵向滑动</li>
-        <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + 左键拖动，双指横向滑动</li>
-        <li><kbd>左 Alt</kbd> + <kbd>V</kbd>，粘贴电脑剪贴板文本</li>
-        <li><kbd>F11</kbd> 切换全屏，<kbd>Esc</kbd> 退出全屏。全屏时保持电脑显示器常亮。</li>
-      </ul>
-    </details>}
     <ul className="min-h-0 flex-1 overflow-auto">
       {deviceReady && !loading && !error && rows.length === 0 && <li className="p-3 text-ide-text-muted">没有可见的最近任务</li>}
       {deviceReady && rows.map(app => {
@@ -136,6 +127,7 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
             <div className="truncate text-ui-xs text-ide-text-muted" title={app.package}>
               {app.user_id !== 0 ? `用户 ${app.user_id} · ` : ""}{app.package}
             </div>
+            {app.warning && <div className="mt-1 text-ui-xs text-ide-status-yellow">{app.warning}</div>}
           </div>
           <div className="flex flex-wrap gap-1">
             <button className="ide-control rounded-sm px-2 py-1" disabled={Boolean(busy)}

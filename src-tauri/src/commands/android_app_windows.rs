@@ -28,6 +28,16 @@ pub struct RecentApp {
     #[serde(flatten)]
     key: AppKey,
     name: String,
+    warning: Option<&'static str>,
+}
+
+fn secondary_display_warning(package: &str) -> Option<&'static str> {
+    match package {
+        "com.tencent.mm" => {
+            Some("该应用可能启用 Android 安全窗口保护（FLAG_SECURE），副屏可能无法显示部分页面。")
+        }
+        _ => None,
+    }
 }
 
 #[derive(Serialize)]
@@ -429,7 +439,8 @@ pub async fn android_recent_apps(
                     .get(&key.package)
                     .cloned()
                     .unwrap_or_else(|| key.package.clone());
-                RecentApp { key, name }
+                let warning = secondary_display_warning(&key.package);
+                RecentApp { key, name, warning }
             })
             .collect())
     })
@@ -762,7 +773,8 @@ mod desktop {
                             if hwnd.is_null() {
                                 continue;
                             }
-                            self.fullscreen = AppFullscreen::start(hwnd, self.child.id());
+                            self.fullscreen =
+                                AppFullscreen::start(hwnd, self.child.id(), serial, display);
                             return Ok(
                                 if focus
                                     .window_id

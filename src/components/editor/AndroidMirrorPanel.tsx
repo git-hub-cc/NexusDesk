@@ -104,7 +104,8 @@ type Connection = { audioRoute?: MirrorAudioRoute; unregisterAudio?: () => void;
 function emptyReceiveStats() {
   return { packets: 0, bytes: 0, config: 0, key: 0, delta: 0, waitingDrop: 0, forwarded: 0, audioPackets: 0 };
 }
-type Gesture = { connection: Connection; width: number; height: number; x: number; y: number; pressed: boolean; pendingTaps?: number; timer?: ReturnType<typeof setTimeout> };
+type GestureAction = "up" | "down" | "left" | "right" | "tap";
+type Gesture = { id: number; connection: Connection; action: GestureAction; cancelled: boolean; pendingTaps: number; pendingSwipe?: GestureAction };
 
 function touchMessage(x: number, y: number, width: number, height: number, action: number): Uint8Array {
   const bytes = new Uint8Array(32); bytes[0] = 2; bytes[1] = action;
@@ -142,7 +143,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenHint, setFullscreenHint] = useState(false);
   const gesture = useRef<Gesture | null>(null);
-  const gestureCooldown = useRef(0);
+  const nextGestureId = useRef(0);
   const [filesOpen, setFilesOpen] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
   const [recentsOpen, setRecentsOpen] = useState(false);
@@ -883,78 +884,51 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
     pointer.current = null;
   };
   const connected = status === "connected";
-  const cancelGesture = (cooldown = 200) => {
+  const cancelGesture = () => {
     const current = gesture.current;
-    if (!current) return;
-    gesture.current = null;
-    if (current.timer !== undefined) clearTimeout(current.timer);
-    gestureCooldown.current = performance.now() + cooldown;
-    if (current.pressed && connection.current === current.connection && !current.connection.ended) {
-      void send(touchMessage(current.x, current.y, current.width, current.height, 1));
-    }
+    if (!current || current.cancelled) return;
+    current.cancelled = true;
+    void invoke("mirror_cancel_gesture", { id: current.connection.id, gestureId: current.id }).catch(() => {});
   };
-  const startGesture = (action: "up" | "down" | "left" | "right" | "tap") => {
+  const startGesture = async (action: GestureAction) => {
     const session = connection.current;
     const target = canvas.current;
     if (!session || session.ended || !target || !dimensions.width || !dimensions.height
-      || pointer.current !== null || performance.now() < gestureCooldown.current) return;
-    if (gesture.current) {
-      // 快速连按空格时排队点击，避免前一次点击尚未抬起就吞掉后一次按键。
-      if (action === "tap" && gesture.current.pendingTaps !== undefined) gesture.current.pendingTaps++;
+      || pointer.current !== null || !visible.current) return;
+    const running = gesture.current;
+    if (running?.connection === session) {
+      if (running.cancelled) return;
+      if (action === "tap" && running.action === "tap") running.pendingTaps++;
+      else if (action !== "tap") running.pendingSwipe = action;
       return;
     }
     const { width, height } = target;
-    const horizontal = action === "left" || action === "right";
-    const startX = width * (action === "left" ? 0.75 : 0.25);
-    const endX = width * (action === "left" ? 0.25 : 0.75);
-    const startY = height * (action === "up" ? 0.75 : 0.25);
-    const endY = height * (action === "up" ? 0.25 : 0.75);
-    const distance = horizontal ? Math.abs(endX - startX) : Math.abs(endY - startY);
-    const bend = Math.min(distance, horizontal ? height : width) * 0.01;
-    const steps = action === "tap"
-      ? [
-        { x: width * 0.5, y: height * 0.5, action: 0, delay: 40 },
-        { x: width * 0.5, y: height * 0.5, action: 1, delay: 0 },
-      ]
-      : [
-        ...Array.from({ length: 11 }, (_, index) => {
-          const time = index / 10;
-          // 混合匀速与平滑插值，让起步和收尾稍慢，同时保留滑动惯性。
-          const progress = 0.6 * time + 0.4 * time * time * (3 - 2 * time);
-          const offset = bend * 4 * progress * (1 - progress) * (0.8 + 0.4 * progress);
-          return {
-            x: horizontal ? startX + (endX - startX) * progress : width * 0.5 + offset,
-            y: horizontal ? height * 0.5 + offset : startY + (endY - startY) * progress,
-            action: index === 0 ? 0 : 2, delay: index === 10 ? 0 : 25,
-          };
-        }),
-        { x: horizontal ? endX : width * 0.5, y: horizontal ? height * 0.5 : endY, action: 1, delay: 0 },
-      ];
-    const current: Gesture = { connection: session, width, height, x: steps[0].x, y: steps[0].y, pressed: false, pendingTaps: action === "tap" ? 0 : undefined };
+    const current: Gesture = { id: ++nextGestureId.current, connection: session, action, cancelled: false, pendingTaps: 0 };
     gesture.current = current;
-    let step = 0;
-    // 等待每个控制包写入后再发送下一步，避免慢连接积压手势。
-    const move = async () => {
-      if (gesture.current !== current) return;
-      if (connection.current !== session || session.ended
-        || !visible.current || target.width !== width || target.height !== height) {
-        cancelGesture();
-        return;
-      }
-      const next = steps[step++];
-      current.x = next.x; current.y = next.y;
-      current.pressed = next.action !== 1;
-      await send(touchMessage(current.x, current.y, width, height, next.action));
-      if (gesture.current !== current) return;
-      if (step === steps.length && current.pendingTaps) {
+    try {
+      await session.queue;
+      while (!current.cancelled && connection.current === session && !session.ended && visible.current
+        && target.width === width && target.height === height) {
+        await invoke("mirror_run_gesture", { id: session.id, gestureId: current.id, gesture: action, width, height });
+        if (current.cancelled || connection.current !== session || session.ended) break;
+        checkKeyboardAfterInput.current?.();
+        if (!current.pendingTaps) break;
         current.pendingTaps--;
-        step = 0;
-        current.timer = setTimeout(() => void move(), 40);
-      } else if (step === steps.length) cancelGesture(action === "tap" ? 0 : 200);
-      else if (next.delay === 0) void move();
-      else current.timer = setTimeout(() => void move(), next.delay);
-    };
-    void move();
+        await new Promise(resolve => setTimeout(resolve, 40));
+      }
+    } catch (reason) {
+      if (mounted.current && connection.current === session && !session.ended) {
+        setError(String(reason));
+        disconnect();
+      }
+    } finally {
+      if (gesture.current === current) {
+        gesture.current = null;
+        if (!current.cancelled && current.pendingSwipe && connection.current === session && !session.ended) {
+          void startGesture(current.pendingSwipe);
+        }
+      }
+    }
   };
   const clearImeInput = (input: HTMLInputElement) => {
     input.value = "";
@@ -1013,7 +987,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         keyRef.current(codes[event.key]);
         return;
       }
-      if (!event.repeat) startGestureRef.current(event.key === " " ? "tap" : event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : event.key === "ArrowLeft" ? "left" : "right");
+      if (!event.repeat) void startGestureRef.current(event.key === " " ? "tap" : event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : event.key === "ArrowLeft" ? "left" : "right");
     };
     window.addEventListener("keydown", onWindowKeyDown, true);
     return () => window.removeEventListener("keydown", onWindowKeyDown, true);
@@ -1058,7 +1032,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
         return;
       }
       if (e.repeat) return;
-      startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
+      void startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
     }}>
     <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar workspace-toolbar-start android-connection-toolbar gap-1" style={{ display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
       <Smartphone size={15} />

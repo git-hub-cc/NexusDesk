@@ -357,6 +357,8 @@ fn session(owner: &str) -> Arc<Session> {
         restore_screen: AtomicBool::new(false),
         visible: AtomicBool::new(true),
         display_wake: Mutex::new(DisplayWakeState::default()),
+        gestures: Mutex::default(),
+        cancelled_gesture: Default::default(),
     })
 }
 
