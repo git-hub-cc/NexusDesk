@@ -16,10 +16,35 @@ use std::{
 };
 use tauri::Manager;
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct AppKey {
     user_id: u32,
     package: String,
+}
+
+impl AppKey {
+    pub(super) fn audio_uid(&self, serial: &str) -> Result<u32, String> {
+        let mut command = adb();
+        command.args([
+            "-s",
+            serial,
+            "shell",
+            "cmd",
+            "package",
+            "list",
+            "packages",
+            "-U",
+            "--user",
+            &self.user_id.to_string(),
+            &self.package,
+        ]);
+        let packages = output_with_timeout(command, Duration::from_secs(3))?;
+        let prefix = format!("package:{} uid:", self.package);
+        packages
+            .lines()
+            .find_map(|line| line.strip_prefix(&prefix)?.trim().parse().ok())
+            .ok_or_else(|| format!("无法查询 {} 的音频 UID。", self.package))
+    }
 }
 
 #[derive(Serialize)]
@@ -168,6 +193,20 @@ impl AppWindows {
             .entries
             .values()
             .any(|entry| entry.target.serial == serial && entry.ready.is_some())
+    }
+
+    pub(super) fn audio_apps(&self, serial: &str, active: impl Fn(&str) -> bool) -> Vec<AppKey> {
+        let mut apps = self
+            .windows
+            .lock()
+            .unwrap()
+            .entries
+            .values()
+            .filter(|entry| entry.target.serial == serial && entry.running && active(&entry.label))
+            .map(|entry| entry.target.key.clone())
+            .collect::<Vec<_>>();
+        apps.sort_unstable();
+        apps
     }
 
     pub(super) fn finish_start(&self, label: &str, result: Result<OpenAppResult, String>) {

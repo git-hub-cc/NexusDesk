@@ -5,7 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, FolderOpen, History, Package } from "lucide-react";
 import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
-import { refreshAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
+import { refreshAndroidDevices, refreshMirrorAudioRoute, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
 import { createMirrorInitialPageTracker } from "./mirrorInitialPage";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
@@ -100,7 +100,7 @@ function clipboardTextStats(text: string) {
     tabs: text.split("\t").length - 1,
   };
 }
-type Connection = { audioRoute?: MirrorAudioRoute; unregisterAudio?: () => void; audioPending?: boolean; audioGeneration: number; id: string; serial: string; startup?: Promise<unknown>; stopRequested?: Promise<void>; decoder?: VideoDecoder; worker?: Worker; initialPageTracker?: ReturnType<typeof createMirrorInitialPageTracker>; backPending?: boolean; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0; lastFrameAt: number; lastKeepaliveAt: number };
+type Connection = { audioRoute?: MirrorAudioRoute; secondaryAudioApps?: string; appliedSecondaryAudioApps?: string; secondaryAudioUpdatesUnavailable?: boolean; unregisterAudio?: () => void; audioPending?: boolean; audioGeneration: number; id: string; serial: string; startup?: Promise<unknown>; stopRequested?: Promise<void>; decoder?: VideoDecoder; worker?: Worker; initialPageTracker?: ReturnType<typeof createMirrorInitialPageTracker>; backPending?: boolean; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0; lastFrameAt: number; lastKeepaliveAt: number };
 
 function emptyReceiveStats() {
   return { packets: 0, bytes: 0, config: 0, key: 0, delta: 0, waitingDrop: 0, forwarded: 0, audioPackets: 0 };
@@ -411,23 +411,41 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
 
   useLayoutEffect(() => {
     tabOpenRef.current = tabOpen;
-    if (tabOpen || secondary || !sessionSerial) return;
+    const current = connection.current;
+    if (secondary || !sessionSerial || !current) return;
+    const updateAudioApps = async (apps: string | undefined) => {
+      const changed = current.secondaryAudioApps !== apps;
+      current.secondaryAudioApps = apps;
+      const route = current.audioRoute;
+      if (!route) return;
+      route.secondaryOnly = apps !== undefined;
+      if (!changed && (apps === undefined || (route.mode !== "suspended"
+        && (current.appliedSecondaryAudioApps === apps || current.secondaryAudioUpdatesUnavailable)))) return;
+      await refreshMirrorAudioRoute(route);
+    };
+    if (tabOpen) {
+      void updateAudioApps(undefined).catch(reason => console.warn("[android-mirror] could not restore device audio", reason));
+      return;
+    }
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const checkSecondary = async () => {
-      if (!connection.current) return;
+      if (current.ended || connection.current !== current) return;
       try {
-        const hasSecondary = await invoke<boolean>("mirror_has_secondary", { serial: sessionSerial });
-        if (cancelled) return;
-        if (!hasSecondary) {
+        const state = await invoke<{ active: boolean; apps: { user_id: number; package: string }[] }>(
+          "mirror_secondary_audio_state", { serial: sessionSerial },
+        );
+        if (cancelled || current.ended || connection.current !== current) return;
+        if (!state.active) {
           effectActions.current!.disconnect();
           return;
         }
+        await updateAudioApps(JSON.stringify(state.apps));
       } catch (reason) {
         if (cancelled) return;
         console.warn("[android-mirror] could not check secondary sessions", String(reason));
       }
-      timer = setTimeout(() => void checkSecondary(), 1000);
+      if (!cancelled) timer = setTimeout(() => void checkSecondary(), 1000);
     };
     void checkSecondary();
     return () => {
@@ -784,7 +802,28 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         await current.stopRequested;
         return;
       }
-      if (connection.current !== current || route.mode === mode) return;
+      const apps = current.secondaryAudioApps;
+      const appliedApps = current.appliedSecondaryAudioApps;
+      if (connection.current !== current || (route.mode === mode && appliedApps === apps)) return;
+      const phoneAudio = mode === "phone" && apps === undefined;
+      const wasPhoneAudio = route.mode === "phone" && appliedApps === undefined;
+      if (mode !== "suspended" && route.mode !== "suspended" && !phoneAudio && !wasPhoneAudio) {
+        const generation = current.audioGeneration;
+        const updated = !current.secondaryAudioUpdatesUnavailable
+          && await invoke<boolean>("mirror_audio_update_apps", { id, secondaryOnly: apps !== undefined });
+        if (current.ended || connection.current !== current || generation !== current.audioGeneration) return;
+        if (updated) {
+          current.audio?.reset();
+          route.mode = mode;
+          current.appliedSecondaryAudioApps = apps;
+          setPhoneAudioEnabled(false);
+          return;
+        }
+        if (apps !== undefined) {
+          current.secondaryAudioUpdatesUnavailable = true;
+          throw new Error("当前音频路由无法在保持手机静音时切换为副屏隔离，已保留原音频输出。");
+        }
+      }
       const generation = ++current.audioGeneration;
       current.audio?.reset();
       if (mode === "suspended") {
@@ -797,9 +836,9 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         return;
       }
       route.mode = "suspended";
+      current.secondaryAudioUpdatesUnavailable = false;
       setPhoneAudioEnabled(false);
       setAudioStatus("等待手机音频");
-      const phoneAudio = mode === "phone";
       try {
         if (!current.audio) {
           current.audio = new MirrorAudio(id);
@@ -825,9 +864,10 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           } catch (reason) { audioFailed(String(reason)); }
           finally { audioHandlerMs.add(performance.now() - started); }
         };
-        await invoke("mirror_audio_start", { id, phoneAudio, channel: audioChannel });
+        await invoke("mirror_audio_start", { id, phoneAudio, secondaryOnly: apps !== undefined, channel: audioChannel });
         if (current.ended || connection.current !== current || generation !== current.audioGeneration) return;
         route.mode = mode;
+        current.appliedSecondaryAudioApps = apps;
         setPhoneAudioEnabled(phoneAudio);
       } catch (reason) {
         audioFailed(String(reason));
@@ -924,10 +964,16 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       current.startup = invoke("mirror_start", { id, serial, maxSize, channel, clipboardChannel, videoEndpoint });
       await current.startup;
       if (!secondary && !current.ended && connection.current === current) {
+        route.secondaryOnly = current.secondaryAudioApps !== undefined;
         current.audioRoute = route;
         current.unregisterAudio = registerMirrorAudio(route);
         setAudioStatus("等待手机音频");
-        await restoreMirrorAudio();
+        if (route.secondaryOnly) {
+          await refreshMirrorAudioRoute(route).catch(reason => {
+            console.warn("[android-mirror] could not isolate secondary audio", reason);
+          });
+        }
+        else await restoreMirrorAudio();
       }
       // adb 仍在启动时，标签页可能已关闭或断开连接。
       if (current.ended || connection.current !== current) return;

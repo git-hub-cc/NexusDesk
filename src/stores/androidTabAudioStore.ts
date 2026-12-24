@@ -70,10 +70,12 @@ export type MirrorAudioMode = "suspended" | "computer" | "phone";
 export interface MirrorAudioRoute {
   deviceKey: string;
   mode: MirrorAudioMode;
+  secondaryOnly?: boolean;
   setMode: (mode: MirrorAudioMode) => Promise<void>;
 }
 
 const mirrorRoutes = new Set<MirrorAudioRoute>();
+const mirrorRouteErrors = new WeakSet<MirrorAudioRoute>();
 let audioQueue = Promise.resolve();
 
 function queueAudioChange(change: () => Promise<void>) {
@@ -90,6 +92,25 @@ export function registerMirrorAudio(route: MirrorAudioRoute) {
 
 export function restoreMirrorAudio() {
   return queueAudioChange(resumeComputerAudio);
+}
+
+export function refreshMirrorAudioRoute(route: MirrorAudioRoute) {
+  return queueAudioChange(async () => {
+    if (!mirrorRoutes.has(route)) return;
+    if (route.secondaryOnly) {
+      const { device } = store.getState().playback ?? {};
+      if ((device?.physical_serial ?? device?.serial) === route.deviceKey) await stopTabPlayback();
+      await suspendMirrorAudio(route.deviceKey, route);
+    }
+    await route.setMode(route.mode === "suspended" ? "computer" : route.mode);
+    mirrorRouteErrors.delete(route);
+  }).catch(error => {
+    if (mirrorRoutes.has(route) && route.secondaryOnly && !mirrorRouteErrors.has(route)) {
+      mirrorRouteErrors.add(route);
+      void showError(`副屏应用音频隔离失败：${String(error)}`);
+    }
+    throw error;
+  });
 }
 
 async function resumeComputerAudio() {
@@ -121,7 +142,8 @@ function audioRestoreError(error: unknown, restoreError: unknown) {
 
 export function toggleMirrorPhoneAudio(route: MirrorAudioRoute) {
   return queueAudioChange(async () => {
-    if (!mirrorRoutes.has(route)) return;
+    if (!mirrorRoutes.has(route) || [...mirrorRoutes].some(item =>
+      item.deviceKey === route.deviceKey && item.secondaryOnly)) return;
     const playback = store.getState().playback;
     const playbackDevice = playback?.device;
     const sameDevice = (playbackDevice?.physical_serial ?? playbackDevice?.serial) === route.deviceKey;
@@ -341,13 +363,16 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
       ?? (!serial && new Set(devices.map(entry => entry.physical_serial ?? entry.serial)).size === 1 ? devices[0] : undefined);
     if (!device) throw new Error("请在「设置 → 安卓连接」选择已连接的安卓设备。");
     if (store.getState().labels[tab.id] !== source) return;
+    const deviceKey = device.physical_serial ?? device.serial;
+    if ([...mirrorRoutes].some(route => route.deviceKey === deviceKey && route.secondaryOnly)) {
+      throw new Error("该设备正在为副屏应用单独传送声音。");
+    }
     const id = crypto.randomUUID();
     const audioReturn = localSource !== "music";
     const audio = audioReturn ? new MirrorAudio(id) : undefined;
     try {
       await audio?.resume();
       if (store.getState().labels[tab.id] !== source) return;
-      const deviceKey = device.physical_serial ?? device.serial;
       previousMirror = [...mirrorRoutes].find(route => route.deviceKey === deviceKey && route.mode === "phone");
       await suspendMirrorAudio(deviceKey);
       await stopTabPlayback();

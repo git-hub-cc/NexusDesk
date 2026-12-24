@@ -358,6 +358,7 @@ fn device_discovery_preserves_unavailable_devices_and_ignores_daemon_messages() 
 
 fn audio_session(socket: TcpStream) -> AudioSession {
     AudioSession {
+        control: None,
         serial: "test".into(),
         port: None,
         child: None,

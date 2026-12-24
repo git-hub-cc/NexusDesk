@@ -7,6 +7,7 @@ pub mod app_windows;
 pub mod mirror_gesture;
 #[path = "mirror_video_socket.rs"]
 mod video_socket;
+use serde::Serialize;
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions, TryLockError},
@@ -47,11 +48,15 @@ pub(super) struct AudioSession {
     port: Option<String>,
     child: Option<Child>,
     socket: Option<TcpStream>,
+    control: Option<TcpStream>,
     pub(super) ended: tokio::sync::oneshot::Receiver<()>,
 }
 
 impl Drop for AudioSession {
     fn drop(&mut self) {
+        if let Some(control) = self.control.take() {
+            let _ = control.shutdown(Shutdown::Both);
+        }
         if let Some(socket) = self.socket.take() {
             let _ = socket.shutdown(Shutdown::Both);
         }
@@ -73,6 +78,27 @@ impl Drop for AudioSession {
     }
 }
 
+enum AppAudioSelection {
+    All,
+    Secondary(Vec<u32>),
+}
+
+impl AppAudioSelection {
+    fn write_to(&self, control: &mut TcpStream) -> io::Result<()> {
+        let count = match self {
+            Self::All => -1,
+            Self::Secondary(uids) => uids.len() as i32,
+        };
+        control.write_all(&count.to_be_bytes())?;
+        if let Self::Secondary(uids) = self {
+            for uid in uids {
+                control.write_all(&uid.to_be_bytes())?;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn start_audio(
     serial: &str,
     phone_audio: bool,
@@ -80,8 +106,42 @@ pub(super) fn start_audio(
     stopped: &AtomicBool,
     tab_audio_session: Option<String>,
 ) -> Result<AudioSession, String> {
+    start_audio_source(
+        serial,
+        phone_audio,
+        channel,
+        stopped,
+        tab_audio_session,
+        None,
+        || {},
+    )
+}
+
+fn start_audio_source(
+    serial: &str,
+    phone_audio: bool,
+    channel: Channel<Response>,
+    stopped: &AtomicBool,
+    tab_audio_session: Option<String>,
+    selection: Option<&AppAudioSelection>,
+    activate: impl FnOnce(),
+) -> Result<AudioSession, String> {
     require_supported_android(serial)?;
-    let (server, version) = server_tools()?;
+    let helper = selection
+        .map(|_| tempfile::tempdir())
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let (server, version) = if let Some(directory) = &helper {
+        let path = directory.path().join("mirror-app-audio.dex");
+        fs::write(
+            &path,
+            include_bytes!("../../../android/mirror-app-audio.dex"),
+        )
+        .map_err(|error| error.to_string())?;
+        (path, String::new())
+    } else {
+        server_tools()?
+    };
     let scid = std::process::id()
         .wrapping_mul(65537)
         .wrapping_add(NEXT_ID.fetch_add(1, Ordering::Relaxed))
@@ -100,6 +160,7 @@ pub(super) fn start_audio(
             port: None,
             child: None,
             socket: None,
+            control: None,
             ended,
         };
         let mut forward = adb();
@@ -121,27 +182,40 @@ pub(super) fn start_audio(
             &format!("CLASSPATH={remote}"),
             "app_process",
             "/",
-            "com.genymobile.scrcpy.Server",
-            &version,
-            &format!("scid={scid:08x}"),
-            "tunnel_forward=true",
-            "video=false",
-            "control=false",
-            "audio=true",
-            "audio_codec=raw",
-            if phone_audio {
-                "audio_source=playback"
-            } else {
-                "audio_source=output"
-            },
-            if phone_audio {
-                "audio_dup=true"
-            } else {
-                "audio_dup=false"
-            },
-            "cleanup=false",
-            "send_device_meta=false",
         ]);
+        if let Some(selection) = selection {
+            command.args(["MirrorAppAudio", &format!("scrcpy_{scid:08x}")]);
+            match selection {
+                AppAudioSelection::All => command.arg("all"),
+                AppAudioSelection::Secondary(uids) => command
+                    .arg("secondary")
+                    .args(uids.iter().map(u32::to_string)),
+            };
+        } else {
+            command.args([
+                "com.genymobile.scrcpy.Server",
+                &version,
+                &format!("scid={scid:08x}"),
+                "tunnel_forward=true",
+                "video=false",
+                "control=false",
+                "audio=true",
+                "audio_codec=raw",
+                if phone_audio {
+                    "audio_source=playback"
+                } else {
+                    "audio_source=output"
+                },
+                if phone_audio {
+                    "audio_dup=true"
+                } else {
+                    "audio_dup=false"
+                },
+                "cleanup=false",
+                "send_device_meta=false",
+            ]);
+        }
+        activate();
         let mut child = command
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -189,6 +263,31 @@ pub(super) fn start_audio(
             .set_read_timeout(Some(Duration::from_secs(10)))
             .map_err(|e| e.to_string())?;
         read_audio_header(&mut socket)?;
+        if selection.is_some() {
+            let mut flag = [0];
+            socket
+                .read_exact(&mut flag)
+                .map_err(|error| error.to_string())?;
+            if flag[0] == 1 {
+                let timeout = Duration::from_secs(3);
+                let mut control =
+                    TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), timeout)
+                        .map_err(|error| error.to_string())?;
+                control
+                    .set_read_timeout(Some(timeout))
+                    .map_err(|error| error.to_string())?;
+                control
+                    .set_write_timeout(Some(timeout))
+                    .map_err(|error| error.to_string())?;
+                control
+                    .read_exact(&mut flag)
+                    .map_err(|error| error.to_string())?;
+                if flag[0] != 0 {
+                    return Err("副屏音频控制连接无效".into());
+                }
+                audio.control = Some(control);
+            }
+        }
         socket.set_read_timeout(None).map_err(|e| e.to_string())?;
         audio.socket = Some(socket.try_clone().map_err(|e| e.to_string())?);
         thread::spawn(move || {
@@ -219,29 +318,104 @@ pub(super) fn start_audio(
 pub async fn mirror_audio_start(
     window: tauri::Window,
     state: tauri::State<'_, MirrorState>,
+    app_windows: tauri::State<'_, app_windows::AppWindows>,
     id: String,
     phone_audio: bool,
+    secondary_only: Option<bool>,
     channel: Channel<Response>,
 ) -> Result<(), String> {
     let session = state.session(window.label(), &id)?;
+    let apps = secondary_only
+        .unwrap_or(false)
+        .then(|| secondary_audio_state(&state, &app_windows, &session.serial).apps);
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = session.lifecycle.lock().unwrap();
         if session.stopped.load(Ordering::Acquire) {
             return Err("投屏已断开".into());
         }
+        let selection = if phone_audio && apps.is_none() {
+            None
+        } else {
+            Some(app_audio_selection(&session.serial, apps)?)
+        };
         let mut slot = session.audio_session.lock().unwrap();
-        slot.take();
-        *slot = Some(start_audio(
+        *slot = Some(start_audio_source(
             &session.serial,
             phone_audio,
             channel,
             &session.stopped,
             None,
+            selection.as_ref(),
+            || {
+                slot.take();
+            },
         )?);
         Ok(())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn app_audio_selection(
+    serial: &str,
+    apps: Option<Vec<app_windows::AppKey>>,
+) -> Result<AppAudioSelection, String> {
+    let Some(apps) = apps else {
+        return Ok(AppAudioSelection::All);
+    };
+    let mut uids = apps
+        .into_iter()
+        .map(|app| app.audio_uid(serial))
+        .collect::<Result<Vec<_>, _>>()?;
+    uids.sort_unstable();
+    uids.dedup();
+    if uids.len() > 1024 {
+        return Err("副屏应用过多".into());
+    }
+    Ok(AppAudioSelection::Secondary(uids))
+}
+
+#[tauri::command]
+pub async fn mirror_audio_update_apps(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    app_windows: tauri::State<'_, app_windows::AppWindows>,
+    id: String,
+    secondary_only: bool,
+) -> Result<bool, String> {
+    let session = state.session(window.label(), &id)?;
+    let apps =
+        secondary_only.then(|| secondary_audio_state(&state, &app_windows, &session.serial).apps);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = session.lifecycle.lock().unwrap();
+        let mut slot = session.audio_session.lock().unwrap();
+        let Some(audio) = slot.as_mut() else {
+            return Ok(false);
+        };
+        let Some(control) = audio.control.as_mut() else {
+            return Ok(false);
+        };
+        let selection = app_audio_selection(&session.serial, apps)?;
+        let mut status = [0; 4];
+        if let Err(error) = selection
+            .write_to(control)
+            .and_then(|()| control.read_exact(&mut status))
+        {
+            // 读写超时后无法确定应答边界，结束会话以便前端重新连接。
+            let _ = control.shutdown(Shutdown::Both);
+            if let Some(socket) = &audio.socket {
+                let _ = socket.shutdown(Shutdown::Both);
+            }
+            return Err(format!("无法更新副屏音频规则：{error}"));
+        }
+        let status = i32::from_be_bytes(status);
+        if status != 0 {
+            return Err(format!("Android 拒绝更新副屏音频规则（{status}）"));
+        }
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -2547,18 +2721,43 @@ pub async fn mirror_stop(
     Ok(())
 }
 
-#[tauri::command]
-pub fn mirror_has_secondary(
-    state: tauri::State<'_, MirrorState>,
-    app_windows: tauri::State<'_, app_windows::AppWindows>,
-    serial: String,
-) -> bool {
-    app_windows.has_starting_window(&serial)
-        || state.0.lock().unwrap().values().any(|session| {
+#[derive(Serialize)]
+pub struct SecondaryAudioState {
+    active: bool,
+    apps: Vec<app_windows::AppKey>,
+}
+
+fn secondary_audio_state(
+    state: &MirrorState,
+    app_windows: &app_windows::AppWindows,
+    serial: &str,
+) -> SecondaryAudioState {
+    let starting = app_windows.has_starting_window(serial);
+    let owners: Vec<_> = state
+        .0
+        .lock()
+        .unwrap()
+        .values()
+        .filter(|session| {
             session.secondary
                 && session.serial == serial
                 && !session.stopped.load(Ordering::Acquire)
         })
+        .map(|session| session.owner.clone())
+        .collect();
+    SecondaryAudioState {
+        active: starting || !owners.is_empty(),
+        apps: app_windows.audio_apps(serial, |label| owners.iter().any(|owner| owner == label)),
+    }
+}
+
+#[tauri::command]
+pub fn mirror_secondary_audio_state(
+    state: tauri::State<'_, MirrorState>,
+    app_windows: tauri::State<'_, app_windows::AppWindows>,
+    serial: String,
+) -> SecondaryAudioState {
+    secondary_audio_state(&state, &app_windows, &serial)
 }
 
 #[tauri::command]

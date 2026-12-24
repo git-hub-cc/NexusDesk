@@ -48,6 +48,7 @@ export function AndroidMirrorWorkspace() {
     left: state.leftTabs, right: state.rightTabs, activeLeft: state.activeLeftTabId, activeRight: state.activeRightTabId, split: state.isSplitMode,
   })));
   const [sessions, setSessions] = useState<ReadonlySet<string>>(() => new Set());
+  const previous = useRef<ReadonlyArray<{ key: string; pane: "left" | "right"; tabOpen: boolean }>>([]);
   const updateSession = useCallback((id: string, connected: boolean) => {
     setSessions(current => {
       if (current.has(id) === connected) return current;
@@ -57,17 +58,31 @@ export function AndroidMirrorWorkspace() {
       return next;
     });
   }, []);
-  const seen = new Set<string>();
-  const tabs = ([['left', left, activeLeft], ['right', right, activeRight]] as const).flatMap(([pane, tabs, activeId]) =>
-    tabs.filter(tab => tab.browser?.url === MIRROR_HOME).map(tab => {
-      const key = seen.has(tab.id) ? `${tab.id}:copy` : tab.id;
-      seen.add(key);
-      return { key, pane, active: tab.id === activeId && (pane === "left" || split), tabOpen: true };
-    }));
+  const open = ([["left", left, activeLeft], ["right", right, activeRight]] as const).flatMap(([pane, tabs, activeId]) =>
+    tabs.filter(tab => tab.browser?.url === MIRROR_HOME).map(tab => ({
+      pane, active: tab.id === activeId && (pane === "left" || split), tabOpen: true,
+    })));
+  const keys = [MIRROR_HOME, `${MIRROR_HOME}:copy`];
+  const existing = new Map(previous.current.filter(item => item.tabOpen)
+    .map(item => [item.pane, item.key]));
+  const assigned = new Set(open.flatMap(item => existing.get(item.pane) ?? []));
+  const tabs = open.flatMap(position => {
+    const existingKey = existing.get(position.pane);
+    const moved = open.length === 1 && existing.size === 1 ? [...existing.values()][0] : undefined;
+    const retained = previous.current.find(item => !item.tabOpen && !assigned.has(item.key)
+      && (item.pane === position.pane || previous.current.length === 1));
+    const key = existingKey ?? moved ?? retained?.key ?? keys.find(candidate => !assigned.has(candidate));
+    if (!key) return [];
+    assigned.add(key);
+    return [{ ...position, key }];
+  });
   // 副屏继续使用主投屏的音频与实体屏幕控制，关闭标签后暂时保留对应组件。
   for (const key of sessions) {
-    if (!seen.has(key)) tabs.push({ key, pane: "left", active: false, tabOpen: false });
+    if (!assigned.has(key)) tabs.push({
+      key, pane: previous.current.find(item => item.key === key)?.pane ?? "left", active: false, tabOpen: false,
+    });
   }
+  useLayoutEffect(() => { previous.current = tabs; });
   return <>{tabs.map(({ key, ...position }) =>
     <MirrorPosition key={key} id={key} {...position} onSessionChange={updateSession} />)}</>;
 }

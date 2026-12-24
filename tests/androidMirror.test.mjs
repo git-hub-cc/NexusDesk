@@ -18,8 +18,9 @@ test("moving the mirror tab across panes preserves its React key and inactive ta
   const tab = { id: "nexusdesk:mirror", browser: { url: "nexusdesk:mirror" } };
   const state = { leftTabs: [], rightTabs: [tab], activeLeftTabId: null, activeRightTabId: tab.id, isSplitMode: true };
   let sessions = new Set();
+  const previous = { current: [] };
   const useState = () => [sessions, update => { sessions = update(sessions); }];
-  const render = new Function("React", "useShallow", "useWorkspaceStore", "MIRROR_HOME", "useState", "useCallback", `${compile("../src/components/editor/android/AndroidMirrorWorkspace.tsx")}\nreturn AndroidMirrorWorkspace;`)(React, x => x, selector => selector(state), tab.id, useState, callback => callback);
+  const render = new Function("React", "useShallow", "useWorkspaceStore", "MIRROR_HOME", "useState", "useCallback", "useRef", "useLayoutEffect", `${compile("../src/components/editor/android/AndroidMirrorWorkspace.tsx")}\nreturn AndroidMirrorWorkspace;`)(React, x => x, selector => selector(state), tab.id, useState, callback => callback, () => previous, callback => callback());
   const panel = () => flatten(render()).find(node => node.props.pane);
   const original = panel();
   assert.equal(original.props.active, true);
@@ -36,12 +37,21 @@ test("moving the mirror tab across panes preserves its React key and inactive ta
   state.leftTabs = [tab];
   assert.equal(panel().props.key, original.props.key);
   assert.equal(panel().props.tabOpen, true);
+  state.rightTabs = [tab];
+  const right = flatten(render()).find(node => node.props.pane === "right");
+  right.props.onSessionChange(right.props.id, true);
+  state.leftTabs = [{ id: "note" }];
+  const afterClose = flatten(render());
+  assert.equal(afterClose.find(node => node.props.tabOpen === true).props.key, right.props.key);
+  assert.equal(afterClose.find(node => node.props.tabOpen === false).props.key, original.props.key);
   state.leftTabs = [];
-  panel().props.onSessionChange(tab.id, false);
+  state.rightTabs = [];
+  right.props.onSessionChange(tab.id, false);
+  right.props.onSessionChange(right.props.id, false);
   assert.equal(panel(), undefined);
 });
 
-function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke, hasSecondary = () => false, runGesture = () => {} } = {}) {
+function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke, hasSecondary = () => false, runGesture = () => {} } = {}) {
   const states = [], refs = [], effects = [], calls = [], decoders = [];
   const audioEvents = [];
   const timers = new Set();
@@ -153,7 +163,11 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
       if (command === "android_restore_app_window") return true;
       if (command === "mirror_secondary_page_changed") return secondaryPageChanged;
       if (command === "mirror_audio_start") return audioStart(args);
-      if (command === "mirror_has_secondary") return hasSecondary(args.serial);
+      if (command === "mirror_audio_update_apps") return updateAudioApps(args);
+      if (command === "mirror_secondary_audio_state") {
+        const state = await hasSecondary(args.serial);
+        return typeof state === "boolean" ? { active: state, apps: [] } : state;
+      }
       if (command === "android_tab_audio_start") return tabAudioStart(args);
       if (command === "mirror_stop") return stop;
       if (command === "mirror_run_gesture") return runGesture(args);
@@ -165,7 +179,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   };
   Object.assign(bindings, new Function("create", "Channel", "invoke", "navigator", "crypto", "showError", "MIRROR_HOME", "MUSIC_HOME", "VIDEO_HOME", "useAndroidAlertStore", "MirrorAudio", "hasAndroidMirrorTab", "useWorkspaceStore", "performance", "window", `
     ${compile("../src/stores/androidTabAudioStore.ts")}
-    return { refreshAndroidDevices, listConnectedAndroidDevices, watchAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, startAndroidTabAudio, stopAndroidTabAudio };
+    return { refreshAndroidDevices, listConnectedAndroidDevices, watchAndroidDevices, refreshMirrorAudioRoute, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, startAndroidTabAudio, stopAndroidTabAudio };
   `)(initialize => {
     Object.assign(audioState, initialize());
     return bindings.useAndroidTabAudioStore;
@@ -261,8 +275,13 @@ const connect = tree => tree.find(node => node.type === "button" && node.childre
 const screenPowerButton = tree => tree.find(node => node.type === "button" && node.props["aria-label"] === "手机屏幕电源");
 
 test("closing the Android tab keeps its audio until the last secondary session ends", async () => {
-  let secondaryCount = 2;
-  const h = harness({ controlledTimeouts: true, hasSecondary: serial => serial === "phone" && secondaryCount > 0 });
+  const apps = [{ package: "com.example.one", user_id: 0 }, { package: "com.example.two", user_id: 0 }];
+  const h = harness({
+    controlledTimeouts: true,
+    hasSecondary: serial => ({ active: serial === "phone" && apps.length > 0, apps }),
+  });
+  const audioStarts = () => h.calls.filter(call => call.command === "mirror_audio_start");
+  const audioUpdates = () => h.calls.filter(call => call.command === "mirror_audio_update_apps");
   h.render();
   await tick();
   connect(h.render());
@@ -273,14 +292,138 @@ test("closing the Android tab keeps its audio until the last secondary session e
   assert.equal(h.calls.findLast(call => call.command === "mirror_visible").args.visible, false);
   assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
   assert.equal(h.audioEvents.includes("close"), false);
+  assert.deepEqual(audioStarts().map(call => call.args.secondaryOnly), [false]);
+  assert.deepEqual(audioUpdates().map(call => call.args.secondaryOnly), [true]);
 
-  secondaryCount--;
+  await h.runTimeouts(1000);
+  assert.equal(audioUpdates().length, 1);
+  apps.pop();
   await h.runTimeouts(1000);
   assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
-  secondaryCount--;
+  assert.equal(audioStarts().length, 1);
+  assert.deepEqual(audioUpdates().map(call => call.args.secondaryOnly), [true, true]);
+  apps.pop();
   await h.runTimeouts(1000);
   assert.equal(h.calls.some(call => call.command === "mirror_stop"), true);
   assert.equal(h.audioEvents.includes("close"), true);
+  h.unmount();
+});
+
+test("reopening the Android tab restores device capture on the same audio stream", async () => {
+  const h = harness({ controlledTimeouts: true, hasSecondary: () => true });
+  h.render();
+  await tick();
+  connect(h.render());
+  await tick();
+  h.render(false, "left", undefined, false);
+  await tick();
+  h.render();
+  await tick();
+  assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").length, 1);
+  assert.deepEqual(h.calls.filter(call => call.command === "mirror_audio_update_apps")
+    .map(({ args }) => args.secondaryOnly), [true, false]);
+  h.unmount();
+});
+
+test("Android without in-place audio updates keeps the existing device capture", async () => {
+  const h = harness({ controlledTimeouts: true, hasSecondary: () => true, updateAudioApps: () => false });
+  h.render();
+  await tick();
+  connect(h.render());
+  await tick();
+  h.render(false, "left", undefined, false);
+  await tick();
+  await h.runTimeouts(1000);
+  assert.deepEqual(h.calls.filter(call => call.command === "mirror_audio_start")
+    .map(({ args }) => args.secondaryOnly), [false]);
+  assert.equal(h.calls.filter(call => call.command === "mirror_audio_update_apps").length, 1);
+  assert.equal(h.calls.some(call => call.command === "mirror_audio_stop"), false);
+  h.render();
+  await tick();
+  assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").length, 1);
+  h.unmount();
+});
+
+test("an unchanged secondary app list is retried after a temporary rule update error", async () => {
+  let attempts = 0;
+  const h = harness({
+    controlledTimeouts: true,
+    hasSecondary: () => ({ active: true, apps: [{ package: "com.example.one", user_id: 0 }] }),
+    updateAudioApps: () => {
+      if (++attempts === 1) throw new Error("temporary Android error");
+      return true;
+    },
+  });
+  h.render();
+  await tick();
+  connect(h.render());
+  await tick();
+  h.render(false, "left", undefined, false);
+  await tick();
+  assert.equal(attempts, 1);
+  await h.runTimeouts(1000);
+  assert.equal(attempts, 2);
+  await h.runTimeouts(1000);
+  assert.equal(attempts, 2);
+  assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").length, 1);
+  h.unmount();
+});
+
+test("an ended audio stream is restarted with the current secondary app list", async () => {
+  const h = harness({ controlledTimeouts: true, hasSecondary: () => true });
+  h.render();
+  await tick();
+  connect(h.render());
+  await tick();
+  h.render(false, "left", undefined, false);
+  await tick();
+  const starts = () => h.calls.filter(call => call.command === "mirror_audio_start");
+  starts()[0].args.channel.onmessage(new ArrayBuffer(0));
+  await h.runTimeouts(1000);
+  assert.deepEqual(starts().map(({ args }) => args.secondaryOnly), [false, true]);
+  h.unmount();
+});
+
+test("reopening the Android tab restores device capture after an in-flight rule update", async () => {
+  let finishUpdate;
+  const h = harness({
+    controlledTimeouts: true,
+    hasSecondary: () => true,
+    updateAudioApps: ({ secondaryOnly }) => secondaryOnly
+      ? new Promise(resolve => { finishUpdate = resolve; })
+      : true,
+  });
+  h.render();
+  await tick();
+  connect(h.render());
+  await tick();
+  h.render(false, "left", undefined, false);
+  await tick();
+  h.render();
+  finishUpdate(true);
+  await tick();
+  assert.deepEqual(h.calls.filter(call => call.command === "mirror_audio_update_apps")
+    .map(({ args }) => args.secondaryOnly), [true, false]);
+  assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").length, 1);
+  h.unmount();
+});
+
+test("reopening the Android tab restores its previous phone playback mode", async () => {
+  const h = harness({ controlledTimeouts: true, hasSecondary: () => true });
+  h.render();
+  await tick();
+  connect(h.render());
+  await tick();
+  h.render();
+  h.audioState.mirrorAudioByPane.left.toggle();
+  await tick();
+  h.render(false, "left", undefined, false);
+  await tick();
+  h.render();
+  await tick();
+  assert.deepEqual(h.calls.filter(call => call.command === "mirror_audio_start")
+    .map(({ args }) => [args.phoneAudio, args.secondaryOnly]),
+  [[false, false], [true, false], [false, true], [true, false]]);
   h.unmount();
 });
 

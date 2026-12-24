@@ -36,6 +36,7 @@ try {
     $targets = [ordered]@{
         AlertSound = 'alert-sound.dex'
         TabAudio = 'tab-audio.dex'
+        MirrorAppAudio = 'mirror-app-audio.dex'
     }
     foreach ($target in $targets.Keys) {
         $targetDirectory = Join-Path $workspace $target
