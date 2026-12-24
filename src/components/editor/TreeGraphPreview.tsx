@@ -89,6 +89,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
   }, [jump, path, pane, previewOnly]);
   const root = useWorkspaceStore(state => state.rootPath);
   const { counts, error } = useGraphData();
+  const indexRevision = useWorkspaceStore(state => state.indexRevision);
   const [queryError, setQueryError] = useState("");
   const [openError, setOpenError] = useState("");
   const [parsedLinks, setParsedLinks] = useState<{
@@ -104,7 +105,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
       error => { if (live) setParsedLinks({ path, content, links: emptyFileLinks, error: String(error) }); },
     );
     return () => { live = false; };
-  }, [path, content, shouldParseLinks]);
+  }, [path, content, shouldParseLinks, indexRevision]);
   const currentLinks = parsedLinks?.path === path && parsedLinks.content === content ? parsedLinks : null;
   const fileLinks = currentLinks?.links ?? emptyFileLinks;
   const [contextNode, setContextNode] = useState<string | null>(null);

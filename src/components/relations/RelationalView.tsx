@@ -2,13 +2,12 @@ import { PanelMinimizeButton } from "@/components/layout/PanelMinimizeButton";
 import { RelatedFileCard } from "./RelatedFileCard";
 import React, { useEffect, useState } from "react";
 import { Link, Activity, ChevronDown, ChevronRight } from "lucide-react";
-import { fsApi } from "@/utils/api";
+import { fsApi, type RelatedFileLink } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { NetworkMonitor } from "@/components/NetworkMonitor";
 import { isWithinPath } from "@/utils/paths";
 
-type FileLink = [string, string];
-type Relations = { path: string; root: string | null; backlinks: FileLink[]; outgoing: FileLink[]; error?: string };
+type Relations = { path: string; root: string | null; backlinks: RelatedFileLink[]; outgoing: RelatedFileLink[]; error?: string };
 
 export const RelationalView: React.FC = () => {
   const tab = useWorkspaceStore(state => {
@@ -42,12 +41,12 @@ export const RelationalView: React.FC = () => {
 
   // 将结果限定在发起请求的文件和项目范围内。
   const current = relations?.path === path && relations?.root === root ? relations : null;
-  const group = (title: string, items: FileLink[]) => (
+  const group = (title: string, items: RelatedFileLink[]) => (
     <div className="mb-4">
       <div className="text-ide-text-primary mb-1">{title} ({items.length})</div>
       <div className="flex flex-col gap-1">
-        {items.map(([target, anchor]) => <RelatedFileCard key={JSON.stringify([target, anchor])}
-          path={target} anchor={anchor} root={root} pane={pane} onError={setNavigationError} />)}
+        {items.map(link => <RelatedFileCard key={JSON.stringify([link.path, link.anchor])}
+          {...link} root={root} pane={pane} onError={setNavigationError} />)}
       </div>
     </div>
   );

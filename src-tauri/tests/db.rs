@@ -130,6 +130,26 @@ mod tests {
     }
 
     #[test]
+    fn tree_relation_detects_missing_and_restored_targets() {
+        use nexusdesk_lib::core::fs::tree_file_links;
+
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source.tree");
+        let target = root.path().join("guide.pdf");
+        let mut links = tree_file_links(&source, "[指南](guide.pdf#intro)");
+
+        links[0].check_targets();
+        let preview = serde_json::to_value(&links).unwrap();
+        assert_eq!(preview[0]["files"][0]["missing"], true);
+        assert_eq!(preview[0]["files"][0]["anchor"], "intro");
+
+        std::fs::write(target, "").unwrap();
+        links[0].check_targets();
+        let preview = serde_json::to_value(&links).unwrap();
+        assert_eq!(preview[0]["files"][0]["missing"], false);
+    }
+
+    #[test]
     fn relations_refresh_after_replacing_links_and_normalize_targets() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE links (source_path TEXT, target_path TEXT, anchor TEXT);")

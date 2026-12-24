@@ -546,16 +546,34 @@ fn write_file_checked(
     })
 }
 
+#[derive(serde::Serialize)]
+pub struct RelatedFileLink {
+    path: String,
+    anchor: String,
+    missing: bool,
+}
+
 #[tauri::command]
 pub async fn get_file_links(
     path: String,
     reverse: bool,
     state: State<'_, AppState>,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<Vec<RelatedFileLink>, String> {
     let source = std::path::Path::new(&path);
-    if !reverse && source.is_absolute() && fs::is_link_document(source) {
-        // 直接读取当前文档，支持被 Git 忽略或刚由外部程序更新的文件。
-        return tauri::async_runtime::spawn_blocking(move || {
+    let indexed_links = if !reverse && source.is_absolute() && fs::is_link_document(source) {
+        None
+    } else {
+        let guard = state.db_conn.lock().map_err(|e| e.to_string())?;
+        Some(match guard.as_ref() {
+            Some(conn) => db::get_links(conn, &path, reverse).map_err(|e| e.to_string())?,
+            None => Vec::new(),
+        })
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let links = if let Some(links) = indexed_links {
+            links
+        } else {
+            // 直接读取当前文档，支持被 Git 忽略或刚由外部程序更新的文件。
             let source = std::path::Path::new(&path);
             let content = fs::read_markdown_file(source)?;
             let mut links = fs::collect_links(source, &content)?;
@@ -564,16 +582,19 @@ pub async fn get_file_links(
             }
             links.sort_unstable();
             links.dedup();
-            Ok(links)
-        })
-        .await
-        .map_err(|error| error.to_string())?;
-    }
-    let guard = state.db_conn.lock().map_err(|e| e.to_string())?;
-    guard
-        .as_ref()
-        .map(|c| db::get_links(c, &path, reverse).map_err(|e| e.to_string()))
-        .unwrap_or(Ok(Vec::new()))
+            links
+        };
+        Ok(links
+            .into_iter()
+            .map(|(path, anchor)| RelatedFileLink {
+                missing: fs::is_missing_link_target(&path),
+                path,
+                anchor,
+            })
+            .collect())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -582,7 +603,11 @@ pub async fn parse_tree_file_links(
     content: String,
 ) -> Result<Vec<fs::TreeFileLinks>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        fs::tree_file_links(std::path::Path::new(&path), &content)
+        let mut links = fs::tree_file_links(std::path::Path::new(&path), &content);
+        for node in &mut links {
+            node.check_targets();
+        }
+        links
     })
     .await
     .map_err(|error| error.to_string())

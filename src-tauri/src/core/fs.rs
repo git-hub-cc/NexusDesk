@@ -142,6 +142,7 @@ pub struct FileLink {
     path: String,
     anchor: String,
     label: String,
+    missing: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -149,6 +150,23 @@ pub struct TreeFileLinks {
     line: usize,
     title: String,
     files: Vec<FileLink>,
+}
+
+pub fn is_missing_link_target(path: &str) -> bool {
+    fs::metadata(path).is_err_and(|error| {
+        matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+        )
+    })
+}
+
+impl TreeFileLinks {
+    pub fn check_targets(&mut self) {
+        for file in &mut self.files {
+            file.missing = is_missing_link_target(&file.path);
+        }
+    }
 }
 
 pub fn tree_file_links(path: &Path, content: &str) -> Vec<TreeFileLinks> {
@@ -245,6 +263,7 @@ fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, 
                 path: resolve_link_path(path, &raw, true),
                 anchor,
                 label,
+                missing: false,
             },
         ));
     }
@@ -276,6 +295,7 @@ fn parse_file_links(path: &Path, content: &str) -> Vec<(std::ops::Range<usize>, 
                 path: resolve_link_path(path, &raw, false),
                 anchor: anchor.into_owned(),
                 label,
+                missing: false,
             },
         ));
     }
