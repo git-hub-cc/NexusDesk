@@ -105,7 +105,7 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
     ...windows.filter(app => !recentIds.has(appId(app))).map(app => ({ ...app, name: app.package })),
   ];
 
-  return <aside aria-label="最近任务" className="flex h-full w-96 max-w-[60%] shrink-0 flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
+  return <aside aria-label="最近任务" className="android-mirror-sidebar flex h-full flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
     <div className="flex items-center gap-2 border-b border-ide-panel-border p-2">
       <span className="flex-1 font-medium">最近任务</span>
       <button title="刷新最近任务" aria-label="刷新最近任务" disabled={!deviceReady || loading || Boolean(busy)} onClick={() => void load()}>

@@ -40,7 +40,7 @@ export function AndroidAppManager({ serial, onClose }: { serial: string; onClose
     finally { setBusy(""); }
   };
 
-  return <aside aria-label="应用管理" className="flex h-full w-96 max-w-[60%] shrink-0 flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
+  return <aside aria-label="应用管理" className="android-mirror-sidebar flex h-full flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
     <div className="flex items-center gap-2 border-b border-ide-panel-border p-2"><span className="flex-1 font-medium">应用管理</span><button title="关闭应用管理" aria-label="关闭应用管理" onClick={onClose}><X size={14} /></button></div>
     <div className="flex gap-1 p-2"><div className="relative min-w-0 flex-1"><Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-ide-text-muted" /><input aria-label="搜索应用" className="ide-control w-full rounded-sm py-1 pl-7 pr-1" placeholder="搜索应用名称或包名" value={query} onChange={event => setQuery(event.target.value)} /></div><select aria-label="应用类型" className="ide-control rounded-sm p-1" value={filter} onChange={event => setFilter(event.target.value as typeof filter)}><option value="user">用户应用</option><option value="system">系统应用</option><option value="all">全部应用</option></select><button title="刷新应用" aria-label="刷新应用" disabled={loading || !!busy} onClick={() => void load()}><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button></div>
     {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}

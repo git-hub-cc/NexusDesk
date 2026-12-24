@@ -1256,7 +1256,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange }: { activ
       </div>}
     </div>
     {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}>
-      <PanelErrorBoundary key={serial} panelName="手机文件管理" className="h-full w-80 max-w-[55%] shrink-0 border-l border-ide-panel-border"
+      <PanelErrorBoundary key={serial} panelName="手机文件管理" className="android-mirror-sidebar h-full border-l border-ide-panel-border"
         onClose={() => setFilesOpen(false)}>
         <AndroidFileManager serial={serial} visible={active && !fullscreen} onClose={() => setFilesOpen(false)} />
       </PanelErrorBoundary>

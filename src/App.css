@@ -71,6 +71,7 @@
 .workspace[data-editor-fullscreen] .workspace-body > aside, .workspace[data-editor-fullscreen] .workspace-sidebar, .workspace[data-editor-fullscreen] .ide-resize-handle-editor-start, .workspace[data-editor-fullscreen] .ide-resize-handle-editor-end { display: none; }
 .workbench-tab-width { min-width: 120px; max-width: 200px; }
 .android-mirror-fullscreen { z-index: var(--ide-z-floating); -webkit-app-region: no-drag; }
+.android-mirror-sidebar { @apply w-96 max-w-[60%] shrink-0; }
 /* 隐藏底层标题栏，避免其原生拖拽区域穿透投屏全屏覆盖层。 */
 body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden; }
 .window-title-bar [data-tab-id] { -webkit-app-region: no-drag; }

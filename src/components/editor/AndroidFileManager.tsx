@@ -305,7 +305,7 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
   });
   const nodes = (directory: string): FileNode[] => (directories[directory] ?? []).map(entry => ({ ...entry, ...(entry.is_dir ? { children: nodes(entry.path) } : {}) }));
   const disabled = loading || !!busy;
-  return <aside aria-label="手机文件管理" className="relative flex h-full w-80 max-w-[55%] shrink-0 flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
+  return <aside aria-label="手机文件管理" className="android-mirror-sidebar relative flex h-full flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
     {confirmationDialog}
     {creatingFolder && <CreateNameDialog key={`${serial}:${path}:folder`} title="新建文件夹" description={`位置：${path}`} label="文件夹名称" validate={validateEntryName} onCreate={createFolderFromDialog} onClose={() => setCreatingFolder(false)} />}
     {renameTarget && <CreateNameDialog key={`${serial}:${renameTarget.path}:rename`} title="重命名" description={`位置：${parentDirectory(renameTarget.path)}`} label="新名称" initialName={renameTarget.name} selectBasename={!renameTarget.is_dir} validate={validateEntryName} onCreate={name => rename(renameTarget, name)} onClose={() => setRenameTarget(null)} />}
