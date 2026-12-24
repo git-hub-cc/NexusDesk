@@ -108,6 +108,11 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   const [queueSource, setQueueSource] = useState<LibraryTab>("online");
 
   const downloadedIds = useMemo(() => new Set(localTracks.map(track => track.id)), [localTracks]);
+  const playableQueue = useMemo(
+    () => queueSource === "local" ? queueTracks.filter(track => downloadedIds.has(track.id)) : queueTracks,
+    [downloadedIds, queueSource, queueTracks],
+  );
+  const canSkipTrack = Boolean(current && playableQueue.length);
   const selectedPlaylist = tab.startsWith("playlist:") ? playlists.find(item => item.id === tab.slice(9)) : undefined;
 
   const refreshLocal = async () => {
@@ -410,13 +415,12 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
 
   const playNext = (direction: -1 | 1) => {
     if (!queueTracks.length || !current) return;
-    const playable = queueTracks.filter(track => queueSource !== "local" || downloadedIds.has(track.id));
-    if (!playable.length) { setPlaying(false); return; }
-    const index = playable.findIndex(track => track.id === current.id);
-    const candidates = playable.filter(track => track.id !== current.id);
+    if (!playableQueue.length) { setPlaying(false); return; }
+    const index = playableQueue.findIndex(track => track.id === current.id);
+    const candidates = playableQueue.filter(track => track.id !== current.id);
     const next = playbackMode.id === "shuffle" && candidates.length
       ? candidates[Math.floor(Math.random() * candidates.length)]
-      : playable[(Math.max(index, 0) + direction + playable.length) % playable.length];
+      : playableQueue[(Math.max(index, 0) + direction + playableQueue.length) % playableQueue.length];
     if (next) void playTrack(next, queueTracks, queueSource);
   };
 
@@ -733,7 +737,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     </section>}
     <footer className="music-player shrink-0 border-t border-ide-panel-border">
       <div className="music-now-playing"><div className={`music-cover ${playing ? "is-playing" : ""}`}>{coverSource && current && !coverFailed ? <img src={coverSource} alt={current.album || current.title} onError={() => setCoverFailed(true)} /> : <Music2 size={22} />}</div><div className="min-w-0"><strong>{current ? <MusicSearchButton term={current.title} kind="歌曲" onSearch={searchByKeyword} /> : "尚未播放"}</strong><span>{current ? <MusicSearchButton term={current.artist} kind="歌手" onSearch={searchByKeyword} /> : "从曲库选择一首歌曲"}</span></div></div>
-      <div className="music-transport"><div className="music-transport-buttons"><button type="button" title={lyricsOpen ? "收起歌词" : "显示歌词"} aria-label={lyricsOpen ? "收起歌词" : "显示歌词"} disabled={!current} aria-pressed={lyricsOpen} onClick={() => setLyricsOpen(value => !value)}><Captions size={16} /></button><button type="button" title={`${playbackMode.label}（点击切换播放模式）`} aria-label={`播放模式：${playbackMode.label}，点击切换`} onClick={() => setModeIndex(index => (index + 1) % PLAYBACK_MODES.length)}><ModeIcon size={16} /></button><button type="button" title="上一首" aria-label="上一首" onClick={() => playNext(-1)}><SkipBack size={16} /></button><button type="button" title={playing ? "暂停" : "播放"} aria-label={playing ? "暂停" : "播放"} className="music-play-button" onKeyDown={event => { if (event.code === "Space" || event.key === " ") event.preventDefault(); }} disabled={!current} onClick={() => void togglePlayback()}>{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button><button type="button" title="下一首" aria-label="下一首" onClick={() => playNext(1)}><SkipForward size={16} /></button></div><div className="music-progress"><span>{formatTime(position)}</span><label className="music-range" title={chorusLabel} style={{"--value": `${progressPercent}%`} as React.CSSProperties}>{highlightedChorus && <span className="music-chorus-highlight" role="img" aria-label={chorusLabel} style={{ left: `${highlightedChorus.start / duration * 100}%`, width: `${(highlightedChorus.end - highlightedChorus.start) / duration * 100}%` }} />}<input aria-label="播放进度" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(position, duration || 0)} onChange={event => seekTo(Number(event.target.value))} onPointerUp={handleProgressPointerUp} /><output>{formatTime(position)}</output></label><span>{formatTime(duration)}</span></div></div>
+      <div className="music-transport"><div className="music-transport-buttons"><button type="button" title={lyricsOpen ? "收起歌词" : "显示歌词"} aria-label={lyricsOpen ? "收起歌词" : "显示歌词"} disabled={!current} aria-pressed={lyricsOpen} onClick={() => setLyricsOpen(value => !value)}><Captions size={16} /></button><button type="button" title={`${playbackMode.label}（点击切换播放模式）`} aria-label={`播放模式：${playbackMode.label}，点击切换`} onClick={() => setModeIndex(index => (index + 1) % PLAYBACK_MODES.length)}><ModeIcon size={16} /></button><button type="button" title="上一首" aria-label="上一首" disabled={!canSkipTrack} onClick={() => playNext(-1)}><SkipBack size={16} /></button><button type="button" title={playing ? "暂停" : "播放"} aria-label={playing ? "暂停" : "播放"} className="music-play-button" onKeyDown={event => { if (event.code === "Space" || event.key === " ") event.preventDefault(); }} disabled={!current} onClick={() => void togglePlayback()}>{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button><button type="button" title="下一首" aria-label="下一首" disabled={!canSkipTrack} onClick={() => playNext(1)}><SkipForward size={16} /></button></div><div className="music-progress"><span>{formatTime(position)}</span><label className="music-range" title={chorusLabel} style={{"--value": `${progressPercent}%`} as React.CSSProperties}>{highlightedChorus && <span className="music-chorus-highlight" role="img" aria-label={chorusLabel} style={{ left: `${highlightedChorus.start / duration * 100}%`, width: `${(highlightedChorus.end - highlightedChorus.start) / duration * 100}%` }} />}<input aria-label="播放进度" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(position, duration || 0)} onChange={event => seekTo(Number(event.target.value))} onPointerUp={handleProgressPointerUp} /><output>{formatTime(position)}</output></label><span>{formatTime(duration)}</span></div></div>
       <label className="music-volume"><button type="button" aria-label={volume === 0 ? "恢复音量" : "静音"} onClick={() => setVolume(value => value === 0 ? .75 : 0)}><VolumeIcon size={17} /></button><span className="music-range" style={{"--value": `${volume * 100}%`} as React.CSSProperties}><input type="range" aria-label="音量" min={0} max={1} step={0.01} value={volume} onChange={event => setVolume(Number(event.target.value))} /></span></label>
     </footer>
   </div>;

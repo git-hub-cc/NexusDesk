@@ -93,7 +93,7 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
         <Dialog.Title>本地历史</Dialog.Title>
         <span className="flex-1 truncate" title={path}>{path}</span>
         <button disabled={!canRestore} onClick={() => void restore()} className="shrink-0 rounded-sm ide-button ide-button-secondary px-3 py-1.5">恢复此版本</button>
-        <Dialog.Close disabled={busy} aria-label="关闭" title="关闭" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm hover:bg-ide-hover disabled:cursor-not-allowed disabled:opacity-40"><X size={18} /></Dialog.Close>
+        <Dialog.Close disabled={busy} aria-label="关闭" title="关闭" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm enabled:hover:bg-ide-hover disabled:cursor-not-allowed disabled:opacity-40"><X size={18} /></Dialog.Close>
       </div>
       <Dialog.Description id="local-history-description" className="px-3 py-2 text-ui-sm/4 text-ide-text-secondary">保留最近 30 天的保存记录。恢复时也会保留当前版本。</Dialog.Description>
       {error && <div role="alert" className="px-3 py-2 text-ide-status-red">{error}</div>}
@@ -101,7 +101,7 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
         <div className="w-56 shrink-0 overflow-auto border-r border-ide-panel-border" aria-label="历史版本">
           {entries.map(entry => <button key={entry.id} disabled={busy || listLoading} aria-pressed={selected === entry.id} onClick={() => {
             if (selected !== entry.id || (!contents && !contentLoading)) selectVersion(entry.id);
-          }} className={`block w-full px-3 py-2 text-left text-ui-sm/4 ${selected === entry.id ? "bg-ide-selection-subtle" : "hover:bg-ide-hover"}`}>
+          }} className={`block w-full px-3 py-2 text-left text-ui-sm/4 ${selected === entry.id ? "bg-ide-selection-subtle" : "enabled:hover:bg-ide-hover"}`}>
             {new Date(entry.created_at).toLocaleString()}<span className="ml-2 text-ide-text-muted">#{entry.id}</span>
           </button>)}
         </div>

@@ -321,7 +321,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
         <button type="button" title={browserLaunchLabel} aria-label={browserLaunchLabel} onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent">
           <CodexBrowserIcon showCodex={browserMcpEnabled} className="h-3.5 w-3.5 shrink-0" />
         </button>
-        {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-wait disabled:opacity-50">
+        {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:cursor-wait disabled:opacity-50">
           <ClipboardCheck size={14} />
         </button>}
         <div className="h-full min-w-0 flex-1" />

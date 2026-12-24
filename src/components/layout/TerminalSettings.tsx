@@ -51,7 +51,7 @@ export function TerminalSettings() {
               <select data-allow-native-focus aria-label={`${profile.name} 图标`} className={`${inputClass} max-w-36`} value={profile.icon === "generic" ? "terminal" : profile.icon ?? (profile.id === "codex" ? "codex" : "terminal")} onChange={event => store.saveProfiles(profiles.map(item => item.id === profile.id ? { ...item, icon: event.target.value } : item))}>
                 <option value="terminal">终端</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="gemini">Gemini</option><option value="copilot">Copilot</option>
               </select>
-              <button type="button" aria-label={`删除 ${profile.name}`} disabled={profiles.length === 1} className="p-1 disabled:opacity-30 hover:bg-ide-hover" onClick={() => {
+              <button type="button" aria-label={`删除 ${profile.name}`} disabled={profiles.length === 1} className="p-1 disabled:opacity-30 enabled:hover:bg-ide-hover" onClick={() => {
                 const remaining = profiles.filter(item => item.id !== profile.id);
                 store.saveProfiles(remaining);
               }}><Trash2 size={15} /></button>

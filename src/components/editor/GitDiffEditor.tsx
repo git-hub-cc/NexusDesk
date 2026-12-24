@@ -77,8 +77,8 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-1">
           <span className="text-ide-text-secondary">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span>
-          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jumpToDiff(-1)} className="p-1 hover:bg-ide-hover rounded-sm text-ide-text-secondary hover:text-ide-text-on-accent" title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异"><ChevronUp size={14} /></button>
-          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jumpToDiff(1)} className="p-1 hover:bg-ide-hover rounded-sm text-ide-text-secondary hover:text-ide-text-on-accent" title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异"><ChevronDown size={14} /></button>
+          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jumpToDiff(-1)} className="p-1 enabled:hover:bg-ide-hover rounded-sm text-ide-text-secondary enabled:hover:text-ide-text-on-accent" title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异"><ChevronUp size={14} /></button>
+          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jumpToDiff(1)} className="p-1 enabled:hover:bg-ide-hover rounded-sm text-ide-text-secondary enabled:hover:text-ide-text-on-accent" title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异"><ChevronDown size={14} /></button>
         </div>
         <span className="shrink-0 text-ide-text-secondary">只读 · 左右同步滚动</span>
       </div>

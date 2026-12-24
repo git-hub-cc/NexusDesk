@@ -169,7 +169,7 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
         onEscapeKeyDown={event => { if (working.current) event.preventDefault(); }}>
         <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
           <Dialog.Title className="font-medium">克隆 Git 项目</Dialog.Title>
-          <button type="button" disabled={busy && (!canCancel || canceling)} onClick={() => busy ? void cancelClone() : onClose()} aria-label={busy ? "取消克隆" : "关闭"} className="rounded-sm p-1 hover:bg-ide-hover disabled:opacity-40"><X size={16} /></button>
+          <button type="button" disabled={busy && (!canCancel || canceling)} onClick={() => busy ? void cancelClone() : onClose()} aria-label={busy ? "取消克隆" : "关闭"} className="rounded-sm p-1 enabled:hover:bg-ide-hover disabled:opacity-40"><X size={16} /></button>
         </header>
         <form onSubmit={event => void submit(event)} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4" aria-busy={busy}>
           <label htmlFor={`${id}-provider`} className="text-ui-sm/4">代码托管平台</label>
@@ -207,7 +207,7 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
               {visibleRepositories.map(repository => <button key={repository.cloneUrl} type="button" disabled={busy}
                 aria-pressed={url === repository.cloneUrl}
                 onClick={() => { updateUrl(repository.cloneUrl); setName(nameFromUrl(repository.cloneUrl)); }}
-                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-ui-sm/4 hover:bg-ide-hover disabled:opacity-40 ${url === repository.cloneUrl ? "bg-ide-selection-subtle text-ide-accent" : ""}`}>
+                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-ui-sm/4 enabled:hover:bg-ide-hover disabled:opacity-40 ${url === repository.cloneUrl ? "bg-ide-selection-subtle text-ide-accent" : ""}`}>
                 <span className="min-w-0 break-all">{repository.fullName}</span><span className="shrink-0 text-ide-text-secondary">{repository.private ? "私有" : "公开"}</span>
               </button>)}
               {!visibleRepositories.length && <p className="p-3 text-ui-sm/4 text-ide-text-secondary">{repositories.length ? "没有匹配的项目" : "该 Token 下没有可访问的个人项目"}</p>}

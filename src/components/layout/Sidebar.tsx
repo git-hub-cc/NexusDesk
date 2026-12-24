@@ -96,7 +96,7 @@ export const Sidebar: React.FC = () => {
                 <button
                     title="逻辑" aria-label="逻辑"
                     disabled={isSnapshot}
-                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "logical" ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary hover:text-ide-text-on-accent hover:bg-ide-tab-hover"}`}
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "logical" ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary enabled:hover:text-ide-text-on-accent enabled:hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("logical")}
                     onDragEnter={event => handleModeDragEnter(event, "logical")}
                     onDragOver={(e) => e.preventDefault()}
@@ -107,7 +107,7 @@ export const Sidebar: React.FC = () => {
                 <button
                     title="图谱" aria-label="图谱"
                     disabled={remote || isSnapshot}
-                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "graph" ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary hover:text-ide-text-on-accent hover:bg-ide-tab-hover"}`}
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded-sm ml-0.5 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${sidebarMode === "graph" ? "bg-ide-selection text-ide-text-on-accent" : "text-ide-text-secondary enabled:hover:text-ide-text-on-accent enabled:hover:bg-ide-tab-hover"}`}
                     onClick={() => setSidebarMode("graph")}
                     onDragEnter={event => handleModeDragEnter(event, "graph")}
                     onDragOver={event => event.preventDefault()}

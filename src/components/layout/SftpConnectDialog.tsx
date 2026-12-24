@@ -86,7 +86,7 @@ export function SftpConnectDialog({ onClose }: { onClose: () => void }) {
      >
       <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
         <Dialog.Title className="font-medium">打开 SFTP...</Dialog.Title>
-        <Dialog.Close disabled={busy} aria-label="关闭 SFTP 连接对话框" className="rounded-sm p-1 hover:bg-ide-hover disabled:opacity-40"><X size={16} /></Dialog.Close>
+        <Dialog.Close disabled={busy} aria-label="关闭 SFTP 连接对话框" className="rounded-sm p-1 enabled:hover:bg-ide-hover disabled:opacity-40"><X size={16} /></Dialog.Close>
       </header>
       <Dialog.Description className="sr-only">连接后，在工作区文件树中浏览服务器目录，在底部终端中使用远程 Shell。</Dialog.Description>
       <form className="flex flex-col gap-3 p-4 text-ui-title" aria-busy={busy} onSubmit={event => { event.preventDefault(); void connect(); }}>

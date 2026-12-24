@@ -10,7 +10,7 @@ import { isSnapshot } from "@/utils/snapshot";
 const cellTypes = [["text", "文本"], ["integer", "整数"], ["real", "实数"], ["null", "NULL"]] as const;
 const control = "rounded-sm ide-control px-2 py-1";
 const toolbarButton = "ide-button ide-button-secondary flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 disabled:opacity-40";
-const rowButton = "rounded-sm p-1 hover:bg-ide-hover disabled:opacity-40";
+const rowButton = "rounded-sm p-1 enabled:hover:bg-ide-hover disabled:opacity-40";
 const rowActionsWidth = 60;
 const rowNumberWidth = 60;
 const defaultColumnWidth = 180;
@@ -389,7 +389,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
       <div className="min-h-0 flex-1 overflow-auto py-1">
         {tables.map(name => <button key={name} type="button" title={name} aria-current={!sqlView && name === table ? "true" : undefined}
           disabled={busy} onClick={() => changeTable(name)}
-          className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${!sqlView && name === table ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "hover:bg-ide-tab-hover"}`}>
+          className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${!sqlView && name === table ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "enabled:hover:bg-ide-tab-hover"}`}>
           <Table2 size={13} className="shrink-0" /><span className="truncate">{name}</span>
         </button>)}
       </div>
@@ -482,7 +482,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
                     <button type="button" className={rowButton}
                       aria-label="在此行上方新增一行" title="在此行上方新增一行" disabled={rowActionsDisabled}
                       onClick={() => insertRow(index, insert?.id)}><Plus size={14} /></button>
-                    <button type="button" className={`${rowButton} hover:text-ide-status-red`}
+                    <button type="button" className={`${rowButton} enabled:hover:text-ide-status-red`}
                       aria-label="删除此行" title="删除此行" disabled={rowActionsDisabled || (!insert && !key)}
                       onClick={() => deleteRow(id, key)}><Trash2 size={14} /></button>
                   </div>

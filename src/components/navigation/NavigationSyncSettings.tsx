@@ -83,7 +83,7 @@ export function NavigationSyncSettings() {
           {state.lastSync && <div className="mt-1 text-ui-sm/4 text-ide-text-muted">最近同步：{new Date(state.lastSync).toLocaleString()}</div>}
         </div>
         <div className="flex gap-2">
-          <button type="button" disabled={busy} onClick={() => void disconnect()} className="flex items-center gap-2 rounded-sm border border-ide-panel-border px-3 py-2 hover:bg-ide-hover disabled:opacity-50"><Unplug size={14} />断开连接</button>
+          <button type="button" disabled={busy} onClick={() => void disconnect()} className="flex items-center gap-2 rounded-sm border border-ide-panel-border px-3 py-2 enabled:hover:bg-ide-hover disabled:opacity-50"><Unplug size={14} />断开连接</button>
         </div>
         <p className="text-ui-sm/4 text-ide-text-secondary">断开连接会保留此平台的 Token 和仓库配置，重启后不会自动重连。</p>
       </> : <form onSubmit={event => void connect(event)} className="flex flex-col gap-4">

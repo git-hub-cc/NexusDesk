@@ -297,7 +297,7 @@ export function DocumentPreview({ path, active }: { path: string; active: boolea
     <div className="workspace-toolbar flex gap-3 px-3 py-2 border-b border-ide-panel-border text-ui-sm/4">
       <span className="flex-1">文档预览 · 只读</span>
       <button className="flex items-center gap-1 hover:text-ide-text-on-accent" onClick={() => setAttempt(value => value + 1)}><RotateCw size={14} />重新加载</button>
-      <button className="flex items-center gap-1 hover:text-ide-text-on-accent" disabled={!local} onClick={() => { void openPath(path).catch(reason => setError(String(reason))); }}><ExternalLink size={14} />本地打开</button>
+      <button className="flex items-center gap-1 enabled:hover:text-ide-text-on-accent" disabled={!local} onClick={() => { void openPath(path).catch(reason => setError(String(reason))); }}><ExternalLink size={14} />本地打开</button>
     </div>
     {error ? <div role="alert" className="p-6 text-ui-title"><p className="text-ide-status-red whitespace-pre-wrap">{error}</p><button type="button" className="ide-button ide-button-secondary mt-4 rounded-sm px-3 py-1" onClick={() => setAttempt(value => value + 1)}>重试</button></div>
       : status ? <div role="status" className="p-6 text-ui-title text-ide-text-secondary">{status}</div>

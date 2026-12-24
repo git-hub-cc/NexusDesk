@@ -64,7 +64,7 @@
 .project-name-button:hover { color: var(--ide-text-primary); background: var(--ide-tab-hover); }
 .project-name-button:focus-visible, .project-badge:focus-visible, .window-control:focus-visible { outline: var(--ide-focus-ring-width) solid var(--ide-accent); outline-offset: -2px; }
 .window-control { display: flex; align-items: center; justify-content: center; width: 40px; height: 100%; color: var(--ide-fg); }
-.window-control:hover { background: var(--ide-hover); }
+.window-control:hover:where(:not(:disabled)) { background: var(--ide-hover); }
 .window-control-close:hover { background: color-mix(in srgb, var(--ide-danger) 65%, var(--ide-surface-active)); color: var(--ide-text-on-accent); }
 .workspace { --workspace-activity-bar-width: 44px; --editor-tabs-left: var(--workspace-activity-bar-width); --editor-tabs-left-width: 50%; }
 .workspace[data-left-sidebar-visible] { --editor-tabs-left: calc(var(--workspace-activity-bar-width) + max(var(--file-tree-min-width), (100vw - var(--workspace-activity-bar-width)) * var(--left-sidebar-ratio))); }
@@ -86,10 +86,11 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .workspace-toolbar-scroll { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
 .workspace-toolbar-scroll > * { flex: 0 0 auto; }
 .markdown-toolbar button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: var(--ide-radius-sm); font-size: var(--ide-font-ui-sm); }
-.markdown-toolbar button:hover { background: var(--ide-selection-inactive); }
+.markdown-toolbar button:hover:where(:not(:disabled)) { background: var(--ide-selection-inactive); }
 .markdown-toolbar button[aria-pressed="true"] { background: var(--ide-accent); color: var(--ide-text-on-accent); }
 .markdown-toolbar button:focus-visible { outline: var(--ide-focus-ring-width) solid var(--ide-accent); outline-offset: var(--ide-focus-ring-offset); }
 .android-connection-toolbar button[aria-pressed="true"] { background: var(--ide-selection-inactive); color: inherit; }
+.android-connection-toolbar :is(button, select):disabled { opacity: .5; cursor: default; }
 .workspace-toolbar-start { justify-content: flex-start; }
 
 /* 菜单与弹窗 */
@@ -241,7 +242,7 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .music-cover.is-playing img { animation: music-cover-breathe 7s ease-in-out infinite; }
 @keyframes music-cover-breathe { 50% { transform: scale(1.045); } }
 .music-icon-button, .chat-icon-button { display: grid; place-items: center; width: 30px; height: 30px; color: var(--ide-text-secondary); border-radius: var(--ide-radius-sm); }
-.music-icon-button:hover { color: var(--ide-text-on-accent); background: var(--ide-hover); }
+.music-icon-button:hover:not(:disabled) { color: var(--ide-text-on-accent); background: var(--ide-hover); }
 .music-search-row { max-width: 980px; width: 100%; margin: 0 auto; }
 .music-search-form { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 6px 0 12px; border-radius: var(--ide-radius-md); }
 .music-search-form input { min-width: 0; flex: 1; color: var(--ide-control-fg); background: transparent; outline: none; font-size: var(--ide-font-ui-base); user-select: text; }
@@ -255,8 +256,8 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .music-list-heading { height: 64px; }
 .music-list-heading .music-icon-button { border: 1px solid transparent; opacity: 0; pointer-events: none; }
 .music-list-heading .music-icon-button:hover:not(:disabled), .music-list-heading .music-icon-button:focus-visible { border-color: var(--ide-control-border); }
-.music-list-heading .music-icon-button:disabled { cursor: wait; }
-.music-list-heading:hover .music-icon-button, .music-list-heading .music-icon-button:focus-visible { opacity: 1; pointer-events: auto; }
+.music-list-heading .music-icon-button:disabled { opacity: .5; pointer-events: auto; cursor: wait; }
+.music-list-heading:hover .music-icon-button:not(:disabled), .music-list-heading .music-icon-button:focus-visible { opacity: 1; pointer-events: auto; }
 .music-load-more { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; color: var(--ide-text-muted); font-size: var(--ide-font-ui-xs); }
 .music-list-heading h2 { color: var(--ide-text-primary); font-size: var(--ide-font-ui-base); font-weight: 600; }
 .music-list-heading p { margin-top: 4px; color: var(--ide-text-subtle); font-size: var(--ide-font-ui-2xs); }
@@ -682,7 +683,7 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .stt-status { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 2px; }
 .stt-status span { overflow: hidden; color: var(--ide-text-secondary); font-size: var(--ide-font-ui-xs); text-overflow: ellipsis; white-space: nowrap; }
 .stt-floating button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 30px; padding: 0 9px; color: inherit; background: var(--ide-surface-raised); border: 1px solid var(--ide-control-border); border-radius: var(--ide-radius-md); cursor: pointer; }
-.stt-floating button:hover { background: var(--ide-hover); }
+.stt-floating button:hover:not(:disabled) { background: var(--ide-hover); }
 .stt-floating button:disabled { opacity: .5; cursor: default; }
 .stt-floating button.active { color: var(--ide-selection); border-color: var(--ide-selection); }
 .stt-actions { justify-content: flex-end; }

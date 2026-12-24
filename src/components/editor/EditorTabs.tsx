@@ -45,19 +45,19 @@ const NewTabButtons = ({ pane }: EditorTabsProps) => {
   };
   return (
     <div className="flex h-full shrink-0 items-center no-drag-region" {...windowDrag}>
-      <button type="button" disabled={isSnapshot} aria-label="打开导航" title="导航" onClick={() => open("navigation")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开导航" title="导航" onClick={() => open("navigation")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <Compass size={14} />
       </button>
-      <button type="button" disabled={isSnapshot} aria-label="打开音乐" title="音乐" onClick={() => open("music")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开音乐" title="音乐" onClick={() => open("music")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <Music2 size={14} />
       </button>
-      <button type="button" disabled={isSnapshot} aria-label="打开视频" title="视频" onClick={() => open("video")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开视频" title="视频" onClick={() => open("video")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <Video size={14} />
       </button>
-      <button type="button" disabled={isSnapshot} aria-label="打开对话" title="对话" onClick={() => open("chat")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开对话" title="对话" onClick={() => open("chat")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <MessageCircle size={14} />
       </button>
-      <button type="button" disabled={isSnapshot} aria-label="打开安卓连接" title="安卓连接" onClick={() => open("mirror")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none hover:bg-ide-tab-hover hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
+      <button type="button" disabled={isSnapshot} aria-label="打开安卓连接" title="安卓连接" onClick={() => open("mirror")} className="flex h-9 shrink-0 items-center gap-1.5 px-2 text-ui-sm/4 text-ide-text-secondary outline-none enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
         <Smartphone size={14} />
       </button>
     </div>

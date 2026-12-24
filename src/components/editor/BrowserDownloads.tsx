@@ -197,7 +197,7 @@ export function BrowserDownloads({ labels }: { labels: string[] }) {
           <span className="min-w-0 flex-1 truncate" title={item.path}>{item.name}</span>
           <span role="status" className={item.state === "failed" ? "text-ide-status-red" : "text-ide-text-secondary"}>{extensionFailed ? "扩展下载未完成，请使用 NexusDesk 扩展面板安装" : item.message}{downloading && item.connections > 1 ? ` · ${item.connections} 路并发` : ""}</span>
           {item.state === "completed" && <button type="button" title="打开所在文件夹" aria-label={`显示 ${item.name} 所在文件夹`} className="rounded-sm p-1 hover:bg-ide-hover" onClick={() => { void revealItemInDir(item.path).catch(reason => setError(String(reason))); }}><FolderOpen size={14} /></button>}
-          <button type="button" disabled={cancelling.includes(item.id)} title={downloading ? "取消下载并关闭" : "关闭下载提示"} aria-label={`${downloading ? "取消下载并关闭" : "关闭下载提示"} ${item.name}`} className="rounded-sm p-1 hover:bg-ide-hover disabled:opacity-50" onClick={() => { void close(item); }}><X size={14} /></button>
+          <button type="button" disabled={cancelling.includes(item.id)} title={downloading ? "取消下载并关闭" : "关闭下载提示"} aria-label={`${downloading ? "取消下载并关闭" : "关闭下载提示"} ${item.name}`} className="rounded-sm p-1 enabled:hover:bg-ide-hover disabled:opacity-50" onClick={() => { void close(item); }}><X size={14} /></button>
         </div>
         <div role="progressbar" aria-label={`${item.name} 下载进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.state === "completed" ? 100 : percent} aria-valuetext={item.state === "completed" ? "下载完成" : percent === undefined ? `已下载 ${downloadSize(item.received)}` : `${percent}%`}
           className="my-1.5 h-1 overflow-hidden rounded-sm bg-ide-selection-inactive">

@@ -108,8 +108,8 @@ export function NavigationSiteDialog({ site, mode, focusDescription = false, onS
               onChange={event => setIcon(event.target.value)} className="ide-control mt-1 block w-full rounded-sm px-3 py-2 text-ui-title" /></label>
             <div className="flex items-center gap-2">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-ide-panel-border" role="img" aria-label="图标预览"><NavigationSiteIcon icon={icon} /></span>
-              <button type="button" onClick={useWebsiteIcon} className="rounded-sm px-2 py-1 text-ui-sm/4 hover:bg-ide-hover">使用网站图标</button>
-              <button type="button" disabled={!icon} onClick={() => setIcon(undefined)} className="rounded-sm px-2 py-1 text-ui-sm/4 hover:bg-ide-hover disabled:opacity-50">清除图标</button>
+              <button type="button" onClick={useWebsiteIcon} className="rounded-sm px-2 py-1 text-ui-sm/4 enabled:hover:bg-ide-hover">使用网站图标</button>
+              <button type="button" disabled={!icon} onClick={() => setIcon(undefined)} className="rounded-sm px-2 py-1 text-ui-sm/4 enabled:hover:bg-ide-hover disabled:opacity-50">清除图标</button>
             </div>
             <label className="block text-ui-sm/4">上传图标<input type="file" accept="image/*,.ico" className="mt-1 block w-full text-ui-sm/4"
               onChange={event => {
@@ -125,9 +125,9 @@ export function NavigationSiteDialog({ site, mode, focusDescription = false, onS
         {error && <p role="alert" className="text-ui-sm/4 text-ide-status-red">{error}</p>}
         <footer className="flex justify-end gap-2 pt-2">
           {mode === "edit" && onRemove && <button type="button" disabled={busy || uploading}
-            className="mr-auto rounded-sm px-3 py-2 text-ui-sm/4 text-ide-status-red hover:bg-ide-danger/10 disabled:opacity-50"
+            className="mr-auto rounded-sm px-3 py-2 text-ui-sm/4 text-ide-status-red enabled:hover:bg-ide-danger/10 disabled:opacity-50"
             onClick={() => { void removeBookmark(); }}>{removing ? "正在移除…" : "移除书签"}</button>}
-          <button type="button" disabled={busy} className="rounded-sm px-3 py-2 text-ui-sm/4 hover:bg-ide-hover" onClick={onClose}>取消</button>
+          <button type="button" disabled={busy} className="rounded-sm px-3 py-2 text-ui-sm/4 enabled:hover:bg-ide-hover" onClick={onClose}>取消</button>
           <button disabled={busy || uploading} className="ide-button ide-button-primary rounded-sm px-3 py-2 text-ui-sm/4">{uploading ? "正在读取图标…" : saving ? "正在保存…" : "保存"}</button>
         </footer>
       </form>
