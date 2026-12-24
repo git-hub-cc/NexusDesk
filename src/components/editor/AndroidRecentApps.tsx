@@ -3,8 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw, X } from "lucide-react";
 
 type AppKey = { package: string; user_id: number };
-type RecentApp = AppKey & { name: string; warning?: string };
-type OpenAppResult = "app_window" | "phone_screen" | "protected_app_window";
+type RecentApp = AppKey & { name: string; secondary_display_blocked: boolean };
+type OpenAppResult = "app_window" | "phone_screen" | "blocked";
 type Notice = { text: string; windowId?: string };
 
 const appId = (app: AppKey) => `${app.user_id}:${app.package}`;
@@ -72,7 +72,7 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
   }, [busy, deviceReady, serial]);
 
   const run = async (app: RecentApp, close = false) => {
-    if (!close && app.warning && !window.confirm(`${app.warning}\n\n仍要打开副屏吗？`)) return;
+    if (!close && app.secondary_display_blocked) return;
     setBusy(appId(app));
     setError("");
     setNotice(null);
@@ -81,11 +81,14 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
       const result = close
         ? await invoke<void>("android_close_app_window", target)
         : await invoke<OpenAppResult>("android_open_recent_app", { ...target, maxSize });
+      if (result === "blocked") {
+        setApps(current => current.map(item => appId(item) === appId(app)
+          ? { ...item, secondary_display_blocked: true }
+          : item));
+      }
       setWindows(await invoke<AppKey[]>("android_app_windows", { serial }));
       if (result === "phone_screen") {
-        setNotice({ text: "已在手机主屏打开。受保护的页面可能无法投屏显示。" });
-      } else if (result === "protected_app_window") {
-        setNotice({ text: "当前页面受保护，可能无法投屏显示。", windowId: appId(app) });
+        setNotice({ text: "已在手机主屏打开。" });
       } else if (result === "app_window") {
         setNotice({ text: "副屏窗口已打开", windowId: appId(app) });
       } else if (close) {
@@ -103,7 +106,7 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
   const recentIds = new Set(apps.map(appId));
   const rows = [
     ...apps,
-    ...windows.filter(app => !recentIds.has(appId(app))).map(app => ({ ...app, name: app.package, warning: undefined })),
+    ...windows.filter(app => !recentIds.has(appId(app))).map(app => ({ ...app, name: app.package, secondary_display_blocked: false })),
   ];
 
   return <aside aria-label="最近任务" className="android-mirror-sidebar flex h-full flex-col border-l border-ide-panel-border bg-ide-bg text-ui-sm/4">
@@ -127,14 +130,18 @@ export function AndroidRecentApps({ serial, deviceReady, maxSize, onOpenWindow, 
             <div className="truncate text-ui-xs text-ide-text-muted" title={app.package}>
               {app.user_id !== 0 ? `用户 ${app.user_id} · ` : ""}{app.package}
             </div>
-            {app.warning && <div className="mt-1 text-ui-xs text-ide-status-yellow">{app.warning}</div>}
+            {app.secondary_display_blocked && (
+              <div className="mt-1 text-ui-xs text-ide-status-yellow">
+                该应用受 Android 安全窗口保护（FLAG_SECURE）限制，无法在副屏打开。
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap gap-1">
-            <button className="ide-control rounded-sm px-2 py-1" disabled={Boolean(busy)}
+            {!app.secondary_display_blocked && <button className="ide-control rounded-sm px-2 py-1" disabled={Boolean(busy)}
               onClick={() => {
                 if (!open) onOpenWindow();
                 void run(app);
-              }}>{busy === key ? "正在处理…" : action}</button>
+              }}>{busy === key ? "正在处理…" : action}</button>}
             {open && <button className="ide-control rounded-sm px-2 py-1" disabled={Boolean(busy)} onClick={() => void run(app, true)}>关闭副屏</button>}
           </div>
         </li>;

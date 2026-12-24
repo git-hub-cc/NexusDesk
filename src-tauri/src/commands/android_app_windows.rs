@@ -28,16 +28,7 @@ pub struct RecentApp {
     #[serde(flatten)]
     key: AppKey,
     name: String,
-    warning: Option<&'static str>,
-}
-
-fn secondary_display_warning(package: &str) -> Option<&'static str> {
-    match package {
-        "com.tencent.mm" => {
-            Some("该应用可能启用 Android 安全窗口保护（FLAG_SECURE），副屏可能无法显示部分页面。")
-        }
-        _ => None,
-    }
+    secondary_display_blocked: bool,
 }
 
 #[derive(Serialize)]
@@ -46,7 +37,7 @@ fn secondary_display_warning(package: &str) -> Option<&'static str> {
 pub enum OpenAppResult {
     AppWindow,
     PhoneScreen,
-    ProtectedAppWindow,
+    Blocked,
 }
 
 #[cfg(windows)]
@@ -73,6 +64,7 @@ enum WindowEntry {
 pub struct AppWindows {
     labels: Mutex<HashMap<String, CachedLabels>>,
     scrcpy_start: Mutex<()>,
+    blocked_on_start: Mutex<HashMap<String, HashSet<AppKey>>>,
     #[cfg(windows)]
     windows: Arc<Mutex<WindowRegistry>>,
 }
@@ -83,6 +75,50 @@ struct CachedLabels {
 }
 
 impl AppWindows {
+    fn blocked_apps(&self, serial: &str, keys: &[AppKey]) -> HashSet<AppKey> {
+        let mut blocked = self
+            .blocked_on_start
+            .lock()
+            .unwrap()
+            .get(serial)
+            .cloned()
+            .unwrap_or_default();
+        blocked.extend(
+            keys.iter()
+                .filter(|key| key.package == "com.tencent.mm")
+                .cloned(),
+        );
+        if keys.iter().all(|key| blocked.contains(key)) {
+            return blocked;
+        }
+
+        let mut displays = adb();
+        displays.args(["-s", serial, "shell", "dumpsys", "window", "displays"]);
+        let Ok(displays) = output_with_timeout(displays, Duration::from_secs(1)) else {
+            return blocked;
+        };
+        let focused = keys
+            .iter()
+            .filter(|key| !blocked.contains(*key))
+            .flat_map(|key| {
+                focused_app_displays(&displays, key)
+                    .filter_map(move |focus| focus.window_id.map(|id| (key, focus, id)))
+            })
+            .collect::<Vec<_>>();
+        if focused.is_empty() {
+            return blocked;
+        }
+        if let Ok(windows) = read_windows(serial) {
+            blocked.extend(
+                focused
+                    .into_iter()
+                    .filter(|(_, focus, id)| is_secure_window(&windows, id, focus))
+                    .map(|(key, _, _)| key.clone()),
+            );
+        }
+        blocked
+    }
+
     pub fn close_window(&self, owner: &str) {
         #[cfg(windows)]
         {
@@ -271,7 +307,6 @@ fn launcher_component(response: &str, package: &str) -> Option<String> {
     .then(|| format!("{resolved_package}/{activity}"))
 }
 
-#[cfg(any(windows, test))]
 #[derive(Debug, PartialEq, Eq)]
 struct FocusedApp<'a> {
     display_id: u32,
@@ -279,7 +314,6 @@ struct FocusedApp<'a> {
     window_id: Option<&'a str>,
 }
 
-#[cfg(any(windows, test))]
 fn focused_app_displays<'a>(text: &'a str, key: &AppKey) -> impl Iterator<Item = FocusedApp<'a>> {
     text.split("Display: mDisplayId=")
         .skip(1)
@@ -310,7 +344,6 @@ fn focused_app_displays<'a>(text: &'a str, key: &AppKey) -> impl Iterator<Item =
         })
 }
 
-#[cfg(any(windows, test))]
 fn is_secure_window(text: &str, window_id: &str, focus: &FocusedApp<'_>) -> bool {
     let mut target = false;
     let mut correct_display = false;
@@ -345,6 +378,12 @@ fn is_secure_window(text: &str, window_id: &str, focus: &FocusedApp<'_>) -> bool
         }
     }
     correct_display && correct_activity && secure && visible
+}
+
+fn read_windows(serial: &str) -> Result<String, String> {
+    let mut command = adb();
+    command.args(["-s", serial, "shell", "dumpsys", "window", "windows"]);
+    output_with_timeout(command, Duration::from_secs(1))
 }
 
 #[cfg(windows)]
@@ -431,7 +470,9 @@ pub async fn android_recent_apps(
         if keys.is_empty() {
             return Ok(Vec::new());
         }
-        let names = app.state::<AppWindows>().labels(&serial);
+        let state = app.state::<AppWindows>();
+        let blocked = state.blocked_apps(&serial, &keys);
+        let names = state.labels(&serial);
         Ok(keys
             .into_iter()
             .map(|key| {
@@ -439,8 +480,12 @@ pub async fn android_recent_apps(
                     .get(&key.package)
                     .cloned()
                     .unwrap_or_else(|| key.package.clone());
-                let warning = secondary_display_warning(&key.package);
-                RecentApp { key, name, warning }
+                let secondary_display_blocked = blocked.contains(&key);
+                RecentApp {
+                    key,
+                    name,
+                    secondary_display_blocked,
+                }
             })
             .collect())
     })
@@ -499,7 +544,15 @@ pub async fn android_open_recent_app(
         #[cfg(windows)]
         {
             let state = window.state::<AppWindows>();
-            let entry = (serial, AppKey { user_id, package });
+            require_supported_android(&serial)?;
+            let key = AppKey { user_id, package };
+            if state
+                .blocked_apps(&serial, std::slice::from_ref(&key))
+                .contains(&key)
+            {
+                return Ok(OpenAppResult::Blocked);
+            }
+            let entry = (serial, key);
             let cancelled = Arc::new(AtomicBool::new(false));
             {
                 let mut windows = state.windows.lock().unwrap();
@@ -529,7 +582,6 @@ pub async fn android_open_recent_app(
                     return Err("安卓连接窗口已关闭。".into());
                 }
                 check_start_cancelled(&cancelled)?;
-                require_supported_android(serial)?;
                 if !read_recents(serial)?.contains(key) {
                     return Err("该应用已从最近任务移除，请刷新列表。".into());
                 }
@@ -544,6 +596,16 @@ pub async fn android_open_recent_app(
                 check_start_cancelled(&cancelled)?;
                 desktop::AppWindow::start(window.label(), serial, key, name, max_size, &cancelled)
             })();
+            if matches!(&started, Ok((None, OpenAppResult::Blocked))) {
+                // 副屏关闭后无法再读取该窗口，记录这次启动检测结果。
+                state
+                    .blocked_on_start
+                    .lock()
+                    .unwrap()
+                    .entry(serial.clone())
+                    .or_default()
+                    .insert(key.clone());
+            }
             let mut windows = state.windows.lock().unwrap();
             if let Ok((Some(mut child), result)) = started {
                 let activation = if windows.shutting_down {
@@ -612,8 +674,8 @@ mod desktop {
     use super::super::app_fullscreen::AppFullscreen;
     use super::super::parse_version;
     use super::{
-        AppKey, Duration, FocusedApp, Instant, OpenAppResult, adb, check_start_cancelled,
-        focused_app_displays, is_secure_window, launch_app, output_with_timeout, scrcpy_command,
+        AppKey, Duration, Instant, OpenAppResult, adb, check_start_cancelled, focused_app_displays,
+        is_secure_window, launch_app, output_with_timeout, read_windows, scrcpy_command,
     };
     use std::{
         io::{self, BufRead, BufReader, Read},
@@ -695,12 +757,10 @@ mod desktop {
                 _job: job,
             };
             match window.open(serial, key, cancelled) {
-                Ok(result @ (OpenAppResult::AppWindow | OpenAppResult::ProtectedAppWindow)) => {
-                    Ok((Some(window), result))
-                }
-                Ok(OpenAppResult::PhoneScreen) => {
+                Ok(result @ OpenAppResult::AppWindow) => Ok((Some(window), result)),
+                Ok(result @ (OpenAppResult::PhoneScreen | OpenAppResult::Blocked)) => {
                     window.close();
-                    Ok((None, OpenAppResult::PhoneScreen))
+                    Ok((None, result))
                 }
                 Err(error) => {
                     window.close();
@@ -769,22 +829,19 @@ mod desktop {
                     for focus in focused_app_displays(&response, key) {
                         if focus.display_id == display {
                             on_requested_display = true;
+                            if focus.window_id.is_some_and(|id| {
+                                read_windows(serial)
+                                    .is_ok_and(|windows| is_secure_window(&windows, id, &focus))
+                            }) {
+                                return Ok(OpenAppResult::Blocked);
+                            }
                             let hwnd = window_handle(self.child.id());
                             if hwnd.is_null() {
                                 continue;
                             }
                             self.fullscreen =
                                 AppFullscreen::start(hwnd, self.child.id(), serial, display);
-                            return Ok(
-                                if focus
-                                    .window_id
-                                    .is_some_and(|id| protected_window(serial, id, &focus))
-                                {
-                                    OpenAppResult::ProtectedAppWindow
-                                } else {
-                                    OpenAppResult::AppWindow
-                                },
-                            );
+                            return Ok(OpenAppResult::AppWindow);
                         }
                         on_phone |= focus.display_id == 0;
                     }
@@ -849,13 +906,6 @@ mod desktop {
                 let _ = self.child.wait();
             }
         }
-    }
-
-    fn protected_window(serial: &str, window_id: &str, focus: &FocusedApp<'_>) -> bool {
-        let mut command = adb();
-        command.args(["-s", serial, "shell", "dumpsys", "window", "windows"]);
-        output_with_timeout(command, Duration::from_secs(1))
-            .is_ok_and(|response| is_secure_window(&response, window_id, focus))
     }
 
     fn app_window_job() -> io::Result<OwnedHandle> {
