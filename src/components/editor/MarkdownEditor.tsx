@@ -239,7 +239,7 @@ function MarkdownPreviewPane({ pane, tabId, previewRef, className, children }: {
     };
   }, [pane, tabId, previewRef]);
 
-  return <div ref={previewRef} className={className} tabIndex={0} onScroll={event => {
+  return <div ref={previewRef} className={className} tabIndex={0} data-allow-text-selection onScroll={event => {
     previewPositions[pane].set(tabId, { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft });
   }}>{children}</div>;
 }
@@ -252,6 +252,9 @@ const MarkdownPreview = memo(({ content, path, pane }: { content: string; path: 
     void invoke<string>("render_markdown", { markdown: content }).then(rendered => {
       if (cancelled) return;
       const document = new DOMParser().parseFromString(rendered, "text/html");
+      document.querySelectorAll("a[href]").forEach(link => {
+        link.setAttribute("data-allow-text-selection", "");
+      });
       document.querySelectorAll<HTMLImageElement | HTMLVideoElement>("img[src], video[src]").forEach(media => {
         const source = media.getAttribute("src") || "";
         if (/^(https?:|data:|blob:|tauri:|asset:)/i.test(source)) return;
