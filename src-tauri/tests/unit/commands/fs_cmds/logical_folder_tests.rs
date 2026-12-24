@@ -195,3 +195,60 @@ fn category_operations_preserve_files_and_survive_reindexing() {
     drop(conn);
     std::fs::remove_dir_all(root).unwrap();
 }
+#[cfg(windows)]
+#[test]
+fn logical_associations_match_windows_path_aliases() {
+    let root = tempfile::tempdir().unwrap();
+    let first = root.path().join("README.md");
+    let subdir = root.path().join("other");
+    std::fs::create_dir(&subdir).unwrap();
+    let second = subdir.join("README.md");
+    for path in [&first, &second] {
+        std::fs::write(path, "example").unwrap();
+    }
+    let state = crate::state::AppState {
+        db_conn: std::sync::Arc::new(std::sync::Mutex::new(Some(
+            crate::core::db::init_db(root.path().to_str()).unwrap(),
+        ))),
+    };
+    let first = first.to_str().unwrap();
+    let second = second.to_str().unwrap();
+    let alias = first.replace('\\', "/").to_ascii_lowercase();
+
+    super::set_logical_references_blocking(&[first.into(), second.into()], "Final", &[], &state)
+        .unwrap();
+    {
+        let guard = state.db_conn.lock().unwrap();
+        let conn = guard.as_ref().unwrap();
+        super::remove_logical_file_in_db(conn, &alias, "Final").unwrap();
+        super::link_logical_files_in_db(conn, "Final", &[first.into()]).unwrap();
+        super::link_logical_files_in_db(conn, "Final", std::slice::from_ref(&alias)).unwrap();
+        let snapshot = super::logical_sync_data(conn, "").unwrap();
+        assert_eq!(
+            snapshot
+                .entries
+                .iter()
+                .filter(|entry| entry.kind == "copy")
+                .count(),
+            1
+        );
+        assert!(!snapshot.entries.iter().any(|entry| entry.kind == "hidden"));
+        super::remove_logical_file_in_db(conn, &alias, "Final").unwrap();
+    }
+
+    super::set_logical_references_blocking(&[first.into()], "Final", &[], &state).unwrap();
+    let guard = state.db_conn.lock().unwrap();
+    let conn = guard.as_ref().unwrap();
+    let snapshot = super::logical_sync_data(conn, "").unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert!(
+        snapshot
+            .entries
+            .iter()
+            .all(|entry| entry.kind == "reference" && entry.category == "Final")
+    );
+    let tree = crate::core::db::read_logical_tree(conn).unwrap();
+    let children = tree[0].children.as_ref().unwrap();
+    assert_eq!(children.len(), 2);
+    assert!(children.iter().all(|child| child.name == "README.md"));
+}

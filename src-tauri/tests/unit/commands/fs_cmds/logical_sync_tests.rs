@@ -93,3 +93,50 @@ fn logical_sync_snapshot_shares_absolute_paths_across_projects() {
     assert_eq!(outside_count, 0);
     std::fs::remove_dir_all(root).unwrap();
 }
+#[cfg(windows)]
+#[test]
+fn logical_sync_reuses_path_for_new_windows_aliases() {
+    let root = tempfile::tempdir().unwrap();
+    let conn = crate::core::db::init_db(root.path().to_str()).unwrap();
+    let entries = [
+        ("C:/Notes/README.md", "Final", "reference"),
+        ("c:/notes/readme.md", "Final", "reference"),
+        ("C:\\NOTES\\README.md", "Archive", "copy"),
+    ]
+    .map(|(path, category, kind)| super::LogicalSyncEntry {
+        path: path.into(),
+        category: category.into(),
+        kind: kind.into(),
+    });
+    super::apply_logical_sync_data_in_db(
+        &conn,
+        "",
+        super::LogicalSyncData {
+            workspace: "global".into(),
+            folders: vec![],
+            entries: entries.into(),
+            deleted_folders: vec![],
+        },
+    )
+    .unwrap();
+    let snapshot = super::logical_sync_data(&conn, "").unwrap();
+    assert_eq!(snapshot.entries.len(), 2);
+    assert!(
+        snapshot
+            .entries
+            .iter()
+            .all(|entry| entry.path == "C:/Notes/README.md")
+    );
+    assert!(
+        snapshot
+            .entries
+            .iter()
+            .any(|entry| entry.category == "Final")
+    );
+    assert!(
+        snapshot
+            .entries
+            .iter()
+            .any(|entry| entry.category == "Archive")
+    );
+}

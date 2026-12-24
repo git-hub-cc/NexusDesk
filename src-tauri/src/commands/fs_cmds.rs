@@ -85,6 +85,7 @@ fn logical_sandbox_sources(
     let hidden = statement
         .query_map([category], |row| row.get::<_, String>(0))
         .map_err(|e| e.to_string())?
+        .map(|path| path.map(|path| fs::index_path_key(&path)))
         .collect::<Result<std::collections::HashSet<_>, _>>()
         .map_err(|e| e.to_string())?;
     let mut sources = node
@@ -92,7 +93,7 @@ fn logical_sandbox_sources(
         .as_deref()
         .unwrap_or_default()
         .iter()
-        .filter(|entry| !hidden.contains(&entry.id))
+        .filter(|entry| !hidden.contains(&fs::index_path_key(&entry.id)))
         .map(|entry| entry.id.clone())
         .collect::<Vec<_>>();
     sources.sort_unstable();
@@ -750,11 +751,12 @@ fn try_sync_project_index(
         let transaction = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         let before: i64 = conn.query_row("SELECT total_changes()", [], |row| row.get(0)).map_err(|e| e.to_string())?;
         fs::apply_workspace_metadata(&files, &transaction)?;
+        let without_reference = db::without_logical_reference("file_meta.path");
         for (p, revision) in missing {
             if fs::index_revision(&p) != revision {
                 continue;
             }
-            transaction.execute("INSERT OR IGNORE INTO logical_refs(path, category) SELECT path, logical_type FROM file_meta WHERE path=?1 AND logical_type IS NOT NULL AND logical_type != ''", [&p]).map_err(|e| e.to_string())?;
+            transaction.execute(&format!("INSERT OR IGNORE INTO logical_refs(path, category) SELECT path, logical_type FROM file_meta WHERE path=?1 AND logical_type IS NOT NULL AND logical_type != '' AND {without_reference}"), [&p]).map_err(|e| e.to_string())?;
             transaction
                 .execute("DELETE FROM file_meta WHERE path=?1", [&p])
                 .map_err(|e| e.to_string())?;
@@ -833,8 +835,9 @@ fn logical_sync_data(conn: &rusqlite::Connection, _root: &str) -> Result<Logical
             });
         }
     }
+    let without_reference = db::without_logical_reference("file_meta.path");
     let mut metadata = conn
-        .prepare("SELECT path, logical_type FROM file_meta WHERE logical_type IS NOT NULL AND logical_type != '' AND path NOT IN (SELECT path FROM logical_refs)")
+        .prepare(&format!("SELECT path, logical_type FROM file_meta WHERE logical_type IS NOT NULL AND logical_type != '' AND {without_reference}"))
         .map_err(|e| e.to_string())?;
     let rows = metadata
         .query_map([], |row| {
@@ -920,7 +923,7 @@ fn apply_logical_sync_data_in_db(
             value
         }
     };
-    let existing_paths: std::collections::HashMap<_, _> = existing_paths
+    let mut existing_paths: std::collections::HashMap<_, _> = existing_paths
         .into_iter()
         .map(|path| (path_key(&path), path))
         .collect();
@@ -951,9 +954,10 @@ fn apply_logical_sync_data_in_db(
         .map_err(|e| e.to_string())?;
     drop(stmt);
     for path in paths {
+        let path = existing_paths.entry(path_key(&path)).or_insert(path);
         tx.execute(
             "INSERT OR IGNORE INTO logical_refs(path, category) VALUES (?1, '')",
-            [&path],
+            [path.as_str()],
         )
         .map_err(|e| e.to_string())?;
     }
@@ -962,8 +966,8 @@ fn apply_logical_sync_data_in_db(
             return Err("云端逻辑分区必须使用绝对路径".into());
         }
         let path = existing_paths
-            .get(&path_key(&entry.path))
-            .unwrap_or(&entry.path);
+            .entry(path_key(&entry.path))
+            .or_insert(entry.path);
         if !entry.category.is_empty() {
             db::insert_logical_folder(&tx, &entry.category).map_err(|e| e.to_string())?;
         }
@@ -975,7 +979,7 @@ fn apply_logical_sync_data_in_db(
         };
         tx.execute(
             &format!("INSERT OR REPLACE INTO {table}(path, category) VALUES (?1, ?2)"),
-            rusqlite::params![path, entry.category],
+            rusqlite::params![path.as_str(), entry.category],
         )
         .map_err(|e| e.to_string())?;
     }
@@ -1081,21 +1085,35 @@ pub fn link_logical_files(
     let conn = guard
         .as_ref()
         .expect("project_db initializes the connection");
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    db::insert_logical_folder(&tx, &category).map_err(|e| e.to_string())?;
+    link_logical_files_in_db(conn, &category, &paths).map_err(|e| e.to_string())
+}
+
+fn link_logical_files_in_db(
+    conn: &rusqlite::Connection,
+    category: &str,
+    paths: &[String],
+) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    db::insert_logical_folder(&tx, category)?;
+    let path_expr = db::indexed_path_expression("path");
     for path in paths {
+        let key = fs::index_path_key(path);
         tx.execute(
-            "DELETE FROM logical_hidden WHERE path=?1 AND category=?2",
-            rusqlite::params![path, category],
-        )
-        .map_err(|e| e.to_string())?;
+            &format!("DELETE FROM logical_hidden WHERE {path_expr}=?1 AND category=?2"),
+            rusqlite::params![key, category],
+        )?;
+        tx.execute(
+            &format!(
+                "DELETE FROM logical_copies WHERE {path_expr}=?1 AND category=?2 AND path<>?3"
+            ),
+            rusqlite::params![key, category, path],
+        )?;
         tx.execute(
             "INSERT OR IGNORE INTO logical_copies(path, category) VALUES (?1, ?2)",
             rusqlite::params![path, category],
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
     }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit()
 }
 
 #[tauri::command]
@@ -1108,26 +1126,44 @@ pub fn remove_logical_file(
     let conn = guard
         .as_ref()
         .expect("project_db initializes the connection");
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    db::insert_logical_folder(&tx, &category).map_err(|e| e.to_string())?;
+    remove_logical_file_in_db(conn, &path, &category).map_err(|e| e.to_string())
+}
+
+fn remove_logical_file_in_db(
+    conn: &rusqlite::Connection,
+    path: &str,
+    category: &str,
+) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    db::insert_logical_folder(&tx, category)?;
+    let path_expr = db::indexed_path_expression("path");
+    let key = fs::index_path_key(path);
+    tx.execute(
+        &format!("DELETE FROM logical_hidden WHERE {path_expr}=?1 AND category=?2 AND path<>?3"),
+        rusqlite::params![key, category, path],
+    )?;
     tx.execute(
         "INSERT OR IGNORE INTO logical_hidden(path, category) VALUES (?1, ?2)",
         rusqlite::params![path, category],
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
+    let removed = tx.execute(
+        &format!("DELETE FROM logical_refs WHERE {path_expr}=?1 AND category=?2"),
+        rusqlite::params![key, category],
+    )?;
     // 空覆盖值可隐藏旧 frontmatter 的归属关系，无需编辑文件。
-    tx.execute("INSERT INTO logical_refs(path, category) SELECT path, '' FROM file_meta WHERE path=?1 AND logical_type=?2 AND path NOT IN (SELECT path FROM logical_refs)", rusqlite::params![path, category]).map_err(|e| e.to_string())?;
     tx.execute(
-        "UPDATE logical_refs SET category='' WHERE path=?1 AND category=?2",
-        rusqlite::params![path, category],
-    )
-    .map_err(|e| e.to_string())?;
+        &format!(
+            "INSERT INTO logical_refs(path, category)
+             SELECT ?1, '' WHERE NOT EXISTS (SELECT 1 FROM logical_refs WHERE {path_expr}=?2)
+               AND (?4 OR EXISTS (SELECT 1 FROM file_meta WHERE {path_expr}=?2 AND logical_type=?3))"
+        ),
+        rusqlite::params![path, key, category, removed > 0],
+    )?;
     tx.execute(
-        "DELETE FROM logical_copies WHERE path=?1 AND category=?2",
-        rusqlite::params![path, category],
-    )
-    .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())
+        &format!("DELETE FROM logical_copies WHERE {path_expr}=?1 AND category=?2"),
+        rusqlite::params![key, category],
+    )?;
+    tx.commit()
 }
 
 #[tauri::command]
@@ -1176,10 +1212,17 @@ fn set_logical_references_blocking(
     // 显式引用覆盖旧 frontmatter，且不修改用户文件。
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     db::insert_logical_folder(&tx, category).map_err(|e| e.to_string())?;
+    let path_expr = db::indexed_path_expression("path");
     for path in paths {
+        let key = fs::index_path_key(path);
         tx.execute(
-            "DELETE FROM logical_hidden WHERE path=?1 AND category=?2",
-            rusqlite::params![path, category],
+            &format!("DELETE FROM logical_hidden WHERE {path_expr}=?1 AND category=?2"),
+            rusqlite::params![key, category],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            &format!("DELETE FROM logical_refs WHERE {path_expr}=?1 AND path<>?2"),
+            rusqlite::params![key, path],
         )
         .map_err(|e| e.to_string())?;
         tx.execute("INSERT INTO logical_refs(path, category) VALUES (?1, ?2) ON CONFLICT(path) DO UPDATE SET category=excluded.category", rusqlite::params![path, category]).map_err(|e| e.to_string())?;
@@ -1961,6 +2004,7 @@ fn edit_logical_folder_in_db(
         .find(|node| node.name == name)
         .ok_or("分类不存在")?;
     let mut frontmatter_ids = Vec::new();
+    let without_reference = db::without_logical_reference("file_meta.path");
     if let Some(target) = new_name {
         if target.trim().is_empty()
             || tree.iter().any(|node| {
@@ -1976,9 +2020,11 @@ fn edit_logical_folder_in_db(
         tx.execute("INSERT OR IGNORE INTO logical_hidden(path, category) SELECT path, ?1 FROM logical_hidden WHERE category=?2", rusqlite::params![target, name]).map_err(|e| e.to_string())?;
         if !copy {
             frontmatter_ids = {
-                let mut stmt = tx.prepare(
-                    "SELECT id FROM file_meta WHERE logical_type=?1 AND path NOT IN (SELECT path FROM logical_refs)",
-                ).map_err(|e| e.to_string())?;
+                let mut stmt = tx
+                    .prepare(&format!(
+                        "SELECT id FROM file_meta WHERE logical_type=?1 AND {without_reference}"
+                    ))
+                    .map_err(|e| e.to_string())?;
                 stmt.query_map([name], |row| row.get(0))
                     .map_err(|e| e.to_string())?
                     .collect::<rusqlite::Result<Vec<_>>>()
@@ -1986,10 +2032,13 @@ fn edit_logical_folder_in_db(
             };
             // 用显式引用覆盖旧 frontmatter，防止重新索引后恢复旧分类。
             tx.execute(
-                "INSERT INTO logical_refs(path, category)
-                 SELECT path, ?1 FROM file_meta WHERE logical_type=?2 AND path NOT IN (SELECT path FROM logical_refs)",
+                &format!(
+                    "INSERT INTO logical_refs(path, category)
+                 SELECT path, ?1 FROM file_meta WHERE logical_type=?2 AND {without_reference}"
+                ),
                 rusqlite::params![target, name],
-            ).map_err(|e| e.to_string())?;
+            )
+            .map_err(|e| e.to_string())?;
             tx.execute(
                 "UPDATE logical_refs SET category=?1 WHERE category=?2",
                 rusqlite::params![target, name],
@@ -2027,7 +2076,7 @@ fn edit_logical_folder_in_db(
     if !copy {
         if new_name.is_none() {
             // 显式空覆盖值可防止已索引的 frontmatter 恢复已移除的分类。
-            tx.execute("INSERT INTO logical_refs(path, category) SELECT path, '' FROM file_meta WHERE logical_type=?1 AND path NOT IN (SELECT path FROM logical_refs)", [&name]).map_err(|e| e.to_string())?;
+            tx.execute(&format!("INSERT INTO logical_refs(path, category) SELECT path, '' FROM file_meta WHERE logical_type=?1 AND {without_reference}"), [&name]).map_err(|e| e.to_string())?;
             tx.execute(
                 "UPDATE logical_refs SET category='' WHERE category=?1",
                 [&name],

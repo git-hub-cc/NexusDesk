@@ -211,6 +211,12 @@ pub fn index_move_paths(conn: &Connection, table: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn without_logical_reference(path: &str) -> String {
+    let reference = indexed_path_expression("logical_refs.path");
+    let path = indexed_path_expression(path);
+    format!("NOT EXISTS (SELECT 1 FROM logical_refs WHERE {reference}={path})")
+}
+
 pub fn upsert_file_meta(
     conn: &Connection,
     path: &str,
@@ -277,7 +283,11 @@ pub fn read_logical_tree(conn: &Connection) -> Result<Vec<FileNode>> {
         type_map.entry(name).or_default();
     }
 
-    let mut stmt = conn.prepare("SELECT path, logical_type FROM file_meta WHERE logical_type IS NOT NULL AND logical_type != '' AND path NOT IN (SELECT path FROM logical_refs)")?;
+    let without_reference = without_logical_reference("file_meta.path");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT path, logical_type FROM file_meta
+         WHERE logical_type IS NOT NULL AND logical_type != '' AND {without_reference}"
+    ))?;
     let file_iter = stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
@@ -328,6 +338,8 @@ pub fn read_logical_tree(conn: &Connection) -> Result<Vec<FileNode>> {
                 std::cmp::Ordering::Less
             }
         });
+        let mut paths = std::collections::HashSet::new();
+        children.retain(|node| paths.insert(crate::core::fs::index_path_key(&node.id)));
 
         root_nodes.push(FileNode {
             id: format!("logical_{}", logical_type),
