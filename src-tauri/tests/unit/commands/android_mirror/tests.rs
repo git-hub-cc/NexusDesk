@@ -408,6 +408,7 @@ fn session(owner: &str) -> Arc<Session> {
         serial: "test".into(),
         secondary: false,
         display_id: AtomicU32::new(0),
+        secondary_page: Mutex::new(None),
         port: Mutex::new(None),
         child: Mutex::new(None),
         video: Mutex::new(None),

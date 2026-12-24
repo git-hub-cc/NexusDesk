@@ -7,6 +7,7 @@ import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, Folde
 import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
 import { refreshAndroidDevices, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
+import { createMirrorInitialPageTracker } from "./mirrorInitialPage";
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "./mirrorVideoMetrics";
 import { AndroidFileManager } from "./AndroidFileManager";
 import { AndroidAppManager } from "./AndroidAppManager";
@@ -99,7 +100,7 @@ function clipboardTextStats(text: string) {
     tabs: text.split("\t").length - 1,
   };
 }
-type Connection = { audioRoute?: MirrorAudioRoute; unregisterAudio?: () => void; audioPending?: boolean; audioGeneration: number; id: string; serial: string; startup?: Promise<unknown>; stopRequested?: Promise<void>; decoder?: VideoDecoder; worker?: Worker; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0; lastFrameAt: number; lastKeepaliveAt: number };
+type Connection = { audioRoute?: MirrorAudioRoute; unregisterAudio?: () => void; audioPending?: boolean; audioGeneration: number; id: string; serial: string; startup?: Promise<unknown>; stopRequested?: Promise<void>; decoder?: VideoDecoder; worker?: Worker; initialPageTracker?: ReturnType<typeof createMirrorInitialPageTracker>; backPending?: boolean; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0; lastFrameAt: number; lastKeepaliveAt: number };
 
 function emptyReceiveStats() {
   return { packets: 0, bytes: 0, config: 0, key: 0, delta: 0, waitingDrop: 0, forwarded: 0, audioPackets: 0 };
@@ -150,6 +151,10 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
   const [audioStatus, setAudioStatus] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [wifiBusy, setWifiBusy] = useState(false);
+  const [secondaryBackState, setSecondaryBackState] = useState<"ready" | "checking" | "blocked">("blocked");
+  const [atInitialPage, setAtInitialPage] = useState(false);
+  const [nativePageChanged, setNativePageChanged] = useState(false);
+  const secondaryInputRevision = useRef(0);
   const isUsbDevice = Boolean(serial) && !serial.includes(":");
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenHint, setFullscreenHint] = useState(false);
@@ -187,6 +192,10 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
   const clipboardKnown = useRef("");
   const [imeOpen, setImeOpen] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const backDisabled = status !== "connected" || Boolean(secondary && (
+    secondaryBackState === "checking"
+    || (!keyboardVisible && !nativePageChanged && (atInitialPage || secondaryBackState === "blocked"))
+  ));
   const checkKeyboardAfterInput = useRef<(() => void) | null>(null);
   const [imeText, setImeText] = useState("");
   const [imePosition, setImePosition] = useState({ x: 50, y: 50 });
@@ -256,9 +265,39 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
     bytes.set(encoded, 5);
     void send(bytes);
   };
-  const sendAndroidBack = () => {
-    // scrcpy 的返回键既可收起系统输入法，也用于投屏画面的右键返回操作。
+  const sendAndroidBack = async () => {
+    const current = connection.current;
+    if (!current || current.ended || current.backPending || backDisabled) return;
     key(4);
+    if (!secondary) return;
+
+    current.backPending = true;
+    const revision = ++secondaryInputRevision.current;
+    setNativePageChanged(false);
+    setSecondaryBackState("checking");
+    try {
+      await current.queue;
+      if (connection.current !== current) return;
+      const restored = await invoke<boolean>("android_restore_app_window", { id: current.id });
+      if (connection.current !== current) return;
+      if (restored) {
+        current.initialPageTracker?.reset();
+        current.worker?.postMessage({ type: "reset-initial-page", id: current.id });
+        setAtInitialPage(true);
+        setKeyboardVisible(false);
+      } else {
+        const changed = await invoke<boolean>("mirror_secondary_page_changed", { id: current.id }).catch(() => false);
+        if (connection.current === current) setNativePageChanged(changed);
+      }
+      if (connection.current !== current) return;
+      setSecondaryBackState(restored && secondaryInputRevision.current === revision ? "blocked" : "ready");
+    } catch (reason) {
+      if (connection.current !== current) return;
+      setError(`恢复副屏应用失败：${String(reason)}`);
+      setSecondaryBackState("blocked");
+    } finally {
+      current.backPending = false;
+    }
   };
   const activateIme = () => {
     if (!connected) return;
@@ -305,11 +344,12 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
     imeComposingRef.current = false;
     imeCommittedRef.current = "";
     imeTextRef.current = "";
-    if (mounted.current) { setImeOpen(false); setImeText(""); }
+    if (mounted.current) { setImeOpen(false); setImeText(""); setSecondaryBackState("blocked"); setAtInitialPage(false); setNativePageChanged(false); }
     if (pendingMove.current !== null) cancelAnimationFrame(pendingMove.current);
     pendingMove.current = null; lastMove.current = null;
     if (current) {
       current.ended = true;
+      current.initialPageTracker?.stop();
       clearInterval(current.statsTimer);
       if (current.decoder && current.decoder.state !== "closed") current.decoder.close();
       current.worker?.postMessage({ type: "stop", id: current.id });
@@ -522,9 +562,18 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
       if (pending || document.hidden) return;
       pending = true;
       try {
-        const shown = await invoke<boolean>("mirror_keyboard_visible", { id });
+        const current = connection.current;
+        const revision = secondaryInputRevision.current;
+        const inspectPage = secondary && !current?.backPending;
+        const [shown, pageChanged] = await Promise.all([
+          invoke<boolean>("mirror_keyboard_visible", { id }),
+          inspectPage ? invoke<boolean>("mirror_secondary_page_changed", { id }).catch(() => false) : undefined,
+        ]);
         if (alive && connection.current?.id === id) {
           setKeyboardVisible(previous => previous === shown ? previous : shown);
+          if (pageChanged !== undefined && !current?.backPending && secondaryInputRevision.current === revision) {
+            setNativePageChanged(pageChanged);
+          }
         }
       } catch {
         if (alive) setKeyboardVisible(false);
@@ -549,7 +598,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
       document.removeEventListener("visibilitychange", syncKeyboardVisibility);
       clearInterval(timer);
     };
-  }, [active, status]);
+  }, [active, status, secondary]);
 
   const connect = async () => {
     if (!deviceReady || wifiBusy || connection.current || stopping.current) {
@@ -588,9 +637,13 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
     const audioHandlerMs = new TimingSamples();
     let receiveStats = emptyReceiveStats();
     let congestedAt: number | undefined;
+    let initialPageTracker: Connection["initialPageTracker"];
     try {
       const targetCanvas = canvas.current;
       const canUseWorker = Boolean(mirrorWorker.current || (targetCanvas && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && "transferControlToOffscreen" in targetCanvas));
+      if (secondary && !canUseWorker) initialPageTracker = createMirrorInitialPageTracker(initial => {
+        if (connection.current?.id === id) setAtInitialPage(initial);
+      });
       if (canUseWorker) {
         worker = mirrorWorker.current ?? undefined;
         if (!worker) {
@@ -603,6 +656,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
         worker.onmessage = event => {
           if (connection.current?.id !== id || (event.data.id && event.data.id !== id)) return;
           if (event.data.type === "dimensions") setDimensions({ width: event.data.width, height: event.data.height });
+          else if (event.data.type === "initial-page") setAtInitialPage(event.data.initial);
           else if (event.data.type === "stats" && event.data.id === id) {
             const { type: _type, endedAt, ...stats } = event.data;
             if (visible.current && stats.visible && stats.windowMs > 0) {
@@ -635,6 +689,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
               context.drawImage(frame, 0, 0);
               decoderMetrics.drew(drawStarted, performance.now());
               frameRate.current.frames++;
+              initialPageTracker?.drew(target);
             }
           } finally { frame.close(); }
         },
@@ -647,10 +702,11 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
       if (!secondary) void refresh();
       return;
     }
-    const current: Connection = { audioGeneration: 0, id, serial, decoder, worker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, lastFrameAt: performance.now(), lastKeepaliveAt: 0 };
+    const current: Connection = { audioGeneration: 0, id, serial, decoder, worker, initialPageTracker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, lastFrameAt: performance.now(), lastKeepaliveAt: 0 };
     connection.current = current;
+    setAtInitialPage(Boolean(secondary && (worker || initialPageTracker)));
     if (!secondary) useAndroidTabAudioStore.setState(state => ({ mirrorSessionCount: state.mirrorSessionCount + 1 }));
-    worker?.postMessage({ type: "start", id, visible: visible.current });
+    worker?.postMessage({ type: "start", id, visible: visible.current, trackInitialPage: Boolean(secondary) });
     let statsStarted = performance.now();
     current.statsTimer = setInterval(() => {
       if (current.ended || connection.current !== current) return;
@@ -865,12 +921,25 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
     finally { setWifiBusy(false); }
   };
 
+  const noteSecondaryInput = (current: Connection) => {
+    if (!secondary) return;
+    if (!nativePageChanged && !keyboardVisible) {
+      current.initialPageTracker?.beforeInput();
+      current.worker?.postMessage({ type: "before-input", id: current.id });
+    }
+    secondaryInputRevision.current++;
+    setSecondaryBackState(state => state === "blocked" ? "ready" : state);
+  };
+
   const send = (bytes: Uint8Array) => {
     const current = connection.current;
     if (!current || current.ended) return Promise.resolve();
-    if (bytes[0] === 1 || (bytes[0] === 9 && bytes[9] === 1) || ((bytes[0] === 0 || bytes[0] === 2) && bytes[1] === 1)) {
+    const textInput = bytes[0] === 1 || (bytes[0] === 9 && bytes[9] === 1);
+    const keyOrTouch = bytes[0] === 0 || bytes[0] === 2;
+    if (textInput || (keyOrTouch && bytes[1] === 1)) {
       checkKeyboardAfterInput.current?.();
     }
+    if (textInput || (keyOrTouch && bytes[1] === 0 && (bytes[0] !== 0 || new DataView(bytes.buffer).getUint32(2) !== 4))) noteSecondaryInput(current);
     // 串行发送控制消息，确保释放操作不会先于按下操作到达。
     current.queue = current.queue.then(() => {
       if (!current.ended) return invoke("mirror_control", { id: current.id, data: Array.from(bytes) });
@@ -944,6 +1013,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
       await session.queue;
       while (!current.cancelled && connection.current === session && !session.ended && visible.current
         && target.width === width && target.height === height) {
+        noteSecondaryInput(session);
         await invoke("mirror_run_gesture", { id: session.id, gestureId: current.id, gesture: action, width, height });
         if (current.cancelled || connection.current !== session || session.ended) break;
         checkKeyboardAfterInput.current?.();
@@ -1093,7 +1163,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
           {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
         </button>
       </>}
-      <button aria-label="返回" aria-keyshortcuts="Escape" title="返回（Esc）" disabled={!connected} onClick={sendAndroidBack}><ArrowLeft size={14} /></button>
+      <button type="button" aria-label="返回" aria-keyshortcuts="Escape" title="返回（Esc）" disabled={backDisabled} onClick={() => void sendAndroidBack()}><ArrowLeft size={14} /></button>
       {!secondary && ([["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
         <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
       {!secondary && <button type="button" aria-label="手机屏幕电源" title="手机屏幕电源" disabled={!connected || screenPowerPending} onClick={toggleScreenPower}>

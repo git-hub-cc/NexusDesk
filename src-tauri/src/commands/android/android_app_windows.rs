@@ -314,37 +314,77 @@ fn launcher_component(response: &str, package: &str) -> Option<String> {
 struct FocusedApp<'a> {
     display_id: u32,
     activity_id: &'a str,
+    component: &'a str,
     window_id: Option<&'a str>,
+    window_title: Option<&'a str>,
 }
 
-fn focused_app_displays<'a>(text: &'a str, key: &AppKey) -> impl Iterator<Item = FocusedApp<'a>> {
+#[derive(Clone)]
+pub(super) struct SecondaryPage {
+    activity: String,
+    window: Option<String>,
+}
+
+impl From<FocusedApp<'_>> for SecondaryPage {
+    fn from(focus: FocusedApp<'_>) -> Self {
+        Self {
+            activity: focus.component.to_owned(),
+            window: focus.window_title.map(str::to_owned),
+        }
+    }
+}
+
+impl SecondaryPage {
+    pub(super) fn differs_from(&self, initial: &Self) -> bool {
+        self.activity != initial.activity
+            || self
+                .window
+                .as_ref()
+                .zip(initial.window.as_ref())
+                .is_some_and(|(window, initial_window)| window != initial_window)
+    }
+}
+
+fn display_sections(text: &str) -> impl Iterator<Item = (u32, &str)> {
     text.split("Display: mDisplayId=")
         .skip(1)
         .filter_map(|display| {
             let display_id = display.split_whitespace().next()?.parse().ok()?;
-            let focus = display.lines().find_map(|line| {
-                line.trim_start()
-                    .strip_prefix("mFocusedApp=ActivityRecord{")
-            })?;
-            let mut fields = focus.split_whitespace();
-            let activity_id = fields.next()?;
-            let user = fields.next()?.strip_prefix('u')?.parse::<u32>().ok()?;
-            let (package, _) = fields.next()?.split_once('/')?;
-            if user != key.user_id || package != key.package {
-                return None;
-            }
-            let window_id = display.lines().find_map(|line| {
-                line.trim_start()
-                    .strip_prefix("mCurrentFocus=Window{")?
-                    .split_whitespace()
-                    .next()
-            });
-            Some(FocusedApp {
-                display_id,
-                activity_id,
-                window_id,
-            })
+            Some((display_id, display))
         })
+}
+
+fn focused_app_displays<'a>(text: &'a str, key: &AppKey) -> impl Iterator<Item = FocusedApp<'a>> {
+    display_sections(text).filter_map(|(display_id, display)| {
+        let focus = display.lines().find_map(|line| {
+            line.trim_start()
+                .strip_prefix("mFocusedApp=ActivityRecord{")
+        })?;
+        let mut fields = focus.split_whitespace();
+        let activity_id = fields.next()?;
+        let user = fields.next()?.strip_prefix('u')?.parse::<u32>().ok()?;
+        let component = fields.next()?;
+        let (package, _) = component.split_once('/')?;
+        if user != key.user_id || package != key.package {
+            return None;
+        }
+        let window = display.lines().find_map(|line| {
+            line.trim()
+                .strip_prefix("mCurrentFocus=Window{")?
+                .split_once(' ')
+        });
+        let window_title = window.and_then(|(_, desc)| {
+            let (owner, title) = desc.strip_suffix('}')?.split_once(' ')?;
+            (owner.strip_prefix('u')?.parse::<u32>().ok()? == user).then_some(title)
+        });
+        Some(FocusedApp {
+            display_id,
+            activity_id,
+            component,
+            window_id: window.map(|(id, _)| id),
+            window_title,
+        })
+    })
 }
 
 fn is_secure_window(text: &str, window_id: &str, focus: &FocusedApp<'_>) -> bool {
@@ -400,7 +440,7 @@ fn launch_app(
     serial: &str,
     key: &AppKey,
     display: u32,
-    cancelled: &AtomicBool,
+    check_cancelled: impl Fn() -> Result<(), String>,
 ) -> Result<(), String> {
     let user = key.user_id.to_string();
     let mut resolve = adb();
@@ -424,7 +464,7 @@ fn launch_app(
     let response = output_with_timeout(resolve, Duration::from_secs(4))?;
     let component = launcher_component(&response, &key.package)
         .ok_or_else(|| format!("无法找到 {} 的启动入口。", key.package))?;
-    check_start_cancelled(cancelled)?;
+    check_cancelled()?;
     let mut command = adb();
     command.args([
         "-s",
@@ -686,15 +726,42 @@ impl SecondaryTarget {
         self.cancelled.load(Ordering::Acquire)
     }
 
-    pub(super) fn launch(&self, display: u32) -> Result<OpenAppResult, String> {
+    pub(super) fn page(&self, display: u32) -> Result<Option<SecondaryPage>, String> {
+        check_start_cancelled(&self.cancelled)?;
+        let mut command = adb();
+        command.args(["-s", &self.serial, "shell", "dumpsys", "window", "displays"]);
+        let dump = output_with_timeout(command, Duration::from_secs(1))?;
+        let (_, section) = display_sections(&dump)
+            .find(|(id, _)| *id == display)
+            .ok_or("未找到投屏会话的安卓副屏。")?;
+        if !section
+            .lines()
+            .any(|line| line.trim_start().starts_with("mFocusedApp="))
+        {
+            return Err("无法读取安卓副屏的前台应用。".into());
+        }
+        Ok(focused_app_displays(&dump, &self.key)
+            .find(|focus| focus.display_id == display)
+            .map(SecondaryPage::from))
+    }
+
+    pub(super) fn launch(
+        &self,
+        display: u32,
+        stopped: &AtomicBool,
+    ) -> Result<(OpenAppResult, Option<SecondaryPage>), String> {
         let serial = &self.serial;
         let key = &self.key;
-        check_start_cancelled(&self.cancelled)?;
-        launch_app(serial, key, display, &self.cancelled)?;
+        let check_cancelled = || {
+            check_start_cancelled(stopped)?;
+            check_start_cancelled(&self.cancelled)
+        };
+        check_cancelled()?;
+        launch_app(serial, key, display, check_cancelled)?;
         let deadline = Instant::now() + Duration::from_secs(4);
         let mut on_phone = false;
         while Instant::now() < deadline {
-            check_start_cancelled(&self.cancelled)?;
+            check_cancelled()?;
             let mut command = adb();
             command.args(["-s", serial, "shell", "dumpsys", "window", "displays"]);
             if let Ok(response) = output_with_timeout(command, Duration::from_secs(1)) {
@@ -705,18 +772,18 @@ impl SecondaryTarget {
                             read_windows(serial)
                                 .is_ok_and(|windows| is_secure_window(&windows, id, &focus))
                         }) {
-                            return Ok(OpenAppResult::Blocked);
+                            return Ok((OpenAppResult::Blocked, None));
                         }
-                        return Ok(OpenAppResult::AppWindow);
+                        return Ok((OpenAppResult::AppWindow, Some(focus.into())));
                     }
                     on_phone |= focus.display_id == 0;
                 }
             }
             std::thread::sleep(Duration::from_millis(150));
         }
-        check_start_cancelled(&self.cancelled)?;
+        check_cancelled()?;
         if on_phone {
-            return Ok(OpenAppResult::PhoneScreen);
+            return Ok((OpenAppResult::PhoneScreen, None));
         }
         Err("未能确认应用已在副屏打开。".into())
     }
@@ -801,7 +868,9 @@ mod tests {
             vec![FocusedApp {
                 display_id: 0,
                 activity_id: "12",
-                window_id: Some("ab")
+                component: "com.example.video/.Main",
+                window_id: Some("ab"),
+                window_title: Some("com.example.video/.Main")
             }]
         );
         let work_profile = AppKey { user_id: 10, ..key };
@@ -810,7 +879,9 @@ mod tests {
             vec![FocusedApp {
                 display_id: 25,
                 activity_id: "34",
-                window_id: None
+                component: "com.example.video/.Other",
+                window_id: None,
+                window_title: None
             }]
         );
     }
@@ -838,7 +909,9 @@ mod tests {
         let focus = FocusedApp {
             display_id: 25,
             activity_id: "34",
+            component: "com.example.video/.Other",
             window_id: Some("cd"),
+            window_title: Some("com.example.video/.Other"),
         };
         assert!(is_secure_window(dump, "cd", &focus));
         assert!(!is_secure_window(

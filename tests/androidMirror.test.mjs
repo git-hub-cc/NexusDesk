@@ -38,6 +38,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   const listeners = new Map(), fullscreenCalls = [];
   const windowListeners = new Map(), timeouts = new Map();
   const keyboardState = { visible: false };
+  let secondaryPageChanged = false;
   const host = {
     async listen(event, callback) {
       assert.equal(event, "desktop-clipboard-changed");
@@ -60,6 +61,19 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   };
   const document = {
     hidden: false, fullscreenElement: null,
+    createElement() {
+      let canvas;
+      return { getContext: () => ({
+        drawImage: source => { canvas = source; },
+        getImageData: (_x, _y, width, height) => {
+          const data = new Uint8ClampedArray(width * height * 4).fill(canvas.tone);
+          if (canvas.detail) {
+            for (let row = 0; row < 4; row++) data.fill(255, row * width * 4, (row * width + 4) * 4);
+          }
+          return { data };
+        },
+      }) };
+    },
     focused: true, hasFocus() { return this.focused; },
     addEventListener(name, callback) { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(callback); },
     removeEventListener(name, callback) { listeners.get(name)?.delete(callback); },
@@ -67,7 +81,9 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   };
   const panel = { async requestFullscreen() { throw new Error("DOM fullscreen must not be used by the mirror"); } };
   const drawnFrames = [];
-  const canvas = { width: 300, height: 150, focus() {}, getContext: () => ({ drawImage: frame => drawnFrames.push(frame), clearRect() {} }) };
+  const canvas = { width: 300, height: 150, tone: 0, focus() {}, getContext: () => ({
+    drawImage: frame => { canvas.tone = frame.tone ?? 0; canvas.detail = frame.detail; drawnFrames.push(frame); }, clearRect() {},
+  }) };
   let si = 0, ri = 0, ei = 0, currentChannel, deviceEvents, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, now = 0;
   let clipboardEvent, clipboardText = "";
   const start = delayedStart ? new Promise(resolve => { releaseStart = resolve; }) : Promise.resolve();
@@ -124,6 +140,8 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
       if (command === "mirror_keyboard_visible") return keyboardState.visible;
       if (command === "mirror_connect_wifi") return "192.168.1.20:5555";
       if (command === "mirror_start") { currentChannel = args.channel; return start; }
+      if (command === "android_restore_app_window") return true;
+      if (command === "mirror_secondary_page_changed") return secondaryPageChanged;
       if (command === "mirror_audio_start") return audioStart(args);
       if (command === "android_tab_audio_start") return tabAudioStart(args);
       if (command === "mirror_stop") return stop;
@@ -146,6 +164,10 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     bindings.setTimeout = (callback, delay) => { const id = {}; timeouts.set(id, { callback, at: now + delay }); return id; };
     bindings.clearTimeout = id => timeouts.delete(id);
   }
+  bindings.createMirrorInitialPageTracker = new Function("document", "setTimeout", "clearTimeout", `
+    ${compile("../src/components/editor/android/mirrorInitialPage.ts")}
+    return createMirrorInitialPageTracker;
+  `)(document, bindings.setTimeout ?? setTimeout, bindings.clearTimeout ?? clearTimeout);
   bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
   for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "History", "Package", "Volume2", "VolumeX", "PanelErrorBoundary", "AndroidFileManager", "AndroidAppManager", "AndroidRecentApps"]) bindings[name] = name;
   const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/android/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
@@ -208,6 +230,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     registerMirrorAudio: bindings.registerMirrorAudio,
     toggleMirrorPhoneAudio: bindings.toggleMirrorPhoneAudio,
     setKeyboardVisible: visible => { keyboardState.visible = visible; },
+    setSecondaryPageChanged: changed => { secondaryPageChanged = changed; },
     blur: () => { document.focused = false; windowListeners.get("blur")?.forEach(callback => callback()); },
     requestMirrorFullscreenExit: () => {
       const detail = {};
@@ -355,6 +378,67 @@ async function swipeHarness(fullscreen = true, secondary) {
   };
   return h;
 }
+
+test("secondary back disables on the initial page and after restoring the app", async () => {
+  const h = await swipeHarness(false, { serial: "secondary-phone", maxSize: 720 });
+  try {
+    const back = () => h.render().find(node => node.props["aria-label"] === "返回").props;
+    const clickScreen = () => {
+      const canvas = h.render().find(node => node.type === "canvas");
+      const target = { width: 1080, height: 1920, focus() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1080, height: 1920 }) };
+      const pointer = { pointerId: 1, button: 0, clientX: 100, clientY: 400, currentTarget: target, preventDefault() {} };
+      canvas.props.onPointerDown(pointer);
+      canvas.props.onPointerUp(pointer);
+    };
+    const drawPage = async (tone, detail = false) => {
+      h.decoders[0].options.output({ displayWidth: 1080, displayHeight: 1920, tone, detail, close() {} });
+      await h.runTimeouts(120);
+    };
+    assert.equal(back().disabled, true);
+    h.press("Escape");
+    await tick();
+    assert.equal(h.calls.some(call => call.command === "mirror_control" && call.args.data[5] === 4), false);
+    clickScreen();
+    assert.equal(back().disabled, true);
+    await h.runTimeouts(1500);
+    await drawPage(120);
+    assert.equal(back().disabled, true);
+    clickScreen();
+    await drawPage(120, true);
+    assert.equal(back().disabled, false);
+    const clickBack = back().onClick;
+    clickBack();
+    clickBack();
+    assert.equal(back().disabled, true);
+    await tick();
+    assert.equal(back().disabled, true);
+    const mirrorStart = h.calls.find(call => call.command === "mirror_start");
+    assert.deepEqual(h.calls.filter(call => call.command === "android_restore_app_window").map(call => call.args), [{ id: mirrorStart.args.id }]);
+    h.press("Escape");
+    await tick();
+    assert.equal(h.calls.filter(call => call.command === "mirror_control" && call.args.data[5] === 4).length, 2);
+
+    await drawPage(0);
+    clickScreen();
+    await drawPage(0, true);
+    assert.equal(back().disabled, false);
+    await drawPage(0);
+    assert.equal(back().disabled, true);
+    h.press("Escape");
+    await tick();
+    assert.equal(h.calls.filter(call => call.command === "mirror_control" && call.args.data[5] === 4).length, 2);
+
+    h.setSecondaryPageChanged(true);
+    h.poll(); await tick();
+    assert.equal(back().disabled, false);
+    h.setSecondaryPageChanged(false);
+    h.poll(); await tick();
+    assert.equal(back().disabled, true);
+    h.setKeyboardVisible(true);
+    h.poll(); await tick();
+    assert.equal(back().disabled, false);
+  } finally { h.unmount(); await tick(); }
+});
 
 test("the F11 exit request restores the underlying editor fullscreen after mirroring", async () => {
   const h = harness({ initiallyFullscreen: true, controlledTimeouts: true });

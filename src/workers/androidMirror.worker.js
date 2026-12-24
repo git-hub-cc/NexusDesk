@@ -1,8 +1,10 @@
 import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "../components/editor/android/mirrorVideoMetrics";
+import { createMirrorInitialPageTracker } from "../components/editor/android/mirrorInitialPage";
 
 let canvas;
 let context;
 let decoder;
+let initialPageTracker;
 let config = new Uint8Array();
 let waiting = true;
 let dimensionsReady = false;
@@ -86,6 +88,7 @@ function configure(data) {
         const drawStarted = performance.now();
         context.drawImage(frame, 0, 0);
         metrics.drew(drawStarted, performance.now());
+        initialPageTracker?.drew(canvas);
       } finally {
         frame.close();
       }
@@ -188,8 +191,16 @@ self.onmessage = event => {
       context = canvas.getContext("2d");
     } else if (message.type === "start") {
       startStats(message.id, message.visible);
+      initialPageTracker?.stop();
+      initialPageTracker = message.trackInitialPage ? createMirrorInitialPageTracker(initial => {
+        self.postMessage({ type: "initial-page", id: message.id, initial });
+      }) : undefined;
     } else if (message.id !== sessionId) {
       return;
+    } else if (message.type === "before-input") {
+      initialPageTracker?.beforeInput();
+    } else if (message.type === "reset-initial-page") {
+      initialPageTracker?.reset();
     } else if (message.type === "socket" && transport === "pending") {
       openSocket(message.url);
     } else if (message.type === "visible") {
@@ -201,6 +212,8 @@ self.onmessage = event => {
       receivePacket(message.data, message.forwardedAt);
     } else if (message.type === "stop") {
       clearInterval(statsTimer);
+      initialPageTracker?.stop();
+      initialPageTracker = undefined;
       sessionId = undefined;
       socket?.close();
       socket = undefined;

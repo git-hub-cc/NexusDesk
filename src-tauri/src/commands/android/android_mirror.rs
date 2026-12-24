@@ -291,6 +291,7 @@ struct Session {
     serial: String,
     secondary: bool,
     display_id: AtomicU32,
+    secondary_page: Mutex<Option<(app_windows::SecondaryTarget, app_windows::SecondaryPage)>>,
     port: Mutex<Option<String>>,
     child: Mutex<Option<Child>>,
     video: Mutex<Option<TcpStream>>,
@@ -1279,6 +1280,7 @@ impl MirrorState {
             serial,
             secondary,
             display_id: AtomicU32::new(0),
+            secondary_page: Mutex::new(None),
             port: Mutex::new(None),
             child: Mutex::new(None),
             video: Mutex::new(None),
@@ -2218,7 +2220,11 @@ fn start(
                 }
             };
             session.display_id.store(display, Ordering::Release);
-            *outcome = target.launch(display)?;
+            let (result, page) = target.launch(display, &session.stopped)?;
+            *outcome = result;
+            if let Some(page) = page {
+                *session.secondary_page.lock().unwrap() = Some((target.clone(), page));
+            }
             if !matches!(outcome, app_windows::OpenAppResult::AppWindow) {
                 return Ok(());
             }
@@ -2553,6 +2559,76 @@ pub fn mirror_visible(
     let mut wake = session.display_wake.lock().unwrap();
     session.visible.store(visible, Ordering::Release);
     session.refresh_display_wake(&mut wake, minimized)
+}
+
+#[tauri::command]
+pub async fn mirror_secondary_page_changed(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+) -> Result<bool, String> {
+    let session = state.session(window.label(), &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let display = session.display_id.load(Ordering::Acquire);
+        let (target, initial) = session
+            .secondary_page
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or("安卓副屏尚未启动。")?;
+        Ok(target
+            .page(display)?
+            .is_some_and(|page| page.differs_from(&initial)))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn android_restore_app_window(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+) -> Result<bool, String> {
+    let session = state.session(window.label(), &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let display = session.display_id.load(Ordering::Acquire);
+        let (target, _) = session
+            .secondary_page
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or("安卓副屏尚未启动。")?;
+        let deadline = Instant::now() + Duration::from_millis(750);
+        let mut missing = 0;
+        loop {
+            if session.stopped.load(Ordering::Acquire) || target.cancelled() {
+                return Err("安卓副屏已关闭。".into());
+            }
+            if target.page(display)?.is_some() {
+                missing = 0;
+            } else {
+                missing += 1;
+            }
+            if Instant::now() >= deadline {
+                if missing < 2 {
+                    return Ok(false);
+                }
+                break;
+            }
+            thread::sleep(Duration::from_millis(120));
+        }
+        let (outcome, page) = target.launch(display, &session.stopped)?;
+        if !matches!(outcome, app_windows::OpenAppResult::AppWindow) {
+            return Err("未能在原安卓副屏恢复应用。".into());
+        }
+        if let Some(page) = page {
+            *session.secondary_page.lock().unwrap() = Some((target, page));
+        }
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
