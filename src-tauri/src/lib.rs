@@ -328,6 +328,7 @@ pub fn run() {
             commands::android::android_mirror::mirror_audio_stop,
             commands::android::android_mirror::mirror_stop,
             commands::android::android_mirror::mirror_close_window,
+            commands::android::android_mirror::mirror_has_secondary,
             commands::android::android_mirror::mirror_visible,
             commands::android::android_mirror::mirror_keyboard_visible,
             commands::android::android_mirror::mirror_secondary_page_changed,

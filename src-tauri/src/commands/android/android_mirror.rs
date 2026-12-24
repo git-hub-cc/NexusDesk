@@ -2548,6 +2548,20 @@ pub async fn mirror_stop(
 }
 
 #[tauri::command]
+pub fn mirror_has_secondary(
+    state: tauri::State<'_, MirrorState>,
+    app_windows: tauri::State<'_, app_windows::AppWindows>,
+    serial: String,
+) -> bool {
+    app_windows.has_starting_window(&serial)
+        || state.0.lock().unwrap().values().any(|session| {
+            session.secondary
+                && session.serial == serial
+                && !session.stopped.load(Ordering::Acquire)
+        })
+}
+
+#[tauri::command]
 pub fn mirror_visible(
     window: tauri::Window,
     state: tauri::State<'_, MirrorState>,

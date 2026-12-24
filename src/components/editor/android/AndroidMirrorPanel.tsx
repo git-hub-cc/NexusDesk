@@ -1,6 +1,6 @@
 import { useGlobalPreference } from "@/hooks/usePersistentState";
 import { EXIT_MIRROR_FULLSCREEN, type ExitMirrorFullscreenEvent } from "@/hooks/useEditorFullscreen";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, FolderOpen, History, Package } from "lucide-react";
@@ -131,16 +131,19 @@ function codecFromConfig(data: Uint8Array): string | undefined {
 
 export type AndroidAppWindowTarget = { serial: string; maxSize: number };
 
-export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary }: {
+export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenChange, onSessionChange, secondary }: {
   active: boolean;
   pane: "left" | "right";
+  tabOpen?: boolean;
   onFullscreenChange?: (fullscreen: boolean) => void;
+  onSessionChange?: (connected: boolean) => void;
   secondary?: AndroidAppWindowTarget;
 }) {
   const discoveredDevices = useAndroidTabAudioStore(state => state.devices);
   const devices = discoveredDevices ?? emptyDevices;
   const selectedSerial = useAndroidTabAudioStore(state => state.deviceSerial);
-  const serial = secondary?.serial ?? selectedSerial;
+  const [sessionSerial, setSessionSerial] = useState<string | null>(null);
+  const serial = secondary?.serial ?? sessionSerial ?? selectedSerial;
   const deviceReady = Boolean(secondary) || devices.some(device => device.serial === serial && device.status === "device");
   const [preferredMaxSize, setMaxSize] = useGlobalPreference<number>("nexusdesk.android.maxSize", value => value === 720 || value === 1440 ? value : 1080);
   const maxSize = secondary?.maxSize ?? preferredMaxSize;
@@ -179,6 +182,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
   const stopping = useRef<Promise<void> | null>(null);
   const mirrorWorker = useRef<Worker | null>(null);
   const mounted = useRef(false);
+  const tabOpenRef = useRef(tabOpen);
   const visible = useRef(active && !document.hidden);
   const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean } | null>(null);
   const pendingMove = useRef<number | null>(null);
@@ -204,7 +208,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
   const [audioSwitching, setAudioSwitching] = useState(false);
 
   useEffect(() => {
-    if (secondary) return;
+    if (secondary || !tabOpen) return;
     const mirrorAudio = {
       enabled: status === "connected" && phoneAudioEnabled,
       busy: status !== "connected" || audioSwitching,
@@ -233,7 +237,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
         }));
       }
     };
-  }, [status, phoneAudioEnabled, audioSwitching, devices, pane, secondary]);
+  }, [status, phoneAudioEnabled, audioSwitching, devices, pane, secondary, tabOpen]);
 
   const sendClipboardText = (text: string) => {
     if (!text) return;
@@ -375,7 +379,11 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
         stopping.current = null;
         if (!secondary) useAndroidTabAudioStore.setState(state => ({ mirrorSessionCount: state.mirrorSessionCount - 1 }));
         if (current.audioRoute && current.audioRoute.mode !== "suspended") void restoreMirrorAudio();
-        if (mounted.current && !connection.current) setStatus("idle");
+        if (mounted.current && !connection.current) {
+          setSessionSerial(null);
+          setStatus("idle");
+          onSessionChange?.(false);
+        }
       });
     }
     if (disposeWorker) {
@@ -400,6 +408,33 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
       effectActions.current!.disconnect(true);
     };
   }, []);
+
+  useLayoutEffect(() => {
+    tabOpenRef.current = tabOpen;
+    if (tabOpen || secondary || !sessionSerial) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const checkSecondary = async () => {
+      if (!connection.current) return;
+      try {
+        const hasSecondary = await invoke<boolean>("mirror_has_secondary", { serial: sessionSerial });
+        if (cancelled) return;
+        if (!hasSecondary) {
+          effectActions.current!.disconnect();
+          return;
+        }
+      } catch (reason) {
+        if (cancelled) return;
+        console.warn("[android-mirror] could not check secondary sessions", String(reason));
+      }
+      timer = setTimeout(() => void checkSecondary(), 1000);
+    };
+    void checkSecondary();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [tabOpen, secondary, sessionSerial]);
 
   useEffect(() => {
     if (secondary || !active || status !== "idle") return;
@@ -526,7 +561,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
   }, [active]);
 
   useEffect(() => {
-    if (secondary || status !== "connected") return;
+    if (secondary || !tabOpen || status !== "connected") return;
     return subscribeDesktopClipboard(text => {
       if (!text || text.startsWith("nexusdesk:android-files:") || text === clipboardKnown.current) return;
       console.info("[android-mirror][clipboard] desktop-read", clipboardTextStats(text));
@@ -546,7 +581,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
       console.info("[android-mirror][clipboard] sync-send", { sequence: clipboardSequence.current.toString(), paste: false, ...clipboardTextStats(text) });
       void effectActions.current!.send(bytes);
     });
-  }, [status, secondary]);
+  }, [status, secondary, tabOpen]);
 
   useEffect(() => {
     if (!active || status !== "connected") {
@@ -704,6 +739,8 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
     }
     const current: Connection = { audioGeneration: 0, id, serial, decoder, worker, initialPageTracker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, lastFrameAt: performance.now(), lastKeepaliveAt: 0 };
     connection.current = current;
+    setSessionSerial(serial);
+    onSessionChange?.(true);
     setAtInitialPage(Boolean(secondary && (worker || initialPageTracker)));
     if (!secondary) useAndroidTabAudioStore.setState(state => ({ mirrorSessionCount: state.mirrorSessionCount + 1 }));
     worker?.postMessage({ type: "start", id, visible: visible.current, trackInitialPage: Boolean(secondary) });
@@ -801,7 +838,7 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
     const route: MirrorAudioRoute = { deviceKey, mode: "suspended", setMode: setAudioMode };
     const clipboardChannel = new Channel<string>();
     clipboardChannel.onmessage = text => {
-      if (current.ended || connection.current !== current || !text) return;
+      if (current.ended || connection.current !== current || !tabOpenRef.current || !text) return;
       console.info("[android-mirror][clipboard] android-received", clipboardTextStats(text));
       clipboardKnown.current = text;
       void invoke("write_text_clipboard", { text }).catch(reason => {
@@ -1344,14 +1381,14 @@ export function AndroidMirrorPanel({ active, pane, onFullscreenChange, secondary
         {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="text-ide-status-yellow">无法读取 Android 版本，请刷新设备</p>}
       </div>}
     </div>
-    {filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}>
+    {tabOpen && filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}>
       <PanelErrorBoundary key={serial} panelName="手机文件管理" className="android-mirror-sidebar h-full border-l border-ide-panel-border"
         onClose={() => setFilesOpen(false)}>
         <AndroidFileManager serial={serial} visible={active && !fullscreen} onClose={() => setFilesOpen(false)} />
       </PanelErrorBoundary>
     </div>}
-    {appsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidAppManager key={serial} serial={serial} onClose={() => setAppsOpen(false)} /></div>}
-    {recentsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidRecentApps
+    {tabOpen && appsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidAppManager key={serial} serial={serial} onClose={() => setAppsOpen(false)} /></div>}
+    {tabOpen && recentsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidRecentApps
       key={serial} serial={serial} deviceReady={deviceReady} maxSize={maxSize}
       onOpenWindow={() => { if (status === "idle") void connect(); }} onClose={() => setRecentsOpen(false)}
     /></div>}

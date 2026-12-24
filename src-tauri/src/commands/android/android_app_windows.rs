@@ -161,6 +161,15 @@ impl AppWindows {
             .ok_or_else(|| "安卓副屏已关闭或已启动。".into())
     }
 
+    pub(super) fn has_starting_window(&self, serial: &str) -> bool {
+        self.windows
+            .lock()
+            .unwrap()
+            .entries
+            .values()
+            .any(|entry| entry.target.serial == serial && entry.ready.is_some())
+    }
+
     pub(super) fn finish_start(&self, label: &str, result: Result<OpenAppResult, String>) {
         let mut windows = self.windows.lock().unwrap();
         let Some(entry) = windows
