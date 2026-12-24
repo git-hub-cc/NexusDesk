@@ -17,6 +17,7 @@ import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Tree, type NodeRendererProps } from "react-arborist";
+import { treeDndManager } from "@/utils/treeDndManager";
 import { ChevronRight, ChevronDown, AlertTriangle, Copy, X, Square } from "lucide-react";
 import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { useTerminalStore } from "@/stores/terminalStore";
@@ -820,6 +821,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                                 </div>
                             )}>
                         <Tree
+                            dndManager={treeDndManager}
                             {...speedSearch.treeSearchProps}
                             onActivate={node => void handleNodeClick(node)}
                             ref={treeRef}

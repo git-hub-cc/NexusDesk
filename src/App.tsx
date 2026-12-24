@@ -30,7 +30,7 @@ function App() {
   const setProject = useWorkspaceStore(state => state.setProject);
   const rootPath = useWorkspaceStore(state => state.rootPath);
   const tabsRestored = useWorkspaceStore(state => state.pinnedTabsRestored);
-  const startup = useRef<Promise<unknown> | null>(null);
+  const startup = useRef<Promise<void> | null>(null);
   const startupUrlOpened = useRef(false);
   const [startupReady, setStartupReady] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
@@ -105,12 +105,16 @@ function App() {
           }
           if (failures.length) showError(failures.join("\n"));
         }
-      })().catch(error => {
-        console.error("项目启动失败:", error);
-        if (!cancelled) setStartupError(String(error));
-      });
+      })();
     }
-    void startup.current.finally(() => { if (!cancelled) setStartupReady(true); });
+    void startup.current.then(() => {
+      if (!cancelled) setStartupReady(true);
+    }, error => {
+      if (cancelled) return;
+      console.error("项目启动失败:", error);
+      setStartupError(String(error));
+      setStartupReady(true);
+    });
     return () => { cancelled = true; };
   }, [setProject]);
 

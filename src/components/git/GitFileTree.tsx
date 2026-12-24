@@ -3,6 +3,7 @@ import { observeElementSize } from "@/utils/elementSize";
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder } from "lucide-react";
 import { Tree, type NodeRendererProps, type RowRendererProps } from "react-arborist";
+import { treeDndManager } from "@/utils/treeDndManager";
 import { buildGitTree, summarizeGitTree, type GitTreeNode } from "@/utils/gitFileTree";
 
 export interface GitTreeTarget { path: string; directory: boolean }
@@ -119,7 +120,7 @@ export function GitFileTree<T extends { path: string }>({ files, rootName, rootP
   };
   return <div ref={container} className="flex-1 min-h-0 select-none overflow-hidden">
     <RowContext.Provider value={context}>
-      <Tree data={nodes} height={height} width="100%" rowHeight={28} indent={14} overscanCount={8} renderRow={GitTreeRowContainer}
+      <Tree dndManager={treeDndManager} data={nodes} height={height} width="100%" rowHeight={28} indent={14} overscanCount={8} renderRow={GitTreeRowContainer}
         openByDefault={false} initialOpenState={{ "git-project-root": true }} disableDrag disableDrop disableEdit
         disableSelect={node => !!node.root}>
         {GitTreeRow}

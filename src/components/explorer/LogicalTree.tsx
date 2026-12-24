@@ -15,6 +15,7 @@ import { CreateNameDialog } from "./CreateNameDialog";
 import { RenameFileDialog } from "./RenameFileDialog";
 import React, { useCallback, useEffect, useState, useRef } from "react";
 import { Tree, type NodeRendererProps } from "react-arborist";
+import { treeDndManager } from "@/utils/treeDndManager";
 import { ChevronRight, ChevronDown, File, Link2, Unlink } from "lucide-react";
 import { useElementSize } from "@/hooks/useElementSize";
 import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
@@ -433,6 +434,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
             return menu(isDirectChild ? category.name : null, row, node.data.id, !node.isLeaf, node.data.missing, category?.name ?? null);
           }}>
           <Tree
+            dndManager={treeDndManager}
             {...speedSearch.treeSearchProps}
             ref={treeRef}
             onSelect={nodes => {

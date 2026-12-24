@@ -1,6 +1,7 @@
 import "./utils/logging";
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { flushGlobalSettings, initializeGlobalSettings, settingsStorage } from "./utils/globalSettings";
 import { flushSettingsAutosaves } from "./utils/useSettingsAutosave";
 import { flushUIState } from "./utils/uiPersistence";
@@ -184,7 +185,7 @@ async function boot() {
     });
   }
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-    <React.StrictMode><App /></React.StrictMode>,
+    <React.StrictMode><AppErrorBoundary><App /></AppErrorBoundary></React.StrictMode>,
   );
 }
 void boot().catch(async error => {
