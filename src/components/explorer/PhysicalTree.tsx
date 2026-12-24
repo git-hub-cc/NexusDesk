@@ -840,7 +840,6 @@ export const PhysicalTree: React.FC = React.memo(() => {
                             height={height}
                             indent={16}
                             rowHeight={24}
-                            padding={4}
                         >
                             {PhysicalTreeNode}
                         </Tree>

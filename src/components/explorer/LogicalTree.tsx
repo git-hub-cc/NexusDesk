@@ -455,7 +455,6 @@ export const LogicalTree = React.memo(function LogicalTree() {
             height={height}
             indent={16}
             rowHeight={24}
-            padding={4}
             disableDrag
           >
             {LogicalTreeNode}
