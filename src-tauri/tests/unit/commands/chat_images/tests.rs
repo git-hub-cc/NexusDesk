@@ -84,7 +84,7 @@ async fn sends_generation_json_and_multiple_edit_parts() {
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let resolve = |id: &str| {
         assert_eq!(id, "image-id");
-        Ok(crate::commands::codex_settings::ApiConfig {
+        Ok(crate::commands::codex::codex_settings::ApiConfig {
             base_url: format!("http://{address}/v1/images/generations"),
             api_key: Some("test-key".into()),
             model: String::new(),

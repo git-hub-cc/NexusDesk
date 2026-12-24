@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 
 test('deferred IME commit cannot use a changed file path with the same tab id', () => {
-  const source = readFileSync(new URL('../src/components/editor/CodeMirrorEditor.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/components/editor/code/CodeMirrorEditor.tsx', import.meta.url), 'utf8');
   const body = source.split('compositionend: (_event, view) => {')[1].split('          dblclick:')[0].trim().replace(/},$/, '}');
   const calls = [];
   let callback;

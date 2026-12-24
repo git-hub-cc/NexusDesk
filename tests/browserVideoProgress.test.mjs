@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../src-tauri/src/commands/browser_video_progress.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src-tauri/src/commands/browser/browser_video_progress.js', import.meta.url), 'utf8');
 function setup(href = 'https://www.youtube.com/watch?v=first') {
   const storage = new Map([['nexusdesk:youtube-progress:first', '42'], ['nexusdesk:youtube-progress:second', '85']]);
   const listeners = {};

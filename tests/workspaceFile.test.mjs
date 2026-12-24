@@ -13,10 +13,10 @@ globalThis.__workspaceFileTest = {
   openPath: async path => { openedBySystem.push(path); },
 };
 const runtime = "data:text/javascript,export const { useWorkspaceStore, fsApi, flushEditorContent, openPath } = globalThis.__workspaceFileTest;";
-const { openWorkspaceFile: open, openTreeFile } = await import(moduleUrl("utils/workspaceFile.ts", {
-  "./api": runtime, "./assets": assetsUrl, "./paths": pathsUrl,
+const { openWorkspaceFile: open, openTreeFile } = await import(moduleUrl("features/workspace/utils/workspaceFile.ts", {
+  "../../../utils/api": runtime, "../../../utils/assets": assetsUrl, "../../../utils/paths": pathsUrl,
   "@tauri-apps/plugin-opener": runtime,
-  "./remote": moduleUrl("utils/remote.ts", { "@tauri-apps/api/core": "data:text/javascript,export const invoke = () => {};" }),
+  "./remote": moduleUrl("features/workspace/utils/remote.ts", { "@tauri-apps/api/core": "data:text/javascript,export const invoke = () => {};" }),
   "@/stores/workspaceStore": runtime,
   "@/stores/mediaPlaybackRequest": mediaPlaybackRequestUrl,
 }));

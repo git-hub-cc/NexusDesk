@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const source = fs.readFileSync(new URL('../src/utils/codexProxy.ts', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../src/features/codex/utils/codexProxy.ts', import.meta.url), 'utf8');
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function setup(snapshot, desktop = true) {

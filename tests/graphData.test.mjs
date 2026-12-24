@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { moduleUrl, pathsUrl } from "./helpers/loadSource.mjs";
-const { createGraphDataResource, findGraphFile } = await import(moduleUrl("utils/graphData.ts", { "./paths": pathsUrl }));
+const { createGraphDataResource, findGraphFile } = await import(moduleUrl("features/graph/utils/graphData.ts", { "../../../utils/paths": pathsUrl }));
 
 test("graph location matches external files and skips missing entries", () => {
   const path = "C:/External/Guide.tree";

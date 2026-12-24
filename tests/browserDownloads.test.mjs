@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
-const source = readFileSync(new URL('../src/components/editor/BrowserDownloads.tsx', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src/components/editor/browser/BrowserDownloads.tsx', import.meta.url), 'utf8');
 const helpers = source.slice(source.indexOf('export function downloadSize'), source.indexOf('export function BrowserDownloads'));
 const compiled = ts.transpileModule(helpers, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const { downloadSize, mergeDownload, isFailedExtensionDownload } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);

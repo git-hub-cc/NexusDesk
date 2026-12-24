@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 
 const source = fs.readFileSync(
-  new URL("../src/utils/networkInspection.ts", import.meta.url),
+  new URL("../src/features/network/utils/networkInspection.ts", import.meta.url),
   "utf8",
 );
 const context = vm.createContext({ exports: {}, crypto: webcrypto, TextEncoder });

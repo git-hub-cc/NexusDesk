@@ -165,7 +165,7 @@ fn virtual_drag_copies_through_the_windows_shell_folder_drop_target() {
 
 #[test]
 fn local_drag_can_enable_async_shell_copy() {
-    let files = super::super::super::clipboard_cmds::encode_file_drop(&["C:\\example.txt".into()])
+    let files = crate::commands::clipboard::clipboard_cmds::encode_file_drop(&["C:\\example.txt".into()])
         .unwrap();
     unsafe {
         OleInitialize(None).unwrap();

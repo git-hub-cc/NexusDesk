@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../src-tauri/src/commands/douyin_resolver.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src-tauri/src/commands/media/douyin_resolver.js', import.meta.url), 'utf8');
 const id = '7647476676246875035';
 const detail = { aweme_id: id, desc: '芙宁娜 # cos', video: { play_addr: { url_list: ['http://media.example/video.mp4'] } } };
 function setup(data = detail) {

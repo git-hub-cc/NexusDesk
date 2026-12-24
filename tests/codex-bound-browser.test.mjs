@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { BoundPage } from '../src-tauri/src/commands/codex_browser_mcp.mjs';
+import { BoundPage } from '../src-tauri/src/commands/codex/codex_browser_mcp.mjs';
 
 const target = (id, url) => ({ id, url, type: 'page' });
 
@@ -50,7 +50,7 @@ test('工具拒绝其他网页请求 ID 和打开、切换网页的操作', asyn
 });
 
 test('MCP 启动握手只暴露绑定网页工具，不暴露通用 CDP 或切换目标接口', () => {
-  const script = fileURLToPath(new URL('../src-tauri/src/commands/codex_browser_mcp.mjs', import.meta.url));
+  const script = fileURLToPath(new URL('../src-tauri/src/commands/codex/codex_browser_mcp.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [script, '', 'about:blank#codex-a', 'bound'], {
     input: [
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },

@@ -18,7 +18,7 @@ function setup({ native = true, values = {}, write, read } = {}) {
   });
   const source = fs.readFileSync('src/utils/globalSettings.ts', 'utf8').replace(/^import .*;$/gm, '');
   const context = { exports: {}, createJSONStorage, window, Event, Date: { now: () => now },
-    globalSettingKeys: JSON.parse(fs.readFileSync("src-tauri/src/commands/global_setting_keys.json", "utf8")),
+    globalSettingKeys: JSON.parse(fs.readFileSync("src-tauri/src/commands/settings/global_setting_keys.json", "utf8")),
     document: { visibilityState: 'visible' }, isTauri: () => native,
     listen: async (event, callback) => {
       assert.equal(event, 'global-settings-invalidated');

@@ -37,7 +37,7 @@ function setup(isSnapshot = false) {
   const ui = load("../src/utils/uiPersistence.ts", {
     "./globalSettings": { settingsStorage: storage },
     "./paths": { pathKey: path => path.toLowerCase().replaceAll("\\", "/") },
-    "./snapshot": { isSnapshot },
+    "../features/workspace/utils/snapshot": { isSnapshot },
   });
   const hooks = load("../src/hooks/usePersistentState.ts", {
     react: {
@@ -99,7 +99,7 @@ test("对象偏好在相同存储内容下保持引用稳定，新增全局键�
   assert.equal(render()[0], initial);
   render()[1]({ regex: true });
   assert.equal(render()[0].regex, true);
-  const { keys } = JSON.parse(readFileSync(new URL("../src-tauri/src/commands/global_setting_keys.json", import.meta.url), "utf8"));
+  const { keys } = JSON.parse(readFileSync(new URL("../src-tauri/src/commands/settings/global_setting_keys.json", import.meta.url), "utf8"));
   assert.ok(keys.includes("nexusdesk.codex.browserMcpEnabled"));
   for (const key of ["music.volume", "music.playbackMode", "search.options", "image.tool", "image.color", "image.width", "android.maxSize"]) {
     assert.ok(keys.includes(`nexusdesk.${key}`));

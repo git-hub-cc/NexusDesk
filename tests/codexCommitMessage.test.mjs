@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 test('manual drafts save through Rust and captured drafts only update the UI', async () => {
   const calls = [], events = [];
-  const source = fs.readFileSync(new URL('../src/utils/codexCommitMessage.ts', import.meta.url), 'utf8');
+  const source = fs.readFileSync(new URL('../src/features/codex/utils/codexCommitMessage.ts', import.meta.url), 'utf8');
   const context = vm.createContext({ exports: {}, console,
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
     window: { dispatchEvent: event => events.push(event) },

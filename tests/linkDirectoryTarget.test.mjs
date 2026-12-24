@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 
-const compiled = ts.transpileModule(readFileSync(new URL("../src/utils/linkDirectoryTarget.ts", import.meta.url), "utf8"), {
+const compiled = ts.transpileModule(readFileSync(new URL("../src/features/files/utils/linkDirectoryTarget.ts", import.meta.url), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 

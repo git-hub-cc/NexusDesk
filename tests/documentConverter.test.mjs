@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
-const source = readFileSync(new URL('../src/utils/documentConverter.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src/features/documents/utils/documentConverter.ts', import.meta.url), 'utf8');
 const exports = {};
 new Function('exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(exports);
 

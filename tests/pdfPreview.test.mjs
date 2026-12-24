@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
-const source = readFileSync(new URL("../src/utils/pdfPreview.ts", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/features/documents/utils/pdfPreview.ts", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText;
@@ -24,7 +24,7 @@ test("连续滚动根据实际页面位置更新页码，正确处理间距和�
 });
 
 test("连续预览保留全部页面的位置，仅渲染进入可见范围的页面", () => {
-  const componentSource = readFileSync(new URL("../src/components/editor/DocumentPreview.tsx", import.meta.url), "utf8");
+  const componentSource = readFileSync(new URL("../src/components/editor/documents/DocumentPreview.tsx", import.meta.url), "utf8");
   const preview = componentSource.slice(componentSource.indexOf("function PdfPreview("), componentSource.indexOf("function SpreadsheetPreview("));
   const js = ts.transpileModule(preview, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },

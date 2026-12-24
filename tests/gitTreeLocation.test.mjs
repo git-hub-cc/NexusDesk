@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { moduleUrl, pathsUrl } from "./helpers/loadSource.mjs";
 
-const { findGitTreeLocation } = await import(moduleUrl("utils/gitTreeLocation.ts", { "./paths": pathsUrl }));
+const { findGitTreeLocation } = await import(moduleUrl("features/git/utils/gitTreeLocation.ts", { "../../../utils/paths": pathsUrl }));
 const current = () => true;
 const root = "C:\\Repo\\Docs";
 const guide = { id: `${root}\\Guide`, isLeaf: false };

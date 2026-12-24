@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { moduleUrl } from "./helpers/loadSource.mjs";
 
-const { buildTreeStatuses, treeStatusFor } = await import(moduleUrl("utils/fileTreeAppearance.ts"));
+const { buildTreeStatuses, treeStatusFor } = await import(moduleUrl("features/files/utils/fileTreeAppearance.ts"));
 
 test("ignored files and directories do not mark their parents ignored", () => {
   const root = "C:\\project";

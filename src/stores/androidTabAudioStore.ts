@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { useAndroidAlertStore } from "./androidAlertStore";
 import { hasAndroidMirrorTab, MIRROR_HOME, MUSIC_HOME, VIDEO_HOME, useWorkspaceStore, type Tab } from "./workspaceStore";
 import { showError } from "@/utils/dialogs";
-import { MirrorAudio } from "@/components/editor/mirrorAudio";
+import { MirrorAudio } from "@/components/editor/android/mirrorAudio";
 
 export interface AndroidDevice {
   serial: string;

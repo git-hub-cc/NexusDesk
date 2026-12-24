@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 
-const source = readFileSync(new URL("../src/components/editor/SpeechToText.tsx", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/components/editor/speech/SpeechToText.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("SpeechToText.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let stopSource;
 function visit(node) {

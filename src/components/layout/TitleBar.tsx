@@ -1,4 +1,4 @@
-import { snapshotCommit } from "@/utils/snapshot";
+import { snapshotCommit } from "@/features/workspace/utils/snapshot";
 import React, { useEffect, useState } from "react";
 import nexusdeskIcon from "@/assets/nexusdesk.svg";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
@@ -9,7 +9,7 @@ import { settingsStorage } from "@/utils/globalSettings";
 import { Check, X, ChevronDown, Trash2 } from "lucide-react";
 import { fsApi, gitApi, type GitCloneAuth } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { openProject } from "@/utils/openProject";
+import { openProject } from "@/features/workspace/utils/openProject";
 import { CreateProjectDialog } from "./CreateProjectDialog";
 import { CloneProjectDialog } from "./CloneProjectDialog";
 import { SftpConnectDialog } from "./SftpConnectDialog";

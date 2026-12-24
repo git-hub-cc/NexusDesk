@@ -11,10 +11,10 @@ import { WindowTitleBar } from "./WindowTitleBar";
 import { ActivityBar } from "./ActivityBar";
 import { Sidebar } from "./Sidebar";
 import { BottomPanel } from "./BottomPanel";
-import { TabUI } from "@/components/editor/EditorTabs";
-import { AndroidMirrorWorkspace } from "@/components/editor/AndroidMirrorWorkspace";
-import { EditorGroupPanel } from "@/components/editor/EditorGroupPanel";
-import { FileFormatStatusBar } from "@/components/editor/FileFormatStatusBar";
+import { TabUI } from "@/components/editor/shared/EditorTabs";
+import { AndroidMirrorWorkspace } from "@/components/editor/android/AndroidMirrorWorkspace";
+import { EditorGroupPanel } from "@/components/editor/shared/EditorGroupPanel";
+import { FileFormatStatusBar } from "@/components/editor/shared/FileFormatStatusBar";
 import { RelationalView } from "@/components/relations/RelationalView";
 import { GitSettings } from "./GitSettings";
 import { SpeechRecognitionSettings } from "./SpeechRecognitionSettings";
@@ -26,7 +26,7 @@ import { CodexSettings } from "./CodexSettings";
 import { NavigationSyncSettings } from "@/components/navigation/NavigationSyncSettings";
 import { BasicSettings } from "./BasicSettings";
 import OpenAIIcon from "@/assets/cli/openai.svg?react";
-import { fileTreeMinWidth, sidebarPanelSizing, workspacePanelMinSize } from "@/utils/workspacePanelSizing";
+import { fileTreeMinWidth, sidebarPanelSizing, workspacePanelMinSize } from "@/features/workspace/utils/workspacePanelSizing";
 
 export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () => void }> = ({ fullscreen, onToggleFullscreen }) => {
   const rightSidebarWidth = useLayoutStore(state => state.rightSidebarWidth);

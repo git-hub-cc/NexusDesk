@@ -1,7 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createJSONStorage } from "zustand/middleware";
-import globalSettingKeys from "../../src-tauri/src/commands/global_setting_keys.json";
+import globalSettingKeys from "../../src-tauri/src/commands/settings/global_setting_keys.json";
 
 const cache: Record<string, string> = {};
 type Write = { key: string; previous: string | null; value: string; failures?: number; retryAt?: number };

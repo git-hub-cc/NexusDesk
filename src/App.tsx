@@ -10,11 +10,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { scheduleWindowReveal } from "@/utils/windowStartup";
 import { SearchEverywhere } from "@/components/search/SearchEverywhere";
 import { flushEditorContent, useWorkspaceStore } from "@/stores/workspaceStore";
-import { isSnapshot } from "@/utils/snapshot";
+import { isSnapshot } from "@/features/workspace/utils/snapshot";
 import { isImage, isTextFile, isVideo, isPreviewDocument } from "@/utils/assets";
-import { findWorkspaceFile, openWorkspaceFile } from "@/utils/workspaceFile";
+import { findWorkspaceFile, openWorkspaceFile } from "@/features/workspace/utils/workspaceFile";
 import { showError } from "@/utils/dialogs";
-import { isRemotePath, remotePath } from "@/utils/remote";
+import { isRemotePath, remotePath } from "@/features/workspace/utils/remote";
 import { useLayoutStore } from "@/stores/layoutStore";
 
 function App() {

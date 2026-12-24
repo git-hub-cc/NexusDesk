@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const source = readFileSync('src/components/editor/BrowserEditor.tsx', 'utf8');
+const source = readFileSync('src/components/editor/browser/BrowserEditor.tsx', 'utf8');
 const start = source.indexOf('    let disposed = false;');
 const end = source.indexOf('  }, [tab.id', start);
 const compiled = ts.transpileModule(`(() => {${source.slice(start, end)}})()`, {

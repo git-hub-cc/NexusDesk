@@ -1,4 +1,4 @@
-import type { FileTreeEntry } from "@/utils/fileTree";
+import type { FileTreeEntry } from "@/features/files/utils/fileTree";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { NodeApi, TreeApi } from "react-arborist";
 import { Filter } from "lucide-react";

@@ -99,7 +99,7 @@ test("filesystem text reads use the same file capabilities as previews and compa
   const reads = [];
   const context = { exports: {}, require: name => {
     if (name === "./assets") return assets;
-    if (name === "./remote") return {
+    if (name === "../features/workspace/utils/remote") return {
       isRemotePath: path => path.startsWith("sftp://"),
       invokePathCommand: async (command, { path }) => { reads.push([command, path]); return "text"; },
     };

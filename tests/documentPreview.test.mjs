@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
-const source = readFileSync(new URL("../src/components/editor/DocumentPreview.tsx", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/components/editor/documents/DocumentPreview.tsx", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source.replace("function PdfPreview(", "export function PdfPreview("), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
@@ -40,10 +40,10 @@ function setup() {
     "@tauri-apps/plugin-opener": { openPath: async () => {} },
     "lucide-react": {},
     "@/utils/api": { fsApi: { readBinaryFile: async () => { reads++; return [37, 80, 68, 70]; } } },
-    "@/utils/remote": { isRemotePath: path => path.startsWith("sftp://") },
+    "@/features/workspace/utils/remote": { isRemotePath: path => path.startsWith("sftp://") },
     "@/utils/elementSize": {},
-    "@/utils/pdfPreview": {},
-    "@/utils/spreadsheetPreview": {},
+    "@/features/documents/utils/pdfPreview": {},
+    "@/features/documents/utils/spreadsheetPreview": {},
     "@/hooks/usePersistentState": {},
     "@/stores/workspaceStore": { useWorkspaceStore: selector => selector({ rootPath: "project" }) },
     "@/utils/paths": {},
@@ -183,7 +183,7 @@ test("PDF 恢复页内位置并支持输入页码跳转", () => {
       },
     },
     "@/utils/paths": { pathKey: path => path },
-    "@/utils/pdfPreview": { pdfPageAtScrollOffset: (_pages, offset) => Math.floor((offset - 24) / 1000) + 1 },
+    "@/features/documents/utils/pdfPreview": { pdfPageAtScrollOffset: (_pages, offset) => Math.floor((offset - 24) / 1000) + 1 },
   };
   const exports = {};
   class ResizeObserver {

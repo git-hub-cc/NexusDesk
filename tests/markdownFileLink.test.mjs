@@ -10,9 +10,9 @@ globalThis.__markdownLinkTest = {
   invoke: async () => false,
 };
 const runtime = "data:text/javascript,export const { openWorkspaceFile, openPath, invoke } = globalThis.__markdownLinkTest;";
-const { resolveMarkdownFileLink: resolve, openMarkdownFileLink: open } = await import(moduleUrl("utils/markdownFileLink.ts", {
-  "./assets": assetsUrl, "./workspaceFile": runtime,
-  "./paths": moduleUrl("utils/paths.ts"),
+const { resolveMarkdownFileLink: resolve, openMarkdownFileLink: open } = await import(moduleUrl("features/markdown/utils/markdownFileLink.ts", {
+  "../../../utils/assets": assetsUrl, "../../workspace/utils/workspaceFile": runtime,
+  "../../../utils/paths": moduleUrl("utils/paths.ts"),
   "@tauri-apps/plugin-opener": runtime, "@tauri-apps/api/core": runtime,
 }));
 

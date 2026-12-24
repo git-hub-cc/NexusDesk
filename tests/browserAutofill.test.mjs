@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../src-tauri/src/commands/browser_autofill.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src-tauri/src/commands/browser/browser_autofill.js', import.meta.url), 'utf8');
 function page({ entries = [{ username: 'alice', password: 'secret' }], origin = 'https://example.com', typed = '', signup = false, delayed = false, identifierOnly = false } = {}) {
   const events = [];
   const observations = [];

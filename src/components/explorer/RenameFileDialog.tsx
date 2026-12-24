@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import type { FileOperationHistory } from "@/utils/fileOperationHistory";
+import type { FileOperationHistory } from "@/features/files/utils/fileOperationHistory";
 import { pathName } from "@/utils/paths";
 import { CreateNameDialog, validateEntryName } from "./CreateNameDialog";
 

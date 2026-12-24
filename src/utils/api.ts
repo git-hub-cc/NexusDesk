@@ -1,13 +1,13 @@
-import type { FileTreeEntry } from "@/utils/fileTree";
-import { addInlineDiff, type DiffModel } from "./gitDiff";
-import { invokePathCommand as invoke, isRemotePath } from "./remote";
+import type { FileTreeEntry } from "@/features/files/utils/fileTree";
+import { addInlineDiff, type DiffModel } from "../features/git/utils/gitDiff";
+import { invokePathCommand as invoke, isRemotePath } from "../features/workspace/utils/remote";
 import { canReadAsText } from "./assets";
-import { isSnapshot } from "./snapshot";
+import { isSnapshot } from "../features/workspace/utils/snapshot";
 import { open } from "@tauri-apps/plugin-dialog";
 import { homeDir, join } from "@tauri-apps/api/path";
-import { invalidateTreeFiles, readCachedTreeFile } from "./treeFileCache";
-import { resolveGDStudioPlayUrl, searchGDStudio } from "./gdMusic";
-import { getMusicChorus, type MusicChorus } from "./musicChorus";
+import { invalidateTreeFiles, readCachedTreeFile } from "../features/files/utils/treeFileCache";
+import { resolveGDStudioPlayUrl, searchGDStudio } from "../features/music/utils/gdMusic";
+import { getMusicChorus, type MusicChorus } from "../features/music/utils/musicChorus";
 
 export type RelatedFileLink = { path: string; anchor: string; missing: boolean };
 
@@ -123,7 +123,7 @@ function notifyGraphChanged() {
 export const fsApi = {
     editGraphCategory: async (name: string, newName: string | null): Promise<void> => { await invoke("edit_graph_category", { name, newName }); notifyGraphChanged(); },
     removeGraphFiles: async (entries: { category: string; path: string }[]): Promise<void> => { await invoke("remove_graph_files", { entries }); notifyGraphChanged(); },
-    queryGraphIndex: (root: string | null, overlays: Record<string, string>, name?: string): Promise<{ categories: GraphCategory[]; counts: Record<string, number>; reverseTree: import("./treeGraph").ReverseTreeNode | null; error: string }> => invoke("query_graph_index", { root, overlays, name: name ?? null }),
+    queryGraphIndex: (root: string | null, overlays: Record<string, string>, name?: string): Promise<{ categories: GraphCategory[]; counts: Record<string, number>; reverseTree: import("../features/graph/utils/treeGraph").ReverseTreeNode | null; error: string }> => invoke("query_graph_index", { root, overlays, name: name ?? null }),
     getGraphCategories: (): Promise<GraphCategory[]> => invoke("get_graph_categories"),
     createGraphCategory: async (name: string): Promise<void> => { await invoke("create_graph_category", { name }); notifyGraphChanged(); },
     linkGraphFiles: async (category: string, paths: string[]): Promise<void> => { await invoke("link_graph_files", { category, paths }); notifyGraphChanged(); },
@@ -273,7 +273,7 @@ async function mutateGit<T>(command: string, args: Record<string, unknown>): Pro
     finally { invalidateGitStatus(repoPath); }
 }
 
-export type { DiffModel } from "./gitDiff";
+export type { DiffModel } from "../features/git/utils/gitDiff";
 export type GitDiffMode = "local" | "staged" | "unstaged";
 export interface GitComparisonSnapshot extends TextSnapshot { left: string; indexVersion?: string; path: string }
 export const gitApi = {

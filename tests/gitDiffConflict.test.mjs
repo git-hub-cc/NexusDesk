@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
-const comparisonSource = readFileSync(new URL("../src/components/editor/GitComparison.tsx", import.meta.url), "utf8");
+const comparisonSource = readFileSync(new URL("../src/components/editor/git/GitComparison.tsx", import.meta.url), "utf8");
 const comparisonCode = ts.transpileModule(comparisonSource.replace(/^import .*;$/gm, "").replace("export function", "function"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
 }).outputText;
-const editorSource = readFileSync(new URL("../src/components/editor/EditableGitDiff.tsx", import.meta.url), "utf8");
+const editorSource = readFileSync(new URL("../src/components/editor/git/EditableGitDiff.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("EditableGitDiff.tsx", editorSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let initialization;
 function visit(node) {

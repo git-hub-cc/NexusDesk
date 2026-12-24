@@ -1,6 +1,6 @@
 //! 每个用户使用一个独立运行的截图宿主；经过身份验证的持久回环连接
 //! 作为客户端租约，关闭项目仅释放该项目自己的租约。
-use crate::commands::{
+use crate::commands::capture::{
     capture_cmds::{self, CaptureState},
     native_capture,
 };
@@ -230,7 +230,7 @@ pub fn connect(app: tauri::AppHandle) {
                     if last_spawn.elapsed() >= Duration::from_secs(5) && !host_running() {
                         last_spawn = Instant::now();
                         match std::env::current_exe().map(|exe| {
-                            crate::commands::project_cmds::independent_command(exe)
+                            crate::commands::projects::project_cmds::independent_command(exe)
                                 .arg("--capture-service")
                                 .spawn()
                         }) {

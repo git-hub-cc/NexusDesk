@@ -1,12 +1,12 @@
 import type { TransferOptions } from "@/utils/api";
 import type { TreeApi, NodeApi } from "react-arborist";
-import type { FileTreeEntry } from "@/utils/fileTree";
+import type { FileTreeEntry } from "@/features/files/utils/fileTree";
 import { displayPath, isWithinPath, normalizePath, parentPath, pathKey, samePath, topLevelPaths } from "@/utils/paths";
-import { openTreeFile } from "@/utils/workspaceFile";
-import { isSnapshot } from "@/utils/snapshot";
-import { fileOperationHistory } from "@/utils/fileOperationHistory";
-import { LocalHistoryDialog } from "@/components/editor/LocalHistoryDialog";
-import { GitHistoryDialog } from "@/components/editor/GitHistoryDialog";
+import { openTreeFile } from "@/features/workspace/utils/workspaceFile";
+import { isSnapshot } from "@/features/workspace/utils/snapshot";
+import { fileOperationHistory } from "@/features/files/utils/fileOperationHistory";
+import { LocalHistoryDialog } from "@/components/editor/history/LocalHistoryDialog";
+import { GitHistoryDialog } from "@/components/editor/git/GitHistoryDialog";
 import { useDeleteConfirmation } from "./useDeleteConfirmation";
 import { CreateNameDialog, validateEntryName } from "./CreateNameDialog";
 import * as ContextMenu from "@/utils/nativeMenu";
@@ -17,14 +17,14 @@ import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Tree, type NodeRendererProps } from "react-arborist";
-import { treeDndManager } from "@/utils/treeDndManager";
+import { treeDndManager } from "@/features/files/utils/treeDndManager";
 import { ChevronRight, ChevronDown, AlertTriangle, Copy, X, Square } from "lucide-react";
 import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { useTerminalStore } from "@/stores/terminalStore";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { fsApi, gitApi, videoApi } from "@/utils/api";
-import { findGitTreeLocation } from "@/utils/gitTreeLocation";
-import { documentExtension, isConvertibleDocument, isOcrDocument } from "@/utils/documentConverter";
+import { findGitTreeLocation } from "@/features/git/utils/gitTreeLocation";
+import { documentExtension, isConvertibleDocument, isOcrDocument } from "@/features/documents/utils/documentConverter";
 import { useElementSize } from "@/hooks/useElementSize";
 import { useTransientFeedback } from "@/hooks/useTransientFeedback";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
@@ -34,10 +34,10 @@ import { currentFileDrag, fileDragKind, fileDropHighlight, readFileDrag, startFi
 import { selectTreeNode, activateTreeFile } from "./treeInteraction";
 import { useTreeSpeedSearch } from "./useTreeSpeedSearch";
 import { useTreeOpenState } from "./useTreeOpenState";
-import { registerLinkDirectoryTarget } from "@/utils/linkDirectoryTarget";
-import { treeStatusFor, statusLabels } from "@/utils/fileTreeAppearance";
-import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
-import { ANDROID_FILE_TYPE, downloadAndroidFiles, parseAndroidFiles, readAndroidClipboard, type AndroidFiles } from "@/utils/androidTransfer";
+import { registerLinkDirectoryTarget } from "@/features/files/utils/linkDirectoryTarget";
+import { treeStatusFor, statusLabels } from "@/features/files/utils/fileTreeAppearance";
+import { isRemotePath, remotePath, remoteUri } from "@/features/workspace/utils/remote";
+import { ANDROID_FILE_TYPE, downloadAndroidFiles, parseAndroidFiles, readAndroidClipboard, type AndroidFiles } from "@/features/android/utils/androidTransfer";
 
 type PhysicalNodeRenderer = (props: NodeRendererProps<FileTreeEntry>) => React.ReactElement;
 const PhysicalNodeContext = React.createContext<PhysicalNodeRenderer | null>(null);
@@ -267,7 +267,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
             let content: string;
             if (controller) {
                 const bytes = await fsApi.readBinaryFile(sourcePath);
-                content = await (await import("@/utils/documentOcr")).convertDocumentWithOcr(new Uint8Array(bytes), extension, {
+                content = await (await import("@/features/documents/utils/documentOcr")).convertDocumentWithOcr(new Uint8Array(bytes), extension, {
                     signal: controller.signal,
                     onProgress: (page, total) => setOcrProgress(`正在识别，第 ${page} / ${total} 页`),
                 });

@@ -6,7 +6,7 @@ import React from "react";
 import vm from "node:vm";
 import { moduleUrl } from "./helpers/loadSource.mjs";
 
-const panelSizing = await import(moduleUrl("utils/workspacePanelSizing.ts"));
+const panelSizing = await import(moduleUrl("features/workspace/utils/workspacePanelSizing.ts"));
 
 test("settings overlay preserves the workspace tree and browser component positions", () => {
   let settingsOpen = false;

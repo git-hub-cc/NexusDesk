@@ -7,9 +7,9 @@ import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { GitFileTree, type GitTreeTarget } from "./GitFileTree";
 import { isBinaryAsset, isImage } from "@/utils/assets";
 import { confirmAction } from "@/utils/dialogs";
-import { isRemotePath } from "@/utils/remote";
-import { codexCommitMessagePath, commitDraftEvent, getCommitDraft, rememberCommitDraft, receiveCommitDraft } from "@/utils/codexCommitMessage";
-import { setSpeechTarget } from "@/utils/speechTarget";
+import { isRemotePath } from "@/features/workspace/utils/remote";
+import { codexCommitMessagePath, commitDraftEvent, getCommitDraft, rememberCommitDraft, receiveCommitDraft } from "@/features/codex/utils/codexCommitMessage";
+import { setSpeechTarget } from "@/features/speech/utils/speechTarget";
 import { OperationProgress } from "@/components/OperationProgress";
 
 const CloudSync = createLucideIcon("CloudSync", [

@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { moduleUrl, paths } from "./helpers/loadSource.mjs";
 
-const panelSizing = await import(moduleUrl("utils/workspacePanelSizing.ts"));
+const panelSizing = await import(moduleUrl("features/workspace/utils/workspacePanelSizing.ts"));
 
 test("music and video pages follow the active browser tab when switching in either direction", () => {
-  const source = readFileSync(new URL("../src/components/editor/BrowserEditor.tsx", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/components/editor/browser/BrowserEditor.tsx", import.meta.url), "utf8");
   const router = source.slice(source.indexOf("export function BrowserEditor"), source.indexOf("function NavigationEditor"))
     .replace("export function", "function");
   const compiled = ts.transpileModule(router, {
@@ -65,7 +65,7 @@ test("workspace preserves media and browser component identity when opening and 
       { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React } }).outputText;
     return import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
   };
-  const { EditorGroupPanel } = await load("../src/components/editor/EditorGroupPanel.tsx");
+  const { EditorGroupPanel } = await load("../src/components/editor/shared/EditorGroupPanel.tsx");
   bindings.EditorGroupPanel = EditorGroupPanel;
   const { Workspace } = await load("../src/components/layout/Workspace.tsx");
   const flatten = node => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === "object" ? [node, ...flatten(node.children)] : [];

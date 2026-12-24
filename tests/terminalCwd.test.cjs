@@ -5,7 +5,7 @@ const ts = require('typescript');
 const { test } = require('node:test');
 
 const context = { exports: {}, URL };
-const source = fs.readFileSync(`${__dirname}/../src/utils/terminalCwd.ts`, 'utf8');
+const source = fs.readFileSync(`${__dirname}/../src/features/terminal/utils/terminalCwd.ts`, 'utf8');
 vm.runInNewContext(ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText, context);

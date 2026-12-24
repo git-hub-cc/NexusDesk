@@ -5,7 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { paths } from "./helpers/loadSource.mjs";
 
-const source = readFileSync(new URL("../src/components/editor/LocalHistoryDialog.tsx", import.meta.url), "utf8");
+const source = readFileSync(new URL("../src/components/editor/history/LocalHistoryDialog.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("LocalHistoryDialog.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let handler;
 function visit(node) {

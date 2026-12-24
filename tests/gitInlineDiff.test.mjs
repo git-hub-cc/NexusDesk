@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addInlineDiff } from "../src/utils/gitDiff.ts";
+import { addInlineDiff } from "../src/features/git/utils/gitDiff.ts";
 
 const cell = (text, index) => ({ number: index + 1, text, changed: true });
 

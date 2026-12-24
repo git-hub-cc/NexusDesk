@@ -5,11 +5,11 @@ import SidebarBottomPanelIcon from "@/assets/layout/bottom-panel-sidebar-width.s
 import ScreenshotIcon from "@/assets/layout/screenshot.svg?react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { SpeechToText } from "@/components/editor/SpeechToText";
-import { setSpeechTarget } from "@/utils/speechTarget";
+import { SpeechToText } from "@/components/editor/speech/SpeechToText";
+import { setSpeechTarget } from "@/features/speech/utils/speechTarget";
 import { useLayoutStore } from "@/stores/layoutStore";
 import * as Dialog from "@radix-ui/react-dialog";
-import { isSnapshot } from "@/utils/snapshot";
+import { isSnapshot } from "@/features/workspace/utils/snapshot";
 
 const activityBarButtonClass = "activity-bar-button relative flex size-8 items-center justify-center rounded-md text-ide-text-secondary transition-colors duration-150 hover:bg-ide-tab-hover hover:text-ide-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ide-text-secondary aria-pressed:bg-ide-selection aria-pressed:text-ide-fg aria-expanded:bg-ide-selection aria-expanded:text-ide-fg no-drag-region";
 

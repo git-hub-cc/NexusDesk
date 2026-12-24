@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('../src-tauri/src/commands/browser_gemini.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src-tauri/src/commands/browser/browser_gemini.js', import.meta.url), 'utf8');
 function page({ hostname = 'gemini.google.com', search = '?prompt=hello', text = '', available = true, native = true, frame = false } = {}) {
   let changed, stopped = false, focused = false, inserted;
   const events = [];

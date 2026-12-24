@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { SpeechToText } from "./editor/SpeechToText";
+import { SpeechToText } from "./editor/speech/SpeechToText";
 import "../App.css";
 
 export function GlobalSpeechInput() {

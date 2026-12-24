@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const { test } = require('node:test');
 const context = { exports: {}, require };
-vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/components/editor/expandSelection.ts', 'utf8'), {
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/components/editor/code/expandSelection.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
 }).outputText, context);
 const { expandedRange, expandSelection } = context.exports;

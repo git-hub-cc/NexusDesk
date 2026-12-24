@@ -1,6 +1,6 @@
 import { settingsStorage } from "./globalSettings";
 import { pathKey } from "./paths";
-import { isSnapshot } from "./snapshot";
+import { isSnapshot } from "../features/workspace/utils/snapshot";
 
 const pending = new Map<string, string>();
 let timer: ReturnType<typeof setTimeout> | undefined;

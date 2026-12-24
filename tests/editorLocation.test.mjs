@@ -4,13 +4,13 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { EditorState, StateEffect } from "@codemirror/state";
 import { history, undo, undoDepth } from "@codemirror/commands";
-import { syncEditorContent } from "../src/components/editor/syncEditorContent.ts";
+import { syncEditorContent } from "../src/components/editor/code/syncEditorContent.ts";
 import ts from "typescript";
 import { isRecord } from "../src/utils/jsonTypes.ts";
 import { isNonLocalFilePath } from "../src/utils/paths.ts";
 
-const markdown = readFileSync(new URL("../src/components/editor/MarkdownEditor.tsx", import.meta.url), "utf8");
-const editor = readFileSync(new URL("../src/components/editor/CodeMirrorEditor.tsx", import.meta.url), "utf8");
+const markdown = readFileSync(new URL("../src/components/editor/markdown/MarkdownEditor.tsx", import.meta.url), "utf8");
+const editor = readFileSync(new URL("../src/components/editor/code/CodeMirrorEditor.tsx", import.meta.url), "utf8");
 
 function compositionHarness(content = "original", anchor = 3) {
   const ast = ts.createSourceFile("CodeMirrorEditor.tsx", editor, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -190,7 +190,7 @@ function previewHarness() {
   let cleanup;
   const state = { rootPath: "project-a", leftTabs: [{ id: "a" }, { id: "b" }], rightTabs: [{ id: "a" }] };
   const disk = new Map();
-  const positions = readFileSync(new URL("../src/components/editor/previewPositions.ts", import.meta.url), "utf8").replace(/^import .*;$/gm, "").replace("export const", "const");
+  const positions = readFileSync(new URL("../src/components/editor/markdown/previewPositions.ts", import.meta.url), "utf8").replace(/^import .*;$/gm, "").replace("export const", "const");
   const source = positions + markdown.slice(markdown.indexOf("function MarkdownPreviewPane("), markdown.indexOf("const MarkdownPreview ="));
   const context = {
     isRecord,
@@ -300,7 +300,7 @@ test("source location is captured on tab change before the outgoing DOM is hidde
 });
 
 function textTabHarness() {
-  const source = readFileSync(new URL("../src/components/editor/EditorGroupPanel.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../src/components/editor/shared/EditorGroupPanel.tsx", import.meta.url), "utf8")
     .replace(/^import .*;\r?$/gm, "").replace("export const EditorGroupPanel", "const EditorGroupPanel");
   const refs = new Map();
   let rendering;

@@ -1,9 +1,9 @@
 import type { TreeApi } from "react-arborist";
-import type { FileTreeEntry } from "@/utils/fileTree";
+import type { FileTreeEntry } from "@/features/files/utils/fileTree";
 import { useEffect, useLayoutEffect, type RefObject } from "react";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { normalizePath, pathKey } from "@/utils/paths";
-import { logTreeDiagnostic, logTreeSnapshot, treeDiagnosticsEnabled } from "@/utils/treeDiagnostics";
+import { logTreeDiagnostic, logTreeSnapshot, treeDiagnosticsEnabled } from "@/features/files/utils/treeDiagnostics";
 
 const emptyOpenState: Record<string, boolean> = {};
 

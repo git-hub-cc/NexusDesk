@@ -31,7 +31,7 @@ export default defineConfig([
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['src-tauri/src/commands/browser_autofill.js'],
+    files: ['src-tauri/src/commands/browser/browser_autofill.js'],
     languageOptions: {
       sourceType: 'script',
       parserOptions: { ecmaFeatures: { globalReturn: true } },

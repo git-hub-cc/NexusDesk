@@ -2,11 +2,11 @@ import { useEffect, type Ref } from "react";
 import { Minimize, Minus, Square, X } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { EditorTabs } from "@/components/editor/EditorTabs";
+import { EditorTabs } from "@/components/editor/shared/EditorTabs";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { refreshAndroidDevices, supportsTabAudio, useAndroidTabAudioStore, watchAndroidDevices } from "@/stores/androidTabAudioStore";
 import { useLayoutStore } from "@/stores/layoutStore";
-import { isSnapshot } from "@/utils/snapshot";
+import { isSnapshot } from "@/features/workspace/utils/snapshot";
 import { TitleBar } from "./TitleBar";
 
 export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef }: {

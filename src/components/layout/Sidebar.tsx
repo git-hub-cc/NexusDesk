@@ -9,12 +9,12 @@ import { fileDragKind } from "@/components/explorer/fileDrag";
 import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { useGraphData } from "@/hooks/useGraphData";
 import { fsApi, gitApi } from "@/utils/api";
-import { findGitTreeLocation } from "@/utils/gitTreeLocation";
-import { findLogicalFile } from "@/utils/fileTree";
-import { findGraphFile } from "@/utils/graphData";
+import { findGitTreeLocation } from "@/features/git/utils/gitTreeLocation";
+import { findLogicalFile } from "@/features/files/utils/fileTree";
+import { findGraphFile } from "@/features/graph/utils/graphData";
 import { isWithinPath, normalizePath } from "@/utils/paths";
-import { isRemotePath } from "@/utils/remote";
-import { isSnapshot } from "@/utils/snapshot";
+import { isRemotePath } from "@/features/workspace/utils/remote";
+import { isSnapshot } from "@/features/workspace/utils/snapshot";
 
 const toolClass = "pointer-events-none opacity-0 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 flex h-6 w-6 items-center justify-center shrink-0 rounded-sm text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive";
 

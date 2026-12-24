@@ -7,7 +7,7 @@ fn project_survives_launcher_exit() {
     if let Some(marker) = std::env::var_os(MARKER_ENV) {
         // 在隔离的测试进程中复现实际宿主作业，避免其
         // 退出时终止测试运行器或其他并行测试。
-        let _terminals = crate::commands::terminal_cmds::TerminalState::default();
+        let _terminals = crate::commands::terminal::terminal_cmds::TerminalState::default();
         let mut command = independent_command(PathBuf::from("powershell.exe"));
         command.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
                 "Start-Sleep -Milliseconds 500; [IO.File]::WriteAllText($env:NEXUSDESK_PROJECT_BREAKAWAY_TEST_MARKER, 'alive')"])
@@ -20,7 +20,7 @@ fn project_survives_launcher_exit() {
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "commands::project_cmds::tests::project_survives_launcher_exit",
+            "commands::projects::project_cmds::tests::project_survives_launcher_exit",
         ])
         .env(MARKER_ENV, &marker)
         .output()

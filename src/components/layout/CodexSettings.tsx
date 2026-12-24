@@ -2,7 +2,7 @@ import { isRecord } from "@/utils/jsonTypes";
 import { useEffect, useState } from "react";
 import { codexSettingsApi, type CodexApiProfile, type CodexNewlineShortcut, type CodexSettings } from "@/utils/api";
 import { settingsStorage } from "@/utils/globalSettings";
-import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/utils/codexReview";
+import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/features/codex/utils/codexReview";
 import { readCodexBrowserMcpEnabled, useCodexBrowserMcp } from "@/hooks/useCodexBrowserMcp";
 import { readSettingsDraft, useSettingsAutosave, waitForSettingsSave } from "@/utils/useSettingsAutosave";
 import { SettingsPage } from "./SettingsPage";

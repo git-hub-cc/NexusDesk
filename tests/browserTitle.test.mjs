@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const source = readFileSync(new URL('../src/components/editor/BrowserEditor.tsx', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../src/components/editor/browser/BrowserEditor.tsx', import.meta.url), 'utf8')
   .replace(/^import .*;\r?$/gm, '')
   .replace('import.meta.env.BASE_URL', '"/"')
   + '\nexport { updateBrowserTabs };';

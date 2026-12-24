@@ -15,7 +15,7 @@ const dependencies = Object.fromEntries(await Promise.all([
 const modules = new Map();
 function loadModule(name) {
   if (modules.has(name)) return modules.get(name);
-  const source = fs.readFileSync(new URL(`../src/components/editor/${name}.ts`, import.meta.url), 'utf8');
+  const source = fs.readFileSync(new URL(`../src/components/editor/code/${name}.ts`, import.meta.url), 'utf8');
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;

@@ -108,23 +108,27 @@ pub fn run() {
         capture_service::run();
         return;
     }
-    let project_value = commands::project_cmds::project_value_argument(std::env::args_os());
+    let project_value =
+        commands::projects::project_cmds::project_value_argument(std::env::args_os());
     let project = project_value
         .as_ref()
         .filter(|v| !v.starts_with("sftp://"))
         .map(PathBuf::from);
-    let project_handoff = commands::project_cmds::ProjectHandoff::from_startup();
-    let startup_url = commands::project_cmds::startup_url_argument(std::env::args_os());
-    let startup_file = commands::project_cmds::startup_file_argument(std::env::args_os());
+    let project_handoff = commands::projects::project_cmds::ProjectHandoff::from_startup();
+    let startup_url = commands::projects::project_cmds::startup_url_argument(std::env::args_os());
+    let startup_file = commands::projects::project_cmds::startup_file_argument(std::env::args_os());
     let project = project.or_else(|| {
         startup_file
             .as_ref()
             .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
     });
     let startup_project = if let Some(value) = project_value {
-        commands::project_cmds::StartupProject::from_argument(value)
+        commands::projects::project_cmds::StartupProject::from_argument(value)
     } else {
-        commands::project_cmds::StartupProject::resolve(project, std::env::args_os().len() == 1)
+        commands::projects::project_cmds::StartupProject::resolve(
+            project,
+            std::env::args_os().len() == 1,
+        )
     };
     let project = &startup_project.local;
     let project_identity = startup_project
@@ -156,8 +160,8 @@ pub fn run() {
     log::info!("Project WebView2 profile: {}", profile.directory.display());
     tauri::Builder::default()
         .manage(startup_project)
-        .manage(commands::project_cmds::StartupUrl(startup_url))
-        .manage(commands::project_cmds::OpenFiles(Mutex::new(
+        .manage(commands::projects::project_cmds::StartupUrl(startup_url))
+        .manage(commands::projects::project_cmds::OpenFiles(Mutex::new(
             startup_file
                 .into_iter()
                 .map(|path| path.to_string_lossy().into_owned())
@@ -224,33 +228,33 @@ pub fn run() {
                 | tauri_plugin_window_state::StateFlags::POSITION
                 | tauri_plugin_window_state::StateFlags::MAXIMIZED)
             .build())
-        .manage(commands::android_mirror::MirrorState::default())
-        .manage(commands::android_mirror::app_windows::AppWindows::default())
-        .manage(commands::android_mirror::DeviceTracker::default())
-        .manage(commands::android_mirror::MediaCacheLeases::default())
-        .manage(commands::android_tab_audio::TabAudioState::default())
-        .manage(commands::capture_cmds::CaptureState::default())
-        .manage(commands::codex_proxy::CodexProxyState::default())
-        .manage(commands::chat::ChatRequests::default())
-        .manage(commands::settings_cmds::GlobalSettingsWatcher::default())
+        .manage(commands::android::android_mirror::MirrorState::default())
+        .manage(commands::android::android_mirror::app_windows::AppWindows::default())
+        .manage(commands::android::android_mirror::DeviceTracker::default())
+        .manage(commands::android::android_mirror::MediaCacheLeases::default())
+        .manage(commands::android::android_tab_audio::TabAudioState::default())
+        .manage(commands::capture::capture_cmds::CaptureState::default())
+        .manage(commands::codex::codex_proxy::CodexProxyState::default())
+        .manage(commands::chat::chat_cmds::ChatRequests::default())
+        .manage(commands::settings::settings_cmds::GlobalSettingsWatcher::default())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Resized(_)) && is_project_window(window.label()) {
-                window.state::<commands::android_mirror::MirrorState>().refresh_window_display_wake(window);
+                window.state::<commands::android::android_mirror::MirrorState>().refresh_window_display_wake(window);
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if window.label() == speech_input::WINDOW_LABEL {
-                    commands::stt_cmds::stt_cancel();
+                    commands::speech::stt_cmds::stt_cancel();
                 }
-                commands::browser_cmds::close_window_popups(window);
+                commands::browser::browser_cmds::close_window_popups(window);
                 let app = window.app_handle();
-                app.state::<commands::android_tab_audio::TabAudioState>().close_window(window.label());
-                app.state::<commands::android_mirror::MirrorState>().close_window(window.label());
-                app.state::<commands::android_mirror::app_windows::AppWindows>().close_window(window.label());
-                app.state::<commands::android_mirror::DeviceTracker>().close_window(window.label());
-                app.state::<commands::android_mirror::MediaCacheLeases>().close_window(window.label());
-                app.state::<commands::terminal_output::TerminalOutputState>().close_window(window.label());
-                app.state::<commands::terminal_cmds::TerminalState>().close_window(window.label());
-                app.state::<commands::database_cmds::DatabaseState>().close_window(window.label());
+                app.state::<commands::android::android_tab_audio::TabAudioState>().close_window(window.label());
+                app.state::<commands::android::android_mirror::MirrorState>().close_window(window.label());
+                app.state::<commands::android::android_mirror::app_windows::AppWindows>().close_window(window.label());
+                app.state::<commands::android::android_mirror::DeviceTracker>().close_window(window.label());
+                app.state::<commands::android::android_mirror::MediaCacheLeases>().close_window(window.label());
+                app.state::<commands::terminal::terminal_output::TerminalOutputState>().close_window(window.label());
+                app.state::<commands::terminal::terminal_cmds::TerminalState>().close_window(window.label());
+                app.state::<commands::database::database_cmds::DatabaseState>().close_window(window.label());
                 // 工具窗口和快照不应阻止应用退出。
                 // Destroyed 也能尊重前端对 CloseRequested 的取消。
                 if is_project_window(window.label())
@@ -266,288 +270,288 @@ pub fn run() {
             #[cfg(debug_assertions)]
             memory_diagnostics::start(app.handle().clone());
             profiles::create_main(app.handle())?;
-            commands::menu_cmds::warmup(app.handle())?;
+            commands::desktop::menu_cmds::warmup(app.handle())?;
             capture_service::connect(app.handle().clone());
             Ok(())
         })
         .manage(Arc::new(core::search::SearchState::default()))
         .manage(core::fs::WatcherState::default())
-        .manage(commands::terminal_cmds::TerminalState::default())
-        .manage(commands::terminal_output::TerminalOutputState::default())
-        .manage(commands::remote_cmds::RemoteState::default())
-        .manage(commands::preview_cmds::PreviewState::default())
-        .manage(commands::database_cmds::DatabaseState::default())
-        .manage(commands::http_cmds::HttpState::default())
+        .manage(commands::terminal::terminal_cmds::TerminalState::default())
+        .manage(commands::terminal::terminal_output::TerminalOutputState::default())
+        .manage(commands::projects::remote_cmds::RemoteState::default())
+        .manage(commands::media::preview_cmds::PreviewState::default())
+        .manage(commands::database::database_cmds::DatabaseState::default())
+        .manage(commands::http::http_cmds::HttpState::default())
         .manage(AppState {
             db_conn: core::db::global_db().clone(),
         })
         .invoke_handler(|invoke| {
             if invoke.message.webview().label().starts_with("window-snapshot-")
-                && !commands::snapshot_cmds::allowed_command(invoke.message.command()) {
+                && !commands::projects::snapshot_cmds::allowed_command(invoke.message.command()) {
                 invoke.resolver.reject("历史快照为只读，无法修改项目或运行终端");
                 return true;
             }
             let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool> = Box::new(tauri::generate_handler![
-            commands::terminal_drop::enable_terminal_file_drop,
-            commands::android_mirror::mirror_devices,
-            commands::android_mirror::mirror_track_devices,
-            commands::android_mirror::android_list_apps,
-            commands::android_mirror::app_windows::android_recent_apps,
-            commands::android_mirror::app_windows::android_app_windows,
-            commands::android_mirror::app_windows::android_open_recent_app,
-            commands::android_mirror::app_windows::android_close_app_window,
-            commands::android_mirror::android_launch_app,
-            commands::android_mirror::android_force_stop_app,
-            commands::android_mirror::android_uninstall_app,
-            commands::android_mirror::android_play_alert,
-            commands::android_tab_audio::android_tab_audio_start,
-            commands::android_tab_audio::android_tab_music_update,
-            commands::android_tab_audio::android_tab_audio_stop,
-            commands::android_mirror::mirror_connect_wifi,
-            commands::android_mirror::mirror_list_files,
-            commands::android_mirror::mirror_push_file,
-            commands::android_mirror::mirror_download_file,
-            commands::android_mirror::mirror_cache_media,
-            commands::android_mirror::mirror_release_media,
-            commands::android_mirror::mirror_read_file,
-            commands::android_mirror::mirror_read_image,
-            commands::android_mirror::mirror_delete_files,
-            commands::android_mirror::mirror_create_folder,
-            commands::android_mirror::mirror_rename_file,
-            commands::android_mirror::mirror_copy_file,
-            commands::android_mirror::mirror_move_files,
-            commands::android_mirror::mirror_start,
-            commands::android_mirror::mirror_audio_start,
-            commands::android_mirror::mirror_audio_stop,
-            commands::android_mirror::mirror_stop,
-            commands::android_mirror::mirror_close_window,
-            commands::android_mirror::mirror_visible,
-            commands::android_mirror::mirror_keyboard_visible,
-            commands::android_mirror::mirror_toggle_screen_power,
-            commands::clipboard_cmds::watch_desktop_clipboard,
-            commands::android_mirror::mirror_keep_display_awake,
-            commands::android_mirror::mirror_run_gesture,
-            commands::android_mirror::mirror_cancel_gesture,
-            commands::android_mirror::mirror_control,
-              commands::android_mirror::mirror_refresh_brightness,
-            commands::snapshot_cmds::open_git_snapshot,
-            commands::project_cmds::startup_project,
-            commands::project_cmds::remember_closed_project,
-            commands::project_cmds::startup_url,
-            commands::project_cmds::take_open_files,
-            commands::project_cmds::startup_project_handoff,
-            commands::project_cmds::open_project_instance,
-            commands::project_cmds::switch_project_instance,
-            commands::project_cmds::close_project_instance,
+            commands::terminal::terminal_drop::enable_terminal_file_drop,
+            commands::android::android_mirror::mirror_devices,
+            commands::android::android_mirror::mirror_track_devices,
+            commands::android::android_mirror::android_list_apps,
+            commands::android::android_mirror::app_windows::android_recent_apps,
+            commands::android::android_mirror::app_windows::android_app_windows,
+            commands::android::android_mirror::app_windows::android_open_recent_app,
+            commands::android::android_mirror::app_windows::android_close_app_window,
+            commands::android::android_mirror::android_launch_app,
+            commands::android::android_mirror::android_force_stop_app,
+            commands::android::android_mirror::android_uninstall_app,
+            commands::android::android_mirror::android_play_alert,
+            commands::android::android_tab_audio::android_tab_audio_start,
+            commands::android::android_tab_audio::android_tab_music_update,
+            commands::android::android_tab_audio::android_tab_audio_stop,
+            commands::android::android_mirror::mirror_connect_wifi,
+            commands::android::android_mirror::mirror_list_files,
+            commands::android::android_mirror::mirror_push_file,
+            commands::android::android_mirror::mirror_download_file,
+            commands::android::android_mirror::mirror_cache_media,
+            commands::android::android_mirror::mirror_release_media,
+            commands::android::android_mirror::mirror_read_file,
+            commands::android::android_mirror::mirror_read_image,
+            commands::android::android_mirror::mirror_delete_files,
+            commands::android::android_mirror::mirror_create_folder,
+            commands::android::android_mirror::mirror_rename_file,
+            commands::android::android_mirror::mirror_copy_file,
+            commands::android::android_mirror::mirror_move_files,
+            commands::android::android_mirror::mirror_start,
+            commands::android::android_mirror::mirror_audio_start,
+            commands::android::android_mirror::mirror_audio_stop,
+            commands::android::android_mirror::mirror_stop,
+            commands::android::android_mirror::mirror_close_window,
+            commands::android::android_mirror::mirror_visible,
+            commands::android::android_mirror::mirror_keyboard_visible,
+            commands::android::android_mirror::mirror_toggle_screen_power,
+            commands::clipboard::clipboard_cmds::watch_desktop_clipboard,
+            commands::android::android_mirror::mirror_keep_display_awake,
+            commands::android::android_mirror::mirror_run_gesture,
+            commands::android::android_mirror::mirror_cancel_gesture,
+            commands::android::android_mirror::mirror_control,
+              commands::android::android_mirror::mirror_refresh_brightness,
+            commands::projects::snapshot_cmds::open_git_snapshot,
+            commands::projects::project_cmds::startup_project,
+            commands::projects::project_cmds::remember_closed_project,
+            commands::projects::project_cmds::startup_url,
+            commands::projects::project_cmds::take_open_files,
+            commands::projects::project_cmds::startup_project_handoff,
+            commands::projects::project_cmds::open_project_instance,
+            commands::projects::project_cmds::switch_project_instance,
+            commands::projects::project_cmds::close_project_instance,
             profiles::register_project_instance,
-            commands::settings_cmds::read_global_settings,
-            commands::settings_cmds::watch_global_settings,
-            commands::settings_cmds::write_global_setting,
-            commands::capture_cmds::capture_start,
-            commands::capture_cmds::document_ocr,
+            commands::settings::settings_cmds::read_global_settings,
+            commands::settings::settings_cmds::watch_global_settings,
+            commands::settings::settings_cmds::write_global_setting,
+            commands::capture::capture_cmds::capture_start,
+            commands::capture::capture_cmds::document_ocr,
             stt_shortcut_register,
             toggle_page_devtools,
             close_page_devtools,
             stt_shortcut_unregister,
-            commands::browser_cmds::create_browser,
-            commands::browser_cmds::browser_begin_session,
-            commands::browser_cmds::browser_restart_application,
-            commands::browser_extensions::browser_list_extensions,
-            commands::browser_extensions::browser_remove_extension,
-            commands::browser_extensions::browser_open_extension_page,
-            commands::browser_cmds::browser_layout,
-            commands::browser_cmds::browser_exit_fullscreen,
-            commands::browser_cmds::browser_action,
-            commands::browser_downloads::browser_downloads,
-            commands::browser_downloads::browser_cancel_download,
-            commands::browser_cmds::browser_history,
-            commands::menu_cmds::native_menu_open,
-            commands::menu_cmds::native_menu_close,
-            commands::browser_passwords::browser_import_passwords,
-            commands::browser_passwords::browser_password_stats,
-            commands::browser_passwords::browser_export_passwords,
-            commands::cloud_sync::cloud_sync_navigation,
-            commands::cloud_sync::cloud_sync_partitions,
-            commands::cloud_sync::cloud_credentials,
-            commands::cloud_sync::cloud_connect,
-            commands::navigation_cmds::navigation_fetch_icon,
-            commands::music_cmds::music_service_resource,
-            commands::music_cmds::music_cover_url,
-            commands::music_cmds::music_chorus,
-            commands::music_cmds::music_lyric,
-            commands::music_cmds::download_music,
-            commands::music_cmds::list_local_music,
-            commands::media_import::import_media_files,
-            commands::music_cmds::list_music_playlists,
-            commands::music_cmds::save_music_playlists,
-            commands::music_cmds::delete_local_music,
-            commands::video_cmds::video_tool_status,
-            commands::video_cmds::transcode_video_for_preview,
-            commands::video_cmds::prepare_video_for_preview,
-            commands::video_cmds::convert_mkv_to_mp4,
-            commands::video_cmds::cancel_mkv_to_mp4,
-            commands::video_cmds::cancel_video_download,
-            commands::software_manager::managed_software_inventory,
-            commands::software_manager::managed_software_search,
-            commands::software_manager::managed_software_has_store_source,
-            commands::software_manager::managed_software_remove_store_source,
-            commands::software_manager::managed_software_install,
-            commands::software_manager::managed_software_uninstall,
-            commands::video_cmds::list_local_videos,
-            commands::video_cmds::delete_local_video,
-            commands::video_cmds::rename_local_video,
-            commands::video_cmds::download_video,
-            commands::http_cmds::send_http_request,
-            commands::http_cmds::cancel_http_request,
-            commands::stt_cmds::stt_model_status,
-            commands::stt_cmds::stt_download_model,
-            commands::stt_cmds::stt_transcribe,
-            commands::stt_cmds::stt_prepare,
-            commands::stt_cmds::stt_cancel,
-            commands::codex_proxy::codex_commit_draft_save,
-            commands::codex_proxy::codex_proxy_stop,
-            commands::codex_proxy::codex_proxy_requests,
-            commands::codex_export::codex_export_markdown,
-            commands::codex_diagnostics::codex_export_logs,
-            commands::codex_diagnostics::codex_diagnostic_event,
-            commands::codex_diagnostics::codex_request_detail,
-            commands::codex_settings::codex_settings_read,
-            commands::codex_settings::codex_settings_save,
-            commands::codex_settings::codex_browser_mcp_enable,
-            commands::chat::chat_completion,
-            commands::chat_settings::chat_settings_read,
-            commands::chat_settings::chat_settings_save,
-            commands::chat::prepare_chat,
-            commands::chat::cancel_chat,
-            commands::chat_images::chat_images,
-            commands::chat_images::copy_chat_image,
+            commands::browser::browser_cmds::create_browser,
+            commands::browser::browser_cmds::browser_begin_session,
+            commands::browser::browser_cmds::browser_restart_application,
+            commands::browser::browser_extensions::browser_list_extensions,
+            commands::browser::browser_extensions::browser_remove_extension,
+            commands::browser::browser_extensions::browser_open_extension_page,
+            commands::browser::browser_cmds::browser_layout,
+            commands::browser::browser_cmds::browser_exit_fullscreen,
+            commands::browser::browser_cmds::browser_action,
+            commands::browser::browser_downloads::browser_downloads,
+            commands::browser::browser_downloads::browser_cancel_download,
+            commands::browser::browser_cmds::browser_history,
+            commands::desktop::menu_cmds::native_menu_open,
+            commands::desktop::menu_cmds::native_menu_close,
+            commands::browser::browser_passwords::browser_import_passwords,
+            commands::browser::browser_passwords::browser_password_stats,
+            commands::browser::browser_passwords::browser_export_passwords,
+            commands::settings::cloud_sync::cloud_sync_navigation,
+            commands::settings::cloud_sync::cloud_sync_partitions,
+            commands::settings::cloud_sync::cloud_credentials,
+            commands::settings::cloud_sync::cloud_connect,
+            commands::desktop::navigation_cmds::navigation_fetch_icon,
+            commands::music::music_cmds::music_service_resource,
+            commands::music::music_cmds::music_cover_url,
+            commands::music::music_cmds::music_chorus,
+            commands::music::music_cmds::music_lyric,
+            commands::music::music_cmds::download_music,
+            commands::music::music_cmds::list_local_music,
+            commands::media::media_import::import_media_files,
+            commands::music::music_cmds::list_music_playlists,
+            commands::music::music_cmds::save_music_playlists,
+            commands::music::music_cmds::delete_local_music,
+            commands::media::video_cmds::video_tool_status,
+            commands::media::video_cmds::transcode_video_for_preview,
+            commands::media::video_cmds::prepare_video_for_preview,
+            commands::media::video_cmds::convert_mkv_to_mp4,
+            commands::media::video_cmds::cancel_mkv_to_mp4,
+            commands::media::video_cmds::cancel_video_download,
+            commands::desktop::software_manager::managed_software_inventory,
+            commands::desktop::software_manager::managed_software_search,
+            commands::desktop::software_manager::managed_software_has_store_source,
+            commands::desktop::software_manager::managed_software_remove_store_source,
+            commands::desktop::software_manager::managed_software_install,
+            commands::desktop::software_manager::managed_software_uninstall,
+            commands::media::video_cmds::list_local_videos,
+            commands::media::video_cmds::delete_local_video,
+            commands::media::video_cmds::rename_local_video,
+            commands::media::video_cmds::download_video,
+            commands::http::http_cmds::send_http_request,
+            commands::http::http_cmds::cancel_http_request,
+            commands::speech::stt_cmds::stt_model_status,
+            commands::speech::stt_cmds::stt_download_model,
+            commands::speech::stt_cmds::stt_transcribe,
+            commands::speech::stt_cmds::stt_prepare,
+            commands::speech::stt_cmds::stt_cancel,
+            commands::codex::codex_proxy::codex_commit_draft_save,
+            commands::codex::codex_proxy::codex_proxy_stop,
+            commands::codex::codex_proxy::codex_proxy_requests,
+            commands::codex::codex_export::codex_export_markdown,
+            commands::codex::codex_diagnostics::codex_export_logs,
+            commands::codex::codex_diagnostics::codex_diagnostic_event,
+            commands::codex::codex_diagnostics::codex_request_detail,
+            commands::codex::codex_settings::codex_settings_read,
+            commands::codex::codex_settings::codex_settings_save,
+            commands::codex::codex_settings::codex_browser_mcp_enable,
+            commands::chat::chat_cmds::chat_completion,
+            commands::chat::chat_settings::chat_settings_read,
+            commands::chat::chat_settings::chat_settings_save,
+            commands::chat::chat_cmds::prepare_chat,
+            commands::chat::chat_cmds::cancel_chat,
+            commands::chat::chat_images::chat_images,
+            commands::chat::chat_images::copy_chat_image,
             logging::write_console_logs,
-            commands::remote_cmds::connect_remote,
-            commands::remote_cmds::reconnect_remote,
-            commands::remote_cmds::remote_files,
-            commands::remote_cmds::start_remote_terminal,
-            commands::remote_cmds::write_remote_terminal,
-            commands::remote_cmds::resize_remote_terminal,
-            commands::remote_cmds::close_remote_terminal,
-            commands::remote_cmds::close_remote,
-            commands::graph_cmds::get_graph_categories,
-            commands::graph_index::query_graph_index,
-            commands::graph_cmds::get_graph_sync_data,
-            commands::graph_cmds::create_graph_category,
-            commands::graph_cmds::link_graph_files,
-            commands::graph_cmds::move_graph_files,
-            commands::graph_cmds::edit_graph_category,
-            commands::graph_cmds::remove_graph_files,
-            commands::git_cmds::get_git_image_diff,
-            commands::git_cmds::is_git_installed,
-            commands::git_cmds::clone_git_repository,
-            commands::git_cmds::cancel_git_clone,
-            commands::git_cmds::list_git_repositories,
-            commands::git_cmds::push_git_repository,
-            commands::git_cmds::pull_git_repository,
-            commands::git_cmds::fetch_git_repository,
-            commands::git_cmds::get_git_behind_count,
-            commands::git_cmds::resolve_git_conflict,
-            commands::git_cmds::get_git_conflict_versions,
-            commands::git_cmds::finish_git_merge,
-            commands::git_cmds::abort_git_merge,
-            commands::git_cmds::get_git_settings,
-            commands::git_cmds::save_git_settings,
-            commands::git_cmds::undo_git_commit,
-            commands::git_cmds::undo_pushed_git_commit,
-            commands::git_cmds::restore_pushed_git_commit,
-            commands::git_cmds::init_git_repository,
-            commands::git_cmds::is_git_repository,
-            commands::git_cmds::get_git_directory,
-            commands::git_cmds::get_git_worktree_file_path,
-            commands::preview_cmds::start_html_preview,
-            commands::preview_cmds::stop_html_preview,
-            commands::markdown_preview::render_markdown,
-            commands::terminal_cmds::start_terminal,
-            commands::terminal_output::acknowledge_terminal_output,
-            commands::terminal_cmds::check_terminal_command,
-            commands::terminal_cmds::load_terminal_history,
-            commands::terminal_cmds::delete_terminal_history,
-            commands::terminal_cmds::save_terminal_history,
-            commands::terminal_cmds::write_terminal,
-            commands::terminal_cmds::resize_terminal,
-            commands::terminal_cmds::close_terminal,
+            commands::projects::remote_cmds::connect_remote,
+            commands::projects::remote_cmds::reconnect_remote,
+            commands::projects::remote_cmds::remote_files,
+            commands::projects::remote_cmds::start_remote_terminal,
+            commands::projects::remote_cmds::write_remote_terminal,
+            commands::projects::remote_cmds::resize_remote_terminal,
+            commands::projects::remote_cmds::close_remote_terminal,
+            commands::projects::remote_cmds::close_remote,
+            commands::graph::graph_cmds::get_graph_categories,
+            commands::graph::graph_index::query_graph_index,
+            commands::graph::graph_cmds::get_graph_sync_data,
+            commands::graph::graph_cmds::create_graph_category,
+            commands::graph::graph_cmds::link_graph_files,
+            commands::graph::graph_cmds::move_graph_files,
+            commands::graph::graph_cmds::edit_graph_category,
+            commands::graph::graph_cmds::remove_graph_files,
+            commands::git::git_cmds::get_git_image_diff,
+            commands::git::git_cmds::is_git_installed,
+            commands::git::git_cmds::clone_git_repository,
+            commands::git::git_cmds::cancel_git_clone,
+            commands::git::git_cmds::list_git_repositories,
+            commands::git::git_cmds::push_git_repository,
+            commands::git::git_cmds::pull_git_repository,
+            commands::git::git_cmds::fetch_git_repository,
+            commands::git::git_cmds::get_git_behind_count,
+            commands::git::git_cmds::resolve_git_conflict,
+            commands::git::git_cmds::get_git_conflict_versions,
+            commands::git::git_cmds::finish_git_merge,
+            commands::git::git_cmds::abort_git_merge,
+            commands::git::git_cmds::get_git_settings,
+            commands::git::git_cmds::save_git_settings,
+            commands::git::git_cmds::undo_git_commit,
+            commands::git::git_cmds::undo_pushed_git_commit,
+            commands::git::git_cmds::restore_pushed_git_commit,
+            commands::git::git_cmds::init_git_repository,
+            commands::git::git_cmds::is_git_repository,
+            commands::git::git_cmds::get_git_directory,
+            commands::git::git_cmds::get_git_worktree_file_path,
+            commands::media::preview_cmds::start_html_preview,
+            commands::media::preview_cmds::stop_html_preview,
+            commands::documents::markdown_preview::render_markdown,
+            commands::terminal::terminal_cmds::start_terminal,
+            commands::terminal::terminal_output::acknowledge_terminal_output,
+            commands::terminal::terminal_cmds::check_terminal_command,
+            commands::terminal::terminal_cmds::load_terminal_history,
+            commands::terminal::terminal_cmds::delete_terminal_history,
+            commands::terminal::terminal_cmds::save_terminal_history,
+            commands::terminal::terminal_cmds::write_terminal,
+            commands::terminal::terminal_cmds::resize_terminal,
+            commands::terminal::terminal_cmds::close_terminal,
             core::search::search_everywhere,
             core::search::cancel_search,
-            commands::fs_cmds::touch_file,
-            commands::database_cmds::database_open,
-            commands::database_cmds::database_tables,
-            commands::database_cmds::database_page,
-            commands::database_cmds::database_save,
-            commands::database_cmds::database_query,
-            commands::database_cmds::database_close,
-            commands::fs_cmds::recent_files,
-            commands::fs_cmds::compare_text,
-            commands::fs_cmds::is_directory,
-            commands::fs_cmds::project_directory_exists,
-            commands::fs_cmds::init_project_db,
-            commands::fs_cmds::read_file,
-            commands::fs_cmds::read_file_snapshot,
-            commands::fs_cmds::text_version,
-            commands::fs_cmds::write_file_snapshot,
-            commands::fs_cmds::read_binary_file,
-            commands::fs_cmds::read_binary_file_limited,
-            commands::document_conversion::convert_document_to_markdown,
-            commands::document_cmds::prepare_document_preview,
-            commands::document_cmds::cancel_document_preview,
-            commands::fs_cmds::write_binary_file,
-            commands::fs_cmds::import_asset,
-            commands::fs_cmds::write_file,
-            commands::fs_cmds::list_local_history,
-            commands::fs_cmds::local_history_content,
-            commands::fs_cmds::get_file_links,
-            commands::fs_cmds::parse_tree_file_links,
-            commands::fs_cmds::read_directory,
-            commands::fs_cmds::sync_project_index,
-            commands::fs_cmds::get_logical_tree,
-            commands::fs_cmds::get_logical_sync_data,
-            commands::fs_cmds::prepare_category_sandbox,
-            commands::fs_cmds::create_logical_folder,
-            commands::fs_cmds::edit_logical_folder,
-            commands::fs_cmds::remove_logical_file,
-            commands::fs_cmds::get_hidden_logical_files,
-            commands::fs_cmds::update_file_frontmatter,
-            commands::fs_cmds::set_logical_references,
-            commands::fs_cmds::link_logical_files,
-            commands::fs_cmds::copy_file_to_dir,
-            commands::fs_cmds::move_entry,
-            commands::fs_cmds::rename_entry,
-            commands::clipboard_cmds::read_file_clipboard,
-            commands::clipboard_cmds::write_file_clipboard,
-            commands::file_drag::start_native_file_drag,
-            commands::file_drag::start_android_file_drag,
-            commands::clipboard_cmds::write_text_clipboard,
-            commands::clipboard_cmds::paste_text,
-            commands::clipboard_cmds::read_text_clipboard,
-            commands::fs_cmds::delete_entry,
-            commands::fs_cmds::stash_entry,
-            commands::fs_cmds::restore_stashed_entry,
-            commands::fs_cmds::create_physical_file,
-            commands::fs_cmds::create_physical_dir,
-            commands::git_cmds::get_git_status_snapshot,
-            commands::git_cmds::revert_git_file,
-            commands::git_cmds::revert_git_files,
-            commands::git_cmds::undo_git_revert,
-            commands::git_cmds::ignore_git_file,
-            commands::git_cmds::stage_git_file,
-            commands::git_cmds::stage_git_files,
-            commands::git_cmds::commit_git,
-            commands::git_cmds::get_git_log,
-            commands::git_cmds::get_git_path_history,
-            commands::git_cmds::get_git_diff,
-            commands::git_cmds::analyze_git_patch,
-            commands::git_cmds::compare_text_model,
-            commands::git_cmds::get_git_comparison_snapshot,
-            commands::git_cmds::find_git_text_diff,
-            commands::fs_cmds::save_git_worktree_and_index,
-            commands::git_cmds::get_git_revision_files,
-            commands::git_cmds::get_git_revision_changes,
-            commands::git_cmds::get_git_revision_diff,
+            commands::files::fs_cmds::touch_file,
+            commands::database::database_cmds::database_open,
+            commands::database::database_cmds::database_tables,
+            commands::database::database_cmds::database_page,
+            commands::database::database_cmds::database_save,
+            commands::database::database_cmds::database_query,
+            commands::database::database_cmds::database_close,
+            commands::files::fs_cmds::recent_files,
+            commands::files::fs_cmds::compare_text,
+            commands::files::fs_cmds::is_directory,
+            commands::files::fs_cmds::project_directory_exists,
+            commands::files::fs_cmds::init_project_db,
+            commands::files::fs_cmds::read_file,
+            commands::files::fs_cmds::read_file_snapshot,
+            commands::files::fs_cmds::text_version,
+            commands::files::fs_cmds::write_file_snapshot,
+            commands::files::fs_cmds::read_binary_file,
+            commands::files::fs_cmds::read_binary_file_limited,
+            commands::documents::document_conversion::convert_document_to_markdown,
+            commands::documents::document_cmds::prepare_document_preview,
+            commands::documents::document_cmds::cancel_document_preview,
+            commands::files::fs_cmds::write_binary_file,
+            commands::files::fs_cmds::import_asset,
+            commands::files::fs_cmds::write_file,
+            commands::files::fs_cmds::list_local_history,
+            commands::files::fs_cmds::local_history_content,
+            commands::files::fs_cmds::get_file_links,
+            commands::files::fs_cmds::parse_tree_file_links,
+            commands::files::fs_cmds::read_directory,
+            commands::files::fs_cmds::sync_project_index,
+            commands::files::fs_cmds::get_logical_tree,
+            commands::files::fs_cmds::get_logical_sync_data,
+            commands::files::fs_cmds::prepare_category_sandbox,
+            commands::files::fs_cmds::create_logical_folder,
+            commands::files::fs_cmds::edit_logical_folder,
+            commands::files::fs_cmds::remove_logical_file,
+            commands::files::fs_cmds::get_hidden_logical_files,
+            commands::files::fs_cmds::update_file_frontmatter,
+            commands::files::fs_cmds::set_logical_references,
+            commands::files::fs_cmds::link_logical_files,
+            commands::files::fs_cmds::copy_file_to_dir,
+            commands::files::fs_cmds::move_entry,
+            commands::files::fs_cmds::rename_entry,
+            commands::clipboard::clipboard_cmds::read_file_clipboard,
+            commands::clipboard::clipboard_cmds::write_file_clipboard,
+            commands::files::file_drag::start_native_file_drag,
+            commands::files::file_drag::start_android_file_drag,
+            commands::clipboard::clipboard_cmds::write_text_clipboard,
+            commands::clipboard::clipboard_cmds::paste_text,
+            commands::clipboard::clipboard_cmds::read_text_clipboard,
+            commands::files::fs_cmds::delete_entry,
+            commands::files::fs_cmds::stash_entry,
+            commands::files::fs_cmds::restore_stashed_entry,
+            commands::files::fs_cmds::create_physical_file,
+            commands::files::fs_cmds::create_physical_dir,
+            commands::git::git_cmds::get_git_status_snapshot,
+            commands::git::git_cmds::revert_git_file,
+            commands::git::git_cmds::revert_git_files,
+            commands::git::git_cmds::undo_git_revert,
+            commands::git::git_cmds::ignore_git_file,
+            commands::git::git_cmds::stage_git_file,
+            commands::git::git_cmds::stage_git_files,
+            commands::git::git_cmds::commit_git,
+            commands::git::git_cmds::get_git_log,
+            commands::git::git_cmds::get_git_path_history,
+            commands::git::git_cmds::get_git_diff,
+            commands::git::git_cmds::analyze_git_patch,
+            commands::git::git_cmds::compare_text_model,
+            commands::git::git_cmds::get_git_comparison_snapshot,
+            commands::git::git_cmds::find_git_text_diff,
+            commands::files::fs_cmds::save_git_worktree_and_index,
+            commands::git::git_cmds::get_git_revision_files,
+            commands::git::git_cmds::get_git_revision_changes,
+            commands::git::git_cmds::get_git_revision_diff,
         ]);
             handler(invoke)
         })
@@ -556,12 +560,12 @@ pub fn run() {
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 use tauri::Manager;
-                app.state::<commands::android_mirror::MirrorState>().shutdown();
-                app.state::<commands::android_mirror::app_windows::AppWindows>().shutdown();
-                app.state::<commands::capture_cmds::CaptureState>().shutdown();
-                app.state::<commands::terminal_output::TerminalOutputState>().shutdown();
-                app.state::<commands::terminal_cmds::TerminalState>().shutdown();
-                app.state::<commands::remote_cmds::RemoteState>().shutdown();
+                app.state::<commands::android::android_mirror::MirrorState>().shutdown();
+                app.state::<commands::android::android_mirror::app_windows::AppWindows>().shutdown();
+                app.state::<commands::capture::capture_cmds::CaptureState>().shutdown();
+                app.state::<commands::terminal::terminal_output::TerminalOutputState>().shutdown();
+                app.state::<commands::terminal::terminal_cmds::TerminalState>().shutdown();
+                app.state::<commands::projects::remote_cmds::RemoteState>().shutdown();
                 if let Ok(mut connection) = core::db::global_db().lock() {
                     connection.take();
                 }

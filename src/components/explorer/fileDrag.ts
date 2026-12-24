@@ -4,8 +4,8 @@ import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
 import { showError } from "@/utils/dialogs";
 import { parseDroppedPaths } from "@/utils/jsonTypes";
 import { pathKey, topLevelPaths } from "@/utils/paths";
-import { isSnapshot } from "@/utils/snapshot";
-import { ANDROID_FILE_TYPE, topLevelAndroidPaths } from "@/utils/androidTransfer";
+import { isSnapshot } from "@/features/workspace/utils/snapshot";
+import { ANDROID_FILE_TYPE, topLevelAndroidPaths } from "@/features/android/utils/androidTransfer";
 import { renderFileTreeDragImage, setFileTreeDragImage } from "./FileTreeDragImage";
 
 const physicalFileType = "application/x-nexusdesk-file";

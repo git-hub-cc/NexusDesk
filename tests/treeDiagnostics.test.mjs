@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 
 test("tree diagnostics distinguish saved expansion, visible nodes and rendered rows", async t => {
-  const source = readFileSync(new URL("../src/utils/treeDiagnostics.ts", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../src/features/files/utils/treeDiagnostics.ts", import.meta.url), "utf8")
     .replace("import.meta.env.APP_DEBUG", "false");
   const compiled = ts.transpileModule('const localStorage = { getItem: () => "true" };\n' + source,
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;

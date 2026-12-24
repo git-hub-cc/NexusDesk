@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const { test } = require('node:test');
 const context = { exports: {} };
-vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/components/editor/wikiLink.ts', 'utf8'), {
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/components/editor/markdown/wikiLink.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
 }).outputText, context);
 const { wikiLinkRange, wikiCompletionRange } = context.exports;

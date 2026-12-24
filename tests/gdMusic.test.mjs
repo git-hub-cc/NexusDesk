@@ -4,9 +4,9 @@ import ts from 'typescript';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const source = fs.readFileSync(new URL('../src/utils/gdMusic.ts', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../src/features/music/utils/gdMusic.ts', import.meta.url), 'utf8');
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText
-  .replace('"./jsonTypes"', JSON.stringify(new URL('../src/utils/jsonTypes.ts', import.meta.url).href));
+  .replace('"../../../utils/jsonTypes"', JSON.stringify(new URL('../src/utils/jsonTypes.ts', import.meta.url).href));
 const upstream = fs.readFileSync(new URL('./fixtures/gdstudio-crc32-20261026.js', import.meta.url), 'utf8');
 const capturedUpstream = fs.readFileSync(new URL('./fixtures/gdstudio-crc32-20261130.js', import.meta.url), 'utf8');
 const capture = JSON.parse(fs.readFileSync(new URL('./fixtures/gdstudio-search-20261201.json', import.meta.url), 'utf8'));

@@ -1,6 +1,6 @@
 #![cfg(windows)]
 
-#[path = "../src/commands/browser_layout_state.rs"]
+#[path = "../src/commands/browser/browser_layout_state.rs"]
 mod browser_layout_state;
 
 #[test]

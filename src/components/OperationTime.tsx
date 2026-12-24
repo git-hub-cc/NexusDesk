@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy } from "lucide-react";
-import type { OperationDetails } from "@/utils/networkInspection";
-import { operationLabel } from "@/utils/networkInspection";
+import type { OperationDetails } from "@/features/network/utils/networkInspection";
+import { operationLabel } from "@/features/network/utils/networkInspection";
 
 export function OperationTime({ details }: { details: OperationDetails | null }) {
   const id = useId();

@@ -12,7 +12,7 @@ const compile = path => ts.transpileModule(readFileSync(new URL(path, import.met
   compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
 }).outputText;
 const { parseAndroidFiles, topLevelAndroidPaths } = new Function("isRecord", "isStringArray", "topLevelPaths",
-  `${compile("../src/utils/androidTransfer.ts")}\nreturn { parseAndroidFiles, topLevelAndroidPaths };`)(
+  `${compile("../src/features/android/utils/androidTransfer.ts")}\nreturn { parseAndroidFiles, topLevelAndroidPaths };`)(
   isRecord, isStringArray, paths.topLevelPaths);
 const readFileDrag = new Function("parseDroppedPaths",
   `${compile("../src/components/explorer/fileDrag.ts")}\nreturn readFileDrag;`)(parseDroppedPaths);
@@ -69,7 +69,7 @@ function harness({ confirmed = true, failDelete = false, failMove = false } = {}
     ContextMenu: { Root: "menu", Trigger: "trigger", Portal: "portal", Content: "content", Item: "item" },
     ArrowUp: "up", ChevronRight: "right", FolderPlus: "folder-plus", RefreshCw: "refresh", X: "close", Tree: "tree",
   };
-  const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/AndroidFileManager.tsx")}\nreturn AndroidFileManager;`)(...Object.values(bindings));
+  const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/android/AndroidFileManager.tsx")}\nreturn AndroidFileManager;`)(...Object.values(bindings));
   const render = () => { si = ri = 0; return flatten(Component({ serial: "phone", onClose() {} })); };
   const actions = () => render().find(node => node.type === "provider").props.value;
   return { render, actions, calls, tabs, confirmations };

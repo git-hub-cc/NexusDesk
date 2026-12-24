@@ -5,8 +5,8 @@ import {
   readableItems,
   responseItems,
   type ReadableItem,
-} from "@/utils/networkInspection";
-import type { NetworkRequest } from "@/utils/networkMonitor";
+} from "@/features/network/utils/networkInspection";
+import type { NetworkRequest } from "@/features/network/utils/networkMonitor";
 import { NetworkMessage } from "./NetworkMessage";
 
 const pretty = (value: unknown) => JSON.stringify(value, null, 2) ?? "";

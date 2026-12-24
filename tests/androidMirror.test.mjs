@@ -10,14 +10,14 @@ const compile = path => ts.transpileModule(readFileSync(new URL(path, import.met
 }).outputText;
 const React = { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) };
 const EXIT_MIRROR_FULLSCREEN = "nexusdesk-exit-mirror-fullscreen";
-const metrics = new Function(`${compile("../src/components/editor/mirrorVideoMetrics.ts")}\nreturn { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket };`)();
+const metrics = new Function(`${compile("../src/components/editor/android/mirrorVideoMetrics.ts")}\nreturn { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket };`)();
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
   : node && typeof node === "object" ? [node, ...flatten(node.children)] : [];
 
 test("moving the mirror tab across panes preserves its React key and inactive tabs stay mounted", () => {
   const tab = { id: "nexusdesk:mirror", browser: { url: "nexusdesk:mirror" } };
   const state = { leftTabs: [], rightTabs: [tab], activeLeftTabId: null, activeRightTabId: tab.id, isSplitMode: true };
-  const render = new Function("React", "useShallow", "useWorkspaceStore", "MIRROR_HOME", `${compile("../src/components/editor/AndroidMirrorWorkspace.tsx")}\nreturn AndroidMirrorWorkspace;`)(React, x => x, selector => selector(state), tab.id);
+  const render = new Function("React", "useShallow", "useWorkspaceStore", "MIRROR_HOME", `${compile("../src/components/editor/android/AndroidMirrorWorkspace.tsx")}\nreturn AndroidMirrorWorkspace;`)(React, x => x, selector => selector(state), tab.id);
   const panel = () => flatten(render()).find(node => node.props.pane);
   const original = panel();
   assert.equal(original.props.active, true);
@@ -147,7 +147,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
   }
   bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
   for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "History", "Package", "Volume2", "VolumeX", "PanelErrorBoundary", "AndroidFileManager", "AndroidAppManager", "AndroidRecentApps"]) bindings[name] = name;
-  const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
+  const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/android/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
   const alertStore = Object.assign(() => ({}), { getState: () => ({}) });
   const settingsBindings = {
     ...bindings, hasAndroidMirrorTab, useWorkspaceStore, useAndroidAlertStore: alertStore,
@@ -175,7 +175,7 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
         return entry.current.callback;
       },
     };
-    RecentApps = new Function(...Object.keys(recentBindings), `${compile("../src/components/editor/AndroidRecentApps.tsx")}\nreturn AndroidRecentApps;`)(...Object.values(recentBindings));
+    RecentApps = new Function(...Object.keys(recentBindings), `${compile("../src/components/editor/android/AndroidRecentApps.tsx")}\nreturn AndroidRecentApps;`)(...Object.values(recentBindings));
   }
   const renderRecentApps = ({ onOpenWindow = () => {}, onClose = () => {} } = {}) => {
     si = ri = ei = 200;
@@ -694,7 +694,7 @@ test("audio close waits for context shutdown and repeated cleanup stops sources 
     createBufferSource() { return { connect() {}, start() {}, stop() { stopCalls++; }, disconnect() { disconnectCalls++; } }; }
     close() { closeCalls++; return closed.then(() => { this.state = "closed"; }); }
   }
-  const MirrorAudio = new Function("AudioContext", "console", `${compile("../src/components/editor/mirrorAudio.ts")}\nreturn MirrorAudio;`)(AudioContext, { info() {}, warn() {} });
+  const MirrorAudio = new Function("AudioContext", "console", `${compile("../src/components/editor/android/mirrorAudio.ts")}\nreturn MirrorAudio;`)(AudioContext, { info() {}, warn() {} });
   const audio = new MirrorAudio("test-session");
   const packet = new ArrayBuffer(16);
   new DataView(packet).setUint32(8, 4);

@@ -1,5 +1,5 @@
 import { FileIcon } from "@/components/explorer/FileIcon";
-import { openMarkdownFileLink } from "@/utils/markdownFileLink";
+import { openMarkdownFileLink } from "@/features/markdown/utils/markdownFileLink";
 import { isWithinPath, normalizePath, pathName } from "@/utils/paths";
 
 export function RelatedFileCard({ path, root, label, anchor, missing, pane, onError }: {

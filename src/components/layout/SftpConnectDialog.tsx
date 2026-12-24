@@ -6,7 +6,7 @@ import { DialogShell } from "@/components/DialogShell";
 import { OperationProgress } from "@/components/OperationProgress";
 import { X } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { remoteUri } from "@/utils/remote";
+import { remoteUri } from "@/features/workspace/utils/remote";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { useTerminalStore } from "@/stores/terminalStore";
 import { useLayoutStore } from "@/stores/layoutStore";

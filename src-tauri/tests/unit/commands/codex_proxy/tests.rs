@@ -7,7 +7,7 @@ async fn send_routed(
     uri: &axum::http::Uri,
     headers: &HeaderMap,
     body: bytes::Bytes,
-    routing: &crate::commands::codex_settings::ApiRouting,
+    routing: &crate::commands::codex::codex_settings::ApiRouting,
 ) -> Result<ForwardedResponse, String> {
     let request = RoutedRequest {
         method,

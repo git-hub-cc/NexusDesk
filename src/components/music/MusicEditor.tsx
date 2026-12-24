@@ -8,12 +8,12 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { CircleCheck, Download, FolderOpen, Import, ListMusic, LoaderCircle, LocateFixed, Music2, Pause, Play, Plus, Repeat, Repeat1, Search, Shuffle, SkipBack, SkipForward, Volume2, Volume1, VolumeX, Trash2, X, AlertTriangle, Captions } from "lucide-react";
 import { musicApi, type MusicPlaylist, type MusicTrack } from "@/utils/api";
-import { resolveGDStudioPlayUrl, searchGDStudio } from "@/utils/gdMusic";
-import { rememberPlaylistTracks, removePlaylistTrack, resolvePlaylistTracks } from "@/utils/musicPlaylist";
-import { importMedia, importSummary } from "@/utils/mediaImport";
+import { resolveGDStudioPlayUrl, searchGDStudio } from "@/features/music/utils/gdMusic";
+import { rememberPlaylistTracks, removePlaylistTrack, resolvePlaylistTracks } from "@/features/music/utils/musicPlaylist";
+import { importMedia, importSummary } from "@/features/media/utils/mediaImport";
 import { useVirtualList } from "@/hooks/useVirtualList";
-import { chorusRange, type MusicChorus } from "@/utils/musicChorus";
-import { parseLyrics, activeLyricIndex } from "@/utils/musicLyrics";
+import { chorusRange, type MusicChorus } from "@/features/music/utils/musicChorus";
+import { parseLyrics, activeLyricIndex } from "@/features/music/utils/musicLyrics";
 import {
   registerTabAudioSource, tabAudioAvailable, updatePhoneMusic,
   useAndroidTabAudioStore,

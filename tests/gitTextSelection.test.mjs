@@ -63,7 +63,7 @@ test("read-only commit descriptions preserve native arrow keys without changing 
 test("historical commit descriptions expose a focusable read-only textarea", () => {
   for (const [path, value] of [
     ["git/GitPanel.tsx", "revision.message"],
-    ["editor/GitHistoryDialog.tsx", "entry.commit.message"],
+    ["editor/git/GitHistoryDialog.tsx", "entry.commit.message"],
   ]) {
     const code = readFileSync(new URL(`../src/components/${path}`, import.meta.url), "utf8");
     const tree = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

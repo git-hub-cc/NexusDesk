@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { isRemotePath, uploadLocal } from "@/utils/remote";
-import { openWorkspaceFile } from "@/utils/workspaceFile";
-import { openProject } from "@/utils/openProject";
+import { isRemotePath, uploadLocal } from "@/features/workspace/utils/remote";
+import { openWorkspaceFile } from "@/features/workspace/utils/workspaceFile";
+import { openProject } from "@/features/workspace/utils/openProject";
 import { fsApi } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { terminalDropEvent, type TerminalDropDetail } from "@/utils/terminalDrop";
-import { isSnapshot } from "@/utils/snapshot";
+import { terminalDropEvent, type TerminalDropDetail } from "@/features/terminal/utils/terminalDrop";
+import { isSnapshot } from "@/features/workspace/utils/snapshot";
 
 export function useFileDrop() {
   const [isDragging, setIsDragging] = useState(false);

@@ -4,7 +4,7 @@ import { OperationProgress } from "@/components/OperationProgress";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { fsApi, gitApi, type GitCloneAuth, type GitProvider, type GitRepository } from "@/utils/api";
-import { getProjectSaveLocation, rememberProjectSaveLocation } from "@/utils/projectLocation";
+import { getProjectSaveLocation, rememberProjectSaveLocation } from "@/features/workspace/utils/projectLocation";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { validateEntryName } from "@/components/explorer/CreateNameDialog";
 import { settingsStorage } from "@/utils/globalSettings";

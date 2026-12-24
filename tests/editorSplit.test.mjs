@@ -16,14 +16,14 @@ function mount(initial = 50, git = false) {
   let resizing = false;
   const ref = { current: { getBoundingClientRect: () => ({ left: 100, width: 1004 }) } };
   const change = value => { position = typeof value === "function" ? value(position) : value; };
-  const hook = compile("useEditorSplit.tsx", "useEditorSplit", {
+  const hook = compile("shared/useEditorSplit.tsx", "useEditorSplit", {
     React: { createElement: (type, props) => ({ type, props }) },
     useRef: () => ref,
     useState: () => [resizing, value => { resizing = value; }],
   });
   const store = selector => selector({ gitDiffSplitRatio: position, setGitDiffSplitRatio: change });
   store.getState = () => ({ gitDiffSplitRatio: position });
-  const render = git ? compile("useDiffSplit.tsx", "useDiffSplit", { useLayoutStore: store, useEditorSplit: hook })
+  const render = git ? compile("git/useDiffSplit.tsx", "useDiffSplit", { useLayoutStore: store, useEditorSplit: hook })
     : () => hook({ position, onChange: change, label: "split" });
   let captured = false;
   let focused = false;

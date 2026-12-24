@@ -86,7 +86,7 @@ async function boot() {
   const isSnapshot = new URLSearchParams(window.location.search).has("snapshot");
   if (isTauri() && !isSnapshot) {
     // 恢复标签之前回收上一轮 HTML 文档遗留的原生网页。
-    const { initializeBrowserSession } = await import("./utils/browserPool");
+    const { initializeBrowserSession } = await import("./features/browser/utils/browserPool");
     let cleanup = await initializeBrowserSession();
     if (cleanup.blocked.length) {
       setRestartPreparation(async () => { await flushGlobalSettings(); return true; });

@@ -1,11 +1,11 @@
-import type { FileTreeEntry } from "@/utils/fileTree";
+import type { FileTreeEntry } from "@/features/files/utils/fileTree";
 import { useEffect } from "react";
-import { isSnapshot } from "@/utils/snapshot";
+import { isSnapshot } from "@/features/workspace/utils/snapshot";
 import { listen } from "@tauri-apps/api/event";
 import debounce from "lodash/debounce";
 import { fsApi, gitApi } from "@/utils/api";
 import { canReadAsText } from "@/utils/assets";
-import { logTreeDiagnostic } from "@/utils/treeDiagnostics";
+import { logTreeDiagnostic } from "@/features/files/utils/treeDiagnostics";
 import { showMessage } from "@/utils/dialogs";
 import { isNonLocalFilePath, isWithinPath, pathKey } from "@/utils/paths";
 import { refreshOpenFiles, useWorkspaceStore, type FileRefreshMetadata, type Tab } from "@/stores/workspaceStore";

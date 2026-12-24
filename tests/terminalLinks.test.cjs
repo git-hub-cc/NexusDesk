@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const { test } = require('node:test');
 
-const source = fs.readFileSync(`${__dirname}/../src/utils/terminalLinks.ts`, 'utf8');
+const source = fs.readFileSync(`${__dirname}/../src/features/terminal/utils/terminalLinks.ts`, 'utf8');
 const context = { exports: {}, URL };
 vm.runInNewContext(ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -160,7 +160,7 @@ test('resolves relative paths without losing Windows drives or UNC roots', () =>
 });
 
 test('Codex source locations keep their full relative path through terminal wrapping', () => {
-  const path = 'src-tauri/src/commands/browser_downloads.rs';
+  const path = 'src-tauri/src/commands/browser/browser_downloads.rs';
   const text = '  - ' + path + ':727:4';
   assert.equal(terminalFileLinks(text).length, 0);
   assert.equal(terminalFileLinks('https://example.test/src/main.rs:27', true).length, 0);

@@ -13,8 +13,8 @@ test('existing file API routes SFTP tree entries, reads, writes and renames to t
     if (args.operation === 'read') return 'remote contents';
     if (args.operation === 'rename') return args.content;
   });
-  const context = { exports: {}, require: name => name === './remote' ? remote
-    : name === './treeFileCache' ? { invalidateTreeFiles() {}, readCachedTreeFile: read => read() }
+  const context = { exports: {}, require: name => name === '../features/workspace/utils/remote' ? remote
+    : name === '../features/files/utils/treeFileCache' ? { invalidateTreeFiles() {}, readCachedTreeFile: read => read() }
       : {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/utils/api.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, context);
   const api = context.exports.fsApi;
@@ -73,7 +73,7 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
     '@/stores/terminalStore': { useTerminalStore: selector => selector({ historyTransparency: 0 }) },
     '@/stores/androidAlertStore': { useAndroidAlertStore: { subscribe: () => () => {}, getState: () => ({}) } },
     '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: null }) } },
-    '@/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
+    '@/features/terminal/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: fn => effects.push(fn) },
     'react/jsx-runtime': { jsx() {}, jsxs() {} },
     '@tauri-apps/api/core': {
@@ -92,7 +92,7 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
         if (command === 'write_remote_terminal') writes[Number(args.terminalId.split('-').at(-1)) - 1].resolve(args);
       },
     },
-    '@/utils/remote': loadRemote(),
+    '@/features/workspace/utils/remote': loadRemote(),
     '@xterm/xterm': { Terminal: MockTerminal },
     '@xterm/addon-fit': { FitAddon: class { fit() {} } },
     '@xterm/addon-unicode11': { Unicode11Addon: class {} },
@@ -170,7 +170,7 @@ test('local transfer APIs preserve conflict options and partial move outcomes', 
     calls.push({ command, args });
     return command === 'copy_file_to_dir' ? undefined : outcome;
   });
-  const context = { exports: {}, require: name => name === './remote' ? remote : {} };
+  const context = { exports: {}, require: name => name === '../features/workspace/utils/remote' ? remote : {} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/utils/api.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context);

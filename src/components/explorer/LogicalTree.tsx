@@ -1,13 +1,13 @@
 import type { TreeApi, NodeApi } from "react-arborist";
-import { findLogicalFile, isVisibleLogicalEntry, type FileTreeEntry } from "@/utils/fileTree";
+import { findLogicalFile, isVisibleLogicalEntry, type FileTreeEntry } from "@/features/files/utils/fileTree";
 import { displayPath, isWithinPath, pathKey } from "@/utils/paths";
-import { openTreeFile } from "@/utils/workspaceFile";
+import { openTreeFile } from "@/features/workspace/utils/workspaceFile";
 import { FileIcon } from "./FileIcon";
 import { currentFileDrag, fileDragKind, fileDropHighlight, graphDragEntries, readFileDrag, startFileDrag, useFileDropTarget } from "./fileDrag";
 import { selectTreeNode, activateTreeFile } from "./treeInteraction";
 import { useTreeSpeedSearch } from "./useTreeSpeedSearch";
 import { useTreeOpenState } from "./useTreeOpenState";
-import { registerLinkDirectoryTarget } from "@/utils/linkDirectoryTarget";
+import { registerLinkDirectoryTarget } from "@/features/files/utils/linkDirectoryTarget";
 import * as ContextMenu from "@/utils/nativeMenu";
 import { useDeleteConfirmation } from "./useDeleteConfirmation";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
@@ -15,15 +15,15 @@ import { CreateNameDialog } from "./CreateNameDialog";
 import { RenameFileDialog } from "./RenameFileDialog";
 import React, { useCallback, useEffect, useState, useRef } from "react";
 import { Tree, type NodeRendererProps } from "react-arborist";
-import { treeDndManager } from "@/utils/treeDndManager";
+import { treeDndManager } from "@/features/files/utils/treeDndManager";
 import { ChevronRight, ChevronDown, File, Link2, Unlink } from "lucide-react";
 import { useElementSize } from "@/hooks/useElementSize";
 import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { fsApi } from "@/utils/api";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { isRemotePath } from "@/utils/remote";
+import { isRemotePath } from "@/features/workspace/utils/remote";
 import { openCategoryTerminal } from "./categoryTerminal";
-import { FileOperationHistory } from "@/utils/fileOperationHistory";
+import { FileOperationHistory } from "@/features/files/utils/fileOperationHistory";
 
 const LogicalNodeContext = React.createContext<((props: NodeRendererProps<FileTreeEntry>) => React.ReactElement) | null>(null);
 function LogicalTreeNode(props: NodeRendererProps<FileTreeEntry>) {

@@ -1,4 +1,4 @@
-import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "../components/editor/mirrorVideoMetrics";
+import { MirrorVideoMetrics, TimingSamples, readMirrorVideoPacket } from "../components/editor/android/mirrorVideoMetrics";
 
 let canvas;
 let context;

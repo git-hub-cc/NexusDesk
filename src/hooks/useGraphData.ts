@@ -1,8 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { fsApi } from "@/utils/api";
-import { createGraphDataResource } from "@/utils/graphData";
-import { findWorkspaceFile } from "@/utils/workspaceFile";
+import { createGraphDataResource } from "@/features/graph/utils/graphData";
+import { findWorkspaceFile } from "@/features/workspace/utils/workspaceFile";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 
 let queryQueue: Promise<unknown> = Promise.resolve();

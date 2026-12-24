@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 
-const source = fs.readFileSync(new URL('../src/components/editor/GitComparison.tsx', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../src/components/editor/git/GitComparison.tsx', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('GitComparison.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let boundary;
 function visit(node) {

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { globalJsonStorage } from "@/utils/globalSettings";
 import { invoke } from "@tauri-apps/api/core";
-import { isRemotePath, remotePath } from "@/utils/remote";
+import { isRemotePath, remotePath } from "@/features/workspace/utils/remote";
 import { useAndroidAlertStore } from "./androidAlertStore";
 
 export const DEFAULT_HISTORY_TRANSPARENCY = 25;

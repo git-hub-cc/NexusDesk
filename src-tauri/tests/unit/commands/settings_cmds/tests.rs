@@ -53,7 +53,7 @@ fn atomic_settings_writes_are_safe_across_processes() {
     let mut children = ["a", "b"].map(|prefix| {
         let mut command = std::process::Command::new(&executable);
         command
-            .args(["--exact", "commands::settings_cmds::tests::process_writer"])
+            .args(["--exact", "commands::settings::settings_cmds::tests::process_writer"])
             .env("NEXUSDESK_SETTINGS_TEST_PATH", &path)
             .env("NEXUSDESK_SETTINGS_TEST_PREFIX", prefix);
         #[cfg(windows)]

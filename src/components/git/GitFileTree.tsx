@@ -3,8 +3,8 @@ import { observeElementSize } from "@/utils/elementSize";
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder } from "lucide-react";
 import { Tree, type NodeRendererProps, type RowRendererProps } from "react-arborist";
-import { treeDndManager } from "@/utils/treeDndManager";
-import { buildGitTree, summarizeGitTree, type GitTreeNode } from "@/utils/gitFileTree";
+import { treeDndManager } from "@/features/files/utils/treeDndManager";
+import { buildGitTree, summarizeGitTree, type GitTreeNode } from "@/features/git/utils/gitFileTree";
 
 export interface GitTreeTarget { path: string; directory: boolean }
 

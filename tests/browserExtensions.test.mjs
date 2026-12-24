@@ -4,10 +4,10 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
-const script = readFileSync(new URL('../src-tauri/src/commands/browser_extensions.js', import.meta.url), 'utf8');
+const script = readFileSync(new URL('../src-tauri/src/commands/browser/browser_extensions.js', import.meta.url), 'utf8');
 
 test('native extension settings requests open a workspace browser tab', async () => {
-  const source = readFileSync(new URL('../src/components/editor/BrowserEditor.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/components/editor/browser/BrowserEditor.tsx', import.meta.url), 'utf8');
   const start = source.indexOf('      unlistenNewTab = await');
   const end = source.indexOf('      if (disposed) { unlistenNewTab();', start);
   const compiled = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -28,7 +28,7 @@ test('native extension settings requests open a workspace browser tab', async ()
 });
 
 test('background link requests preserve focus and target the source pane', async () => {
-  const source = readFileSync(new URL('../src/components/editor/BrowserEditor.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/components/editor/browser/BrowserEditor.tsx', import.meta.url), 'utf8');
   const start = source.indexOf('      unlistenNewTab = await');
   const end = source.indexOf('      if (disposed) { unlistenNewTab();', start);
   const compiled = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;

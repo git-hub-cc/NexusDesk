@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const source = readFileSync(new URL('../src/components/editor/BrowserEditor.tsx', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src/components/editor/browser/BrowserEditor.tsx', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source.replace(/^import .*;\r?$/gm, '').replace('import.meta.env.BASE_URL', '"/"')
   + '\nexports.validateBrowserAddress = validateBrowserAddress;', {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React },

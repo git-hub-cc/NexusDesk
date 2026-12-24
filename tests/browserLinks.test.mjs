@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../src-tauri/src/commands/browser_links.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src-tauri/src/commands/browser/browser_links.js', import.meta.url), 'utf8');
 function click({ hostname = 'www.google.com', pathname = '/search', result = true, heading = true, href = 'https://example.com/article', modified = false, meta = false, shift = false, alt = false, defaultPrevented = false, nested = false, middle = false, download = false, target = null, baseTarget = null } = {}) {
   let handler;
   const opened = [];

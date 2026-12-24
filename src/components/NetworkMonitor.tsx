@@ -4,12 +4,12 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
-import { type NetworkRequest } from "@/utils/networkMonitor";
+import { type NetworkRequest } from "@/features/network/utils/networkMonitor";
 import { NetworkInspector } from "./NetworkInspector";
-import { asRecord, correlatePreparedCaptures, inspectMessage, prepareOperationCapture, responseItems, type CaptureState } from "@/utils/networkInspection";
+import { asRecord, correlatePreparedCaptures, inspectMessage, prepareOperationCapture, responseItems, type CaptureState } from "@/features/network/utils/networkInspection";
 import { OperationTime } from "./OperationTime";
-import { readArchivedRequest, recordCodexDiagnostic, watchCodexProxy } from "@/utils/codexProxy";
-import { exportCodexMarkdown } from "@/utils/codexExport";
+import { readArchivedRequest, recordCodexDiagnostic, watchCodexProxy } from "@/features/codex/utils/codexProxy";
+import { exportCodexMarkdown } from "@/features/codex/utils/codexExport";
 import { flushConsoleLogs } from "@/utils/logging";
 import { observeElementSize } from "@/utils/elementSize";
 

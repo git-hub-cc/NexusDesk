@@ -7,9 +7,9 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, Download, FolderOpen, Import, LoaderCircle, LocateFixed, Maximize, Minimize, Pencil, Search, Trash2, Video, X } from "lucide-react";
 import { DialogShell } from "@/components/DialogShell";
 import { CreateNameDialog, validateEntryName } from "@/components/explorer/CreateNameDialog";
-import { importMedia, importSummary } from "@/utils/mediaImport";
+import { importMedia, importSummary } from "@/features/media/utils/mediaImport";
 import { fsApi, videoApi, type LocalVideo, type VideoToolStatus } from "@/utils/api";
-import { AssetVideo } from "@/components/editor/MarkdownEditor";
+import { AssetVideo } from "@/components/editor/markdown/MarkdownEditor";
 import { useVirtualList } from "@/hooks/useVirtualList";
 import { registerTabAudioSource, tabAudioAvailable } from "@/stores/androidTabAudioStore";
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 
 test('Markdown preview delegates rendering to Rust', () => {
-    const source = fs.readFileSync(new URL('../src/components/editor/MarkdownEditor.tsx', import.meta.url), 'utf8');
+    const source = fs.readFileSync(new URL('../src/components/editor/markdown/MarkdownEditor.tsx', import.meta.url), 'utf8');
     assert.match(source, /invoke<string>\("render_markdown", \{ markdown: content \}\)/);
 });
 

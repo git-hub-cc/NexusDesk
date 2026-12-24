@@ -3,7 +3,7 @@ import { DialogShell } from "@/components/DialogShell";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { fsApi } from "@/utils/api";
-import { getProjectSaveLocation, rememberProjectSaveLocation } from "@/utils/projectLocation";
+import { getProjectSaveLocation, rememberProjectSaveLocation } from "@/features/workspace/utils/projectLocation";
 import { validateEntryName } from "@/components/explorer/CreateNameDialog";
 
 interface CreateProjectDialogProps {

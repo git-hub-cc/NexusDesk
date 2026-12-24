@@ -4,7 +4,7 @@ import ts from "typescript";
 import test from "node:test";
 import assert from "node:assert/strict";
 
-const source = fs.readFileSync(new URL("../src/utils/codexExport.ts", import.meta.url), "utf8");
+const source = fs.readFileSync(new URL("../src/features/codex/utils/codexExport.ts", import.meta.url), "utf8");
 function load(invoke) {
   const context = { exports: {}, require: () => ({ invoke }) };
   vm.runInNewContext(ts.transpileModule(source, {

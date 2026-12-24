@@ -38,12 +38,12 @@ function monitor({ empty = false, path = "C:\\export.md", error = false, reportE
     "@radix-ui/react-dialog": { Root: "div", Title: "h2", Close: "button", Description: "p" },
     "@/components/DialogShell": { DialogShell: "div" },
     "./NetworkInspector": { NetworkInspector: "div" },
-    "@/utils/networkInspection": { asRecord: value => value ?? {}, inspectMessage: () => ({ json: {} }), responseItems: () => [] },
+    "@/features/network/utils/networkInspection": { asRecord: value => value ?? {}, inspectMessage: () => ({ json: {} }), responseItems: () => [] },
     "./OperationTime": { OperationTime: "span" },
-    "@/utils/codexProxy": {},
+    "@/features/codex/utils/codexProxy": {},
     "@/utils/elementSize": { observeElementSize() { return () => {}; } },
     "@/utils/logging": { flushConsoleLogs: async () => {} },
-    "@/utils/codexExport": { exportCodexMarkdown: async records => {
+    "@/features/codex/utils/codexExport": { exportCodexMarkdown: async records => {
       if (reportError) throw new Error("报告无法生成");
       return { content: `# Codex 请求记录\n\n${records.length} 条请求\n`, warnings: [] };
     } },

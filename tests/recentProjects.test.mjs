@@ -155,7 +155,7 @@ test('existing project opens and directory check errors do not offer removal', a
 });
 
 test('opening the first local project switches process and forwards launcher page URLs', async () => {
-  const source = readFileSync(new URL('../src/utils/openProject.ts', import.meta.url), 'utf8').replace(/^import .*;\r?$/gm, '');
+  const source = readFileSync(new URL('../src/features/workspace/utils/openProject.ts', import.meta.url), 'utf8').replace(/^import .*;\r?$/gm, '');
   const exports = {};
   const calls = [];
   const state = {

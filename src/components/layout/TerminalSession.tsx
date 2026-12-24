@@ -15,14 +15,14 @@ import { useTerminalStore, type SessionInfo, type TerminalFocusRequest } from "@
 import { playAndroidAlert, readAlertLine, useAndroidAlertStore } from "@/stores/androidAlertStore";
 import { fsApi } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { resolveTerminalPath, terminalBufferFileLinks, terminalBufferUrlLinks } from "@/utils/terminalLinks";
-import { isRemotePath, remotePath, remoteUri } from "@/utils/remote";
-import { matchTerminalHistory, terminalPromptInput } from "@/utils/terminalHistory";
-import { receiveCommitDraft } from "@/utils/codexCommitMessage";
-import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/utils/terminalDrop";
-import { terminalCwdFromOsc7 } from "@/utils/terminalCwd";
+import { resolveTerminalPath, terminalBufferFileLinks, terminalBufferUrlLinks } from "@/features/terminal/utils/terminalLinks";
+import { isRemotePath, remotePath, remoteUri } from "@/features/workspace/utils/remote";
+import { matchTerminalHistory, terminalPromptInput } from "@/features/terminal/utils/terminalHistory";
+import { receiveCommitDraft } from "@/features/codex/utils/codexCommitMessage";
+import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/features/terminal/utils/terminalDrop";
+import { terminalCwdFromOsc7 } from "@/features/terminal/utils/terminalCwd";
 import { canReadAsText } from "@/utils/assets";
-import { openWorkspaceFile } from "@/utils/workspaceFile";
+import { openWorkspaceFile } from "@/features/workspace/utils/workspaceFile";
 
 const RESIZE_REDRAW_GRACE_MS = 150;
 const INPUT_TRACE_DURATION_MS = 120_000;

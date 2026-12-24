@@ -14,7 +14,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::commands::project_cmds::OpenFiles;
+use crate::commands::projects::project_cmds::OpenFiles;
 
 const OPEN_FILE_MESSAGE: usize = 0x4e44_4f46;
 const MAX_PATH_BYTES: usize = 128 * 1024;

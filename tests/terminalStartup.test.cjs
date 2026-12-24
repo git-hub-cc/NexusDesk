@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 const cwdContext = { exports: {}, URL };
-const cwdSource = fs.readFileSync(`${__dirname}/../src/utils/terminalCwd.ts`, 'utf8');
+const cwdSource = fs.readFileSync(`${__dirname}/../src/features/terminal/utils/terminalCwd.ts`, 'utf8');
 vm.runInNewContext(ts.transpileModule(cwdSource, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
 } }).outputText, cwdContext);
@@ -17,7 +17,7 @@ test('closing the selected terminal cancels its focus request and selects the re
     'zustand/middleware': require('zustand/middleware'),
     '@/utils/globalSettings': { globalJsonStorage: { getItem: () => null, setItem() {} } },
     '@tauri-apps/api/core': { invoke: async () => {} },
-    '@/utils/remote': { isRemotePath: () => false },
+    '@/features/workspace/utils/remote': { isRemotePath: () => false },
     './androidAlertStore': { useAndroidAlertStore: { getState: () => ({ rule: null }) } },
   };
   const context = { exports: {}, require: name => modules[name], crypto: { randomUUID: () => String(++nextId) } };
@@ -163,7 +163,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   }
   const mocks = {
     '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: '/work' }) } },
-    '@/utils/remote': { isRemotePath: () => false },
+    '@/features/workspace/utils/remote': { isRemotePath: () => false },
     '@tauri-apps/api/event': { listen: async () => () => {} },
     '@/stores/layoutStore': { useLayoutStore: { getState: () => ({ bottomPanelVisible: true, bottomPanelTab: 'terminal' }) } },
     '@/stores/terminalStore': { useTerminalStore: Object.assign(selector => selector(terminalState), {
@@ -181,9 +181,9 @@ test('terminal preserves startup and releases proxy when closed', async () => {
       playAndroidAlert: serial => androidAlerts.push(serial),
     },
     react: { useRef: value => ({ current: value === null ? element : value }), useState: value => [value, () => {}], useEffect: effect => effects.push(effect) },
-    '@/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
-    '@/utils/terminalCwd': cwdContext.exports,
-    '@/utils/terminalLinks': {
+    '@/features/terminal/utils/terminalHistory': { matchTerminalHistory: () => [], terminalPromptInput: () => undefined },
+    '@/features/terminal/utils/terminalCwd': cwdContext.exports,
+    '@/features/terminal/utils/terminalLinks': {
       terminalBufferFileLinks: (_buffer, line, _cols, _recoverWindowsWrap, includeSourcePaths) => {
         if (line !== 2) return [];
         const links = [{ text: 'C:/work/readme.md', range: { start: { x: 1, y: 2 }, end: { x: 17, y: 2 } } }];
@@ -193,7 +193,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
         return links;
       },
     },
-    '@/utils/speechTarget': { getSpeechTarget: () => null, setSpeechTarget() {} },
+    '@/features/speech/utils/speechTarget': { getSpeechTarget: () => null, setSpeechTarget() {} },
     'react/jsx-runtime': { jsx() {}, jsxs() {} },
     '@tauri-apps/api/core': {
       Channel: class { constructor() { channel = this; } },
