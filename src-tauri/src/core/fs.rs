@@ -1170,6 +1170,88 @@ pub fn transfer_entry_named(
     Ok(transfer_path(&target))
 }
 
+pub fn restore_backup(backup: &Path, target: &Path) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(backup).map_err(|error| error.to_string())?;
+    match fs::symlink_metadata(target) {
+        Ok(_) => return Err(format!("恢复位置已存在: {}", target.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    match rename_backup(backup, target) {
+        Ok(()) => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {}
+        Err(error) => return Err(error.to_string()),
+    }
+
+    if metadata.file_type().is_symlink() {
+        return Err("无法跨卷恢复符号链接".into());
+    }
+    let parent = target.parent().ok_or("Invalid restore path")?;
+    let staging = tempfile::Builder::new()
+        .prefix(".nexusdesk-save-restore-")
+        .tempdir_in(parent)
+        .map_err(|error| error.to_string())?;
+    transfer_entry(backup, staging.path(), true, &TransferOptions::default())?;
+    let staged = staging
+        .path()
+        .join(backup.file_name().ok_or("Invalid backup path")?);
+    rename_backup(&staged, target).map_err(|error| error.to_string())?;
+
+    let cleanup = if metadata.is_dir() {
+        fs::remove_dir_all(backup)
+    } else {
+        fs::remove_file(backup)
+    };
+    if let Err(error) = cleanup {
+        log::warn!("无法清理已恢复的备份 {}: {error}", backup.display());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn rename_backup(source: &Path, target: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+
+    let source: Vec<_> = source.as_os_str().encode_wide().chain([0]).collect();
+    let target: Vec<_> = target.as_os_str().encode_wide().chain([0]).collect();
+    if unsafe { MoveFileExW(source.as_ptr(), target.as_ptr(), 0) } == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn rename_backup(source: &Path, target: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let source = std::ffi::CString::new(source.as_os_str().as_bytes())?;
+    let target = std::ffi::CString::new(target.as_os_str().as_bytes())?;
+    #[cfg(target_os = "linux")]
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            source.as_ptr(),
+            libc::AT_FDCWD,
+            target.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    #[cfg(target_os = "macos")]
+    let result = unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn rename_backup(source: &Path, target: &Path) -> std::io::Result<()> {
+    fs::rename(source, target)
+}
+
 pub struct MovePlan {
     pub source: std::path::PathBuf,
     pub target: std::path::PathBuf,

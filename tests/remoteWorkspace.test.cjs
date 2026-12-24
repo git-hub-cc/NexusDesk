@@ -107,11 +107,15 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
         '--ide-bg': ' #2b2d30',
         '--ide-text-primary': ' #dfe1e5',
         '--ide-fg': ' #a9b7c6',
+        '--ide-terminal-selection-bg': ' #35373b',
+        '--ide-terminal-black': ' #1e1f22',
+        '--ide-terminal-bright-black': ' #6f737a',
       })[name] ?? '' };
     },
-    document: { fonts: { ready: Promise.resolve() } },
+    document: { documentElement: {}, fonts: { ready: Promise.resolve() } },
     requestAnimationFrame: callback => setImmediate(callback),
     cancelAnimationFrame: clearImmediate,
+    MutationObserver: class { observe() {} disconnect() {} },
     ResizeObserver: class { observe() {} disconnect() {} } };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/components/layout/TerminalSession.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText, context);
   const mount = id => {
@@ -136,10 +140,11 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
   starts[1].resolve();
   await writes[1].promise;
   for (const terminal of terminals) {
-    assert.equal(terminal.options.fontSize, 13);
-    assert.deepEqual({ ...terminal.options.theme }, {
+    assert.equal(terminal.options.fontSize, 14);
+    const { background, foreground, cursor, selectionBackground, black, brightBlack } = terminal.options.theme;
+    assert.deepEqual({ background, foreground, cursor, selectionBackground, black, brightBlack }, {
       background: '#2b2d30', foreground: '#dfe1e5', cursor: '#a9b7c6',
-      black: '#2b2d30', brightBlack: '#2b2d30',
+      selectionBackground: '#35373b', black: '#1e1f22', brightBlack: '#6f737a',
     });
   }
   assert.notEqual(firstStart.terminalId, secondStart.terminalId);

@@ -652,3 +652,74 @@ fn rename_and_directory_move_preserve_graph_memberships() {
     assert_eq!(count("project/folder-other/keep.tree"), 1);
     assert_eq!(count("project/old.tree"), 0);
 }
+
+#[test]
+fn restoring_a_stashed_folder_preserves_links_and_reindexes_original_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path();
+    let folder = project.join("nested/deep");
+    let tree = folder.join("目录 内链接.tree");
+    let note = folder.join("引用.md");
+    let docs = project.join("docs");
+    let destination = docs.join("中文 目标.md");
+    let backlink = project.join("backlink.md");
+    let tree_content = "\u{feff}导航\r\n    [跳转](../../docs/中文%20目标.md)\r\n";
+    let note_content = "\u{feff}[目标][ref]\r\n\r\n[ref]: ../../docs/中文%20目标.md\r\n";
+    let backlink_content = "[导航](nested/deep/目录%20内链接.tree)";
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&docs).unwrap();
+    std::fs::write(&destination, "# 目标").unwrap();
+    std::fs::write(&backlink, backlink_content).unwrap();
+
+    let db = db::init_db(project.to_str()).unwrap();
+    fs::apply_workspace_metadata(&fs::collect_workspace_metadata(project).unwrap(), &db).unwrap();
+    let connection = std::sync::Mutex::new(Some(db));
+    std::fs::write(&tree, tree_content).unwrap();
+    std::fs::write(&note, note_content).unwrap();
+
+    for cycle in 0..2 {
+        let backup = PathBuf::from(
+            tauri::async_runtime::block_on(stash_entry(folder.to_string_lossy().into_owned()))
+                .unwrap(),
+        );
+        assert!(!folder.exists());
+
+        if cycle == 0 {
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(&tree, "新文件").unwrap();
+            assert!(restore_stashed_path(&connection, &backup, &folder).is_err());
+            assert_eq!(std::fs::read_to_string(&tree).unwrap(), "新文件");
+            assert_eq!(
+                std::fs::read(backup.join(tree.file_name().unwrap())).unwrap(),
+                tree_content.as_bytes(),
+            );
+            std::fs::remove_file(&tree).unwrap();
+            std::fs::remove_dir(&folder).unwrap();
+        }
+
+        let (outcome, retry) = restore_stashed_path(&connection, &backup, &folder).unwrap();
+        assert!(retry.is_none());
+        assert!(outcome.index_warning.is_none());
+        assert!(!backup.exists());
+        assert_eq!(std::fs::read(&tree).unwrap(), tree_content.as_bytes());
+        assert_eq!(std::fs::read(&note).unwrap(), note_content.as_bytes());
+        assert_eq!(std::fs::read_to_string(&backlink).unwrap(), backlink_content);
+
+        let guard = connection.lock().unwrap();
+        let db = guard.as_ref().unwrap();
+        for source in [&tree, &note] {
+            let links = db::get_links(db, &source.to_string_lossy(), false).unwrap();
+            assert_eq!(links.len(), 1);
+            assert_eq!(
+                fs::index_path_key(&links[0].0),
+                fs::index_path_key(&destination.to_string_lossy()),
+            );
+        }
+        let inbound = db::get_links(db, &tree.to_string_lossy(), true).unwrap();
+        assert_eq!(inbound.len(), 1);
+        assert_eq!(
+            fs::index_path_key(&inbound[0].0),
+            fs::index_path_key(&backlink.to_string_lossy()),
+        );
+    }
+}

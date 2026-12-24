@@ -176,9 +176,9 @@ function harness({ audioStart = () => {}, tabAudioStart = ({ events }) => events
     };
     RecentApps = new Function(...Object.keys(recentBindings), `${compile("../src/components/editor/AndroidRecentApps.tsx")}\nreturn AndroidRecentApps;`)(...Object.values(recentBindings));
   }
-  const renderRecentApps = () => {
+  const renderRecentApps = ({ onOpenWindow = () => {}, onClose = () => {} } = {}) => {
     si = ri = ei = 200;
-    const tree = RecentApps({ serial: "phone", deviceReady: true, maxSize: 1080 });
+    const tree = RecentApps({ serial: "phone", deviceReady: true, maxSize: 1080, onOpenWindow, onClose });
     runEffects(200);
     return flatten(tree);
   };
@@ -233,7 +233,9 @@ test("recent apps distinguish a phone-screen launch and clear a closed window's 
     if (result === "protected_app_window") windows = [app];
     return result;
   } });
-  const open = () => h.renderRecentApps().find(node => node.type === "button" && node.children.includes("打开副屏")).props.onClick();
+  let openWindowCalls = 0;
+  const open = () => h.renderRecentApps({ onOpenWindow: () => { openWindowCalls++; } })
+    .find(node => node.type === "button" && node.children.includes("打开副屏")).props.onClick();
   const hasText = text => h.renderRecentApps().some(node => node.children.includes(text));
   h.renderRecentApps();
   await tick();
@@ -248,6 +250,7 @@ test("recent apps distinguish a phone-screen launch and clear a closed window's 
   await tick();
   assert.equal(hasText("当前页面受保护，可能无法投屏显示。"), true);
   assert.equal(hasText("1 个应用 · 1 个副屏"), true);
+  assert.equal(openWindowCalls, 2);
   windows = [];
   h.poll();
   await tick();

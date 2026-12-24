@@ -523,6 +523,7 @@ pub fn run() {
             commands::clipboard_cmds::read_text_clipboard,
             commands::fs_cmds::delete_entry,
             commands::fs_cmds::stash_entry,
+            commands::fs_cmds::restore_stashed_entry,
             commands::fs_cmds::create_physical_file,
             commands::fs_cmds::create_physical_dir,
             commands::git_cmds::get_git_status_snapshot,

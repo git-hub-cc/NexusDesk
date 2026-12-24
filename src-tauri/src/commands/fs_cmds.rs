@@ -1271,7 +1271,26 @@ async fn move_local_entry(
     })
     .await
     .map_err(|error| error.to_string())??;
+    finish_move_index(
+        &app,
+        &connection,
+        retry,
+        !outcome.moved.is_empty(),
+        &outcome,
+    );
+    Ok(outcome)
+}
+
+fn finish_move_index(
+    app: &tauri::AppHandle,
+    connection: &Arc<db::Database>,
+    retry: Option<MoveIndexQueue>,
+    changed: bool,
+    outcome: &fs::MoveOutcome,
+) {
     if let Some(queue) = retry {
+        let app = app.clone();
+        let connection = connection.clone();
         tauri::async_runtime::spawn(async move {
             let mut delay = std::time::Duration::from_millis(250);
             for attempt in 1..=8 {
@@ -1302,11 +1321,9 @@ async fn move_local_entry(
                 delay = (delay * 2).min(std::time::Duration::from_secs(30));
             }
         });
-    } else if !outcome.index_pending && outcome.index_warning.is_none() && !outcome.moved.is_empty()
-    {
-        emit_move_index_updated(&app);
+    } else if changed && !outcome.index_pending && outcome.index_warning.is_none() {
+        emit_move_index_updated(app);
     }
-    Ok(outcome)
 }
 
 fn execute_local_move(
@@ -1351,27 +1368,39 @@ fn execute_local_move(
         .collect();
     outcome.link_warnings = apply_link_rewrites(&rewrites);
 
-    let has_worker = !pending.is_empty();
-    pending.push(PendingMoveIndex {
+    let entry = PendingMoveIndex {
         moved: outcome.moved.clone(),
         updated_sources,
-    });
+    };
+    let retry = queue_index_update(connection, &queue, &mut pending, entry, &mut outcome);
+    Ok((outcome, retry))
+}
+
+fn queue_index_update(
+    connection: &db::Database,
+    queue: &MoveIndexQueue,
+    pending: &mut Vec<PendingMoveIndex>,
+    entry: PendingMoveIndex,
+    outcome: &mut fs::MoveOutcome,
+) -> Option<MoveIndexQueue> {
+    let has_worker = !pending.is_empty();
+    pending.push(entry);
     if has_worker {
         outcome.index_pending = true;
-        return Ok((outcome, None));
+        return None;
     }
-    match commit_move_index(connection, &pending) {
+    match commit_move_index(connection, pending) {
         Ok(()) => pending.clear(),
         Err(MoveIndexError::Busy(_)) => {
             outcome.index_pending = true;
-            return Ok((outcome, Some(queue.clone())));
+            return Some(queue.clone());
         }
         Err(MoveIndexError::Failed(error)) => {
             pending.clear();
             outcome.index_warning = Some(error);
         }
     }
-    Ok((outcome, None))
+    None
 }
 
 struct PreparedLinkRewrite {
@@ -1779,6 +1808,82 @@ pub async fn stash_entry(path: String) -> Result<String, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn restore_stashed_entry(
+    backup: String,
+    path: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<fs::MoveOutcome, String> {
+    let connection = state.db_conn.clone();
+    let database = connection.clone();
+    let (outcome, retry) = tauri::async_runtime::spawn_blocking(move || {
+        restore_stashed_path(&database, Path::new(&backup), Path::new(&path))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    finish_move_index(&app, &connection, retry, true, &outcome);
+    Ok(outcome)
+}
+
+fn restore_stashed_path(
+    connection: &db::Database,
+    backup: &Path,
+    path: &Path,
+) -> Result<(fs::MoveOutcome, Option<MoveIndexQueue>), String> {
+    let name = path.file_name().ok_or("Invalid restore path")?;
+    let backup_dir = backup
+        .parent()
+        .ok_or("Invalid backup path")?
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let temp_dir = std::env::temp_dir()
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let prefix = format!("nexusdesk-trash-{}-", std::process::id());
+    let valid_backup_dir = backup_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix(&prefix))
+        .is_some_and(|stamp| stamp.parse::<u128>().is_ok());
+    if backup_dir.parent() != Some(temp_dir.as_path())
+        || !valid_backup_dir
+        || backup.file_name() != Some(name)
+    {
+        return Err("Invalid backup path".into());
+    }
+
+    let backup = backup_dir.join(name);
+    let target = path
+        .parent()
+        .ok_or("Invalid restore path")?
+        .canonicalize()
+        .map_err(|error| error.to_string())?
+        .join(name);
+    let queue = move_index_queue(connection)?;
+    let mut pending = queue.lock().map_err(|error| error.to_string())?;
+    let _operation = Write::begin([backup.as_path(), target.as_path()])?;
+    fs::restore_backup(&backup, &target)?;
+    if let Err(error) = std::fs::remove_dir(&backup_dir) {
+        log::warn!("无法清理删除备份目录 {}: {error}", backup_dir.display());
+    }
+    // 备份保留原位置的内容，只在恢复位置重新读取索引。
+    let mut outcome = fs::MoveOutcome {
+        target: path.to_string_lossy().into_owned(),
+        moved: Vec::new(),
+        error: None,
+        index_pending: false,
+        link_warnings: Vec::new(),
+        index_warning: None,
+    };
+    let entry = PendingMoveIndex {
+        moved: Vec::new(),
+        updated_sources: vec![path.to_path_buf()],
+    };
+    let retry = queue_index_update(connection, &queue, &mut pending, entry, &mut outcome);
+    Ok((outcome, retry))
 }
 
 #[tauri::command]

@@ -85,3 +85,30 @@ fn makes_external_links_open_safely_and_preserves_video_previews() {
         "<video controls preload=\"metadata\" src=\"movie.mp4\" title=\"Trailer\">clip</video>"
     ));
 }
+
+#[test]
+fn renders_markdown_reference_links_with_titles_and_safe_destinations() {
+    let markdown = concat!(
+        "[**目标**][中文]、[中文][]、[中文]、[外部][remote]、[危险][unsafe]、[隐藏][obfuscated]、[未定义][missing]\n\n",
+        "> [引文][中文]\n\n",
+        "内联代码：[正常](docs/a.md)、\x60[代码][中文]\x60\n\n",
+        "[中文]: <docs/中文%20目标.md?q=1&mode=all#章节> \"标题\"\n",
+        "[remote]: https://example.com/docs\n",
+        "[unsafe]: javascript:alert(1)\n",
+        "[obfuscated]: java&#9;script:alert(1)\n\n",
+        "\x60\x60\x60\n[代码][中文]\n[代码定义]: docs/code.md\n\x60\x60\x60\n",
+    );
+    let html = render(markdown);
+    assert!(html.contains(
+        "<a href=\"docs/中文%20目标.md?q=1&amp;mode=all#章节\" title=\"标题\"><strong>目标</strong></a>"
+    ));
+    assert_eq!(html.matches("href=\"docs/中文%20目标.md?").count(), 4);
+    assert!(html.contains(
+        "<a href=\"https://example.com/docs\" target=\"_blank\" rel=\"noopener noreferrer\">外部</a>"
+    ));
+    assert!(html.contains("[未定义][missing]"));
+    assert!(html.contains("<code>[代码][中文]</code>"));
+    assert!(!html.contains("[中文]:"));
+    assert!(!html.contains("javascript:"));
+    assert!(!html.contains("script:alert"));
+}

@@ -1,5 +1,6 @@
 use std::sync::OnceLock;
 
+use pulldown_cmark::{BrokenLink, Event, LinkType, Options, Parser, RefDefs, Tag, TagEnd};
 use regex::{Captures, Regex};
 
 #[tauri::command]
@@ -66,7 +67,20 @@ fn patterns() -> &'static Patterns {
 
 fn render(markdown: &str) -> String {
     let normalized = markdown.replace("\r\n", "\n").replace('\r', "\n");
-    let lines: Vec<&str> = normalized.split('\n').collect();
+    let parser = Parser::new(&normalized);
+    let references = parser.reference_definitions();
+    let inline = |value: &str| render_inline(value, references);
+    let mut source = normalized.clone();
+    let mut definitions: Vec<_> = references
+        .iter()
+        .map(|(_, definition)| definition.span.clone())
+        .collect();
+    definitions.sort_unstable_by_key(|range| range.start);
+    for range in definitions.into_iter().rev() {
+        let line_breaks = source[range.clone()].matches('\n').count();
+        source.replace_range(range, &"\n".repeat(line_breaks));
+    }
+    let lines: Vec<&str> = source.split('\n').collect();
     let mut output = Vec::new();
     let mut paragraph = Vec::new();
     let mut list = Vec::new();
@@ -94,10 +108,10 @@ fn render(markdown: &str) -> String {
         }
 
         if let Some(fence) = patterns().fence.captures(line) {
-            flush_paragraph(&mut output, &mut paragraph);
+            flush_paragraph(&mut output, &mut paragraph, &inline);
             flush_list(&mut output, &mut list);
-            flush_quote(&mut output, &mut quote);
-            flush_table(&mut output, &mut table);
+            flush_quote(&mut output, &mut quote, &inline);
+            flush_table(&mut output, &mut table, &inline);
             code = Some((fence[1].to_string(), Vec::new()));
             continue;
         }
@@ -109,10 +123,10 @@ fn render(markdown: &str) -> String {
         {
             let source = &image[2];
             if is_windows_absolute_path(source) || safe_url(source, true).is_some() {
-                flush_paragraph(&mut output, &mut paragraph);
+                flush_paragraph(&mut output, &mut paragraph, &inline);
                 flush_list(&mut output, &mut list);
-                flush_quote(&mut output, &mut quote);
-                flush_table(&mut output, &mut table);
+                flush_quote(&mut output, &mut quote, &inline);
+                flush_table(&mut output, &mut table, &inline);
                 output.push(format!(
                     "<p><img src=\"{}\" alt=\"{}\"></p>",
                     escape_html(source),
@@ -124,18 +138,18 @@ fn render(markdown: &str) -> String {
         }
 
         if line.trim().is_empty() {
-            flush_paragraph(&mut output, &mut paragraph);
+            flush_paragraph(&mut output, &mut paragraph, &inline);
             flush_list(&mut output, &mut list);
-            flush_quote(&mut output, &mut quote);
-            flush_table(&mut output, &mut table);
+            flush_quote(&mut output, &mut quote, &inline);
+            flush_table(&mut output, &mut table, &inline);
             continue;
         }
 
         if let Some(heading) = patterns().heading.captures(line) {
-            flush_paragraph(&mut output, &mut paragraph);
+            flush_paragraph(&mut output, &mut paragraph, &inline);
             flush_list(&mut output, &mut list);
-            flush_quote(&mut output, &mut quote);
-            flush_table(&mut output, &mut table);
+            flush_quote(&mut output, &mut quote, &inline);
+            flush_table(&mut output, &mut table, &inline);
             let level = heading[1].len();
             let title = heading[2].trim();
             output.push(format!(
@@ -147,27 +161,27 @@ fn render(markdown: &str) -> String {
         }
 
         if is_horizontal_rule(line) {
-            flush_paragraph(&mut output, &mut paragraph);
+            flush_paragraph(&mut output, &mut paragraph, &inline);
             flush_list(&mut output, &mut list);
-            flush_quote(&mut output, &mut quote);
-            flush_table(&mut output, &mut table);
+            flush_quote(&mut output, &mut quote, &inline);
+            flush_table(&mut output, &mut table, &inline);
             output.push("<hr>".to_string());
             continue;
         }
 
         if let Some(quote_line) = patterns().quote.captures(line) {
-            flush_paragraph(&mut output, &mut paragraph);
+            flush_paragraph(&mut output, &mut paragraph, &inline);
             flush_list(&mut output, &mut list);
-            flush_table(&mut output, &mut table);
+            flush_table(&mut output, &mut table, &inline);
             quote.push(quote_line[1].to_string());
             continue;
         }
-        flush_quote(&mut output, &mut quote);
+        flush_quote(&mut output, &mut quote, &inline);
 
         if let Some(item) = patterns().list_item.captures(line) {
-            flush_paragraph(&mut output, &mut paragraph);
-            flush_quote(&mut output, &mut quote);
-            flush_table(&mut output, &mut table);
+            flush_paragraph(&mut output, &mut paragraph, &inline);
+            flush_quote(&mut output, &mut quote, &inline);
+            flush_table(&mut output, &mut table, &inline);
             let list_type = if item[1]
                 .chars()
                 .next()
@@ -217,7 +231,7 @@ fn render(markdown: &str) -> String {
                 .get(index + 1)
                 .is_some_and(|next| is_table_delimiter(next, split_table_row(line).len()))
         {
-            flush_paragraph(&mut output, &mut paragraph);
+            flush_paragraph(&mut output, &mut paragraph, &inline);
             table = Some(vec![split_table_row(line)]);
             skip_table_delimiter = true;
             continue;
@@ -232,22 +246,26 @@ fn render(markdown: &str) -> String {
                 rows.push(row);
                 continue;
             }
-            flush_table(&mut output, &mut table);
+            flush_table(&mut output, &mut table, &inline);
         }
 
         paragraph.push(line.trim().to_string());
     }
 
     flush_code(&mut output, &mut code);
-    flush_paragraph(&mut output, &mut paragraph);
+    flush_paragraph(&mut output, &mut paragraph, &inline);
     flush_list(&mut output, &mut list);
-    flush_quote(&mut output, &mut quote);
-    flush_table(&mut output, &mut table);
+    flush_quote(&mut output, &mut quote, &inline);
+    flush_table(&mut output, &mut table, &inline);
     let html = output.join("");
     add_external_link_attributes(&html)
 }
 
-fn flush_paragraph(output: &mut Vec<String>, paragraph: &mut Vec<String>) {
+fn flush_paragraph(
+    output: &mut Vec<String>,
+    paragraph: &mut Vec<String>,
+    inline: &impl Fn(&str) -> String,
+) {
     if !paragraph.is_empty() {
         output.push(format!("<p>{}</p>", inline(&paragraph.join(" "))));
         paragraph.clear();
@@ -266,7 +284,11 @@ fn flush_list(output: &mut Vec<String>, list: &mut Vec<(usize, &'static str)>) {
     }
 }
 
-fn flush_quote(output: &mut Vec<String>, quote: &mut Vec<String>) {
+fn flush_quote(
+    output: &mut Vec<String>,
+    quote: &mut Vec<String>,
+    inline: &impl Fn(&str) -> String,
+) {
     if !quote.is_empty() {
         let contents = quote
             .iter()
@@ -277,7 +299,11 @@ fn flush_quote(output: &mut Vec<String>, quote: &mut Vec<String>) {
     }
 }
 
-fn flush_table(output: &mut Vec<String>, table: &mut Option<Vec<Vec<String>>>) {
+fn flush_table(
+    output: &mut Vec<String>,
+    table: &mut Option<Vec<Vec<String>>>,
+    inline: &impl Fn(&str) -> String,
+) {
     if let Some(mut rows) = table.take() {
         if rows.is_empty() {
             return;
@@ -318,9 +344,109 @@ fn flush_code(output: &mut Vec<String>, code: &mut Option<(String, Vec<String>)>
     }
 }
 
-fn inline(value: &str) -> String {
-    let mut text = escape_html(value);
+fn reference_link_tokens(
+    value: &str,
+    references: &RefDefs<'_>,
+    tokens: &mut Vec<String>,
+) -> String {
+    if references.iter().next().is_none() || !value.contains('[') {
+        return escape_html(value);
+    }
+
+    let resolve = |link: BrokenLink<'_>| {
+        references.get(&link.reference).map(|definition| {
+            (
+                definition.dest.to_string().into(),
+                definition
+                    .title
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_owned()
+                    .into(),
+            )
+        })
+    };
+    let mut events =
+        Parser::new_with_broken_link_callback(value, Options::ENABLE_STRIKETHROUGH, Some(resolve))
+            .into_offset_iter();
+    let mut text = String::new();
+    let mut offset = 0;
+    while let Some((event, range)) = events.next() {
+        let Event::Start(Tag::Link {
+            link_type,
+            dest_url,
+            title,
+            ..
+        }) = event
+        else {
+            continue;
+        };
+        if !matches!(
+            link_type,
+            LinkType::Reference
+                | LinkType::ReferenceUnknown
+                | LinkType::Collapsed
+                | LinkType::CollapsedUnknown
+                | LinkType::Shortcut
+                | LinkType::ShortcutUnknown
+        ) {
+            continue;
+        }
+        let label: String = events
+            .by_ref()
+            .take_while(|(event, _)| !matches!(event, Event::End(TagEnd::Link)))
+            .map(|(event, _)| match event {
+                Event::Text(text) | Event::InlineHtml(text) => escape_html(&text),
+                Event::Code(code) => format!("<code>{}</code>", escape_html(&code)),
+                Event::SoftBreak => " ".into(),
+                Event::HardBreak => "<br>".into(),
+                Event::Start(Tag::Emphasis) => "<em>".into(),
+                Event::End(TagEnd::Emphasis) => "</em>".into(),
+                Event::Start(Tag::Strong) => "<strong>".into(),
+                Event::End(TagEnd::Strong) => "</strong>".into(),
+                Event::Start(Tag::Strikethrough) => "<del>".into(),
+                Event::End(TagEnd::Strikethrough) => "</del>".into(),
+                _ => String::new(),
+            })
+            .collect();
+        text.push_str(&escape_html(&value[offset..range.start]));
+        let html = if dest_url
+            .chars()
+            .any(|character| character.is_ascii_control())
+        {
+            label
+        } else if let Some(href) = safe_url(&dest_url, false) {
+            render_anchor(&label, &href, &title)
+        } else {
+            label
+        };
+        text.push_str(&hold_token(tokens, html));
+        offset = range.end;
+    }
+    text.push_str(&escape_html(&value[offset..]));
+    text
+}
+
+fn render_anchor(label: &str, href: &str, title: &str) -> String {
+    let target = if starts_with_any(href, &["http:", "https:", "mailto:"]) {
+        " target=\"_blank\" rel=\"noopener noreferrer\""
+    } else {
+        ""
+    };
+    let title_attr = if title.is_empty() {
+        String::new()
+    } else {
+        format!(" title=\"{}\"", escape_html(title))
+    };
+    format!(
+        "<a href=\"{}\"{target}{title_attr}>{label}</a>",
+        escape_html(href)
+    )
+}
+
+fn render_inline(value: &str, references: &RefDefs<'_>) -> String {
     let mut tokens = Vec::new();
+    let mut text = reference_link_tokens(value, references, &mut tokens);
 
     text = patterns()
         .image
@@ -358,29 +484,13 @@ fn inline(value: &str) -> String {
     text = patterns()
         .link
         .replace_all(&text, |captures: &Captures<'_>| {
-            let label = captures[1].to_string();
-            let href = safe_url(&captures[2], false);
-            let title = capture_title(captures);
-            let Some(href) = href else {
-                return label;
-            };
-            let external = starts_with_any(&href, &["http:", "https:", "mailto:"]);
-            let target = if external {
-                " target=\"_blank\" rel=\"noopener noreferrer\""
-            } else {
-                ""
-            };
-            let title_attr = if title.is_empty() {
-                String::new()
-            } else {
-                format!(" title=\"{}\"", escape_html(title))
+            let label = &captures[1];
+            let Some(href) = safe_url(&captures[2], false) else {
+                return label.to_owned();
             };
             hold_token(
                 &mut tokens,
-                format!(
-                    "<a href=\"{}\"{target}{title_attr}>{label}</a>",
-                    escape_html(&href)
-                ),
+                render_anchor(label, &href, capture_title(captures)),
             )
         })
         .into_owned();

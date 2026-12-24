@@ -1168,7 +1168,18 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           let backup = await tauriInvoke<string>("stash_entry", { path });
           fileOperationHistory.record({
             undo: async () => {
-              await get().movePhysicalEntry(backup, parentPath(path));
+              const version = projectVersion;
+              await flushPendingWrites();
+              if (version !== projectVersion) throw new Error("工作区已切换");
+              const result = await tauriInvoke<MoveOutcome>("restore_stashed_entry", { backup, path });
+              if (version !== projectVersion) return;
+              if (result.indexWarning) {
+                showMessage(result.indexWarning, "文件已恢复，工作区索引未能更新");
+              }
+              window.dispatchEvent(new Event("nexusdesk:files-moved"));
+              loadedDirectories.clear();
+              await get().loadDirectory(parentPath(path), false, true);
+              await get().fetchLogicalTree();
             },
             redo: async () => {
               await flushPendingWrites();
