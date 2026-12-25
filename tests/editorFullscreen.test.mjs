@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { moduleUrl } from "./helpers/loadSource.mjs";
 
-test("fullscreen shortcuts preserve video fullscreen priority and handled Escape keys", async t => {
+test("editor fullscreen keeps the display awake and preserves shortcut priority", async t => {
   const state = [];
+  const wakeRequests = [];
   let fullscreen = false;
   let maximized = true;
   let slot = 0;
@@ -24,7 +25,10 @@ test("fullscreen shortcuts preserve video fullscreen priority and handled Escape
       const cleanup = effect();
       if (cleanup) cleanupEffects.push(cleanup);
     },
-    invoke: async () => false,
+    invoke: async (command, args) => {
+      if (command === "editor_keep_display_awake") wakeRequests.push(args.enabled);
+      return false;
+    },
     isTauri: () => true,
     showError: assert.fail,
     getCurrentWindow: () => ({
@@ -42,12 +46,13 @@ test("fullscreen shortcuts preserve video fullscreen priority and handled Escape
     }),
   };
   const window = new EventTarget();
-  const document = {
+  const document = Object.assign(new EventTarget(), {
     fullscreenElement: null,
+    hidden: false,
     async exitFullscreen() {
       this.fullscreenElement = null;
     },
-  };
+  });
   Object.assign(globalThis, { window, document, __editorFullscreenTest: mock });
   t.after(() => {
     cleanupEffects.reverse().forEach(cleanup => cleanup());
@@ -83,9 +88,18 @@ test("fullscreen shortcuts preserve video fullscreen priority and handled Escape
   await wait();
   assert.equal(document.fullscreenElement, null);
   assert.equal(fullscreen, false);
+  assert.deepEqual(wakeRequests, []);
 
   await first.toggle();
   assert.equal(render().fullscreen, true);
+  await wait();
+  assert.deepEqual(wakeRequests, [true]);
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await wait();
+  assert.deepEqual(wakeRequests, [true, false, true]);
   assert.equal(key("Escape", { repeat: true }).defaultPrevented, false);
   key("Escape", {}, true);
   document.fullscreenElement = {};
@@ -97,11 +111,15 @@ test("fullscreen shortcuts preserve video fullscreen priority and handled Escape
   await wait();
   assert.equal(document.fullscreenElement, null);
   assert.equal(fullscreen, true);
+  assert.deepEqual(wakeRequests, [true, false, true]);
 
   assert.equal(key("Escape").defaultPrevented, true);
   await wait();
   assert.equal(fullscreen, false);
   assert.equal(maximized, true);
+  assert.equal(render().fullscreen, false);
+  await wait();
+  assert.deepEqual(wakeRequests, [true, false, true, false]);
 
   nativeShortcut({ payload: "Escape" });
   await wait();

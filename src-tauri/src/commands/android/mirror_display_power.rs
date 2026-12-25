@@ -1,10 +1,12 @@
-pub(super) struct DisplayWakeLock {
+pub(crate) struct DisplayWakeLock {
     #[cfg(windows)]
     handle: std::os::windows::io::OwnedHandle,
+    #[cfg(windows)]
+    log_target: &'static str,
 }
 
 impl DisplayWakeLock {
-    pub(super) fn acquire() -> Result<Self, String> {
+    pub(crate) fn acquire(log_target: &'static str, reason: &str) -> Result<Self, String> {
         #[cfg(windows)]
         {
             use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -19,7 +21,7 @@ impl DisplayWakeLock {
                 },
             };
 
-            let mut reason: Vec<u16> = "NexusDesk 安卓投屏全屏观看\0".encode_utf16().collect();
+            let mut reason: Vec<u16> = reason.encode_utf16().chain([0]).collect();
             let context = REASON_CONTEXT {
                 Version: POWER_REQUEST_CONTEXT_VERSION,
                 Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
@@ -36,11 +38,14 @@ impl DisplayWakeLock {
             {
                 return Err(std::io::Error::last_os_error().to_string());
             }
-            log::info!(target: "android_mirror", "display wake acquired");
-            Ok(Self { handle })
+            log::info!(target: log_target, "display wake acquired");
+            Ok(Self { handle, log_target })
         }
         #[cfg(not(windows))]
-        Ok(Self {})
+        {
+            let _ = (log_target, reason);
+            Ok(Self {})
+        }
     }
 }
 
@@ -54,9 +59,9 @@ impl Drop for DisplayWakeLock {
         if unsafe { PowerClearRequest(self.handle.as_raw_handle(), PowerRequestDisplayRequired) }
             == 0
         {
-            log::warn!(target: "android_mirror", "释放显示器常亮请求失败：{}", std::io::Error::last_os_error());
+            log::warn!(target: self.log_target, "释放显示器常亮请求失败：{}", std::io::Error::last_os_error());
         } else {
-            log::info!(target: "android_mirror", "display wake released");
+            log::info!(target: self.log_target, "display wake released");
         }
     }
 }

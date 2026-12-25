@@ -12,6 +12,7 @@ mod project_file_message;
 mod speech_input;
 pub mod state;
 
+use commands::desktop::editor_display_power::EditorDisplayWake;
 use state::AppState;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -242,11 +243,16 @@ pub fn run() {
         .manage(commands::codex::codex_proxy::CodexProxyState::default())
         .manage(commands::chat::chat_cmds::ChatRequests::default())
         .manage(commands::settings::settings_cmds::GlobalSettingsWatcher::default())
+        .manage(EditorDisplayWake::default())
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Resized(_)) {
+                window.state::<EditorDisplayWake>().refresh_window(window);
+            }
             if matches!(event, tauri::WindowEvent::Resized(_)) && (is_project_window(window.label()) || window.label().starts_with(commands::android::android_mirror::app_windows::WINDOW_PREFIX)) {
                 window.state::<commands::android::android_mirror::MirrorState>().refresh_window_display_wake(window);
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<EditorDisplayWake>().close_window(window.label());
                 cli::close_desktop_window(window);
                 if window.label() == speech_input::WINDOW_LABEL {
                     commands::speech::stt_cmds::stt_cancel();
@@ -364,6 +370,7 @@ pub fn run() {
             commands::capture::capture_cmds::document_ocr,
             stt_shortcut_register,
             toggle_page_devtools,
+            commands::desktop::editor_display_power::editor_keep_display_awake,
             close_page_devtools,
             stt_shortcut_unregister,
             commands::browser::browser_cmds::create_browser,

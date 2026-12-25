@@ -10,6 +10,7 @@ export function useEditorFullscreen(ready: boolean) {
   const [fullscreen, setFullscreen] = useState(false);
   const busy = useRef(false);
   const previous = useRef<{ fullscreen: boolean; maximized: boolean } | null>(null);
+  const displayWakeQueue = useRef(Promise.resolve());
 
   const toggle = useCallback(async () => {
     if (busy.current) return;
@@ -81,6 +82,27 @@ export function useEditorFullscreen(ready: boolean) {
       window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [ready, toggle]);
+
+  useEffect(() => {
+    if (!fullscreen || !isTauri()) return;
+    let disposed = false;
+    const update = (enabled: boolean) => {
+      displayWakeQueue.current = displayWakeQueue.current
+        .then(() => invoke<void>("editor_keep_display_awake", { enabled }))
+        .catch(error => {
+          console.warn("[editor-fullscreen] display wake request failed", error);
+          if (enabled && !disposed) showError(`电脑屏幕常亮设置失败：${String(error)}`);
+        });
+    };
+    const visibilityChanged = () => update(!document.hidden);
+    visibilityChanged();
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      update(false);
+    };
+  }, [fullscreen]);
 
   useEffect(() => {
     if (!ready || !fullscreen) return;

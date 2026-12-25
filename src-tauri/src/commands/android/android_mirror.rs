@@ -1373,7 +1373,10 @@ impl Session {
         ) {
             wake.lock.take();
         } else if wake.lock.is_none() {
-            wake.lock = Some(DisplayWakeLock::acquire()?);
+            wake.lock = Some(DisplayWakeLock::acquire(
+                "android_mirror",
+                "NexusDesk 安卓投屏全屏观看",
+            )?);
         }
         Ok(())
     }
