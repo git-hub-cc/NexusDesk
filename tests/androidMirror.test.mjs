@@ -1108,6 +1108,25 @@ test("screen power button sends one toggle per click and stays disabled while pe
   h.unmount();
 });
 
+test("secondary screen power button follows Back and toggles power through its session", async () => {
+  const h = harness();
+  const secondary = { serial: "secondary-phone", maxSize: 720 };
+  try {
+    assert.equal(screenPowerButton(h.render(true, "left", secondary)).props.disabled, true);
+    await tick();
+    const tree = h.render(true, "left", secondary);
+    const back = tree.find(node => node.props["aria-label"] === "返回");
+    const power = screenPowerButton(tree);
+    const buttons = tree.filter(node => node.type === "button");
+    assert.equal(buttons[buttons.indexOf(back) + 1], power);
+    assert.equal(power.props.disabled, false);
+    power.props.onClick();
+    await tick();
+    const id = h.calls.find(call => call.command === "mirror_start").args.id;
+    assert.deepEqual(h.calls.filter(call => call.command === "mirror_toggle_screen_power").map(call => call.args.id), [id]);
+  } finally { h.unmount(); await tick(); }
+});
+
 test("phone speaker restarts audio only and preserves video and screen state", async () => {
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
   try {

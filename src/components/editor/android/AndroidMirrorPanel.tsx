@@ -1249,9 +1249,9 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       <button type="button" aria-label="返回" aria-keyshortcuts="Escape" title="返回（Esc）" disabled={backDisabled} onClick={() => void sendAndroidBack()}><ArrowLeft size={14} /></button>
       {!secondary && ([["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
         <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
-      {!secondary && <button type="button" aria-label="手机屏幕电源" title="手机屏幕电源" disabled={!connected || screenPowerPending} onClick={toggleScreenPower}>
+      <button type="button" aria-label="手机屏幕电源" title="手机屏幕电源" disabled={!connected || screenPowerPending} onClick={toggleScreenPower}>
         <Power size={14} aria-hidden="true" />
-      </button>}
+      </button>
 
       <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
       {!secondary && <>
