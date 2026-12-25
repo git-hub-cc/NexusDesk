@@ -91,6 +91,12 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .markdown-toolbar button:focus-visible { outline: var(--ide-focus-ring-width) solid var(--ide-accent); outline-offset: var(--ide-focus-ring-offset); }
 .android-connection-toolbar button[aria-pressed="true"] { background: var(--ide-selection-inactive); color: inherit; }
 .android-connection-toolbar :is(button, select):disabled { opacity: .5; cursor: default; }
+.android-toolbar-actions { @apply pointer-events-none ml-auto flex shrink-0 items-center gap-1 opacity-0 transition-opacity; }
+.android-toolbar-actions button { @apply flex h-6 w-6 items-center justify-center rounded-sm text-ide-text-secondary enabled:hover:bg-ide-hover enabled:hover:text-ide-text-on-accent disabled:opacity-50; }
+.android-toolbar-actions button:focus-visible { outline: var(--ide-focus-ring-width) solid var(--ide-accent); outline-offset: var(--ide-focus-ring-offset); }
+.android-mirror-sidebar:hover > header > .android-toolbar-actions,
+.android-connection-panel:hover > .android-connection-toolbar > .android-toolbar-actions,
+.android-toolbar-actions:has(:focus-visible) { @apply pointer-events-auto opacity-100; }
 .workspace-toolbar-start { justify-content: flex-start; }
 
 /* 菜单与弹窗 */

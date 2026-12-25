@@ -205,31 +205,37 @@ export const NetworkMonitor: React.FC = () => {
       <div ref={toolbarRef} className="network-monitor-toolbar flex h-6 items-center gap-1 whitespace-nowrap">
         <span className="network-monitor-title shrink-0">请求记录</span>
         <span className="mr-auto shrink-0 text-ide-text-muted font-normal">({items.length})</span>
-        {items.length > 0 && <button
-          type="button"
-          title="导出当前记录为 Markdown，按用户请求整理并去除重复历史"
-          aria-label="导出请求"
-          aria-busy={exporting}
-          disabled={exporting || exportingLogs}
-          onClick={() => void exportRequests()}
-          className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {exporting ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
-          <span className="network-monitor-export-label">{exporting ? "导出中…" : "导出请求"}</span>
-        </button>}
-        <button
-          type="button"
-          title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP"
-          aria-label="导出日志"
-          aria-busy={exportingLogs}
-          disabled={!isTauri() || exporting || exportingLogs}
-          onClick={() => void exportLogs()}
-          className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {exportingLogs ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
-          <span className="network-monitor-export-label">{exportingLogs ? "汇总中…" : "导出日志"}</span>
-        </button>
-        <button type="button" title="清空面板记录，保留已落盘的诊断日志" onClick={clearRequests} className="shrink-0 p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={13} /></button>
+        <div className="pointer-events-none flex shrink-0 gap-1 opacity-0 transition-opacity group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 [&:has(:focus-visible)]:opacity-100">
+          {items.length > 0 && <button
+            type="button"
+            title="导出当前记录为 Markdown，按用户请求整理并去除重复历史"
+            aria-label="导出请求"
+            aria-busy={exporting}
+            data-allow-keyboard-focus
+            tabIndex={0}
+            disabled={exporting || exportingLogs}
+            onClick={() => void exportRequests()}
+            className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {exporting ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
+            <span className="network-monitor-export-label">{exporting ? "导出中…" : "导出请求"}</span>
+          </button>}
+          <button
+            type="button"
+            title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP"
+            aria-label="导出日志"
+            aria-busy={exportingLogs}
+            data-allow-keyboard-focus
+            tabIndex={0}
+            disabled={!isTauri() || exporting || exportingLogs}
+            onClick={() => void exportLogs()}
+            className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {exportingLogs ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
+            <span className="network-monitor-export-label">{exportingLogs ? "汇总中…" : "导出日志"}</span>
+          </button>
+          <button type="button" title="清空面板记录，保留已落盘的诊断日志" aria-label="清空请求记录" data-allow-keyboard-focus tabIndex={0} onClick={clearRequests} className="shrink-0 p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={13} aria-hidden="true" /></button>
+        </div>
       </div>
     </div>
     {exportStatus && <div role="status" className="px-2 py-1 text-ui-sm/4 text-ide-text-secondary break-all">{exportStatus}</div>}

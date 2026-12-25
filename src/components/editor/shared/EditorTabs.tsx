@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import React, { useState, useEffect, useLayoutEffect, forwardRef, useRef } from "react";
 import * as ContextMenu from "@/utils/nativeMenu";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
-import { X, ChevronDown, Pin, ExternalLink, GitBranch, Clock, Globe, Compass, Music2, Video, Smartphone, MessageCircle, Speaker, RefreshCwOff } from "lucide-react";
+import { X, ChevronDown, Pin, ExternalLink, GitBranch, Clock, Globe, Compass, Music2, Video, Smartphone, MessageCircle, Speaker, RefreshCwOff, Minus } from "lucide-react";
 import { openNavigationHome } from "../browser/BrowserEditor";
 import { MUSIC_HOME, VIDEO_HOME, CHAT_HOME, MIRROR_HOME, retryFileSave, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
@@ -97,6 +97,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
   onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   style?: React.CSSProperties;
 } & React.HTMLAttributes<HTMLDivElement>>(({ tab, pane, isActive, isOverlay, isDraggingPlaceholder, onClose, onClick, onKeyDown, style, ...props }, ref) => {
+  const isMirror = tab.browser?.url === MIRROR_HOME;
   const audioDevice = useAndroidTabAudioStore(state => {
     if (tab.browser?.url === MIRROR_HOME) {
       const mirror = state.mirrorAudioByPane[pane];
@@ -109,6 +110,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
           ref={ref}
           style={style}
           data-tab-id={tab.id}
+          data-allow-keyboard-focus={isMirror && !isOverlay ? true : undefined}
           tabIndex={isOverlay ? -1 : 0}
           aria-label={(tab.isTemporary ?? !!tab.reverseTree) ? `${tab.title}（临时视图）` : tab.isExternal ? `${tab.title}（不属于当前项目）` : tab.title}
           onKeyDown={onKeyDown}
@@ -138,13 +140,24 @@ export const TabUI = forwardRef<HTMLDivElement, {
         )}
         {tab.isPinned && <Pin size={12} className="shrink-0 text-ide-text-secondary rotate-45" />}
         <SaveIndicator isDirty={!!tab.isDirty} error={tab.saveError} path={tab.path} />
-        <button
+        {isMirror ? <button
+            type="button"
+            title="最小化安卓连接"
+            aria-label="最小化安卓连接"
+            data-allow-keyboard-focus
+            tabIndex={0}
+            disabled={!isActive || isOverlay}
+            onClick={onClose}
+            className="pointer-events-none flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ide-text-secondary opacity-0 transition-opacity enabled:group-hover:pointer-events-auto enabled:group-hover:opacity-100 hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive focus-visible:bg-ide-hover focus-visible:opacity-100"
+        >
+          <Minus size={14} aria-hidden="true" />
+        </button> : <button
             aria-label={`关闭 ${tab.title}`}
             onClick={onClose}
             className={`flex h-5 w-5 items-center justify-center rounded-sm text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive ${isActive || isOverlay ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
         >
           <X size={14} />
-        </button>
+        </button>}
       </div>
   );
 });
@@ -199,6 +212,11 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs, phoneConnected }:
               }}
               onClose={(e) => {
                 e.stopPropagation();
+                if (isMirror) {
+                  const index = tabs.findIndex(item => item.id === tab.id);
+                  setActiveTab(tabs[index + 1]?.id ?? tabs[index - 1]?.id ?? null, pane);
+                  return;
+                }
                 void closeImages([tab.id], () => closeTab(tab.id, pane));
               }}
           />
@@ -215,6 +233,7 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs, phoneConnected }:
                 {switchingPhoneAudio ? "正在切换手机外发声音" : phoneAudioSelected ? "停止在手机上外发声音" : tabOnMirrorPhone ? "切换为播放手机自身声音" : "在手机上外发声音"}
               </ContextMenu.Item>}
             <ContextMenu.Separator className="h-px bg-ide-border my-1 mx-2" />
+            {isMirror && <ContextMenu.Item className="ide-menu-item" onSelect={() => closeTab(tab.id, pane)}>关闭安卓连接</ContextMenu.Item>}
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.filter(t => t.id !== tab.id && !t.isPinned).map(t => t.id), () => closeOtherTabs(tab.id, pane))}>关闭其他</ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.slice(0, tabs.indexOf(tab)).filter(t => !t.isPinned).map(t => t.id), () => closeLeftTabs(tab.id, pane))}>关闭左侧</ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.slice(tabs.indexOf(tab) + 1).filter(t => !t.isPinned).map(t => t.id), () => closeRightTabs(tab.id, pane))}>关闭右侧</ContextMenu.Item>

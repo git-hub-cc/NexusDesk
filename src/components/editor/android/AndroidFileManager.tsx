@@ -1,6 +1,6 @@
-import { createContext, useContext, useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { createContext, useContext, useCallback, useEffect, useEffectEvent, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowUp, ChevronRight, Copy, FolderPlus, RefreshCw, X } from "lucide-react";
+import { ArrowUp, ChevronRight, Copy, FolderPlus, Minus, RefreshCw } from "lucide-react";
 import { Tree, type NodeRendererProps } from "react-arborist";
 import { treeDndManager } from "@/features/files/utils/treeDndManager";
 import { FileIcon } from "@/components/explorer/FileIcon";
@@ -57,7 +57,7 @@ function AndroidFileNode({ node, style, dragHandle }: NodeRendererProps<FileNode
   </ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>;
 }
 
-export function AndroidFileManager({ serial, visible = true, onClose }: { serial: string; visible?: boolean; onClose: () => void }) {
+export function AndroidFileManager({ serial, visible, onMinimize }: { serial: string; visible: boolean; onMinimize: () => void }) {
   const [path, setPath] = useState("/sdcard");
   const [input, setInput] = useState(path);
   const [directories, setDirectories] = useState<Record<string, Entry[]>>({});
@@ -117,8 +117,8 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
     return () => { alive.current = false; directoryRequests.clear(); };
   }, [browse, directoryRequests]);
 
-  const refreshLoadedDirectories = useCallback(async () => {
-    if (!alive.current || loading || operationBusy.current) return;
+  const refresh = useEffectEvent(async () => {
+    if (!visible || document.hidden || !alive.current || loading || operationBusy.current) return;
     const request = generation.current;
     const targets = Object.keys(directories);
     const results = await Promise.allSettled(targets.map(target => readDirectory(target, entries => {
@@ -137,20 +137,34 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
     const failures = results.flatMap((result, index) => result.status === "rejected"
       ? [`${targets[index]}：${String(result.reason)}`] : []);
     setRefreshError(failures.length ? `目录刷新失败：${failures.join("；")}` : "");
-  }, [directories, loading, readDirectory]);
+  });
+
+  const refreshOnResume = useRef(false);
+  useEffect(() => {
+    if (!visible) {
+      refreshOnResume.current = true;
+    } else if (!loading && !busy && refreshOnResume.current) {
+      refreshOnResume.current = false;
+      if (directories[path] === undefined) {
+        void browse(path);
+      } else {
+        void refresh();
+      }
+    }
+  }, [browse, busy, directories, loading, path, visible]);
 
   useEffect(() => {
     if (!visible) return;
-    const refresh = () => { if (!document.hidden) void refreshLoadedDirectories(); };
-    const timer = window.setInterval(refresh, 5000);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
+    const refreshIfVisible = () => void refresh();
+    const timer = window.setInterval(refreshIfVisible, 5000);
+    window.addEventListener("focus", refreshIfVisible);
+    document.addEventListener("visibilitychange", refreshIfVisible);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refreshIfVisible);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
     };
-  }, [refreshLoadedDirectories, visible]);
+  }, [visible]);
 
   const loadDirectory = (target: string) => readDirectory(target, entries => {
     setDirectories(previous => ({ ...previous, [target]: entries }));
@@ -309,11 +323,19 @@ export function AndroidFileManager({ serial, visible = true, onClose }: { serial
     {confirmationDialog}
     {creatingFolder && <CreateNameDialog key={`${serial}:${path}:folder`} title="新建文件夹" description={`位置：${path}`} label="文件夹名称" validate={validateEntryName} onCreate={createFolderFromDialog} onClose={() => setCreatingFolder(false)} />}
     {renameTarget && <CreateNameDialog key={`${serial}:${renameTarget.path}:rename`} title="重命名" description={`位置：${parentDirectory(renameTarget.path)}`} label="新名称" initialName={renameTarget.name} selectBasename={!renameTarget.is_dir} validate={validateEntryName} onCreate={name => rename(renameTarget, name)} onClose={() => setRenameTarget(null)} />}
-    <div className="flex items-center gap-2 border-b border-ide-panel-border p-2"><span className="flex-1 font-medium">文件管理</span><button title="关闭文件管理" aria-label="关闭文件管理" onClick={onClose}><X size={14} /></button></div>
+    <header className="flex items-center gap-2 border-b border-ide-panel-border p-2">
+      <span className="font-medium">文件管理</span>
+      <div className="android-toolbar-actions">
+        <button type="button" title="刷新目录" aria-label="刷新目录" data-allow-keyboard-focus tabIndex={0} disabled={disabled} onClick={() => void browse(path)}>
+          <RefreshCw size={14} className={loading ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
+        </button>
+        <button type="button" title="最小化文件管理" aria-label="最小化文件管理" data-allow-keyboard-focus tabIndex={0} onClick={onMinimize}><Minus size={14} aria-hidden="true" /></button>
+      </div>
+    </header>
     <form className="flex gap-1 p-2" onSubmit={event => { event.preventDefault(); if (!disabled) void browse(input.trim().replace(/\/+$/, "") || "/"); }}>
       <button type="button" title="上级目录" aria-label="上级目录" disabled={disabled || path === "/"} onClick={() => void browse(path.replace(/\/[^/]+\/?$/, "") || "/")}><ArrowUp size={14} /></button>
       <input aria-label="手机目录路径" className="ide-control min-w-0 flex-1 rounded-sm px-1 py-1" value={input} disabled={disabled} onChange={event => setInput(event.target.value)} />
-      <button type="submit" disabled={disabled}>打开</button><button type="button" title="刷新目录" aria-label="刷新目录" disabled={disabled} onClick={() => void browse(path)}><RefreshCw size={14} className={loading ? "animate-spin" : ""} /></button>
+      <button type="submit" disabled={disabled}>打开</button>
       <button type="button" title="新建文件夹" aria-label="新建文件夹" disabled={disabled} onClick={() => { setCreatingFolder(true); setError(""); }}><FolderPlus size={14} /></button>
     </form>
     {error && <div role="alert" className="break-words p-2 text-ide-status-red">{error}</div>}

@@ -196,6 +196,7 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
   `)(document, bindings.setTimeout ?? setTimeout, bindings.clearTimeout ?? clearTimeout);
   bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
   for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "History", "Package", "Volume2", "VolumeX", "PanelErrorBoundary", "AndroidFileManager", "AndroidAppManager", "AndroidRecentApps"]) bindings[name] = name;
+  bindings.localStorage = { getItem: () => null };
   const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/android/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
   const alertStore = Object.assign(() => ({}), { getState: () => ({}) });
   const settingsBindings = {
@@ -216,7 +217,7 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
   let RecentApps;
   if (recentAppsInvoke) {
     const recentBindings = {
-      ...bindings, X: "X", invoke: recentAppsInvoke,
+      ...bindings, Minus: "Minus", invoke: recentAppsInvoke,
       window: { ...bindings.window, setInterval: bindings.setInterval, clearInterval: bindings.clearInterval },
       useCallback: (callback, deps) => {
         const entry = bindings.useRef({ callback, deps });
@@ -226,9 +227,9 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
     };
     RecentApps = new Function(...Object.keys(recentBindings), `${compile("../src/components/editor/android/AndroidRecentApps.tsx")}\nreturn AndroidRecentApps;`)(...Object.values(recentBindings));
   }
-  const renderRecentApps = ({ onOpenWindow = () => {}, onClose = () => {} } = {}) => {
+  const renderRecentApps = ({ onOpenWindow = () => {}, onMinimize = () => {} } = {}) => {
     si = ri = ei = 200;
-    const tree = RecentApps({ serial: "phone", deviceReady: true, maxSize: 1080, onOpenWindow, onClose });
+    const tree = RecentApps({ serial: "phone", deviceReady: true, maxSize: 1080, visible: true, onOpenWindow, onMinimize });
     runEffects(200);
     return flatten(tree);
   };
@@ -502,7 +503,9 @@ test("recent apps share the selected device and size limit with the main mirror"
   assert.equal(recentPanel(h.render()).props.deviceReady, true);
   assert.equal(h.calls.find(call => call.command === "mirror_start").args.maxSize, 1440);
   h.render().find(node => node.props["aria-label"] === "应用管理").props.onClick();
-  assert.equal(recentPanel(h.render()), undefined);
+  const switched = h.render();
+  assert.equal(recentPanel(switched).props.visible, false);
+  assert.equal(switched.find(node => node.type === "AndroidAppManager").props.visible, true);
   assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
   h.unmount();
 });
@@ -1026,7 +1029,7 @@ test("file management works before mirroring and toggling it preserves the video
   connect(h.render()); await tick();
   const decoder = h.decoders.at(-1);
   toggle().props.onClick();
-  assert.equal(h.render().some(node => node.type === "AndroidFileManager"), false);
+  assert.equal(h.render().find(node => node.type === "AndroidFileManager").props.visible, false);
   assert.notEqual(decoder.state, "closed");
   assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
   h.unmount();

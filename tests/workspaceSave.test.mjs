@@ -41,6 +41,7 @@ const databaseEditors = { left: new Map(), right: new Map() };
 let confirmDatabaseChanges = async () => true;
 globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, clear() {}, record() {} }, create, debounce, convertLineEndings, detectLineEnding, preserveLineEndings, ...loadRemote(), tauriInvoke: async (command, args) => {
   if (command === 'reconnect_remote') return { trusted: true };
+  if (command === "stash_entry") return "stash";
   closedConnections.push([command, args]);
 },
   restoreProjectLayout: () => true, databaseEditors,
@@ -290,6 +291,26 @@ test("session restart restores ordinary tabs, order, active panes and current di
     rightTabs: [{ id: "a", path: "a.md", title: "a", content: "initial" }] });
 });
 
+test("session restart preserves a minimized Android connection and selects ordinary fallback tabs", async () => {
+  const previous = store.getState();
+  const mirror = { id: "nexusdesk:mirror", path: "nexusdesk:mirror", title: "安卓连接", browser: { url: "nexusdesk:mirror" } };
+  const page = { id: "page", path: "https://example.com", title: "Example", browser: { url: "https://example.com" } };
+  try {
+    store.setState({ rootPath: "minimized-project", pinnedTabsRestored: true,
+      leftTabs: [mirror], rightTabs: [page], activeLeftTabId: mirror.id, activeRightTabId: null, isSplitMode: true });
+    store.getState().setActiveTab(null, "left");
+    const saved = JSON.parse(JSON.stringify(globalThis.__saveTest.persistOptions.partialize(store.getState())));
+    store.setState({ ...saved, leftTabs: [], rightTabs: [], activeLeftTabId: null, activeRightTabId: null,
+      pinnedTabsRestored: false, isSplitMode: false });
+    await store.getState().restorePinnedTabs();
+    assert.deepEqual(store.getState().leftTabs.map(tab => tab.id), [mirror.id]);
+    assert.equal(store.getState().activeLeftTabId, null);
+    assert.equal(store.getState().activeRightTabId, page.id);
+  } finally {
+    store.setState(previous, true);
+  }
+});
+
 test("autosave coalesces edits, serializes writes, preserves dirty state and retries errors", async () => {
   store.setState({ rootPath: "autosave-project" });
   await store.getState().fetchLogicalTree();
@@ -507,6 +528,32 @@ test("SFTP deletion refreshes after an older listing and supports the server roo
   } finally {
     api.readDirectory = originalRead;
     delete api.deleteEntry;
+  }
+});
+
+test("removing files and revision tabs preserves a minimized Android connection", async () => {
+  const previous = store.getState();
+  const root = "C:/project";
+  const mirror = { id: "nexusdesk:mirror", path: "nexusdesk:mirror", title: "安卓连接", browser: { url: "nexusdesk:mirror" } };
+  const file = { id: "removed", path: `${root}/removed.txt`, title: "removed.txt" };
+  const revision = { ...file, id: `git-revision:${root}:removed.txt`, revision: "HEAD" };
+  try {
+    store.setState({ rootPath: root, leftTabs: [mirror], rightTabs: [], activeLeftTabId: mirror.id, isSplitMode: false });
+    store.getState().setActiveTab(null, "left");
+    await store.getState().deletePhysicalEntry(file.path);
+    assert.equal(store.getState().activeLeftTabId, null);
+    assert.deepEqual(store.getState().leftTabs.map(tab => tab.id), [mirror.id]);
+
+    store.setState({ rightTabs: [revision], activeRightTabId: revision.id, isSplitMode: true });
+    store.getState().returnFromRevision(root);
+    assert.equal(store.getState().activeLeftTabId, null);
+    assert.deepEqual(store.getState().rightTabs, []);
+
+    store.setState({ leftTabs: [mirror, file], activeLeftTabId: file.id });
+    await store.getState().deletePhysicalEntry(file.path);
+    assert.equal(store.getState().activeLeftTabId, mirror.id);
+  } finally {
+    store.setState(previous, true);
   }
 });
 

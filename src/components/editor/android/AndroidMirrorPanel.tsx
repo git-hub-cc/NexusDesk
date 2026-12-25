@@ -142,6 +142,10 @@ function codecFromConfig(data: Uint8Array): string | undefined {
 
 export type AndroidAppWindowTarget = { serial: string; maxSize: number };
 
+function minimizeSidebar(open: boolean | null) {
+  return open === true ? false : open;
+}
+
 export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenChange, onSessionChange, secondary }: {
   active: boolean;
   pane: "left" | "right";
@@ -175,9 +179,10 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const [swipeMode, setSwipeMode] = useState(false);
   const gesture = useRef<Gesture | null>(null);
   const nextGestureId = useRef(0);
-  const [filesOpen, setFilesOpen] = useState(false);
-  const [appsOpen, setAppsOpen] = useState(false);
-  const [recentsOpen, setRecentsOpen] = useState(false);
+  // 首次打开时才挂载，最小化时保留面板内的状态。
+  const [filesOpen, setFilesOpen] = useState<boolean | null>(null);
+  const [appsOpen, setAppsOpen] = useState<boolean | null>(null);
+  const [recentsOpen, setRecentsOpen] = useState<boolean | null>(null);
   const [fps, setFps] = useState(0);
   const frameRate = useRef({ frames: 0, started: 0 });
   const fullscreenRequested = useRef(false);
@@ -1235,7 +1240,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   }, [active, connected, imeText, keyboardVisible]);
   effectActions.current = { disconnect, cancelGesture, releasePointer, setMirrorFullscreen, send };
   const content = <div ref={panel} data-mirror-fullscreen={fullscreen ? "true" : undefined}
-    className={`${fullscreen ? "fixed android-mirror-fullscreen no-drag-region bg-ide-video-bg" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
+    className={`android-connection-panel ${fullscreen ? "fixed android-mirror-fullscreen no-drag-region bg-ide-video-bg" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
     style={fullscreen ? { inset: 0 } : undefined}
     onKeyDownCapture={e => {
       if (e.defaultPrevented) return;
@@ -1281,41 +1286,47 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       if (e.repeat) return;
       void startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
     }}>
-    <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar workspace-toolbar-start android-connection-toolbar gap-1" style={{ display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
-      {!secondary && <>
-        <Smartphone size={15} />
-        <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
-          <option value="">{refreshing ? (discoveredDevices === null ? "正在连接 ADB…" : "正在查找设备…") : !deviceError && discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>
-          {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
-            {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status === "unsupported" ? "（需要 Android 13 或更高版本）" : device.status === "version_unknown" ? "（无法读取 Android 版本，请刷新设备）" : device.status !== "device" ? `（${device.status}）` : ""}
-          </option>)}
-        </select>
-        {status === "idle" && <button aria-label="刷新设备" title="刷新设备并尝试恢复离线连接" disabled={refreshing} onClick={() => void refresh(true)}><RefreshCw size={14} className={refreshing ? "animate-spin" : ""} /></button>}
-        {isUsbDevice && <button type="button" disabled={status !== "idle" || wifiBusy || !deviceReady} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
-        <select aria-label="投屏最长边像素" title="最长边像素，断开后可调整" className="rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={maxSize} disabled={status !== "idle"} onChange={e => setMaxSize(Number(e.target.value))}>
-          {[720, 1080, 1440].map(size => <option key={size} value={size}>{size}px</option>)}
-        </select>
-        <button disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
-          {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
+    <div className="workspace-toolbar android-connection-toolbar flex border-b border-ide-panel-border pr-2" style={{ display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
+      <div className="workspace-toolbar-scroll markdown-toolbar workspace-toolbar-start min-w-0 flex-1 items-center !border-0">
+        {!secondary && <>
+          <Smartphone size={15} />
+          <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
+            <option value="">{refreshing ? (discoveredDevices === null ? "正在连接 ADB…" : "正在查找设备…") : !deviceError && discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>
+            {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
+              {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status === "unsupported" ? "（需要 Android 13 或更高版本）" : device.status === "version_unknown" ? "（无法读取 Android 版本，请刷新设备）" : device.status !== "device" ? `（${device.status}）` : ""}
+            </option>)}
+          </select>
+          {isUsbDevice && <button type="button" disabled={status !== "idle" || wifiBusy || !deviceReady} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
+          <select aria-label="投屏最长边像素" title="最长边像素，断开后可调整" className="rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={maxSize} disabled={status !== "idle"} onChange={e => setMaxSize(Number(e.target.value))}>
+            {[720, 1080, 1440].map(size => <option key={size} value={size}>{size}px</option>)}
+          </select>
+          <button disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
+            {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
+          </button>
+          <button type="button" aria-label="滑动模式" aria-pressed={swipeMode} title="开启后，拖动画面会转换为方向键滑动" disabled={!connected}
+            onClick={() => setSwipeMode(enabled => !enabled)}>
+            滑动
+          </button>
+        </>}
+        <button type="button" aria-label="返回" aria-keyshortcuts="Escape" title="返回（Esc）" disabled={backDisabled} onClick={() => void sendAndroidBack()}><ArrowLeft size={14} /></button>
+        {!secondary && ([["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
+          <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
+        <button type="button" aria-label="手机屏幕电源" title="手机屏幕电源" disabled={!connected || screenPowerPending} onClick={toggleScreenPower}>
+          <Power size={14} aria-hidden="true" />
         </button>
-        <button type="button" aria-label="滑动模式" aria-pressed={swipeMode} title="开启后，拖动画面会转换为方向键滑动" disabled={!connected}
-          onClick={() => setSwipeMode(enabled => !enabled)}>
-          滑动
-        </button>
-      </>}
-      <button type="button" aria-label="返回" aria-keyshortcuts="Escape" title="返回（Esc）" disabled={backDisabled} onClick={() => void sendAndroidBack()}><ArrowLeft size={14} /></button>
-      {!secondary && ([["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
-        <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
-      <button type="button" aria-label="手机屏幕电源" title="手机屏幕电源" disabled={!connected || screenPowerPending} onClick={toggleScreenPower}>
-        <Power size={14} aria-hidden="true" />
-      </button>
 
-      <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
-      {!secondary && <>
-        <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen} disabled={!serial} onClick={() => { setFilesOpen(open => !open); setAppsOpen(false); setRecentsOpen(false); }}><FolderOpen size={14} aria-hidden="true" /></button>
-        <button aria-label="应用管理" title="应用管理" aria-pressed={appsOpen} disabled={!serial} onClick={() => { setAppsOpen(open => !open); setFilesOpen(false); setRecentsOpen(false); }}><Package size={14} aria-hidden="true" /></button>
-        <button aria-label="最近任务投屏" title="最近任务投屏" aria-pressed={recentsOpen} disabled={!serial} onClick={() => { setRecentsOpen(open => !open); setFilesOpen(false); setAppsOpen(false); }}><History size={14} aria-hidden="true" /></button>
-      </>}
+        <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
+        {!secondary && <>
+          <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen === true} disabled={!serial} onClick={() => { setFilesOpen(open => !open); setAppsOpen(minimizeSidebar); setRecentsOpen(minimizeSidebar); }}><FolderOpen size={14} aria-hidden="true" /></button>
+          <button aria-label="应用管理" title="应用管理" aria-pressed={appsOpen === true} disabled={!serial} onClick={() => { setAppsOpen(open => !open); setFilesOpen(minimizeSidebar); setRecentsOpen(minimizeSidebar); }}><Package size={14} aria-hidden="true" /></button>
+          <button aria-label="最近任务投屏" title="最近任务投屏" aria-pressed={recentsOpen === true} disabled={!serial} onClick={() => { setRecentsOpen(open => !open); setFilesOpen(minimizeSidebar); setAppsOpen(minimizeSidebar); }}><History size={14} aria-hidden="true" /></button>
+        </>}
+      </div>
+      {!secondary && status === "idle" && <div className="android-toolbar-actions">
+        <button type="button" aria-label="刷新设备" title="刷新设备并尝试恢复离线连接" data-allow-keyboard-focus tabIndex={0} disabled={refreshing} onClick={() => void refresh(true)}>
+          <RefreshCw size={14} className={refreshing ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
+        </button>
+      </div>}
     </div>
     {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-sm bg-ide-video-bg/60 px-3 py-2 text-ui-sm/4 text-ide-text-on-accent">{swipeMode ? "拖动滑动 · 短距离点击" : "方向键滑动 · 空格单击，连按两次双击"} · Esc 退出</div>}
     {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-status-red">{error}</div>}
@@ -1512,16 +1523,18 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="text-ide-status-yellow">无法读取 Android 版本，请刷新设备</p>}
       </div>}
     </div>
-    {tabOpen && filesOpen && serial && <div className={fullscreen ? "hidden" : "contents"}>
+    {tabOpen && filesOpen !== null && serial && <div className={filesOpen && !fullscreen ? "contents" : "hidden"}>
       <PanelErrorBoundary key={serial} panelName="手机文件管理" className="android-mirror-sidebar h-full border-l border-ide-panel-border"
-        onClose={() => setFilesOpen(false)}>
-        <AndroidFileManager serial={serial} visible={active && !fullscreen} onClose={() => setFilesOpen(false)} />
+        onClose={() => setFilesOpen(null)}>
+        <AndroidFileManager serial={serial} visible={filesOpen && active && !fullscreen} onMinimize={() => setFilesOpen(false)} />
       </PanelErrorBoundary>
     </div>}
-    {tabOpen && appsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidAppManager key={serial} serial={serial} onClose={() => setAppsOpen(false)} /></div>}
-    {tabOpen && recentsOpen && serial && <div className={fullscreen ? "hidden" : "contents"}><AndroidRecentApps
-      key={serial} serial={serial} deviceReady={deviceReady} maxSize={maxSize}
-      onOpenWindow={() => { if (status === "idle") void connect(); }} onClose={() => setRecentsOpen(false)}
+    {tabOpen && appsOpen !== null && serial && <div className={appsOpen && !fullscreen ? "contents" : "hidden"}>
+      <AndroidAppManager key={serial} serial={serial} visible={appsOpen && active && !fullscreen} onMinimize={() => setAppsOpen(false)} />
+    </div>}
+    {tabOpen && recentsOpen !== null && serial && <div className={recentsOpen && !fullscreen ? "contents" : "hidden"}><AndroidRecentApps
+      key={serial} serial={serial} deviceReady={deviceReady} maxSize={maxSize} visible={recentsOpen && active && !fullscreen}
+      onOpenWindow={() => { if (status === "idle") void connect(); }} onMinimize={() => setRecentsOpen(false)}
     /></div>}
     </div>
     <div className={`${fullscreen ? "hidden" : ""} shrink-0 border-t border-ide-panel-border px-2 py-1 text-ui-xs text-ide-text-muted`} role="status">

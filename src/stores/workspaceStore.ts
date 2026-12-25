@@ -580,7 +580,7 @@ interface WorkspaceState {
   closeOtherTabs: (id: string, pane: PaneType) => void;
   closeLeftTabs: (id: string, pane: PaneType) => void;
   closeRightTabs: (id: string, pane: PaneType) => void;
-  setActiveTab: (id: string, pane: PaneType) => void;
+  setActiveTab: (id: string | null, pane: PaneType) => void;
   updateTabContent: (id: string, content: string, pane: PaneType) => void;
   setMarkdownMode: (id: string, pane: PaneType, mode: NonNullable<Tab["markdownMode"]>) => void;
   toggleTabPin: (id: string, pane: PaneType) => void;
@@ -591,6 +591,11 @@ interface WorkspaceState {
 
   reorderTabs: (pane: PaneType, oldIndex: number, newIndex: number) => void;
   moveTabAcrossPanes: (tabId: string, sourcePane: PaneType, targetPane: PaneType, newIndex: number) => void;
+}
+
+function resolveActiveTabAfterRemoval(tabs: Tab[], activeId: string | null): string | null {
+  if (activeId === null || tabs.some(tab => tab.id === activeId)) return activeId;
+  return tabs[tabs.length - 1]?.id ?? null;
 }
 
 const resolveSplitMode = (
@@ -854,9 +859,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             })]);
           const leftTabs = merge(state.leftTabs, left);
           const rightTabs = merge(state.rightTabs, right);
+          const restoreActiveTab = (tabs: Tab[], currentId: string | null, savedId: string | null | undefined, savedTabs?: Tab[]) => {
+            if (currentId !== null) return currentId;
+            if (savedId === null && savedTabs?.length === 1 && tabs.length === 1
+              && savedTabs[0].id === tabs[0].id && tabs[0].browser?.url === MIRROR_HOME) return null;
+            return tabs.find(tab => tab.id === savedId)?.id ?? tabs[0]?.id ?? null;
+          };
           return { ...resolveSplitMode(state.isSplitMode || rightTabs.length > 0, leftTabs, rightTabs,
-            state.activeLeftTabId ?? leftTabs.find(tab => tab.id === session?.activeLeft)?.id ?? leftTabs[0]?.id ?? null,
-            state.activeRightTabId ?? rightTabs.find(tab => tab.id === session?.activeRight)?.id ?? rightTabs[0]?.id ?? null, session?.focusedPane ?? state.focusedPane, state.rootPath),
+            restoreActiveTab(leftTabs, state.activeLeftTabId, session?.activeLeft, session?.left),
+            restoreActiveTab(rightTabs, state.activeRightTabId, session?.activeRight, session?.right), session?.focusedPane ?? state.focusedPane, state.rootPath),
             sidebarMode: session?.sidebarMode ?? state.sidebarMode,
             pinnedTabsRestored: true };
         });
@@ -1152,8 +1163,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             const rightTabs = state.rightTabs.filter(tab => !contains(tab.path));
             return {
               ...resolveTabTitles(leftTabs, rightTabs, state.rootPath),
-              activeLeftTabId: leftTabs.some(tab => tab.id === state.activeLeftTabId) ? state.activeLeftTabId : leftTabs[leftTabs.length - 1]?.id ?? null,
-              activeRightTabId: rightTabs.some(tab => tab.id === state.activeRightTabId) ? state.activeRightTabId : rightTabs[rightTabs.length - 1]?.id ?? null,
+              activeLeftTabId: resolveActiveTabAfterRemoval(leftTabs, state.activeLeftTabId),
+              activeRightTabId: resolveActiveTabAfterRemoval(rightTabs, state.activeRightTabId),
             };
           });
           loadedDirectories.clear();
@@ -1308,8 +1319,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const keep = (tab: Tab) => !(tab.revision && tab.id.startsWith(`git-revision:${root}:`));
         const left = state.leftTabs.filter(keep);
         const right = state.rightTabs.filter(keep);
-        const activeLeft = left.some(t => t.id === state.activeLeftTabId) ? state.activeLeftTabId : left[left.length - 1]?.id ?? null;
-        const activeRight = right.some(t => t.id === state.activeRightTabId) ? state.activeRightTabId : right[right.length - 1]?.id ?? null;
+        const activeLeft = resolveActiveTabAfterRemoval(left, state.activeLeftTabId);
+        const activeRight = resolveActiveTabAfterRemoval(right, state.activeRightTabId);
         return resolveSplitMode(state.isSplitMode, left, right, activeLeft, activeRight, state.focusedPane, state.rootPath);
       }),
 
@@ -1320,9 +1331,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       setActiveTab: (id, pane) =>
         setTabs((state) => {
-          const tab = (pane === "left" ? state.leftTabs : state.rightTabs).find(t => t.id === id);
-          if (!tab) return state;
-          if (tab.diff === undefined && !tab.revision && !tab.browser) void fsApi.touchFile(tab.path).catch(console.error);
+          if (id !== null) {
+            const tab = (pane === "left" ? state.leftTabs : state.rightTabs).find(t => t.id === id);
+            if (!tab) return state;
+            if (tab.diff === undefined && !tab.revision && !tab.browser) void fsApi.touchFile(tab.path).catch(console.error);
+          }
           return pane === "left"
             ? { activeLeftTabId: id, focusedPane: "left" }
             : { activeRightTabId: id, focusedPane: "right" };
