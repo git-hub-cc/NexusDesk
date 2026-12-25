@@ -1008,6 +1008,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         if (!secondary) await send(new Uint8Array([10, 0]));
         if (current.ended || connection.current !== current) return;
         console.info("[android-mirror] connect established", { id, serial });
+        setSwipeMode(true);
         setStatus("connected");
       }
     } catch (reason) { fail(reason); }
