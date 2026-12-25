@@ -4,6 +4,89 @@ use std::path::Path;
 
 mod tests {
     use super::*;
+    use nexusdesk_lib::core::text_file::TextEncoding;
+
+    #[test]
+    fn revision_text_reads_the_selected_commit() {
+        let f = Fixture::new();
+        f.write("历史文本  \n无结尾换行");
+        stage(f.path(), "note.md", true).unwrap();
+        let original = commit(f.path(), "original").unwrap();
+        f.write("");
+        stage(f.path(), "note.md", true).unwrap();
+        let empty = commit(f.path(), "empty").unwrap();
+        std::fs::remove_file(f.0.join("note.md")).unwrap();
+        stage(f.path(), "note.md", true).unwrap();
+        let deleted = commit(f.path(), "deleted").unwrap();
+        f.write("working");
+
+        assert_eq!(
+            revision_text(f.path(), &original, "note.md", None).unwrap(),
+            "历史文本  \n无结尾换行"
+        );
+        assert_eq!(
+            revision_text(f.path(), &empty, "note.md", None).unwrap(),
+            ""
+        );
+        assert!(revision_text(f.path(), &deleted, "note.md", None).is_err());
+        assert!(index_text(f.path(), "note.md").is_err());
+        assert_eq!(
+            std::fs::read_to_string(f.0.join("note.md")).unwrap(),
+            "working"
+        );
+    }
+
+    #[test]
+    fn revision_text_uses_git_checkout_conversion_and_history_encoding() {
+        let f = Fixture::new();
+        std::fs::write(f.0.join(".gitattributes"), "note.md text eol=crlf\n").unwrap();
+        let path = f.0.join("note.md");
+        std::fs::write(&path, b"\xd6\xd0\xce\xc4\nnext\n").unwrap();
+        stage_many(f.path(), &[".gitattributes".into(), "note.md".into()], true).unwrap();
+        let gb18030 = commit(f.path(), "gb18030").unwrap();
+        assert!(revision_text(f.path(), &gb18030, "note.md", None).is_err());
+        assert_eq!(
+            revision_text(f.path(), &gb18030, "note.md", Some(TextEncoding::Gb18030)).unwrap(),
+            "中文\r\nnext\r\n"
+        );
+
+        // 含 BOM 的历史版本可以使用不同于当前文件的编码。
+        f.write("\u{feff}另一版本\n");
+        stage(f.path(), "note.md", true).unwrap();
+        let bom = commit(f.path(), "bom").unwrap();
+        assert_eq!(
+            revision_text(f.path(), &bom, "note.md", Some(TextEncoding::Gb18030)).unwrap(),
+            "另一版本\r\n"
+        );
+    }
+
+    #[test]
+    fn revision_text_preserves_worktree_when_a_filter_fails_or_lfs_returns_a_pointer() {
+        let f = Fixture::new();
+        std::fs::write(f.0.join(".gitattributes"), "note.md filter=test\n").unwrap();
+        f.write(&format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 7\n",
+            "0".repeat(64)
+        ));
+        stage_many(f.path(), &[".gitattributes".into(), "note.md".into()], true).unwrap();
+        let id = commit(f.path(), "pointer").unwrap();
+        f.write("working");
+        let repo = Repository::open(f.path()).unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_str("filter.test.smudge", "cat").unwrap();
+        let error =
+            revision_text(f.path(), &id, "note.md", Some(TextEncoding::Utf16LeNoBom)).unwrap_err();
+        assert!(error.contains("Git LFS 文件内容未展开"), "{error}");
+
+        config.set_str("filter.test.smudge", "exit 1").unwrap();
+        let error = revision_text(f.path(), &id, "note.md", None).unwrap_err();
+        assert!(error.contains("无法读取 Git 工作区版本"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(f.0.join("note.md")).unwrap(),
+            "working"
+        );
+    }
+
     #[test]
     fn selected_line_counts_follow_index_and_clear_on_unstage() {
         let f = Fixture::new();

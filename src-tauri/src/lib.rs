@@ -569,6 +569,7 @@ pub fn run() {
             commands::git::git_cmds::get_git_revision_files,
             commands::git::git_cmds::get_git_revision_changes,
             commands::git::git_cmds::get_git_revision_diff,
+            commands::git::git_cmds::get_git_revision_text,
         ]);
             handler(invoke)
         })

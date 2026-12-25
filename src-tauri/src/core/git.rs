@@ -1392,6 +1392,61 @@ pub fn revision_diff(repo_path: &str, commit_id: &str, path: &str) -> Result<Str
     Ok(String::from_utf8_lossy(&output).into_owned())
 }
 
+pub fn revision_text(
+    repo_path: &str,
+    commit_id: &str,
+    path: &str,
+    encoding: Option<crate::core::text_file::TextEncoding>,
+) -> Result<String, String> {
+    use crate::core::text_file;
+
+    valid_path(path)?;
+    let repo = open(repo_path)?;
+    let commit = repo
+        .find_commit(git2::Oid::from_str(commit_id).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    let tree = commit.tree().map_err(|e| e.to_string())?;
+    let entry = tree.get_path(Path::new(path)).map_err(|e| e.to_string())?;
+    if !matches!(entry.filemode(), 0o100644 | 0o100755) {
+        return Err("仅支持恢复普通文本文件".into());
+    }
+    let root = repo.workdir().ok_or("不支持裸仓库")?;
+    let attributes = git_output_bytes(root, &["check-attr", "-z", "filter", "--", path])?;
+    let driver = attributes
+        .split(|byte| *byte == 0)
+        .nth(2)
+        .ok_or("无法读取 Git 过滤器属性")?;
+    let driver = std::str::from_utf8(driver).map_err(|e| e.to_string())?;
+    let object = format!("{}:{path}", commit.id());
+    let mut args = vec!["cat-file", "--filters", "--", &object];
+    let required;
+    if !matches!(driver, "unspecified" | "unset" | "set") {
+        // Git 默认允许可选过滤器失败后返回原始内容，恢复前必须确认转换成功。
+        required = format!("filter.{driver}.required=true");
+        args.splice(..0, ["-c", &required]);
+    }
+    let bytes = git_output_bytes(root, &args)
+        .map_err(|error| format!("无法读取 Git 工作区版本：{error}"))?;
+    let first_line = bytes
+        .split(|byte| *byte == b'\n')
+        .next()
+        .unwrap_or_default();
+    let first_line = first_line.strip_suffix(b"\r").unwrap_or(first_line);
+    if matches!(
+        first_line,
+        b"version https://git-lfs.github.com/spec/v1"
+            | b"version https://hawser.github.com/spec/v1"
+    ) {
+        return Err("Git LFS 文件内容未展开，无法恢复此版本".into());
+    }
+    let encoding = text_file::bom_encoding(&bytes).or(encoding);
+    let (content, _) = text_file::decode(bytes, encoding)?;
+    if content.contains('\0') {
+        return Err("仅支持恢复普通文本文件".into());
+    }
+    Ok(content)
+}
+
 fn safe_work_path(repo: &Repository, path: &str) -> Result<std::path::PathBuf, String> {
     valid_path(path)?;
     let root = repo.workdir().ok_or("Bare repository")?;

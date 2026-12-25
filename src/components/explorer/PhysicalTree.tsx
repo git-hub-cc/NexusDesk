@@ -79,7 +79,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const ocrController = useRef<AbortController | null>(null);
     useEffect(() => () => ocrController.current?.abort(), []);
     const [historyPath, setHistoryPath] = useState<string | null>(null);
-    const [gitHistoryPath, setGitHistoryPath] = useState<string | null>(null);
+    const [gitHistoryTarget, setGitHistoryTarget] = useState<{ path: string; directory: boolean } | null>(null);
     const [error, setError] = useState("");
     const [locateNotice, setLocateNotice] = useState<{ message: string; path: string } | null>(null);
     const fileDrop = useFileDropTarget();
@@ -627,7 +627,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 {multiple && <ContextMenu.Item disabled={!comparable} className="ide-menu-item" onSelect={compareSelection}>比较文件 <span className="ml-auto text-ide-text-muted">Ctrl+D</span></ContextMenu.Item>}
                 {!directory && <>
                     <ContextMenu.Item className="ide-menu-item" disabled={remote || multiple} onSelect={() => setHistoryPath(path)}>本地历史...</ContextMenu.Item>
-                    <ContextMenu.Item className="ide-menu-item" disabled={remote || multiple} onSelect={() => setGitHistoryPath(path)}>Git 历史...</ContextMenu.Item>
+                    <ContextMenu.Item className="ide-menu-item" disabled={remote || multiple} onSelect={() => setGitHistoryTarget({ path, directory })}>Git 历史...</ContextMenu.Item>
                 </>}
                 </>}
             </ContextMenu.Content>
@@ -635,7 +635,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
         </ContextMenu.Root>
     );
 
-    return <>{confirmationDialog}{gitHistoryPath && <GitHistoryDialog key={gitHistoryPath} path={gitHistoryPath} onClose={() => setGitHistoryPath(null)} />}{historyPath && <LocalHistoryDialog key={historyPath} path={historyPath} onClose={() => setHistoryPath(null)} />}{withContextMenu(rootPath, true,
+    return <>{confirmationDialog}{gitHistoryTarget && <GitHistoryDialog key={gitHistoryTarget.path} {...gitHistoryTarget} onClose={() => setGitHistoryTarget(null)} />}{historyPath && <LocalHistoryDialog key={historyPath} path={historyPath} onClose={() => setHistoryPath(null)} />}{withContextMenu(rootPath, true,
         <div ref={treeContainerRef} tabIndex={0} className="explorer-tree flex flex-col h-full"
             onKeyDownCapture={speedSearch.onKeyDownCapture} onClick={event => {
             // 点击树的根节点或背景时清除子节点选中状态，

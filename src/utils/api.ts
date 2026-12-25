@@ -318,6 +318,7 @@ export const gitApi = {
     ignore: (repoPath: string, path: string): Promise<void> => mutateGit("ignore_git_file", { repoPath, path }),
     revisionChanges: (repoPath: string, commitId: string): Promise<GitRevisionChange[]> => invoke("get_git_revision_changes", { repoPath, commitId }),
     revisionDiff: (repoPath: string, commitId: string, path: string): Promise<string> => invoke("get_git_revision_diff", { repoPath, commitId, path }),
+    revisionText: (repoPath: string, commitId: string, path: string, encoding?: TextEncoding): Promise<string> => invoke("get_git_revision_text", { repoPath, commitId, path, encoding }),
     revisionFiles: (repoPath: string, commitId: string): Promise<{ path: string }[]> => invoke("get_git_revision_files", { repoPath, commitId }),
     status: (repoPath: string): Promise<GitFileStatus[]> => gitStatusSnapshot(repoPath).then(snapshot => snapshot.files),
     stage: (repoPath: string, path: string, staged: boolean): Promise<void> => mutateGit("stage_git_file", { repoPath, path, staged }),

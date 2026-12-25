@@ -469,6 +469,21 @@ pub async fn get_git_revision_diff(
         .await
         .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn get_git_revision_text(
+    repo_path: String,
+    commit_id: String,
+    path: String,
+    encoding: Option<crate::core::text_file::TextEncoding>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::revision_text(&repo_path, &commit_id, &path, encoding)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn revert_git_file(repo_path: String, path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || git::revert_files(&repo_path, &[path]))

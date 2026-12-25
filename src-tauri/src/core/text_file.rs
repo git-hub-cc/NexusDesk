@@ -55,6 +55,18 @@ impl TextEncoding {
 
 pub(crate) const INVALID_ENCODING: &str = "TEXT_ENCODING: 无法按当前编码读取文件";
 
+pub(crate) fn bom_encoding(bytes: &[u8]) -> Option<TextEncoding> {
+    if bytes.starts_with(&TextEncoding::UTF16_LE_BOM) {
+        Some(TextEncoding::Utf16Le)
+    } else if bytes.starts_with(&TextEncoding::UTF16_BE_BOM) {
+        Some(TextEncoding::Utf16Be)
+    } else if bytes.starts_with(&TextEncoding::UTF8_BOM) {
+        Some(TextEncoding::Utf8Bom)
+    } else {
+        None
+    }
+}
+
 pub(crate) fn decode(
     bytes: Vec<u8>,
     selected: Option<TextEncoding>,
@@ -62,17 +74,9 @@ pub(crate) fn decode(
     if bytes.starts_with(&[0xff, 0xfe, 0, 0]) || bytes.starts_with(&[0, 0, 0xfe, 0xff]) {
         return Err("不支持 UTF-32 编码".into());
     }
-    let encoding = selected.unwrap_or_else(|| {
-        if bytes.starts_with(&TextEncoding::UTF16_LE_BOM) {
-            TextEncoding::Utf16Le
-        } else if bytes.starts_with(&TextEncoding::UTF16_BE_BOM) {
-            TextEncoding::Utf16Be
-        } else if bytes.starts_with(&TextEncoding::UTF8_BOM) {
-            TextEncoding::Utf8Bom
-        } else {
-            TextEncoding::Utf8
-        }
-    });
+    let encoding = selected
+        .or_else(|| bom_encoding(&bytes))
+        .unwrap_or(TextEncoding::Utf8);
     let (bom, decode_unit, no_bom): (_, fn([u8; 2]) -> u16, _) = match encoding {
         TextEncoding::Utf8 | TextEncoding::Utf8Bom => {
             let (content, detected) = if encoding == TextEncoding::Utf8Bom

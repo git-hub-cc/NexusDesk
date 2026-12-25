@@ -395,15 +395,17 @@ export async function changeFileFormat(path: string, change: FileFormatChange) {
   await operation;
 }
 
-export async function restoreLocalVersion(path: string, content: string) {
+export async function restoreLocalVersion(path: string, versionContent: string | ((encoding?: TextEncoding) => Promise<string>)) {
   await flushPendingWrites();
+  const snapshot = isRemotePath(path) ? undefined : await readOpenFileSnapshot(path, true);
+  const content = typeof versionContent === "string" ? versionContent : await versionContent(manualEncoding(snapshot?.encoding));
   let version: string | undefined;
   let encoding: TextEncoding | undefined;
-  if (isRemotePath(path)) await fsApi.writeFile(path, content);
-  else {
-    const snapshot = await readOpenFileSnapshot(path, true);
+  if (snapshot) {
     const saved = await fsApi.writeFileSnapshot(path, content, snapshot.version!, { sourceEncoding: snapshot.encoding });
     ({ version, encoding } = saved);
+  } else {
+    await fsApi.writeFile(path, content);
   }
   const entry = saves.get(pathKey(path));
   if (entry) { entry.schedule.cancel(); entry.content = content; entry.saved = content; entry.version = version; entry.encoding = encoding; entry.error = undefined; }
