@@ -364,6 +364,7 @@ fn audio_session(socket: TcpStream) -> AudioSession {
         child: None,
         socket: Some(socket),
         ended: tokio::sync::oneshot::channel().1,
+        _adb: adb_runtime::Lease::detached_for_test(),
     }
 }
 
@@ -421,6 +422,7 @@ fn session(owner: &str) -> Arc<Session> {
         display_wake: Mutex::new(DisplayWakeState::default()),
         gestures: Mutex::default(),
         cancelled_gesture: Default::default(),
+        adb_lease: Mutex::new(None),
     })
 }
 

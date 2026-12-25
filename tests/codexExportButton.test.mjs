@@ -11,7 +11,7 @@ const js = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
 } }).outputText;
 
-function monitor({ empty = false, path = "C:\\export.md", error = false, reportError = false } = {}) {
+function monitor({ open = true, empty = false, path = "C:\\export.md", error = false, reportError = false } = {}) {
   const state = [];
   let cursor = 0;
   const writes = [];
@@ -50,7 +50,10 @@ function monitor({ empty = false, path = "C:\\export.md", error = false, reportE
   };
   const context = { exports: {}, require: name => name in dependencies ? dependencies[name] : require(name) };
   vm.runInNewContext(js, context);
-  const render = () => { cursor = 0; return context.exports.NetworkMonitor(); };
+  const render = () => {
+    cursor = 0;
+    return context.exports.NetworkMonitor({ open, onToggle() {} });
+  };
   function* nodes(node) {
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node)) { for (const item of node) yield* nodes(item); return; }
@@ -141,4 +144,20 @@ test("canceling export does not write and a write failure is visible and retryab
   await failed.export();
   assert.match(failed.status(), /导出失败.*磁盘写入失败/);
   assert.equal(failed.button().props.disabled, false);
+});
+
+test("the collapsed panel displays successful request and log export results", async () => {
+  const view = monitor({ open: false });
+  await view.export();
+  assert.equal(view.status(), "已导出 1 条请求");
+  await view.exportLogs();
+  assert.match(view.status(), /8 个日志文件.*1 个 Codex 会话/);
+});
+
+test("the collapsed panel displays request and log export failures", async () => {
+  const view = monitor({ open: false, error: true });
+  await view.export();
+  assert.match(view.status(), /导出失败.*磁盘写入失败/);
+  await view.exportLogs();
+  assert.match(view.status(), /日志导出失败.*磁盘写入失败/);
 });

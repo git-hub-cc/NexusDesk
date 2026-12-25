@@ -137,16 +137,33 @@ fn accepts_adb(address: SocketAddr) -> bool {
     probe().unwrap_or(false)
 }
 
-pub(in crate::commands::android) struct Lease(String);
+pub(in crate::commands::android) struct Lease {
+    socket: String,
+    #[cfg(test)]
+    detached: bool,
+}
 
 impl Lease {
     pub(in crate::commands::android) fn socket(&self) -> &str {
-        &self.0
+        &self.socket
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code, reason = "由独立 Rust 测试宿主注入的夹具调用")]
+    pub(in crate::commands::android) fn detached_for_test() -> Self {
+        Self {
+            socket: String::new(),
+            detached: true,
+        }
     }
 }
 
 impl Drop for Lease {
     fn drop(&mut self) {
+        #[cfg(test)]
+        if self.detached {
+            return;
+        }
         let mut runtime = SERVER.lock().unwrap();
         runtime.users -= 1;
         if runtime.users == 0 {
@@ -170,7 +187,11 @@ pub(in crate::commands::android) fn acquire() -> Result<Lease, String> {
         }
     };
     runtime.users += 1;
-    Ok(Lease(socket))
+    Ok(Lease {
+        socket,
+        #[cfg(test)]
+        detached: false,
+    })
 }
 
 pub(super) fn remember_wifi_endpoint(endpoint: &str) {

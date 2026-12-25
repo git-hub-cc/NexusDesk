@@ -1,7 +1,7 @@
 import { PanelMinimizeButton } from "@/components/layout/PanelMinimizeButton";
 import { RelatedFileCard } from "./RelatedFileCard";
 import React, { useEffect, useState } from "react";
-import { Link, Activity, ChevronDown, ChevronRight } from "lucide-react";
+import { Link, ChevronDown, ChevronRight } from "lucide-react";
 import { fsApi, type RelatedFileLink } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { NetworkMonitor } from "@/components/NetworkMonitor";
@@ -64,12 +64,7 @@ export const RelationalView: React.FC = () => {
       </div>
     </section>
     <section className={`flex min-h-0 flex-col border-ide-panel-border ${relationsOpen ? "border-t" : ""} ${captureOpen ? "flex-1" : "shrink-0"}`}>
-      <header className="flex h-8 shrink-0 items-center gap-1 px-2 text-ui-sm/4 font-semibold">
-        <button type="button" onClick={() => setCaptureOpen(value => !value)} aria-expanded={captureOpen} className="flex items-center gap-1 text-ide-text-primary hover:text-ide-text-on-accent">
-          {captureOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<Activity size={14} />Codex 捕获
-        </button>
-      </header>
-      <div className={`min-h-0 flex-1 ${captureOpen ? "" : "hidden"}`}><NetworkMonitor /></div>
+      <NetworkMonitor open={captureOpen} onToggle={() => setCaptureOpen(value => !value)} />
     </section>
   </div>;
 };

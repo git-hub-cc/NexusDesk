@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Copy, FileDown, LoaderCircle, Trash2, X } from "lucide-react";
+import { Activity, ChevronDown, ChevronRight, Copy, FileDown, LoaderCircle, Trash2, X } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -35,7 +35,7 @@ const streamLabel = (item: NetworkRequest) => {
 const streamColor = (item: NetworkRequest) => item.streamState === "closed" || item.streamState === "unconfirmed"
   ? "text-ide-status-yellow" : item.failed ? "text-ide-status-red" : item.inFlight ? "text-ide-accent" : "text-ide-status-green";
 
-export const NetworkMonitor: React.FC = () => {
+export const NetworkMonitor: React.FC<{ open: boolean; onToggle: () => void }> = ({ open, onToggle }) => {
   const [{ items, operations }, setCapture] = useState<CaptureState>({ items: [], operations: {} });
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detail, setDetail] = useState<{ id: number; item?: NetworkRequest; error?: string } | null>(null);
@@ -46,15 +46,13 @@ export const NetworkMonitor: React.FC = () => {
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState("");
   const [exportingLogs, setExportingLogs] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLElement>(null);
   const loggedOperations = useRef(new Map<number, string>());
   const preparedCaptures = useRef(new WeakMap<NetworkRequest, Promise<Awaited<ReturnType<typeof prepareOperationCapture>> | null>>());
   useLayoutEffect(() => {
-    const container = containerRef.current;
     const toolbar = toolbarRef.current;
-    if (!container || !toolbar) return;
-    return observeElementSize(container, () => {
+    if (!toolbar) return;
+    return observeElementSize(toolbar, () => {
       toolbar.removeAttribute("data-compact");
       toolbar.toggleAttribute("data-compact", toolbar.scrollWidth > toolbar.clientWidth);
     }, { measureImmediately: true });
@@ -200,46 +198,48 @@ export const NetworkMonitor: React.FC = () => {
       if (!retained.has(id)) loggedOperations.current.delete(id);
     }
   }, [items, operations]);
-  return <div ref={containerRef} className="group/panel flex flex-col h-full w-full min-w-0 bg-ide-panel-bg">
-    <div className="pl-6 pr-2 py-1 border-b border-ide-panel-border text-ui-sm/4 font-semibold">
-      <div ref={toolbarRef} className="network-monitor-toolbar flex h-6 items-center gap-1 whitespace-nowrap">
-        <span className="network-monitor-title shrink-0">请求记录</span>
-        <span className="mr-auto shrink-0 text-ide-text-muted font-normal">({items.length})</span>
-        <div className="pointer-events-none flex shrink-0 gap-1 opacity-0 transition-opacity group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 [&:has(:focus-visible)]:opacity-100">
-          {items.length > 0 && <button
-            type="button"
-            title="导出当前记录为 Markdown，按用户请求整理并去除重复历史"
-            aria-label="导出请求"
-            aria-busy={exporting}
-            data-allow-keyboard-focus
-            tabIndex={0}
-            disabled={exporting || exportingLogs}
-            onClick={() => void exportRequests()}
-            className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {exporting ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
-            <span className="network-monitor-export-label">{exporting ? "导出中…" : "导出请求"}</span>
-          </button>}
-          <button
-            type="button"
-            title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP"
-            aria-label="导出日志"
-            aria-busy={exportingLogs}
-            data-allow-keyboard-focus
-            tabIndex={0}
-            disabled={!isTauri() || exporting || exportingLogs}
-            onClick={() => void exportLogs()}
-            className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {exportingLogs ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
-            <span className="network-monitor-export-label">{exportingLogs ? "汇总中…" : "导出日志"}</span>
-          </button>
-          <button type="button" title="清空面板记录，保留已落盘的诊断日志" aria-label="清空请求记录" data-allow-keyboard-focus tabIndex={0} onClick={clearRequests} className="shrink-0 p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={13} aria-hidden="true" /></button>
-        </div>
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-ide-panel-bg">
+    <header ref={toolbarRef} className={`network-monitor-toolbar group/capture flex h-8 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-ui-sm/4 font-semibold ${open ? "border-b border-ide-panel-border" : ""}`}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="mr-auto flex min-w-max items-center gap-1 text-ide-text-primary hover:text-ide-text-on-accent group-data-[compact]/capture:min-w-0">
+        {open ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
+        <Activity size={14} className="shrink-0" />
+        <span className="network-monitor-title shrink-0">Codex 捕获</span>
+        <span className="shrink-0 font-normal text-ide-text-muted">({items.length})</span>
+      </button>
+      <div className="pointer-events-none flex shrink-0 gap-1 opacity-0 transition-opacity group-hover/panel:pointer-events-auto group-hover/panel:opacity-100 [&:has(:focus-visible)]:opacity-100">
+        {items.length > 0 && <button
+          type="button"
+          title="导出当前记录为 Markdown，按用户请求整理并去除重复历史"
+          aria-label="导出请求"
+          aria-busy={exporting}
+          data-allow-keyboard-focus
+          tabIndex={0}
+          disabled={exporting || exportingLogs}
+          onClick={() => void exportRequests()}
+          className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {exporting ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
+          <span className="network-monitor-export-label">{exporting ? "导出中…" : "导出请求"}</span>
+        </button>}
+        <button
+          type="button"
+          title="汇总代理全过程、相关 Codex 会话和应用日志为 ZIP"
+          aria-label="导出日志"
+          aria-busy={exportingLogs}
+          data-allow-keyboard-focus
+          tabIndex={0}
+          disabled={!isTauri() || exporting || exportingLogs}
+          onClick={() => void exportLogs()}
+          className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {exportingLogs ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
+          <span className="network-monitor-export-label">{exportingLogs ? "汇总中…" : "导出日志"}</span>
+        </button>
+        <button type="button" title="清空面板记录，保留已落盘的诊断日志" aria-label="清空请求记录" data-allow-keyboard-focus tabIndex={0} onClick={clearRequests} className="shrink-0 p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={13} aria-hidden="true" /></button>
       </div>
-    </div>
+    </header>
     {exportStatus && <div role="status" className="px-2 py-1 text-ui-sm/4 text-ide-text-secondary break-all">{exportStatus}</div>}
-    <div className="flex-1 min-h-0 overflow-auto text-ui-xs">
+    <div className={`flex-1 min-h-0 overflow-auto text-ui-xs ${open ? "" : "hidden"}`}>
       <div className="network-monitor-grid text-ide-text-muted sticky top-0 bg-ide-panel-bg"><span>方法</span><span>URL</span><span>HTTP</span><span>响应状态</span><span>网络耗时</span><span title="本行响应结束至工具结果续接请求开始的间隔，包含执行、调度和等待；新用户输入不计入">工具续接间隔</span><span>请求</span><span>响应</span></div>
       {items.map((item) => {
         const operation = operations[item.id] ?? null;
