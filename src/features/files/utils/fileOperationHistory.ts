@@ -1,3 +1,5 @@
+import { pathKey } from "../../../utils/paths";
+
 type Operation = { undo: () => Promise<void>; redo: () => Promise<void> };
 
 // 重放失败时保留栈记录，以便解决名称冲突后重试。
@@ -11,8 +13,9 @@ export class FileOperationHistory {
   get canUndo() { return this.undoStack.length > 0; }
 
   selectProject(project: string | null) {
-    if (this.project !== project) {
-      this.project = project;
+    const normalizedProject = project === null ? null : pathKey(project);
+    if (this.project !== normalizedProject) {
+      this.project = normalizedProject;
       this.clear();
     }
   }

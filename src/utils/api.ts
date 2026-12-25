@@ -275,6 +275,7 @@ async function mutateGit<T>(command: string, args: Record<string, unknown>): Pro
 
 export type { DiffModel } from "../features/git/utils/gitDiff";
 export type GitDiffMode = "local" | "staged" | "unstaged";
+type GitRevertRedo = { head: unknown; targets: unknown[] };
 export interface GitComparisonSnapshot extends TextSnapshot { left: string; indexVersion?: string; path: string }
 export const gitApi = {
     analyzePatch: (patch: string) => invoke<DiffModel>("analyze_git_patch", { patch }).then(addInlineDiff),
@@ -307,9 +308,12 @@ export const gitApi = {
     isRepository: (repoPath: string): Promise<boolean> => invoke("is_git_repository", { repoPath }),
     directory: (repoPath: string): Promise<string> => invoke("get_git_directory", { repoPath }),
     treeStatus: (repoPath: string): Promise<GitTreeStatus[]> => gitStatusSnapshot(repoPath).then(snapshot => snapshot.tree),
-    revert: (repoPath: string, path: string): Promise<void> => mutateGit("revert_git_file", { repoPath, path }),
-    revertMany: (repoPath: string, paths: string[]): Promise<void> => mutateGit("revert_git_files", { repoPath, paths }),
+    revert: (repoPath: string, path: string): Promise<string> => mutateGit("revert_git_file", { repoPath, path }),
+    revertMany: (repoPath: string, paths: string[]): Promise<string> => mutateGit("revert_git_files", { repoPath, paths }),
     undoRevert: (repoPath: string): Promise<string[]> => mutateGit("undo_git_revert", { repoPath }),
+    undoRevertRecord: (repoPath: string, recordId: string): Promise<GitRevertRedo> => mutateGit("undo_git_revert_record", { repoPath, recordId }),
+    redoRevert: (repoPath: string, redo: GitRevertRedo): Promise<string> => mutateGit("redo_git_revert", { repoPath, redo }),
+    recoverIncompleteRevert: (repoPath: string): Promise<{ restored: string[]; unresolved: string[]; backup: string | null }> => mutateGit("recover_incomplete_git_revert", { repoPath }),
     ignore: (repoPath: string, path: string): Promise<void> => mutateGit("ignore_git_file", { repoPath, path }),
     revisionChanges: (repoPath: string, commitId: string): Promise<GitRevisionChange[]> => invoke("get_git_revision_changes", { repoPath, commitId }),
     revisionDiff: (repoPath: string, commitId: string, path: string): Promise<string> => invoke("get_git_revision_diff", { repoPath, commitId, path }),

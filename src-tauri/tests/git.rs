@@ -338,10 +338,11 @@ mod tests {
         f.write("original");
         stage(f.path(), "note.md", true).unwrap();
         commit(f.path(), "initial").unwrap();
-        f.write("staged");
+        let staged = "staged\n".repeat(160_000);
+        f.write(&staged);
         stage(f.path(), "note.md", true).unwrap();
         f.write("working");
-        let binary = vec![0, 255, 128, 10];
+        let binary = [0, 255, 128, 10].repeat(270_000);
         std::fs::write(f.0.join("new.bin"), &binary).unwrap();
         revert_files(f.path(), &["note.md".into(), "new.bin".into()]).unwrap();
         assert_eq!(
@@ -356,6 +357,8 @@ mod tests {
         stage(f.path(), "other.md", true).unwrap();
         assert_eq!(undo_revert(f.path()).unwrap(), vec!["note.md"]);
         assert!(!f.0.join("note.md").exists());
+        assert!(undo_revert(f.path()).is_err());
+        f.write("original");
         assert_eq!(undo_revert(f.path()).unwrap(), vec!["note.md", "new.bin"]);
         assert_eq!(std::fs::read(f.0.join("new.bin")).unwrap(), binary);
         assert_eq!(
@@ -365,10 +368,40 @@ mod tests {
         let repo = Repository::discover(f.path()).unwrap();
         let index = repo.index().unwrap();
         let entry = index.get_path(Path::new("note.md"), 0).unwrap();
-        assert_eq!(repo.find_blob(entry.id).unwrap().content(), b"staged");
+        assert_eq!(
+            repo.find_blob(entry.id).unwrap().content(),
+            staged.as_bytes()
+        );
         assert!(index.get_path(Path::new("other.md"), 0).is_some());
         assert!(index.get_path(Path::new("new.bin"), 0).is_none());
         assert!(undo_revert(f.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn revert_undo_reads_legacy_backup_fields() {
+        let f = Fixture::new();
+        f.write("base");
+        stage(f.path(), "note.md", true).unwrap();
+        commit(f.path(), "initial").unwrap();
+        let directory = f.0.join(".git").join("nexusdesk-revert-history");
+        std::fs::create_dir(&directory).unwrap();
+        let record = serde_json::json!([{
+            "path": "note.md",
+            "content": b"legacy worktree",
+            "mode": null,
+            "staged": [b"legacy index", 0o100644, 7, 0]
+        }]);
+        std::fs::write(
+            directory.join("legacy.json"),
+            serde_json::to_vec(&record).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(undo_revert(f.path()).unwrap(), ["note.md"]);
+        assert_eq!(
+            std::fs::read(f.0.join("note.md")).unwrap(),
+            b"legacy worktree"
+        );
+        assert_eq!(index_text(f.path(), "note.md").unwrap().0, "legacy index");
     }
 
     #[test]
@@ -388,11 +421,179 @@ mod tests {
         std::fs::create_dir(f.0.join("note.md")).unwrap();
         assert!(undo_revert(f.path()).is_err());
         std::fs::remove_dir(f.0.join("note.md")).unwrap();
+        f.write("original");
         undo_revert(f.path()).unwrap();
         assert_eq!(
             std::fs::read_to_string(f.0.join("note.md")).unwrap(),
             "keep"
         );
+    }
+
+    #[test]
+    fn revert_record_checks_worktree_and_index_and_reports_missing_records() {
+        let f = Fixture::new();
+        let paths = ["note.md".into()];
+        assert!(undo_revert_record(f.path(), "missing").is_err());
+        assert!(undo_revert(f.path()).unwrap().is_empty());
+        f.write("original");
+        stage(f.path(), "note.md", true).unwrap();
+        commit(f.path(), "initial").unwrap();
+        f.write("staged");
+        stage(f.path(), "note.md", true).unwrap();
+        f.write("working");
+        let id = revert_files(f.path(), &paths).unwrap();
+
+        f.write("later");
+        assert!(undo_revert_record(f.path(), &id).is_err());
+        assert_eq!(std::fs::read(f.0.join("note.md")).unwrap(), b"later");
+        stage(f.path(), "note.md", true).unwrap();
+        f.write("original");
+        assert!(undo_revert(f.path()).is_err());
+        stage(f.path(), "note.md", false).unwrap();
+
+        assert_eq!(undo_revert_record(f.path(), &id).unwrap(), paths);
+        assert_eq!(std::fs::read(f.0.join("note.md")).unwrap(), b"working");
+        assert_eq!(index_text(f.path(), "note.md").unwrap().0, "staged");
+        assert!(undo_revert_record(f.path(), &id).is_err());
+    }
+
+    #[test]
+    fn revert_undo_resumes_after_index_lock() {
+        let f = Fixture::new();
+        f.write("base");
+        stage(f.path(), "note.md", true).unwrap();
+        commit(f.path(), "initial").unwrap();
+        f.write("staged");
+        stage(f.path(), "note.md", true).unwrap();
+        f.write("working");
+        let id = revert_files(f.path(), &["note.md".into()]).unwrap();
+        let lock = f.0.join(".git").join("index.lock");
+        std::fs::write(&lock, []).unwrap();
+        assert!(undo_revert_record(f.path(), &id).is_err());
+        assert_eq!(std::fs::read(f.0.join("note.md")).unwrap(), b"working");
+        assert_eq!(index_text(f.path(), "note.md").unwrap().0, "base");
+        std::fs::remove_file(lock).unwrap();
+        f.write("external edit");
+        assert!(undo_revert_record(f.path(), &id).is_err());
+        assert_eq!(
+            std::fs::read(f.0.join("note.md")).unwrap(),
+            b"external edit"
+        );
+        f.write("working");
+        assert_eq!(undo_revert_record(f.path(), &id).unwrap(), ["note.md"]);
+        assert_eq!(index_text(f.path(), "note.md").unwrap().0, "staged");
+    }
+
+    #[test]
+    fn revert_redo_checks_all_targets_and_head_before_writing() {
+        let f = Fixture::new();
+        let paths = ["note.md".into(), "second.md".into()];
+        let second = f.0.join("second.md");
+        f.write("base");
+        std::fs::write(&second, "base").unwrap();
+        stage_many(f.path(), &paths, true).unwrap();
+        commit(f.path(), "initial").unwrap();
+        f.write("working");
+        std::fs::write(&second, "working").unwrap();
+        let id = revert_files(f.path(), &paths).unwrap();
+        let redo = undo_revert_record_with_redo(f.path(), &id).unwrap();
+        std::fs::write(&second, "later").unwrap();
+        assert!(redo_revert(f.path(), &redo).is_err());
+        assert_eq!(std::fs::read(f.0.join("note.md")).unwrap(), b"working");
+        assert_eq!(std::fs::read(&second).unwrap(), b"later");
+        stage(f.path(), "second.md", true).unwrap();
+        std::fs::write(&second, "working").unwrap();
+        assert!(redo_revert(f.path(), &redo).is_err());
+        stage(f.path(), "second.md", false).unwrap();
+
+        let repo = Repository::open(&f.0).unwrap();
+        let head = repo.head().unwrap();
+        let original_ref = head.name().unwrap();
+        let original_commit = head.peel_to_commit().unwrap();
+        repo.branch("review-other", &original_commit, false)
+            .unwrap();
+        repo.set_head("refs/heads/review-other").unwrap();
+        assert!(redo_revert(f.path(), &redo).unwrap_err().contains("HEAD"));
+        repo.set_head(original_ref).unwrap();
+        std::fs::write(f.0.join("unrelated.md"), "keep").unwrap();
+        stage(f.path(), "unrelated.md", true).unwrap();
+        let next = redo_revert(f.path(), &redo).unwrap();
+        assert_ne!(next, id);
+        assert_eq!(std::fs::read(f.0.join("note.md")).unwrap(), b"base");
+        assert_eq!(std::fs::read(&second).unwrap(), b"base");
+        assert_eq!(undo_revert_record(f.path(), &next).unwrap(), paths);
+        assert_eq!(index_text(f.path(), "unrelated.md").unwrap().0, "keep");
+    }
+
+    #[test]
+    fn incomplete_revert_preserves_unknown_files_and_does_not_block_older_records() {
+        let f = Fixture::new();
+        let second = f.0.join("second.md");
+        let older = f.0.join("older.md");
+        f.write("base");
+        std::fs::write(&second, "base").unwrap();
+        std::fs::write(&older, "base").unwrap();
+        std::fs::write(f.0.join(".gitattributes"), "second.md filter=blocked\n").unwrap();
+        stage_many(
+            f.path(),
+            &[
+                "note.md".into(),
+                "second.md".into(),
+                "older.md".into(),
+                ".gitattributes".into(),
+            ],
+            true,
+        )
+        .unwrap();
+        commit(f.path(), "initial").unwrap();
+        std::fs::write(&older, "older edit").unwrap();
+        revert_files(f.path(), &["older.md".into()]).unwrap();
+        f.write("working");
+        std::fs::write(&second, "working").unwrap();
+        let repo = Repository::open(&f.0).unwrap();
+        let mut config = repo.config().unwrap();
+        config
+            .set_str(
+                "filter.blocked.smudge",
+                "git nexusdesk-test-missing-command",
+            )
+            .unwrap();
+        config.set_bool("filter.blocked.required", true).unwrap();
+        let error = revert_files(f.path(), &["note.md".into(), "second.md".into()]).unwrap_err();
+        assert!(error.contains("恢复未完成回退"), "{error}");
+        assert_eq!(std::fs::read(f.0.join("note.md")).unwrap(), b"base");
+        assert_eq!(undo_revert(f.path()).unwrap(), ["older.md"]);
+        std::fs::write(&second, "external edit").unwrap();
+        let recovered = serde_json::to_value(recover_incomplete_revert(f.path()).unwrap()).unwrap();
+        assert_eq!(recovered["restored"], serde_json::json!(["note.md"]));
+        assert_eq!(recovered["unresolved"], serde_json::json!(["second.md"]));
+        assert_eq!(std::fs::read(f.0.join("note.md")).unwrap(), b"working");
+        assert_eq!(std::fs::read(&second).unwrap(), b"external edit");
+        let backup = Path::new(recovered["backup"].as_str().unwrap());
+        assert!(backup.is_file());
+        std::fs::write(&second, "working").unwrap();
+        recover_incomplete_revert(f.path()).unwrap();
+        assert!(!backup.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn revert_record_rejects_permission_changes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let f = Fixture::new();
+        let path = f.0.join("note.md");
+        f.write("original");
+        stage(f.path(), "note.md", true).unwrap();
+        commit(f.path(), "initial").unwrap();
+        f.write("working");
+        let id = revert_files(f.path(), &["note.md".into()]).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        let changed = std::fs::Permissions::from_mode(mode ^ 0o100);
+        std::fs::set_permissions(&path, changed).unwrap();
+        assert!(undo_revert_record(f.path(), &id).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(undo_revert_record(f.path(), &id).unwrap(), ["note.md"]);
     }
 
     #[test]

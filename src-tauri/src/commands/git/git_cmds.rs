@@ -470,13 +470,13 @@ pub async fn get_git_revision_diff(
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub async fn revert_git_file(repo_path: String, path: String) -> Result<(), String> {
+pub async fn revert_git_file(repo_path: String, path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || git::revert_files(&repo_path, &[path]))
         .await
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub async fn revert_git_files(repo_path: String, paths: Vec<String>) -> Result<(), String> {
+pub async fn revert_git_files(repo_path: String, paths: Vec<String>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || git::revert_files(&repo_path, &paths))
         .await
         .map_err(|e| e.to_string())?
@@ -484,6 +484,31 @@ pub async fn revert_git_files(repo_path: String, paths: Vec<String>) -> Result<(
 #[tauri::command]
 pub async fn undo_git_revert(repo_path: String) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || git::undo_revert(&repo_path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn undo_git_revert_record(
+    repo_path: String,
+    record_id: String,
+) -> Result<git::RevertRedo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::undo_revert_record_with_redo(&repo_path, &record_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn redo_git_revert(repo_path: String, redo: git::RevertRedo) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::redo_revert(&repo_path, &redo))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn recover_incomplete_git_revert(
+    repo_path: String,
+) -> Result<git::RevertRecovery, String> {
+    tauri::async_runtime::spawn_blocking(move || git::recover_incomplete_revert(&repo_path))
         .await
         .map_err(|e| e.to_string())?
 }

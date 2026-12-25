@@ -3,9 +3,23 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
+function compile(source) {
+  const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+  return `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`;
+}
+const paths = compile(readFileSync(new URL('../src/utils/paths.ts', import.meta.url), 'utf8'));
 const source = readFileSync(new URL('../src/features/files/utils/fileOperationHistory.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-const { FileOperationHistory } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { FileOperationHistory } = await import(compile(source.replace('../../../utils/paths', paths)));
+
+test('Windows aliases preserve the active project history', async () => {
+  const history = new FileOperationHistory();
+  let undone = false;
+  history.selectProject('C:/Repo/');
+  history.record({ undo: async () => { undone = true; }, redo: async () => {} });
+  history.selectProject(String.raw`\\?\c:\repo`);
+  await history.replay();
+  assert.equal(undone, true);
+});
 
 test('rename, move and deletion undo in reverse order and redo in order', async () => {
   const history = new FileOperationHistory();

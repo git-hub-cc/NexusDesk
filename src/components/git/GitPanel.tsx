@@ -11,6 +11,8 @@ import { isRemotePath } from "@/features/workspace/utils/remote";
 import { codexCommitMessagePath, commitDraftEvent, getCommitDraft, rememberCommitDraft, receiveCommitDraft } from "@/features/codex/utils/codexCommitMessage";
 import { setSpeechTarget } from "@/features/speech/utils/speechTarget";
 import { OperationProgress } from "@/components/OperationProgress";
+import { fileOperationHistory } from "@/features/files/utils/fileOperationHistory";
+import { samePath } from "@/utils/paths";
 
 const CloudSync = createLucideIcon("CloudSync", [
     ["path", { d: "M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284", key: "cloud" }],
@@ -341,7 +343,30 @@ function RepositoryPanel({ root }: { root: string }) {
             const targets = files.filter(file => roots.some(target => target.directory ? file.path.startsWith(`${target.path}/`) : file.path === target.path));
             try {
                 if (action === "ignore") { for (const target of roots) await gitApi.ignore(root, target.path + (target.directory ? "/*" : "")); }
-                else await gitApi.revertMany(root, targets.map(file => file.path));
+                else {
+                    const paths = targets.map(file => file.path);
+                    if (!paths.length) return;
+                    let recordId = await gitApi.revertMany(root, paths);
+                    let redo: Awaited<ReturnType<typeof gitApi.undoRevertRecord>> | undefined;
+                    const currentRoot = useWorkspaceStore.getState().rootPath;
+                    if (!currentRoot || !samePath(currentRoot, root)) return;
+                    fileOperationHistory.selectProject(root);
+                    fileOperationHistory.record({
+                        undo: async () => {
+                            await flushPendingWrites();
+                            redo = await gitApi.undoRevertRecord(root, recordId);
+                            window.dispatchEvent(new Event("workspace-status-refresh"));
+                            window.dispatchEvent(new Event("nexusdesk:files-moved"));
+                        },
+                        redo: async () => {
+                            if (!redo) throw new Error("找不到可重做的 Git 回退");
+                            await flushPendingWrites();
+                            recordId = await gitApi.redoRevert(root, redo);
+                            window.dispatchEvent(new Event("workspace-status-refresh"));
+                            window.dispatchEvent(new Event("nexusdesk:files-moved"));
+                        },
+                    });
+                }
             } finally {
                 // 关闭受影响的编辑器和差异视图，避免旧内容覆盖磁盘结果。
                 const state = useWorkspaceStore.getState();
@@ -362,7 +387,16 @@ function RepositoryPanel({ root }: { root: string }) {
             if (mounted.current && action === "ignore") setNotice(`已加入 .gitignore：${roots.map(target => target.path).join("、")}（已跟踪文件仍由 Git 跟踪）`);
         }, false, action === "ignore" ? "正在更新忽略规则" : "正在回退文件");
     }
-    async function undoRevert() {
+    async function replayFileOperation(redo = false) {
+        fileOperationHistory.selectProject(root);
+        if (redo || fileOperationHistory.canUndo) {
+            await run(async () => {
+                await fileOperationHistory.replay(redo);
+                window.dispatchEvent(new Event("workspace-status-refresh"));
+                window.dispatchEvent(new Event("nexusdesk:files-moved"));
+            }, true, redo ? "正在重做最近操作" : "正在撤销最近操作");
+            return;
+        }
         await run(async () => {
             const paths = await gitApi.undoRevert(root);
             if (!paths.length) { setNotice("没有可撤销的文件回退"); return; }
@@ -376,6 +410,18 @@ function RepositoryPanel({ root }: { root: string }) {
             }
             setNotice(`已撤销回退，恢复 ${paths.length} 个文件`);
         }, true, "正在撤销文件回退");
+    }
+    async function recoverIncompleteRevert() {
+        await run(async () => {
+            const { restored, unresolved, backup } = await gitApi.recoverIncompleteRevert(root);
+            window.dispatchEvent(new Event("workspace-status-refresh"));
+            window.dispatchEvent(new Event("nexusdesk:files-moved"));
+            if (unresolved.length) {
+                setError(`以下文件需要人工确认：${unresolved.join("、")}。备份位于 ${backup}`);
+            }
+            if (restored.length) setNotice(`已恢复 ${restored.length} 个文件`);
+            else if (!unresolved.length) setNotice("没有需要恢复的文件");
+        }, true, "正在恢复未完成回退");
     }
     const operationsPending = busy || pending.size > 0;
     const selectedStats = files.filter(file => file.staged).reduce((total, file) => ({
@@ -419,10 +465,10 @@ function RepositoryPanel({ root }: { root: string }) {
         onLostPointerCapture={() => setResizing(false)}
     />;
     return <div ref={panelRef} tabIndex={-1} className="ide-content-surface flex flex-col h-full text-ui-sm/4 min-h-0" onKeyDown={event => {
-        if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
         if ((event.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return;
         event.preventDefault(); event.stopPropagation();
-        if (!revision && isRepository) void undoRevert();
+        if (!revision && isRepository) void replayFileOperation(event.shiftKey);
     }}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 border-b border-ide-panel-border">
             <button type="button" tabIndex={0} data-allow-keyboard-focus className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary hover:text-ide-text-on-accent" onClick={() => {
@@ -455,6 +501,9 @@ function RepositoryPanel({ root }: { root: string }) {
                 <CloudSync size={13} aria-hidden="true" className={busy && stage === "正在刷新远程 Git 状态" ? "animate-pulse" : ""} />
                 <span>刷新远程 Git 状态</span>
             </button>
+            {!revision && isRepository && <button type="button" disabled={operationsPending}
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
+              onClick={() => void recoverIncompleteRevert()}>恢复未完成回退</button>}
             {revision && <span className="text-ide-text-secondary truncate">历史快照 {revision.id.slice(0, 8)}</span>}
         </div>
         {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="text-ide-status-red px-2 whitespace-pre-wrap select-text">{error}</p>}
