@@ -20,11 +20,19 @@ fn changed(runtime: &Runtime) {
     }
 }
 
-async fn library() -> Result<Vec<LocalVideo>> {
-    tokio::task::spawn_blocking(video_cmds::list_local_videos)
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(Error::from)
+async fn library(_runtime: &Runtime) -> Result<Vec<LocalVideo>> {
+    #[cfg(test)]
+    let directory = _runtime.video_library_directory().map(Path::to_path_buf);
+    tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        if let Some(directory) = directory {
+            return video_cmds::list_local_videos_in(&directory);
+        }
+        video_cmds::list_local_videos()
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(Error::from)
 }
 
 pub(super) async fn run(runtime: &Runtime, request: &Request) -> Result<Value> {
@@ -36,12 +44,13 @@ pub(super) async fn run(runtime: &Runtime, request: &Request) -> Result<Value> {
                 "ffmpegAvailable":status.ffmpeg_available,"ytDlpPath":status.path}))
         }
         "library-list" => {
-            let query = args["query"]
-                .as_str()
+            let query = args
+                .get("query")
+                .and_then(Value::as_str)
                 .unwrap_or_default()
                 .trim()
                 .to_lowercase();
-            let items = library()
+            let items = library(runtime)
                 .await?
                 .iter()
                 .filter(|video| {
@@ -54,7 +63,7 @@ pub(super) async fn run(runtime: &Runtime, request: &Request) -> Result<Value> {
             page(items, args, "video-library")
         }
         "delete" | "reveal" => {
-            let videos = library().await?;
+            let videos = library(runtime).await?;
             let video = videos
                 .iter()
                 .find(|video| args["videoId"] == video.path)
@@ -172,7 +181,7 @@ async fn download(runtime: &Runtime, request: &Request, job: &Job) -> Result<Val
         _ => Error::new(1, "UPSTREAM_ERROR", error),
     })?;
     changed(runtime);
-    let video = library()
+    let video = library(runtime)
         .await?
         .into_iter()
         .find(|video| Path::new(&video.path).file_name() == path.file_name())

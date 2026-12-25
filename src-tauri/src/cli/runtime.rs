@@ -77,6 +77,8 @@ pub(super) struct Runtime {
     app: Option<tauri::AppHandle>,
     pending: Mutex<Pending>,
     jobs: Mutex<Vec<Arc<Job>>>,
+    #[cfg(test)]
+    video_library_directory: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -187,6 +189,11 @@ impl Drop for PendingCall<'_> {
 }
 
 impl Runtime {
+    #[cfg(test)]
+    pub(super) fn video_library_directory(&self) -> Option<&Path> {
+        self.video_library_directory.as_deref()
+    }
+
     pub(super) fn desktop_app(&self) -> Option<&tauri::AppHandle> {
         self.app.as_ref()
     }
@@ -572,6 +579,8 @@ fn start(
         app,
         pending: Mutex::default(),
         jobs: Mutex::default(),
+        #[cfg(test)]
+        video_library_directory: None,
     }));
     Ok((path, listener, state))
 }
@@ -667,12 +676,17 @@ mod tests {
     );
 
     fn headless() -> Arc<Runtime> {
+        headless_with_video_library(None)
+    }
+
+    fn headless_with_video_library(video_library_directory: Option<PathBuf>) -> Arc<Runtime> {
         Arc::new(Runtime {
             id: "test".into(),
             token: String::new(),
             app: None,
             pending: Mutex::default(),
             jobs: Mutex::default(),
+            video_library_directory,
         })
     }
 
@@ -685,6 +699,25 @@ mod tests {
             window: None,
             cwd: std::env::temp_dir(),
         }
+    }
+
+    #[tokio::test]
+    async fn video_library_list_accepts_an_omitted_query() {
+        let directory = tempfile::tempdir().unwrap();
+        let sample = directory.path().join("sample.mp4");
+        std::fs::File::create(&sample).unwrap();
+        let runtime = headless_with_video_library(Some(directory.path().to_path_buf()));
+        let video = operations::lookup("video").unwrap();
+        let page = runtime
+            .dispatch(video, request(video, "library-list", json!({})))
+            .await
+            .unwrap();
+
+        let items = page["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["name"], "sample.mp4");
+        assert_eq!(items[0]["path"], sample.to_string_lossy().as_ref());
+        assert_eq!(page.get("nextCursor"), Some(&Value::Null));
     }
 
     #[tokio::test]

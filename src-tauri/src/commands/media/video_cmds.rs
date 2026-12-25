@@ -140,9 +140,12 @@ pub(crate) fn video_directory() -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub fn list_local_videos() -> Result<Vec<LocalVideo>, String> {
-    let root = video_directory()?;
+    list_local_videos_in(&video_directory()?)
+}
+
+pub(crate) fn list_local_videos_in(root: &Path) -> Result<Vec<LocalVideo>, String> {
     let mut videos = Vec::new();
-    for entry in std::fs::read_dir(&root).map_err(|e| e.to_string())? {
+    for entry in std::fs::read_dir(root).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
         if !path.is_file()
