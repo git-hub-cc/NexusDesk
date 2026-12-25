@@ -1,9 +1,11 @@
 mod music;
+mod operations;
 mod protocol;
 mod runtime;
 
-pub(crate) use runtime::{cleanup_desktop, desktop_endpoint, start_desktop};
+pub(crate) use runtime::{cleanup_desktop, close_desktop_window, desktop_endpoint, start_desktop};
 
+use operations::{Action, Execution};
 use protocol::{Error, Request, Result};
 use runtime::{Endpoint, Response};
 use serde_json::{Map, Value, json};
@@ -17,8 +19,8 @@ const MAX_INPUT: u64 = 2 * 1024 * 1024;
 const SERVICE_FLAG: &str = "--nexusdesk-cli-service";
 
 #[tauri::command]
-pub(crate) fn cli_music_reply(window: tauri::Webview, id: String, result: Value) {
-    runtime::cli_music_reply(window, id, result);
+pub(crate) fn cli_reply(window: tauri::Webview, id: String, result: Value) {
+    runtime::cli_reply(window, id, result);
 }
 
 #[derive(Default)]
@@ -46,19 +48,6 @@ fn read_input(reader: impl Read) -> Result<String> {
         return Err(Error::invalid("请求超过 2 MiB"));
     }
     String::from_utf8(bytes).map_err(|e| Error::invalid(e.to_string()))
-}
-
-fn absolute_import_paths(args: &mut Map<String, Value>, cwd: &Path) {
-    if let Some(paths) = args.get_mut("paths").and_then(Value::as_array_mut) {
-        for value in paths {
-            if let Some(path) = value.as_str() {
-                let path = Path::new(path);
-                if !path.is_absolute() {
-                    *value = json!(cwd.join(path));
-                }
-            }
-        }
-    }
 }
 
 fn parse(values: &[String]) -> Result<Command> {
@@ -130,8 +119,8 @@ fn parse(values: &[String]) -> Result<Command> {
         return protocol::help(module, action.unwrap_or_default()).map(Command::Help);
     }
     let action = action.ok_or_else(|| Error::invalid("缺少 --action"))?;
-    let schema =
-        protocol::fields(module, action).ok_or_else(|| Error::invalid("未知模块或操作"))?;
+    let module = operations::lookup(module)?;
+    let definition = module.action(action)?;
     if let Some(select) = select {
         protocol::pointer(select)?;
     }
@@ -142,7 +131,7 @@ fn parse(values: &[String]) -> Result<Command> {
     }
     let mut args = Map::new();
     for (key, value) in flags {
-        protocol::flag(&mut args, schema, key, value)?;
+        protocol::flag(&mut args, definition.fields, key, value)?;
     }
     if let Some(file) = file {
         let reader =
@@ -162,30 +151,16 @@ fn parse(values: &[String]) -> Result<Command> {
             }
         }
     }
-    protocol::validate(module, action, &args, &Map::new())?;
-    let cwd = std::env::current_dir().map_err(|e| Error::from(e.to_string()))?;
-    if action == "import" {
-        absolute_import_paths(&mut args, &cwd);
-    }
-    if action == "batch" {
-        protocol::steps(&args)?;
-        for step in args.get_mut("steps").and_then(Value::as_array_mut).unwrap() {
-            if step["action"] == "import" {
-                absolute_import_paths(step["args"].as_object_mut().unwrap(), &cwd);
-            }
-        }
-    }
+    protocol::validate(definition, &args, &|_| false)?;
     let request = Request {
-        module: module.into(),
+        module: module.name.into(),
         action: action.into(),
         args,
         timeout_ms: timeout_ms.unwrap_or(30_000),
         window: std::env::var("NEXUSDESK_CLI_WINDOW").ok(),
+        cwd: std::env::current_dir().map_err(|e| Error::from(e.to_string()))?,
     };
-    let wait = runtime::optional_wait(&request);
-    if wait > 0 {
-        runtime::timeout(wait)?;
-    }
+    let wait = runtime::optional_wait(&request, definition);
     let mut request = request;
     if timeout_ms.is_none() && wait > 0 {
         request.timeout_ms = wait;
@@ -203,9 +178,10 @@ fn merge_object(args: &mut Map<String, Value>, value: Value) -> Result<()> {
     Ok(())
 }
 
-fn candidates(request: &Request) -> std::io::Result<Vec<PathBuf>> {
+fn candidates(request: &Request, action: &Action) -> std::io::Result<Vec<PathBuf>> {
     let dir = runtime::endpoint_dir()?;
-    if let Some(id) = request.args.get("jobId").and_then(Value::as_str) {
+    if action.job_owner {
+        let id = request.args["jobId"].as_str().unwrap();
         let prefix = id
             .split_once('-')
             .map(|(prefix, _)| prefix)
@@ -241,11 +217,14 @@ fn read_endpoint(path: &Path) -> Option<Endpoint> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
-async fn discover(request: &Request) -> Result<Option<Endpoint>> {
-    let paths =
-        candidates(request).map_err(|e| Error::new(3, "DEPENDENCY_MISSING", e.to_string()))?;
+async fn discover(request: &Request, action: &Action, desktop: bool) -> Result<Option<Endpoint>> {
+    let paths = candidates(request, action)
+        .map_err(|e| Error::new(3, "DEPENDENCY_MISSING", e.to_string()))?;
     for path in paths {
-        if let Some(endpoint) = read_endpoint(&path) {
+        if let Some(endpoint) = read_endpoint(&path)
+            && endpoint.version == runtime::PROTOCOL_VERSION
+            && (!desktop || endpoint.desktop)
+        {
             let connected = tokio::time::timeout(
                 Duration::from_millis(150),
                 tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, endpoint.port)),
@@ -259,11 +238,11 @@ async fn discover(request: &Request) -> Result<Option<Endpoint>> {
     Ok(None)
 }
 
-async fn connect(request: &Request) -> Result<Endpoint> {
-    if let Some(endpoint) = discover(request).await? {
+async fn connect(request: &Request, action: &Action, desktop: bool) -> Result<Endpoint> {
+    if let Some(endpoint) = discover(request, action, desktop).await? {
         return Ok(endpoint);
     }
-    if request.args.contains_key("jobId") {
+    if action.job_owner {
         return Err(Error::missing("任务不存在或运行时已退出"));
     }
     if std::env::var_os("NEXUSDESK_CLI_ENDPOINT").is_some() {
@@ -273,10 +252,7 @@ async fn connect(request: &Request) -> Result<Endpoint> {
             "Codex 所在的桌面运行时已退出",
         ));
     }
-    if matches!(
-        request.action.as_str(),
-        "player" | "player-list" | "search-online"
-    ) {
+    if desktop {
         return Err(runtime::desktop_required());
     }
     let mut cmd = std::process::Command::new(
@@ -306,7 +282,7 @@ async fn connect(request: &Request) -> Result<Endpoint> {
         .spawn()
         .map_err(|e| Error::new(3, "DEPENDENCY_MISSING", e.to_string()))?;
     loop {
-        if let Some(endpoint) = discover(request).await? {
+        if let Some(endpoint) = discover(request, action, desktop).await? {
             return Ok(endpoint);
         }
         if child
@@ -367,6 +343,13 @@ async fn execute(
     mut request: Request,
     signal: &mut (impl std::future::Future<Output = std::io::Result<()>> + Unpin),
 ) -> Result<Response> {
+    let module = operations::lookup(&request.module)?;
+    let action = module.action(&request.action)?;
+    let desktop = if matches!(action.execution, Execution::Batch) {
+        protocol::steps_require_desktop(module, &protocol::steps(module, &request.args)?)?
+    } else {
+        action.requires_desktop(&request.args, &|_| false)
+    };
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -376,19 +359,16 @@ async fn execute(
     let startup_budget = runtime::timeout(request.timeout_ms)?.min(Duration::from_secs(5));
     let endpoint = tokio::select! {
         _ = &mut *signal => return Ok(interrupted(None)),
-        result = tokio::time::timeout(startup_budget, connect(&request)) =>
+        result = tokio::time::timeout(startup_budget, connect(&request, action, desktop)) =>
             result.map_err(|_| Error::new(3, "DEPENDENCY_MISSING", "CLI 运行时启动或连接超时"))??,
     };
-    let wait = runtime::optional_wait(&request);
-    let submit = request.module == "music"
-        && matches!(
-            request.action.as_str(),
-            "import" | "download" | "playlist-collect"
-        );
-    let waiting_for_job = request.module == "job" && request.action == "wait";
+    let wait = runtime::optional_wait(&request, action);
+    let submit = matches!(action.execution, Execution::Job(_));
+    let waiting_for_job = matches!(action.execution, Execution::Wait(_));
     if submit || waiting_for_job {
         let mut initial = request.clone();
         if waiting_for_job {
+            initial.module = "job".into();
             initial.action = "get".into();
         }
         initial.args.remove("waitMs");
@@ -463,10 +443,9 @@ pub fn entry() -> Option<i32> {
     if first == "--" {
         return None;
     }
-    let module_call = matches!(
-        first,
-        "music" | "job" | "--help" | "-h" | "--json" | SERVICE_FLAG
-    ) || args.iter().any(|arg| arg == "--action" || arg == "--help");
+    let module_call = matches!(first, "--help" | "-h" | "--json" | SERVICE_FLAG)
+        || operations::module(first).is_some()
+        || args.iter().any(|arg| arg == "--action" || arg == "--help");
     if !module_call {
         return None;
     }

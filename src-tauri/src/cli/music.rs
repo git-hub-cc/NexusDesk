@@ -166,15 +166,61 @@ fn online_error(error: String) -> Error {
     Error::new(1, "UPSTREAM_ERROR", error)
 }
 
+pub(super) fn validate_name(args: &Map<String, Value>, _: &dyn Fn(&str) -> bool) -> Result<()> {
+    if let Some(name) = args.get("name").and_then(Value::as_str)
+        && name.trim().chars().count() > 60
+    {
+        return Err(Error::invalid("歌单名称最长为 60 字符"));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_player(
+    args: &Map<String, Value>,
+    bound: &dyn Fn(&str) -> bool,
+) -> Result<()> {
+    let has = |key| args.contains_key(key) || bound(key);
+    if (has("step") && ["trackId", "playlistId", "source"].into_iter().any(has))
+        || (args.get("source").and_then(Value::as_str) == Some("playlist") && !has("playlistId"))
+        || (matches!(
+            args.get("source").and_then(Value::as_str),
+            Some("local" | "online")
+        ) && (!has("trackId") || has("playlistId")))
+    {
+        return Err(Error::invalid("播放器选曲参数冲突或缺失"));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_playlist_update(
+    args: &Map<String, Value>,
+    bound: &dyn Fn(&str) -> bool,
+) -> Result<()> {
+    let ids = |key| {
+        args.get(key)
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    };
+    if (ids("addTrackIds").is_empty()
+        && ids("removeTrackIds").is_empty()
+        && !bound("addTrackIds")
+        && !bound("removeTrackIds"))
+        || ids("addTrackIds")
+            .iter()
+            .any(|id| ids("removeTrackIds").contains(id))
+    {
+        return Err(Error::invalid(
+            "至少提交一项增删操作，同一 ID 不可同时新增和移除",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn run(runtime: &Runtime, request: &Request) -> Result<Value> {
     let args = &request.args;
     let action = request.action.as_str();
     let result = match action {
-        "search-online" | "player" | "player-list" => {
-            runtime
-                .desktop(request.window.as_deref(), action, json!(args))
-                .await
-        }
         "lyrics" => {
             let id = args["trackId"].as_str().unwrap();
             let value = music_cmds::music_lyric(id.into())
@@ -315,7 +361,8 @@ pub async fn task(runtime: &Runtime, request: &Request, job: &Job) -> Result<Val
             let paths = ids(&request.args, "paths");
             let mut items = Vec::new();
             let mut seen = HashSet::new();
-            for path in paths {
+            let total = paths.len();
+            for (index, path) in paths.into_iter().enumerate() {
                 if job.canceled() {
                     break;
                 }
@@ -337,6 +384,7 @@ pub async fn task(runtime: &Runtime, request: &Request, job: &Job) -> Result<Val
                     Ok(None) => json!({"path":path,"ok":true,"skipped":true}),
                     Err(error) => json!({"path":path,"ok":false,"error":error}),
                 });
+                job.progress("import", json!({"percent": (index + 1) * 100 / total}));
             }
             runtime.music_changed();
             let result = json!({"items":items});
@@ -379,7 +427,9 @@ async fn collect(runtime: &Runtime, request: &Request, job: &Job) -> Result<Valu
     let mut selected = Vec::new();
     let tracks = blocking(|| Ok(music_cmds::local_music_tracks()?)).await?;
     let mut cancel = job.subscribe_cancel();
-    for (i, query) in ids(args, "songs").into_iter().enumerate() {
+    let songs = ids(args, "songs");
+    let total = songs.len();
+    for (i, query) in songs.into_iter().enumerate() {
         let operation = async {
             if i > 0 {
                 tokio::time::sleep(Duration::from_millis(interval + collection_jitter(random)))
@@ -390,6 +440,7 @@ async fn collect(runtime: &Runtime, request: &Request, job: &Job) -> Result<Valu
                 Duration::from_secs(30),
                 runtime.desktop(
                     request.window.as_deref(),
+                    &request.module,
                     "search-online",
                     json!({"query":query,"page":page}),
                 ),
@@ -423,6 +474,10 @@ async fn collect(runtime: &Runtime, request: &Request, job: &Job) -> Result<Valu
         })?;
         selected.push(track.id.clone());
         items.push(json!({"query":query,"onlineTrackId":online_id,"localTrackId":track.id,"title":track.title,"artist":track.artist,"reused":true}));
+        job.progress(
+            "playlist-collect",
+            json!({"percent": (i + 1) * 100 / total}),
+        );
     }
     if job.canceled() {
         return Err(canceled().detail(json!({"items":items})));

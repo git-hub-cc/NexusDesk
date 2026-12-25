@@ -1,7 +1,9 @@
+use super::operations::{self, Action, Field, Kind};
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::fmt;
+use std::path::Path;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Error {
@@ -51,111 +53,45 @@ pub struct Request {
     pub args: Map<String, Value>,
     pub timeout_ms: u64,
     pub window: Option<String>,
+    pub cwd: std::path::PathBuf,
 }
-
-type Field = (&'static str, &'static str);
-
-pub fn fields(module: &str, action: &str) -> Option<&'static [Field]> {
-    Some(match (module, action) {
-        ("music", "search-online") => &[("query", "!str"), ("page", "uint=1")],
-        ("music", "library") => &[("query", "str"), ("cursor", "str"), ("limit", "uint=50")],
-        ("music", "import") => &[("paths", "!str[]"), ("waitMs", "uint=0")],
-        ("music", "download") => &[("trackId", "!str"), ("waitMs", "uint=0")],
-        ("music", "delete" | "reveal" | "cover" | "lyrics" | "chorus") => &[("trackId", "!str")],
-        ("music", "player") => &[
-            ("tabId", "!str"),
-            ("playing", "bool"),
-            ("trackId", "str"),
-            ("playlistId", "str"),
-            ("source", "local/online/playlist"),
-            ("step", "previous/next"),
-            ("positionMs", "uint"),
-            ("volume", "ratio"),
-            ("muted", "bool"),
-            ("mode", "list/single/shuffle"),
-        ],
-        ("music", "playlist-list" | "player-list") => &[],
-        ("music", "playlist-get" | "playlist-delete") => &[("playlistId", "!str")],
-        ("music", "playlist-create") => &[("name", "!str"), ("trackIds", "str[]")],
-        ("music", "playlist-update") => &[
-            ("playlistId", "!str"),
-            ("addTrackIds", "str[]"),
-            ("removeTrackIds", "str[]"),
-        ],
-        ("music", "playlist-collect") => &[
-            ("songs", "!str[]"),
-            ("name", "!str"),
-            ("intervalMs", "uint=0"),
-            ("randomMs", "uint=0"),
-            ("resultNumber", "uint=1"),
-            ("waitMs", "uint=0"),
-        ],
-        ("music", "batch") => &[("steps", "!objects")],
-        ("job", "get" | "cancel") => &[("jobId", "!str")],
-        ("job", "wait") => &[("jobId", "!str"), ("waitMs", "uint=30000")],
-        ("job", "list") => &[
-            ("state", "queued/running/succeeded/failed/canceled"),
-            ("cursor", "str"),
-            ("limit", "uint=50"),
-        ],
-        ("job", "events") => &[
-            ("jobId", "!str"),
-            ("after", "uint=0"),
-            ("limit", "uint=100"),
-        ],
-        _ => return None,
-    })
-}
-
-const MUSIC_ACTIONS: &str = "search-online library import download delete reveal cover lyrics chorus player player-list playlist-list playlist-get playlist-create playlist-update playlist-delete playlist-collect batch";
-const JOB_ACTIONS: &str = "get list wait cancel events";
 
 pub fn help(module: &str, action: &str) -> Result<String> {
-    let usage = "nexusdesk <music|job> --action <操作> [--参数 值] [--json]\n输入：--request-file PATH | --stdin-json | --stdin-bind FIELD=POINTER\n输出：--json | --select POINTER\n超时：--timeout-ms 30000（普通操作），--wait-ms 控制任务等待";
+    let modules = operations::MODULES
+        .iter()
+        .map(|m| m.name)
+        .collect::<Vec<_>>()
+        .join("|");
+    let usage = format!(
+        "nexusdesk <{modules}> --action <操作> [--参数 值] [--json]\n输入：--request-file PATH | --stdin-json | --stdin-bind FIELD=POINTER\n输出：--json | --select POINTER\n超时：--timeout-ms 30000（普通操作），--wait-ms 控制任务等待"
+    );
     if module.is_empty() {
-        return Ok(usage.into());
+        return Ok(usage);
     }
-    let actions = match module {
-        "music" => MUSIC_ACTIONS,
-        "job" => JOB_ACTIONS,
-        _ => return Err(Error::invalid("未知模块")),
-    };
+    let module = operations::module(module).ok_or_else(|| Error::invalid("未知模块"))?;
     if action.is_empty() {
-        return Ok(format!("{usage}\n{module} 操作：{actions}"));
+        let actions = module
+            .actions()
+            .map(|action| action.name)
+            .collect::<Vec<_>>()
+            .join(" ");
+        return Ok(format!("{usage}\n{} 操作：{actions}", module.name));
     }
-    let schema = fields(module, action).ok_or_else(|| Error::invalid("未知操作"))?;
-    let output = match (module, action) {
-        ("job", "list") => "Page<Job>",
-        ("job", "events") => "Page<Event>",
-        ("job", _) | ("music", "import" | "download" | "playlist-collect") => "Job",
-        ("music", "library" | "search-online") => "Page<Track>",
-        ("music", "player") => "Player",
-        ("music", "player-list") => "{tabId,title,available}[]",
-        ("music", "cover") => "Asset",
-        ("music", "lyrics") => "Lyrics",
-        ("music", "chorus") => "Range",
-        ("music", "delete" | "reveal" | "playlist-delete") => "Ack",
-        ("music", "playlist-list") => "Playlist[]",
-        ("music", "batch") => "{steps:[{id,data}]}",
-        _ => "Playlist",
-    };
+    let definition = module.action(action)?;
     let mut lines = vec![
-        format!("nexusdesk {module} --action {action}"),
+        format!("nexusdesk {} --action {action}", module.name),
         "带 ! 的字段必填，= 后为默认值，数组使用重复选项或 JSON。".into(),
     ];
     lines.extend(
-        schema
+        definition
+            .fields
             .iter()
-            .map(|(key, kind)| format!("  --{} <{kind}>", option(key))),
+            .map(|field| format!("  --{} <{}>", option(field.name), field.description())),
     );
-    if action == "player" {
-        lines.push("step 与 trackId、playlistId、source 互斥；playlist 来源要求 playlistId，local/online 来源要求 trackId。".into());
+    if !definition.notes.is_empty() {
+        lines.push(definition.notes.into());
     }
-    if action == "playlist-update" {
-        lines
-            .push("至少提交一项增删操作；addTrackIds 与 removeTrackIds 不得包含同一个 ID。".into());
-    }
-    lines.push(format!("返回 {output}"));
+    lines.push(format!("返回 {}", definition.output));
     Ok(lines.join("\n"))
 }
 
@@ -172,13 +108,6 @@ pub fn option(key: &str) -> String {
     name
 }
 
-fn kind(spec: &str) -> &str {
-    spec.trim_start_matches('!')
-        .split('=')
-        .next()
-        .unwrap_or(spec)
-}
-
 pub fn insert(args: &mut Map<String, Value>, key: String, value: Value) -> Result<()> {
     if args.contains_key(&key) {
         return Err(Error::invalid(format!("重复字段 {key}")));
@@ -193,24 +122,28 @@ pub fn flag(
     name: &str,
     raw: String,
 ) -> Result<()> {
-    let (key, spec) = schema
+    let field = schema
         .iter()
-        .find(|(key, _)| option(key) == name)
+        .find(|field| option(field.name) == name)
         .ok_or_else(|| Error::invalid(format!("未知选项 --{name}")))?;
-    let value = match kind(spec) {
-        "str[]" => {
-            let array = args.entry(*key).or_insert_with(|| json!([]));
+    let value = match field.kind {
+        Kind::Strings | Kind::Paths => {
+            let array = args.entry(field.name).or_insert_with(|| json!([]));
             array
                 .as_array_mut()
                 .ok_or_else(|| Error::invalid("字段类型冲突"))?
                 .push(json!(raw));
             return Ok(());
         }
-        "uint" | "ratio" | "bool" => strict_json(&raw)?,
-        "objects" => return Err(Error::invalid("对象数组需通过 JSON 输入")),
+        Kind::Unsigned { .. } | Kind::Integer | Kind::Number | Kind::Ratio | Kind::Bool => {
+            strict_json(&raw)?
+        }
+        Kind::Object | Kind::Objects => {
+            return Err(Error::invalid("对象与对象数组需通过 JSON 输入"));
+        }
         _ => json!(raw),
     };
-    insert(args, (*key).into(), value)
+    insert(args, field.name.into(), value)
 }
 
 pub fn pointer(value: &str) -> Result<()> {
@@ -233,7 +166,7 @@ pub struct Step {
     pub action: String,
     pub args: Map<String, Value>,
     #[serde(default)]
-    pub bind: Map<String, Value>,
+    pub bind: std::collections::BTreeMap<String, Binding>,
 }
 
 #[derive(Deserialize)]
@@ -243,7 +176,7 @@ pub struct Binding {
     pub pointer: String,
 }
 
-pub fn steps(args: &Map<String, Value>) -> Result<Vec<Step>> {
+pub fn steps(module: &operations::Module, args: &Map<String, Value>) -> Result<Vec<Step>> {
     let steps: Vec<Step> =
         serde_json::from_value(args["steps"].clone()).map_err(|e| Error::invalid(e.to_string()))?;
     let mut seen = std::collections::HashSet::new();
@@ -251,10 +184,14 @@ pub fn steps(args: &Map<String, Value>) -> Result<Vec<Step>> {
         if step.id.trim().is_empty() || seen.contains(&step.id) || step.action == "batch" {
             return Err(Error::invalid("批次步骤 ID 必须非空且唯一，批次不能嵌套"));
         }
-        validate("music", &step.action, &step.args, &step.bind)?;
-        for value in step.bind.values() {
-            let binding: Binding =
-                serde_json::from_value(value.clone()).map_err(|e| Error::invalid(e.to_string()))?;
+        let action = module.action(&step.action)?;
+        validate(action, &step.args, &|key| step.bind.contains_key(key))?;
+        for key in step.bind.keys() {
+            if !action.fields.iter().any(|field| field.name == key) || step.args.contains_key(key) {
+                return Err(Error::invalid(format!("未知或重复字段 {key}")));
+            }
+        }
+        for binding in step.bind.values() {
             pointer(&binding.pointer)?;
             if !seen.contains(&binding.step) {
                 return Err(Error::invalid("绑定只能引用前序步骤"));
@@ -266,96 +203,79 @@ pub fn steps(args: &Map<String, Value>) -> Result<Vec<Step>> {
 }
 
 pub fn validate(
-    module: &str,
-    action: &str,
+    action: &Action,
     args: &Map<String, Value>,
-    bound: &Map<String, Value>,
+    bound: &dyn Fn(&str) -> bool,
 ) -> Result<()> {
-    let schema = fields(module, action).ok_or_else(|| Error::invalid("未知模块或操作"))?;
-    for key in args.keys().chain(bound.keys()) {
-        if !schema.iter().any(|(field, _)| field == key)
-            || (args.contains_key(key) && bound.contains_key(key))
-        {
-            return Err(Error::invalid(format!("未知或重复字段 {key}")));
+    for key in args.keys() {
+        if !action.fields.iter().any(|field| field.name == key) {
+            return Err(Error::invalid(format!("未知字段 {key}")));
         }
     }
-    for &(key, spec) in schema {
-        let Some(value) = args.get(key) else {
-            if spec.starts_with('!') && !bound.contains_key(key) {
-                return Err(Error::invalid(format!("缺少字段 {key}")));
+    for field in action.fields {
+        match args.get(field.name) {
+            Some(value) if !field.accepts(value) => {
+                return Err(Error::invalid(format!(
+                    "字段 {} 类型或取值无效",
+                    field.name
+                )));
             }
+            None if field.required && !bound(field.name) => {
+                return Err(Error::invalid(format!("缺少字段 {}", field.name)));
+            }
+            _ => {}
+        }
+    }
+    if let Some(validate) = action.validate {
+        validate(args, bound)?;
+    }
+    Ok(())
+}
+
+pub fn steps_require_desktop(module: &operations::Module, steps: &[Step]) -> Result<bool> {
+    for step in steps {
+        if module
+            .action(&step.action)?
+            .requires_desktop(&step.args, &|key| step.bind.contains_key(key))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub fn prepare(action: &Action, request: &mut Request) -> Result<()> {
+    for field in action.fields {
+        if let Some(default) = field.default {
+            request.args.entry(field.name).or_insert_with(default);
+        }
+        let Some(value) = request.args.get_mut(field.name) else {
             continue;
         };
-        let nonblank = |value: &Value| value.as_str().is_some_and(|v| !v.trim().is_empty());
-        let valid = match kind(spec) {
-            "str" => {
-                if key == "query" && action == "library" {
-                    value.is_string()
-                } else {
-                    nonblank(value)
+        if value.is_null() {
+            continue;
+        }
+        match field.kind {
+            Kind::Path => resolve_path(value, &request.cwd)?,
+            Kind::Paths => {
+                for path in value.as_array_mut().unwrap() {
+                    resolve_path(path, &request.cwd)?;
                 }
             }
-            "str[]" => value.as_array().is_some_and(|values| {
-                (!spec.starts_with('!') || !values.is_empty()) && values.iter().all(nonblank)
-            }),
-            "objects" => value
-                .as_array()
-                .is_some_and(|values| !values.is_empty() && values.iter().all(Value::is_object)),
-            "uint" => value.as_u64().is_some_and(|v| match key {
-                "page" => (1..=300_239_975_158_032).contains(&v),
-                "limit" | "resultNumber" => (1..=9_007_199_254_740_991).contains(&v),
-                "positionMs" => v <= 9_007_199_254_740_991,
-                "intervalMs" | "randomMs" => v <= super::runtime::MAX_TIMEOUT,
-                "waitMs" => v <= super::runtime::MAX_TIMEOUT && (action != "wait" || v > 0),
-                _ => true,
-            }),
-            "ratio" => value.as_f64().is_some_and(|v| (0.0..=1.0).contains(&v)),
-            "bool" => value.is_boolean(),
-            choices => value
-                .as_str()
-                .is_some_and(|v| choices.split('/').any(|choice| choice == v)),
-        };
-        if !valid {
-            return Err(Error::invalid(format!("字段 {key} 类型或取值无效")));
+            _ => {}
         }
     }
-    if let Some(name) = args.get("name").and_then(Value::as_str)
-        && name.trim().chars().count() > 60
-    {
-        return Err(Error::invalid("歌单名称最长为 60 字符"));
-    }
-    if action == "player" {
-        let has = |key| args.contains_key(key) || bound.contains_key(key);
-        if (has("step") && ["trackId", "playlistId", "source"].into_iter().any(has))
-            || (args.get("source").and_then(Value::as_str) == Some("playlist")
-                && !has("playlistId"))
-            || (matches!(
-                args.get("source").and_then(Value::as_str),
-                Some("local" | "online")
-            ) && (!has("trackId") || has("playlistId")))
-        {
-            return Err(Error::invalid("播放器选曲参数冲突或缺失"));
+    Ok(())
+}
+
+fn resolve_path(value: &mut Value, cwd: &Path) -> Result<()> {
+    let path = Path::new(value.as_str().unwrap());
+    if !path.is_absolute() {
+        let absolute = cwd.join(path);
+        if !absolute.is_absolute() {
+            return Err(Error::invalid("无法从调用目录解析路径"));
         }
-    }
-    if action == "playlist-update" {
-        let ids = |key| {
-            args.get(key)
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or(&[])
-        };
-        if (ids("addTrackIds").is_empty()
-            && ids("removeTrackIds").is_empty()
-            && !bound.contains_key("addTrackIds")
-            && !bound.contains_key("removeTrackIds"))
-            || ids("addTrackIds")
-                .iter()
-                .any(|id| ids("removeTrackIds").contains(id))
-        {
-            return Err(Error::invalid(
-                "至少提交一项增删操作，同一 ID 不可同时新增和移除",
-            ));
-        }
+        *value = json!(absolute);
     }
     Ok(())
 }

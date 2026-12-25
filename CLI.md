@@ -2,7 +2,7 @@
 
 ## 设计范围
 
-NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。本文以 NexusDesk 0.1.45 的桌面功能为基线。首版在应用可执行文件中实现 `music` 以及配套的 `job`，其余模块的命令表描述后续接口。播放器和在线搜索使用桌面会话。其余音乐操作可按需启动本地运行时，任务 ID 可跨调用使用，在所属运行时退出后失效。
+NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。本文以 NexusDesk 0.1.45 的桌面功能为基线。首版在应用可执行文件中实现 `music` 以及配套的 `job`，其余模块的命令表描述后续接口。播放器、在线搜索和批量收藏使用桌面会话。其余音乐操作可按需启动本地运行时，任务 ID 可跨调用使用，在所属运行时退出后失效。
 
 功能基线的版本记录见 [更新记录](docs/changelog/index.md)。
 
@@ -48,12 +48,13 @@ nexusdesk <模块> --action <操作> --help
 
 ## 同模块批量执行
 
-每个模块通过 `--action batch` 接收一个包含非空 `steps` 数组的请求对象。每步形如 `{id:str,action:str,args:object,bind?:object}`。步骤 ID 在批次内唯一且区分大小写。action 使用当前模块的单步操作名。args 使用该操作的请求字段。bind 的键是当前步骤的目标字段，值为 `{step:str,pointer:str}`，从已完成的前序步骤中按 JSON Pointer 直接读取该步骤的返回值，例如 `/id`。空指针读取整个值。
+支持批次的模块通过 `--action batch` 接收一个包含非空 `steps` 数组的请求对象。步骤形如 `{id:str,action:str,args:object,bind?:object}`。步骤 ID 在批次内唯一且区分大小写。action 使用当前模块的单步操作名。args 使用该操作的请求字段。bind 的键是当前步骤的目标字段，值为 `{step:str,pointer:str}`，从已完成的前序步骤中按 JSON Pointer 直接读取该步骤的返回值，例如 `/id`。空指针读取整个值。
 
 - 批次开始前校验步骤结构、操作名、字段、绑定来源和指针语法，禁止嵌套批次或引用后续步骤。涉及绑定值的参数约束在该步骤执行前用实际值校验。args 与 bind 不得写入同一字段。
 - 步骤按序执行。返回值含逐项失败的操作视为该步骤失败，已完成的单项结果仍可检查。首个失败后停止后续步骤，并沿用失败操作的错误码与退出码。逐项操作仅返回 Batch 时，批次使用 `PARTIAL_FAILURE` 和退出码 1。`error.details` 保留原操作的错误详情，并附带 `completedSteps`、`failedStepId` 和已产生的 `failedStepData`。批次本身没有跨步骤事务，每步沿用该操作的原子性规则。
 - 返回 `Job` 的步骤默认在任务获接受后完成该步骤，可绑定 `/id`。后续依赖任务业务结果时，在该步骤的 args 内设置 `waitMs`，并从 `/result` 取值。成功时返回 `{steps:[{id,data}]}`，顺序与请求一致。
 - 能用单一业务操作完成的请求可直接提交，例如创建歌单时携带初始曲目，或用一次数据库事务保存多行。各模块的批量入口使用同样的步骤结构，跨模块通过管道或脚本组合。正文输出的 `--json` 和 `--select` 只作用于整个批次。
+- 批次中的任一步需要桌面会话时，整个批次连接同一个桌面运行时。批次开始前检查执行目标，缺少桌面运行时会在任何步骤执行前返回 `DESKTOP_REQUIRED`。
 
 ## PowerShell 示例
 
@@ -512,7 +513,14 @@ nexusdesk music --action playlist-collect --wait-ms 120000 --name '图片里的 
 
 - 应用级数据如曲库、歌单、自定义导航、保存的对话与全局设置沿用同一用户配置。项目文件由 projectId 指定工作区，项目相对路径从对应根目录解析，导入与导出可传绝对路径。桌面操作通过 windowId、tabId 或相关会话 ID 定位。窗口或会话关闭后返回 `SESSION_CLOSED`。
 - CLI 连接当前用户的本地运行时。仅依赖本地服务的操作可按需启动服务，CLI 退出后服务继续持有任务。窗口、标签、播放器、浏览器、投屏、终端和录音要求相应桌面会话。缺少桌面连接时返回 `DESKTOP_REQUIRED`。已知会话关闭时返回 `SESSION_CLOSED`，未知 ID 返回 `NOT_FOUND`。可通过 desktop 的 list、tab-list 发现窗口和标签，通过 project 的 list 发现已打开的项目。Job ID 在所属运行时存活期间可跨 CLI 进程使用，运行时重启后不保证可继续查询。无窗口作业以运行时账号权限执行。
+- CLI 只连接协议版本兼容的运行时。升级后，如需调用桌面操作，请启动新版本的应用。旧运行时的任务 ID 仍需使用兼容版本的 CLI 查询。
 - 写入文件或 SQLite 记录时按预期版本检测并发更新，失败返回 `CONFLICT`。歌单创建及条目更新、同步配置更新各自在服务端原子提交。批量导入、复制和传输按条目返回结果，单项失败可单独重试。
 - 错误对象使用 `{code,message,details?,retryable?}`。通用代码有 `INVALID_ARGUMENT`、`NOT_FOUND`、`PARTIAL_FAILURE`、`FORBIDDEN`、`CONFLICT`、`DEPENDENCY_MISSING`、`UPSTREAM_ERROR`、`TIMED_OUT`、`CANCELED`、`DESKTOP_REQUIRED` 和 `SESSION_CLOSED`。任务已取消时保留任务 ID 和已完成项。查询分页游标与筛选条件绑定。
 - 凭据参数接收本机安全存储引用或 `env:变量名`。HTTP 响应、Codex 日志和密码 CSV 等敏感数据由调用者显式请求，成功结果返回所需内容或输出路径。凭据值不进入通用日志或诊断事件。
 - 当前载体与实现位置可从 [Tauri 命令注册](src-tauri/src/lib.rs)、[前端 API](src/utils/api.ts) 和 [功能文档](docs/features) 追溯。
+
+## 接入新模块
+
+在操作表注册模块和操作，登记字段、默认值、参数约束、返回类型和执行方式。普通操作和后台任务提供各自的 Rust 处理函数。需要 WebView 状态的操作在 [App](src/App.tsx) 注册模块处理函数，并使用同一个 [桌面请求入口](src/utils/desktopCli.ts)。[操作表](src-tauri/src/cli/operations.rs)
+
+调用方文件路径使用 `Path` 或 `Paths`，在输入绑定后按调用目录解析。项目相对路径由对应业务处理函数根据项目根目录解析。需要桌面会话的条件如果取决于批次绑定字段，应在预检时检查该字段是否有绑定。返回逐项结果的操作登记 `items` 所在的 JSON Pointer，例如 `/items` 或 `/result/items`。[字段和执行方式](src-tauri/src/cli/operations.rs)

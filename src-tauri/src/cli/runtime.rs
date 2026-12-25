@@ -1,3 +1,4 @@
+use super::operations::{self, Action, Execution, JobHandler};
 use super::protocol::{self, Error, Request, Result};
 use axum::{Json, Router, extract::State, http::HeaderMap, routing::post};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,7 @@ use tauri::{Emitter, Manager};
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
-const DEFAULT_TIMEOUT: u64 = 30_000;
+pub(super) const PROTOCOL_VERSION: u32 = 1;
 pub(super) const MAX_TIMEOUT: u64 = 86_400_000;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -20,6 +21,8 @@ pub struct Endpoint {
     pub port: u16,
     pub token: String,
     pub desktop: bool,
+    #[serde(default)]
+    pub version: u32,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -91,6 +94,7 @@ impl Job {
             value["state"] = json!(state);
             value["phase"] = json!(phase);
             value["updatedAt"] = now();
+            Self::push_progress(value, phase, None);
             match data {
                 Some(Ok(result)) => value["result"] = result,
                 Some(Err(error)) => {
@@ -106,6 +110,31 @@ impl Job {
                 None => {}
             }
         });
+    }
+
+    pub(super) fn progress(&self, phase: &str, progress: Value) {
+        self.status.send_if_modified(|value| {
+            if value["phase"] == phase && value["progress"] == progress {
+                return false;
+            }
+            value["phase"] = json!(phase);
+            value["updatedAt"] = now();
+            value["progress"] = progress.clone();
+            Self::push_progress(value, phase, Some(progress));
+            true
+        });
+    }
+
+    fn push_progress(value: &mut Value, phase: &str, progress: Option<Value>) {
+        if value["events"].is_null() {
+            value["events"] = json!([]);
+        }
+        let events = value["events"].as_array_mut().unwrap();
+        let mut data = json!({"phase":phase});
+        if let Some(Value::Object(progress)) = progress {
+            data.as_object_mut().unwrap().extend(progress);
+        }
+        events.push(json!({"seq":events.len() + 1,"type":"progress","time":now(),"data":data}));
     }
 
     pub(super) fn snapshot(&self) -> Value {
@@ -126,16 +155,12 @@ fn finished(value: &Value) -> bool {
     )
 }
 
-pub fn optional_wait(request: &Request) -> u64 {
+pub fn optional_wait(request: &Request, action: &Action) -> u64 {
     request
         .args
         .get("waitMs")
         .and_then(Value::as_u64)
-        .unwrap_or(if request.module == "job" && request.action == "wait" {
-            DEFAULT_TIMEOUT
-        } else {
-            0
-        })
+        .unwrap_or_else(|| action.default_wait())
 }
 
 pub fn timeout(value: u64) -> Result<Duration> {
@@ -168,11 +193,16 @@ impl Runtime {
     pub(super) async fn desktop(
         &self,
         window: Option<&str>,
+        module: &str,
         action: &str,
         args: Value,
     ) -> Result<Value> {
         let app = self.app.as_ref().ok_or_else(desktop_required)?;
-        let label = window.unwrap_or("main");
+        let label = args
+            .get("windowId")
+            .and_then(Value::as_str)
+            .or(window)
+            .unwrap_or("main");
         let webview = app
             .get_webview(label)
             .ok_or_else(|| Error::new(3, "SESSION_CLOSED", "桌面窗口已关闭"))?;
@@ -189,9 +219,9 @@ impl Runtime {
         webview
             .emit_to(
                 tauri::EventTarget::webview(label),
-                "nexusdesk-cli-music",
+                "nexusdesk-cli-request",
                 json!({
-                    "id": id, "action": action, "args": args,
+                    "id": id, "module": module, "action": action, "args": args,
                 }),
             )
             .map_err(|error| Error::new(3, "SESSION_CLOSED", error.to_string()))?;
@@ -213,16 +243,18 @@ impl Runtime {
         let mut status = job.status.subscribe();
         let result = tokio::time::timeout(duration, async {
             loop {
-                let value = status.borrow_and_update().clone();
-                match value["state"].as_str() {
-                    Some("succeeded") => return Ok(value),
-                    Some("failed" | "canceled") => {
-                        let error = &value["error"];
-                        let code = error["code"].as_str().unwrap_or("CANCELED");
-                        let message = error["message"].as_str().unwrap_or("任务已取消");
-                        return Err(Error::new(1, code, message).detail(json!({"job":value})));
+                {
+                    let value = status.borrow_and_update();
+                    match value["state"].as_str() {
+                        Some("succeeded") => return Ok(value.clone()),
+                        Some("failed" | "canceled") => {
+                            let error = &value["error"];
+                            let code = error["code"].as_str().unwrap_or("CANCELED");
+                            let message = error["message"].as_str().unwrap_or("任务已取消");
+                            return Err(Error::new(1, code, message).detail(json!({"job":*value})));
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
                 let _ = status.changed().await;
             }
@@ -231,87 +263,116 @@ impl Runtime {
         result.unwrap_or_else(|_| Err(Error::timed_out().detail(json!({"job":job.snapshot()}))))
     }
 
-    async fn single(self: &Arc<Self>, request: Request) -> Result<Value> {
-        protocol::validate(&request.module, &request.action, &request.args, &Map::new())?;
-        let wait_ms = optional_wait(&request);
-        if wait_ms > 0 {
-            timeout(wait_ms)?;
-        }
-        let budget = timeout(request.timeout_ms)?;
+    pub(super) async fn job_operation(&self, request: &Request) -> Result<Value> {
         let args = &request.args;
-        if request.module == "job" {
-            if request.action == "list" {
-                let jobs = self
-                    .jobs
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .map(|job| job.snapshot())
-                    .filter(|job| args.get("state").is_none_or(|state| *state == job["state"]))
-                    .collect();
-                return page(jobs, args, "jobs");
+        if request.action == "list" {
+            let jobs = self
+                .jobs
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|job| job.snapshot())
+                .filter(|job| args.get("state").is_none_or(|state| *state == job["state"]))
+                .collect();
+            return page(jobs, args, "jobs");
+        }
+        let job = self.job(args["jobId"].as_str().unwrap())?;
+        match request.action.as_str() {
+            "get" => Ok(job.snapshot()),
+            "cancel" => {
+                if !finished(&job.snapshot()) {
+                    job.cancel.send_replace(true);
+                }
+                Ok(job.snapshot())
             }
-            let job = self.job(args["jobId"].as_str().unwrap())?;
-            return match request.action.as_str() {
-                "get" => Ok(job.snapshot()),
-                "cancel" => {
-                    if !finished(&job.snapshot()) {
-                        job.cancel.send_replace(true);
-                    }
-                    Ok(job.snapshot())
-                }
-                "wait" => Self::wait(&job, Duration::from_millis(wait_ms).min(budget)).await,
-                "events" => {
-                    let after = args.get("after").and_then(Value::as_u64).unwrap_or(0);
-                    let snapshot = job.snapshot();
-                    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100) as usize;
-                    let mut events = snapshot["events"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter(|event| event["seq"].as_u64().unwrap_or_default() > after)
-                        .take(limit.saturating_add(1))
-                        .collect::<Vec<_>>();
-                    let has_more = events.len() > limit;
-                    events.truncate(limit);
-                    let next_cursor = events
-                        .last()
-                        .filter(|_| has_more)
-                        .map(|event| event["seq"].to_string());
-                    Ok(json!({"items": events, "nextCursor": next_cursor}))
-                }
-                _ => unreachable!(),
-            };
+            "wait" => {
+                Self::wait(
+                    &job,
+                    Duration::from_millis(args["waitMs"].as_u64().unwrap())
+                        .min(timeout(request.timeout_ms)?),
+                )
+                .await
+            }
+            "events" => {
+                let after = args.get("after").and_then(Value::as_u64).unwrap_or(0);
+                let snapshot = job.snapshot();
+                let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100) as usize;
+                let mut events = snapshot["events"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|event| event["seq"].as_u64().unwrap_or_default() > after)
+                    .take(limit.saturating_add(1))
+                    .collect::<Vec<_>>();
+                let has_more = events.len() > limit;
+                events.truncate(limit);
+                let next_cursor = events
+                    .last()
+                    .filter(|_| has_more)
+                    .map(|event| event["seq"].to_string());
+                Ok(json!({"items": events, "nextCursor": next_cursor}))
+            }
+            _ => unreachable!(),
         }
-        if matches!(
-            request.action.as_str(),
-            "import" | "download" | "playlist-collect"
-        ) {
-            let id = format!("{}-{}", self.id, Uuid::new_v4().simple());
-            let initial = json!({"id":id,"state":"queued","phase":"queued","createdAt":now(),"updatedAt":now()});
-            let job = Arc::new(Job {
-                status: watch::channel(initial.clone()).0,
-                cancel: watch::channel(false).0,
-            });
-            self.jobs.lock().unwrap().push(job.clone());
-            tokio::spawn(run_job(self.clone(), request, job.clone()));
-            return if wait_ms == 0 {
-                Ok(initial)
-            } else {
-                Self::wait(&job, Duration::from_millis(wait_ms).min(budget)).await
-            };
-        }
-        tokio::time::timeout(budget, super::music::run(self, &request))
-            .await
-            .map_err(|_| Error::timed_out())?
     }
 
-    async fn dispatch(self: &Arc<Self>, mut request: Request) -> Result<Value> {
-        if request.action != "batch" || request.module != "music" {
-            return self.single(request).await;
+    async fn single(self: &Arc<Self>, action: &Action, mut request: Request) -> Result<Value> {
+        protocol::validate(action, &request.args, &|_| false)?;
+        if action.requires_desktop(&request.args, &|_| false) && self.app.is_none() {
+            return Err(desktop_required());
         }
-        protocol::validate("music", "batch", &request.args, &Map::new())?;
-        let steps = protocol::steps(&request.args)?;
+        protocol::prepare(action, &mut request)?;
+        let budget = timeout(request.timeout_ms)?;
+        match action.execution {
+            Execution::Job(handler) => {
+                let id = format!("{}-{}", self.id, Uuid::new_v4().simple());
+                let initial = json!({"id":id,"state":"queued","phase":"queued","createdAt":now(),"updatedAt":now()});
+                let job = Arc::new(Job {
+                    status: watch::channel(initial.clone()).0,
+                    cancel: watch::channel(false).0,
+                });
+                self.jobs.lock().unwrap().push(job.clone());
+                let wait_ms = optional_wait(&request, action);
+                tokio::spawn(run_job(self.clone(), request, job.clone(), handler));
+                if wait_ms == 0 {
+                    Ok(initial)
+                } else {
+                    Self::wait(&job, Duration::from_millis(wait_ms).min(budget)).await
+                }
+            }
+            Execution::Wait(handler) => handler(self, &request).await,
+            Execution::Call(handler) => tokio::time::timeout(budget, handler(self, &request))
+                .await
+                .map_err(|_| Error::timed_out())?,
+            Execution::Webview => tokio::time::timeout(
+                budget,
+                self.desktop(
+                    request.window.as_deref(),
+                    &request.module,
+                    &request.action,
+                    json!(request.args),
+                ),
+            )
+            .await
+            .map_err(|_| Error::timed_out())?,
+            Execution::Batch => unreachable!(),
+        }
+    }
+
+    async fn dispatch(
+        self: &Arc<Self>,
+        module: &operations::Module,
+        mut request: Request,
+    ) -> Result<Value> {
+        let action = module.action(&request.action)?;
+        if !matches!(action.execution, Execution::Batch) {
+            return self.single(action, request).await;
+        }
+        protocol::validate(action, &request.args, &|_| false)?;
+        let steps = protocol::steps(module, &request.args)?;
+        if self.app.is_none() && protocol::steps_require_desktop(module, &steps)? {
+            return Err(desktop_required());
+        }
         let deadline = tokio::time::Instant::now() + timeout(request.timeout_ms)?;
         let mut completed = Vec::<Value>::new();
         for step in steps {
@@ -320,8 +381,7 @@ impl Runtime {
             let result = async {
                 request.action = step.action;
                 request.args = step.args;
-                for (key, value) in step.bind {
-                    let binding: protocol::Binding = serde_json::from_value(value).unwrap();
+                for (key, binding) in step.bind {
                     let previous = completed
                         .iter()
                         .find(|value| value["id"] == binding.step)
@@ -339,14 +399,11 @@ impl Runtime {
                     return Err(Error::timed_out());
                 }
                 request.timeout_ms = remaining as u64;
-                let data = self.single(request.clone()).await?;
-                if data
-                    .pointer("/result/items")
-                    .and_then(Value::as_array)
-                    .is_some_and(|items| items.iter().any(|item| item["ok"] == false))
-                {
+                let action = module.action(&request.action)?;
+                let data = self.single(action, request.clone()).await?;
+                if action.has_partial_failure(&data) {
                     failed_data = Some(data);
-                    return Err(Error::new(1, "PARTIAL_FAILURE", "批量导入有失败项"));
+                    return Err(Error::new(1, "PARTIAL_FAILURE", "操作包含失败项"));
                 }
                 Ok(data)
             }
@@ -354,14 +411,19 @@ impl Runtime {
             match result {
                 Ok(data) => completed.push(json!({"id":id,"data":data})),
                 Err(mut error) => {
-                    let mut details = error
-                        .details
-                        .take()
-                        .and_then(|details| details.as_object().cloned())
-                        .unwrap_or_default();
+                    let mut details = match error.details.take() {
+                        Some(Value::Object(details)) => details,
+                        Some(details) => Map::from_iter([("causeDetails".into(), details)]),
+                        None => Map::new(),
+                    };
                     details.insert("completedSteps".into(), json!(completed));
                     details.insert("failedStepId".into(), json!(id));
-                    if let Some(data) = failed_data {
+                    if let Some(data) = failed_data.or_else(|| {
+                        details
+                            .get("job")
+                            .or_else(|| details.get("result"))
+                            .cloned()
+                    }) {
                         details.insert("failedStepData".into(), data);
                     }
                     error.details = Some(json!(details));
@@ -373,25 +435,15 @@ impl Runtime {
     }
 }
 
-async fn run_job(runtime: Arc<Runtime>, request: Request, job: Arc<Job>) {
+async fn run_job(runtime: Arc<Runtime>, request: Request, job: Arc<Job>, handler: JobHandler) {
     job.update("running", &request.action, None);
-    job.status.send_modify(|value| {
-        value["events"] =
-            json!([{"seq":1,"type":"progress","time":now(),"data":{"phase":request.action}}]);
-    });
-    let result = super::music::task(&runtime, &request, &job).await;
+    let result = handler(&runtime, &request, &job).await;
     let state = match &result {
         Err(error) if error.code == "CANCELED" => "canceled",
         Err(_) => "failed",
         Ok(_) => "succeeded",
     };
     job.update(state, state, Some(result));
-    job.status.send_modify(|value| {
-        value["events"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"seq":2,"type":"progress","time":now(),"data":{"phase":state}}));
-    });
 }
 
 pub fn page(mut items: Vec<Value>, args: &Map<String, Value>, kind: &str) -> Result<Value> {
@@ -427,7 +479,7 @@ pub fn page(mut items: Vec<Value>, args: &Map<String, Value>, kind: &str) -> Res
 #[derive(Clone)]
 struct Shared(Arc<Runtime>);
 
-pub fn cli_music_reply(window: tauri::Webview, id: String, result: Value) {
+pub fn cli_reply(window: tauri::Webview, id: String, result: Value) {
     let Some(state) = window.try_state::<Shared>() else {
         return;
     };
@@ -446,13 +498,25 @@ pub fn cli_music_reply(window: tauri::Webview, id: String, result: Value) {
             .unwrap_or_else(|_| Error::new(1, "UPSTREAM_ERROR", "桌面操作失败"));
         error.exit = match error.code.as_str() {
             "INVALID_ARGUMENT" => 2,
-            "DESKTOP_REQUIRED" | "SESSION_CLOSED" => 3,
-            "FORBIDDEN" => 4,
+            "DESKTOP_REQUIRED" | "SESSION_CLOSED" | "DEPENDENCY_MISSING" => 3,
+            "FORBIDDEN" | "CONFLICT" => 4,
+            "TIMED_OUT" => 124,
             _ => 1,
         };
         Err(error)
     };
     let _ = tx.send(result);
+}
+
+pub fn close_desktop_window(window: &tauri::Window) {
+    if let Some(state) = window.try_state::<Shared>() {
+        state
+            .0
+            .pending
+            .lock()
+            .unwrap()
+            .retain(|_, (label, _)| label != window.label());
+    }
 }
 
 async fn receive(
@@ -472,7 +536,10 @@ async fn receive(
         );
     }
     let result = match serde_json::from_slice::<Request>(&body) {
-        Ok(request) => state.0.dispatch(request).await,
+        Ok(request) => match operations::lookup(&request.module) {
+            Ok(module) => state.0.dispatch(module, request).await,
+            Err(error) => Err(error),
+        },
         Err(e) => Err(Error::invalid(e.to_string())),
     };
     (axum::http::StatusCode::OK, Json(result.into()))
@@ -489,6 +556,7 @@ fn start(
         port: listener.local_addr()?.port(),
         token: token.clone(),
         desktop: app.is_some(),
+        version: PROTOCOL_VERSION,
     };
     let directory = endpoint_dir()?;
     let path = directory.join(format!("{id}.json"));
@@ -547,6 +615,144 @@ pub async fn run_service() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::operations::{Field, Kind, Module};
+
+    const FILE: Module = Module::new(
+        "file",
+        &[
+            Action::new(
+                "stat",
+                &[],
+                "FileEntry",
+                Execution::Call(|_, _| Box::pin(async { Ok(json!({"path":"input.txt"})) })),
+            ),
+            Action::new(
+                "copy",
+                &[Field::new("source", Kind::Path).required()],
+                "Batch",
+                Execution::Call(|_, request| {
+                    Box::pin(async {
+                        Ok(json!({"items":[{"path":request.args["source"],"ok":false}]}))
+                    })
+                }),
+            )
+            .partial_items("/items"),
+            Action::new(
+                "list",
+                &[Field::new("projectId", Kind::NonBlank)],
+                "Page<FileEntry>",
+                Execution::Call(|_, _| Box::pin(async { Ok(json!({"items":[]})) })),
+            )
+            .desktop(|args, bound| args.contains_key("projectId") || bound("projectId")),
+        ],
+        true,
+    );
+
+    const VIDEO: Module = Module::new(
+        "video",
+        &[Action::new(
+            "import",
+            &[],
+            "Job",
+            Execution::Job(|_, request, job| {
+                Box::pin(async {
+                    job.progress("copy", json!({"percent":50}));
+                    job.progress("copy", json!({"percent":50}));
+                    Ok(json!({"module": request.module}))
+                })
+            }),
+        )],
+        true,
+    );
+
+    fn headless() -> Arc<Runtime> {
+        Arc::new(Runtime {
+            id: "test".into(),
+            token: String::new(),
+            app: None,
+            pending: Mutex::default(),
+            jobs: Mutex::default(),
+        })
+    }
+
+    fn request(module: &Module, action: &str, args: Value) -> Request {
+        Request {
+            module: module.name.into(),
+            action: action.into(),
+            args: args.as_object().unwrap().clone(),
+            timeout_ms: 1_000,
+            window: None,
+            cwd: std::env::temp_dir(),
+        }
+    }
+
+    #[tokio::test]
+    async fn same_named_job_uses_its_module_handler_and_records_progress() {
+        let runtime = headless();
+        let pending = runtime
+            .dispatch(&VIDEO, request(&VIDEO, "import", json!({})))
+            .await
+            .unwrap();
+        let jobs = operations::lookup("job").unwrap();
+        let done = runtime
+            .dispatch(jobs, request(jobs, "wait", json!({"jobId":pending["id"]})))
+            .await
+            .unwrap();
+        assert_eq!(done["result"]["module"], "video");
+        assert_eq!(done["events"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            done["events"][1]["data"],
+            json!({"phase":"copy","percent":50})
+        );
+        assert_eq!(done["events"][2]["data"]["phase"], "succeeded");
+    }
+
+    #[tokio::test]
+    async fn batch_resolves_bound_paths_and_reports_direct_partial_failure() {
+        let request = request(
+            &FILE,
+            "batch",
+            json!({"steps":[
+                {"id":"find","action":"stat","args":{}},
+                {"id":"copy","action":"copy","args":{},"bind":{"source":{"step":"find","pointer":"/path"}}},
+                {"id":"later","action":"stat","args":{}}
+            ]}),
+        );
+        let input = request.cwd.join("input.txt");
+        let error = headless().dispatch(&FILE, request).await.unwrap_err();
+        assert_eq!(error.code, "PARTIAL_FAILURE");
+        let details = error.details.unwrap();
+        assert_eq!(details["completedSteps"].as_array().unwrap().len(), 1);
+        assert_eq!(details["failedStepId"], "copy");
+        assert_eq!(details["failedStepData"]["items"][0]["path"], json!(input));
+    }
+
+    #[tokio::test]
+    async fn runtime_requirement_can_depend_on_arguments_and_batch_bindings() {
+        let runtime = headless();
+        assert!(
+            runtime
+                .dispatch(&FILE, request(&FILE, "list", json!({})))
+                .await
+                .is_ok()
+        );
+        let desktop = request(&FILE, "list", json!({"projectId":"project"}));
+        assert_eq!(
+            runtime.dispatch(&FILE, desktop).await.unwrap_err().code,
+            "DESKTOP_REQUIRED"
+        );
+        let batch = request(
+            &FILE,
+            "batch",
+            json!({"steps":[
+                {"id":"find","action":"stat","args":{}},
+                {"id":"list","action":"list","args":{},"bind":{"projectId":{"step":"find","pointer":"/path"}}}
+            ]}),
+        );
+        let error = runtime.dispatch(&FILE, batch).await.unwrap_err();
+        assert_eq!(error.code, "DESKTOP_REQUIRED");
+        assert!(error.details.is_none());
+    }
 
     #[tokio::test]
     async fn timed_out_wait_preserves_the_job_for_another_call() {

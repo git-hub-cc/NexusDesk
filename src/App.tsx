@@ -16,10 +16,11 @@ import { findWorkspaceFile, openWorkspaceFile } from "@/features/workspace/utils
 import { showError } from "@/utils/dialogs";
 import { isRemotePath, remotePath } from "@/features/workspace/utils/remote";
 import { useLayoutStore } from "@/stores/layoutStore";
-import { listenMusicCli } from "@/features/music/utils/musicCli";
+import { dispatchMusicCli } from "@/features/music/utils/musicCli";
+import { listenDesktopCli } from "@/utils/desktopCli";
 
 function App() {
-  useEffect(listenMusicCli, []);
+  useEffect(() => listenDesktopCli(new Map([["music", dispatchMusicCli]])), []);
   const [searchOpen, setSearchOpen] = useState(false);
   const openSearch = useCallback(() => { setRecentOpen(false); setSearchOpen(true); }, []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);

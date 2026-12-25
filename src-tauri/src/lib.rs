@@ -247,6 +247,7 @@ pub fn run() {
                 window.state::<commands::android::android_mirror::MirrorState>().refresh_window_display_wake(window);
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                cli::close_desktop_window(window);
                 if window.label() == speech_input::WINDOW_LABEL {
                     commands::speech::stt_cmds::stt_cancel();
                 }
@@ -388,7 +389,7 @@ pub fn run() {
             commands::settings::cloud_sync::cloud_connect,
             commands::desktop::navigation_cmds::navigation_fetch_icon,
             commands::music::music_cmds::music_service_resource,
-            cli::cli_music_reply,
+            cli::cli_reply,
             commands::music::music_cmds::music_cover_url,
             commands::music::music_cmds::music_chorus,
             commands::music::music_cmds::music_lyric,
