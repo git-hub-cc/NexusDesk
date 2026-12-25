@@ -182,6 +182,81 @@ test('Codex source locations keep their full relative path through terminal wrap
   assert.equal(resolveTerminalPath(link.path, 'C:/work/NexusDesk'), 'C:/work/NexusDesk/' + path);
 });
 
+test('recovers Codex source locations when ConPTY loses the wrap flag', async () => {
+  const { Terminal } = require('@xterm/xterm');
+  for (const [first, tail, path] of [
+    ['  src/long-direc', 'tory/app.ts:12:3', 'src/long-directory/app.ts'],
+    ['  src/app.t', 's:12:3', 'src/app.ts'],
+    ['C:/work/long-direc', 'tory/app.ts:12:3', 'C:/work/long-directory/app.ts'],
+    ['  C:/work/app.ts', ':12:3', 'C:/work/app.ts'],
+    ['  src/app.ts:12', ':3', 'src/app.ts'],
+  ]) {
+    const terminal = new Terminal({ cols: first.length, rows: 6, allowProposedApi: true });
+    try {
+      await new Promise(resolve => terminal.write(first + '\r\n' + tail, resolve));
+      const buffer = terminal.buffer.active;
+      assert.equal(buffer.getLine(1).isWrapped, false);
+      const cols = terminal.cols;
+      assert.equal(context.exports.terminalBufferFileLinks(buffer, 1, cols, false, true).some(link => link.text === first.trimStart() + tail), false);
+      for (const row of [1, 2]) {
+        const links = context.exports.terminalBufferFileLinks(buffer, row, cols, true, true);
+        assert.equal(links.length, 1);
+        const [link] = links;
+        assert.equal(link.path, path);
+        assert.equal(link.line, 12);
+        assert.equal(link.column, 3);
+        assert.equal(link.text, first.trimStart() + tail);
+        assert.equal(link.range.start.y, 1);
+        assert.equal(link.range.end.y, 2);
+        assert.equal(link.range.end.x, tail.length);
+      }
+    } finally {
+      terminal.dispose();
+    }
+  }
+});
+
+test('keeps separate Codex paths on consecutive hard lines', async () => {
+  const { Terminal } = require('@xterm/xterm');
+  for (const [first, tail, firstPath, secondPath] of [
+    ['C:/work/current.ts', 'src/next.ts:12', 'C:/work/current.ts', 'src/next.ts'],
+    ['C:/work/current.ts;', 'src/next.ts:12', 'C:/work/current.ts', 'src/next.ts'],
+    ['src/current.ts:10', 'src/next.ts:12', 'src/current.ts', 'src/next.ts'],
+    ['C:/work/current.ts', 'D:/src/next.ts:12', 'C:/work/current.ts', 'D:/src/next.ts'],
+  ]) {
+    const terminal = new Terminal({ cols: first.length, rows: 6, allowProposedApi: true });
+    try {
+      await new Promise(resolve => terminal.write(first + '\r\n' + tail, resolve));
+      for (const [row, path] of [[1, firstPath], [2, secondPath]]) {
+        const links = context.exports.terminalBufferFileLinks(terminal.buffer.active, row, terminal.cols, true, true);
+        assert.equal(links.length, 1);
+        assert.equal(links[0].path, path);
+        assert.equal(links[0].range.start.y, row);
+        assert.equal(links[0].range.end.y, row);
+      }
+    } finally {
+      terminal.dispose();
+    }
+  }
+});
+
+test('keeps semicolon separators outside terminal file links', () => {
+  for (const [text, expected] of [
+    ['C:/work/app.ts;', ['C:/work/app.ts']],
+    ['C:/work/app.ts；', ['C:/work/app.ts']],
+    ['"C:/work/app.ts";', ['C:/work/app.ts']],
+    ['C:/work/app.ts; C:/work/other.ts:12', ['C:/work/app.ts', 'C:/work/other.ts:12']],
+    ['C:/work/app.ts;C:/work/other.ts', ['C:/work/app.ts', 'C:/work/other.ts']],
+    ['C:/work/app.ts; src/other.ts:12', ['C:/work/app.ts', 'src/other.ts:12']],
+    ['C:/work/app.ts:12:3;src/other.ts:12', ['C:/work/app.ts:12:3', 'src/other.ts:12']],
+    ['"C:/work/app.ts;"', ['C:/work/app.ts;']],
+    ['C:/work/semi;colon/app.ts:12;', ['C:/work/semi;colon/app.ts:12']],
+  ]) {
+    const links = terminalFileLinks(text, true);
+    assert.deepEqual(Array.from(links, link => text.slice(link.start, link.start + link.length)), expected, text);
+  }
+});
+
 test('ignores ordinary output and invalid line numbers', () => {
   assert.equal(terminalFileLinks('listening on localhost:3000').length, 0);
   assert.equal(terminalFileLinks('C:/src/app.ts:0').length, 0);

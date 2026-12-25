@@ -1,7 +1,7 @@
 import type { IBuffer, ILink } from '@xterm/xterm';
 
 // 自动换行的缓冲行仍属于同一逻辑行，重排后也是如此。
-function terminalBufferMatches<T extends { start: number; length: number }>(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap: boolean, parse: (text: string) => T[], parseFilePaths = terminalFileLinks) {
+function terminalBufferMatches<T extends { start: number; length: number }>(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap: boolean, parse: (text: string) => T[], parseFilePaths = terminalFileLinks, includeSourcePaths = false) {
   // ConPTY 可通过 CR/LF 或光标定位重绘自动换行的行，导致
   // xterm 的 isWrapped 标志丢失；仅恢复横跨整行边界的 Windows 路径和网址片段，
   // 普通硬换行和缩进输出仍保持分离。
@@ -11,16 +11,29 @@ function terminalBufferMatches<T extends { start: number; length: number }>(buff
     if (line.isWrapped) return true;
     if (!recoverWindowsWrap || row <= 0) return false;
     const next = line.translateToString(true);
-    if (!/^[^\s"'<>|():]+/.test(next) || /^[A-Za-z]:/.test(next)) return false;
-    const fragment = next.match(/^[^\s"'<>|():]+/)![0];
-    if (!/[\\/.]/.test(fragment) && fragment.length < cols) return false;
+    const fragment = next.match(/^[^\s"'<>|():]+/)?.[0];
+    const position = includeSourcePaths && /^:\d/.test(next);
+    if ((!fragment && !position) || /^[A-Za-z]:[/\\]/.test(next)) return false;
+    const pathFragment = fragment && (/[\\/.]/.test(fragment) || fragment.length === cols);
+    if (!pathFragment && !includeSourcePaths) return false;
+    const nextHasPath = includeSourcePaths && parseFilePaths(next).some(link => link.start === 0);
     let prefix = '';
     for (let previous = row - 1; previous >= 0; previous--) {
       const before = buffer.getLine(previous);
       if (!before || !before.getCell(cols - 1)?.getChars()) break;
       prefix = before.translateToString(false, 0, cols) + prefix;
-      if (parseFilePaths(prefix).some(link => link.start + link.length === prefix.length)) return true;
-      if (terminalUrlLinks(prefix).some(link => link.start + link.length === prefix.length)) return true;
+      const prefixLinks = parseFilePaths(prefix);
+      const endsAtBoundary = (link: { start: number; length: number }) => link.start + link.length === prefix.length;
+      if (includeSourcePaths) {
+        if (!position && prefixLinks.some(link => link.source && endsAtBoundary(link))) return false;
+        if (nextHasPath && (/[;；]$/.test(prefix) || parseFilePaths(prefix + ':1').some(link => link.source
+            && link.start + link.length === prefix.length + 2))) return false;
+        // 仅在完整源码位置跨越行边界时恢复 Codex 的重绘续行。
+        if (parseFilePaths(prefix + next).some(link => link.source && link.start < prefix.length
+            && link.start + link.length > prefix.length
+            && (position || /[/\\]/.test(prefix.slice(link.start))))) return true;
+      }
+      if (pathFragment && (prefixLinks.some(endsAtBoundary) || terminalUrlLinks(prefix).some(endsAtBoundary))) return true;
       if (/\s/.test(before.getCell(0)?.getChars() ?? '')) break;
     }
     return false;
@@ -66,7 +79,7 @@ function terminalBufferMatches<T extends { start: number; length: number }>(buff
 
 export function terminalBufferFileLinks(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap = false, includeSourcePaths = false) {
   const parse = (text: string) => terminalFileLinks(text, includeSourcePaths);
-  return terminalBufferMatches(buffer, lineNumber, cols, recoverWindowsWrap, parse, parse);
+  return terminalBufferMatches(buffer, lineNumber, cols, recoverWindowsWrap, parse, parse, includeSourcePaths);
 }
 
 export function terminalBufferUrlLinks(buffer: IBuffer, lineNumber: number, cols: number, recoverWindowsWrap = false) {
@@ -89,6 +102,10 @@ export interface TerminalFileLink {
   source?: boolean;
 }
 
+const semicolonBeforePath = String.raw`[;；](?:[ \t]*(?:/?[A-Za-z]:[/\\]|file:///)|[ \t]+(?:[/\\]|[\w@.-]+[/\\]|[\w@.-]+\.[\w-]+:\d))`;
+const windowsSourcePath = new RegExp(String.raw`(?<![\w/\\:])([A-Za-z]:[/\\](?:(?!${semicolonBeforePath})[^:"<>|\r\n])*?\.[\w]+)(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s*(\d+))?\)|:line (\d+))`, 'g');
+const plainPaths = new RegExp(String.raw`"([^"\r\n]+)"|'([^'\r\n]+)'|(?:file:///|(?<![\w/\\:])[A-Za-z]:[/\\]|\\\\|\.{1,2}[/\\]|/)(?:(?!${semicolonBeforePath})[^\s"'<>|()])+|[\w@.-]+(?:[/\\][\w@.-]+)+|[\w@-]+\.[A-Za-z][\w]*`, 'g');
+
 export function terminalFileLinks(text: string, includeSourcePaths = false): TerminalFileLink[] {
   const links: TerminalFileLink[] = [];
   const urls = terminalUrlLinks(text);
@@ -96,7 +113,7 @@ export function terminalFileLinks(text: string, includeSourcePaths = false): Ter
   const overlapsFile = (start: number, length: number) => links.some(link => start < link.start + link.length && start + length > link.start);
   const patterns = [
     /File "([A-Za-z]:[/\\][^"]+)", line (\d+)/g,
-    /(?<![\w/\\:])([A-Za-z]:[/\\][^"<>|\r\n]*?\.[\w]+)(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s*(\d+))?\)|:line (\d+))/g,
+    windowsSourcePath,
   ];
   for (const [index, pattern] of patterns.entries()) {
     for (const match of text.matchAll(pattern)) {
@@ -117,9 +134,8 @@ export function terminalFileLinks(text: string, includeSourcePaths = false): Ter
       links.push({ start, length, path: match[1], line: Number(match[2]), column: Number(match[3] ?? 1), source: true });
     }
   }
-  const paths = /"([^"\r\n]+)"|'([^'\r\n]+)'|(?:file:\/\/\/|(?<![\w/\\:])[A-Za-z]:[/\\]|\\\\|\.{1,2}[/\\]|\/)[^\s"'<>|()]+|[\w@.-]+(?:[/\\][\w@.-]+)+|[\w@-]+\.[A-Za-z][\w]*/g;
-  for (const match of text.matchAll(paths)) {
-    const path = match[1] ?? match[2] ?? match[0].replace(/[.,;:]+$/, '');
+  for (const match of text.matchAll(plainPaths)) {
+    const path = match[1] ?? match[2] ?? match[0].replace(/[.,;；:]+$/, '');
     if (!/^(?:file:\/\/\/|\/)?[A-Za-z]:[/\\]/.test(path)) continue;
     const start = match.index! + (match[1] !== undefined || match[2] !== undefined ? 1 : 0);
     if (overlapsUrl(start, path.length)) continue;
