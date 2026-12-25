@@ -12,9 +12,9 @@
 | 模式 | 执行内容 | 完成条件 |
 | --- | --- | --- |
 | 快速回归 | 根目录 ESLint、前端构建、本次改动对应的 Node 测试 | 所选命令结束且退出码为 0 |
-| 标准回归 | 根目录 ESLint、前端构建、全部 Node 测试、Rust 格式检查、Clippy、Rust 测试 | 六项均有结果，并补充相关桌面验收 |
-| 模块回归 | 快速回归，加下表中的相关测试；涉及 Rust 时增加 Rust 三项检查 | 相关模块及其调用链均完成验证 |
-| 发布验收 | 标准回归，加安装、升级、重启恢复、卸载和目标安装包验证 | 在目标 Windows 环境完成并保留证据 |
+| 标准回归 | 根目录 ESLint、前端构建、全部 Node 测试、Rust 格式检查、Clippy、Rust 测试 | 六项均有结果，并补充相关桌面验收及 CLI-01、CLI-02 |
+| 模块回归 | 快速回归，加下表中的相关测试；涉及 Rust 时增加 Rust 三项检查；涉及 CLI 时执行受影响的 CLI 用例 | 相关模块及其调用链均完成验证 |
+| 发布验收 | 标准回归，加安装、升级、重启恢复、卸载和目标安装包验证，并用安装后的程序执行 CLI 验收 | 在目标 Windows 环境完成并保留证据 |
 
 前端改动执行 `npm run build` 和 `npm run lint`。Rust 改动执行格式检查和 `npm run lint:rust`。仅文档改动检查内容、路径和命令是否与仓库一致；涉及官网时增加官网构建。
 
@@ -114,12 +114,44 @@ npm --prefix website run build
 | 聊天、Codex | chat、codex | 输入发送、Markdown、滚动、配置、导出与启动 |
 | 终端、远程 | terminal、remoteWorkspace | 工作目录、输入焦点、历史记录、链接、断线与重连 |
 | 媒体、语音 | music、gdMusic、video、speech、douyinResolver | 播放进度、快捷键、歌词、麦克风权限与识别结束 |
+| CLI | 涉及播放器或媒体界面时选择 music、video 相关测试 | CLI Rust 测试和命令行验收，重点覆盖参数、输出、任务与桌面会话 |
 | Android | android | 连接、镜像窗口、文件传输、关闭与资源释放 |
 | HTTP、网络 | http、curlToHttp、network | 请求转换、响应预览、流式内容、消息与错误展示 |
 | 设置、窗口、导航 | globalSettings、settingsOverlay、persistentState、uiPersistence、windowStartup、applicationRestart、bottomPanel、focusPolicy、nativeMenu、navigation、graph、searchHighlight、sharedObservers、virtualList | 配置持久化、焦点、启动、重启、定位与大列表 |
 | 工具链、安装与日志 | rustToolchain、fullSoftwareInstaller、downloadFullSoftware、logging | 工具链选择、软件检测、安装失败反馈与日志 |
 
 Rust 对应测试位于 `src-tauri/tests/`，包含文件读取、数据库、Git、浏览器原生能力以及 `unit/` 等测试，映射见 `src-tauri/tests/host.json`。数据库改动同时执行 Rust 测试和桌面数据库验收。
+
+## CLI 验收
+
+命令及返回字段以 [CLI 使用说明](CLI.md) 为准。CLI 模块回归先运行 `npm run test:rust -- --lib cli::`，确认实际执行了 `src-tauri/src/cli/runtime.rs` 中的测试。全量 Rust 测试已包含这些用例，覆盖视频列表默认参数、同名任务分派、批次绑定、桌面运行时选择和超时后续查。
+
+开发验收使用当前版本 `npm run tauri:dev` 生成的程序，发布验收使用目标安装包安装后的程序。CLI 与桌面共享当前 Windows 用户的媒体库和配置。使用独立测试用户或虚拟机，准备有权使用的本地音视频样例，路径包含中文和空格。关闭用于构建的桌面窗口后先测无桌面会话，再重新启动窗口测桌面联动。测试进程退出前清理本次导入的样例及测试歌单。
+
+在 PowerShell 中通过管道等待程序退出，每条命令结束后立即检查 `$LASTEXITCODE`。下面在内置终端使用 `NEXUSDESK_CLI`，外部终端需把 `$cli` 赋为待测程序的完整路径。测试中文 JSON 管道时，临时将 `$OutputEncoding` 和 `[Console]::OutputEncoding` 设置为无 BOM 的 UTF-8，完成后恢复。验证输出协议时分别检查标准输出和标准错误，保存证据时沿用无 BOM UTF-8 日志要求。
+
+```powershell
+$cli = $env:NEXUSDESK_CLI
+& $cli --help | ForEach-Object { $_ }
+$LASTEXITCODE
+& $cli video --action library-list --limit 1 --json | ForEach-Object { $_ }
+$LASTEXITCODE
+& $cli video --action library-list --limit 1 --select '/data/items' | ForEach-Object { $_ }
+$LASTEXITCODE
+```
+
+| 编号 | 操作 | 预期结果 |
+| --- | --- | --- |
+| CLI-01 | 调用 `--help`，以及 `music`、`video`、`job` 的模块和操作帮助 | 退出码为 0，帮助列出对应模块、操作、必填参数与默认值，无需连接桌面 |
+| CLI-02 | 调用 `video --action library-list --limit 1`，分别验证文本、`--json` 和 `--select /data/items`，再试 `--limit abc`、非法指针和不存在的输出字段 | 成功退出码为 0，JSON 模式在标准输出写一个无 BOM 的 UTF-8 JSON 值，`--select` 输出所选数组。非法参数或指针返回 `INVALID_ARGUMENT` 和退出码 2，缺失输出字段返回 `NOT_FOUND` 和退出码 1。JSON 错误写入标准错误，标准输出为空 |
+| CLI-03 | 用具名选项、`--request-file` 和 `--stdin-json` 分别执行相同的中文曲库筛选。将 `music --action library --json` 的输出通过 `--stdin-bind 'trackId=/data/items/0/id'` 传给 `music --action cover`，再测试重复字段、空输入、越界指针和输入选项互斥 | 三种输入得到相同条目，绑定使用查询返回的曲目 ID。无效输入返回 `INVALID_ARGUMENT` 和退出码 2 |
+| CLI-04 | 在无桌面会话的外部终端查询曲库和视频库，以重复 `--paths` 导入样例，再查询返回的条目。用测试曲目创建、读取、更新及删除歌单，用 CLI 定位并删除本次导入的文件 | 本地运行时可按需启动，中文路径及条目顺序正确。重复导入、失效条目、歌单删除及媒体文件删除符合各操作定义。操作结果可通过后续查询和磁盘状态核对 |
+| CLI-05 | 执行同模块 `batch`，把前一步返回的 ID 绑定到下一步。分别试引用后续步骤，以及在合法批次的中间步骤查询不存在的 ID | 成功返回按请求顺序排列的 `steps`。错误引用在批次开始前被拒绝。中间步骤失败时停止后续步骤，返回 `completedSteps`、`failedStepId`，先前已提交的操作仍可查询 |
+| CLI-06 | 提交视频导入或 MKV 转换任务，在独立 CLI 调用中用 `job` 的 `get`、`list`、`events`、`wait` 查询。另用可控的长任务验证短等待超时、Ctrl+C、续查和取消 | 提交成功退出码为 0，同一运行时内任务 ID 可跨进程使用。完成后 `data.result` 可与磁盘核对。超时返回 124，中断返回 130，两者都可用原 ID 续查。对另一运行中的任务取消后，最终状态为 `canceled`，等待返回退出码 1 |
+| CLI-07 | 先在无桌面的外部终端执行 `music --action player-list --json`。启动桌面后，从内置终端及 Codex 会话用 `NEXUSDESK_CLI` 发现音乐、视频标签并更新播放、进度或音量。另从外部终端保留该会话指向的 `NEXUSDESK_CLI_ENDPOINT`，关闭所属桌面运行时后重试 | 无桌面时返回 `DESKTOP_REQUIRED` 和退出码 3。连接后可用 `tabId` 操作对应窗口的播放器，返回值与界面一致。保留的会话指向失效后返回 `SESSION_CLOSED` 和退出码 3 |
+| CLI-08 | 执行 `video --action tools --json`，按可用条件验证桌面会话中的音乐在线搜索、歌单批量收藏、视频下载及本地 MKV 转换 | 工具可用状态与当前环境一致。搜索返回分页结果，收藏可复用匹配的本地曲目，下载或转换的任务结果可在相应文件路径核对。用有权使用的样例执行媒体操作，记录依赖或来源不可用时的错误与受阻用例 |
+
+发布验收在外部终端用安装目录中的可执行文件验证 CLI 调用路径，并在覆盖升级后启动新版本桌面应用，重跑 CLI-01、CLI-02 和 CLI-07，确认新版程序能连接当前桌面会话并读取测试数据。记录程序完整路径、版本、命令、退出码、输出和任务 ID。缺少桌面、网络、媒体工具或合适样例时，将受影响步骤记录为 `BLOCKED`。
 
 ## 桌面端验收
 
