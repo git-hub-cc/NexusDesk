@@ -67,7 +67,7 @@ fn hardware_transcription() {
     let engine = load_engine(path, "auto").unwrap();
     let generation = CANCEL_GENERATION.load(Ordering::SeqCst);
     for _ in 0..2 {
-        let text = transcribe(&engine, &samples, generation).unwrap();
+        let text = transcribe(&engine, &samples, || check_cancelled(generation)).unwrap();
         eprintln!("{text}");
         assert!(!text.trim().is_empty());
         if let Ok(expected) = std::env::var("NEXUSDESK_STT_EXPECT") {
@@ -77,5 +77,10 @@ fn hardware_transcription() {
             );
         }
     }
-    assert!(transcribe(&engine, &samples, generation.wrapping_add(1)).is_err());
+    assert!(
+        transcribe(&engine, &samples, || check_cancelled(
+            generation.wrapping_add(1)
+        ))
+        .is_err()
+    );
 }

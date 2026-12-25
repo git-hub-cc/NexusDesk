@@ -6,11 +6,14 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use tauri::Manager;
+use tokio::sync::watch;
 
-const MODEL_ID: &str = "sensevoice-small";
+pub(crate) const MODEL_ID: &str = "sensevoice-small";
 const MODEL_REVISION: &str = "2365baeacb507f821a0c8120fcee3d484dba7a07";
 const MODEL_FILES: &[(&str, u64)] = &[("model.int8.onnx", 239_233_841), ("tokens.txt", 315_894)];
-const SAMPLE_RATE: usize = 16_000;
+pub(crate) const SAMPLE_RATE: usize = 16_000;
+pub(crate) const MAX_SEGMENT_SAMPLES: usize = SAMPLE_RATE * 12;
+pub(crate) const SILENCE_RMS: f32 = 0.008;
 static CANCEL_GENERATION: AtomicU64 = AtomicU64::new(0);
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 
@@ -116,7 +119,7 @@ pub async fn stt_prepare(
     model: String,
     language: Option<String>,
 ) -> Result<SttRuntime, String> {
-    let path = model_path(&app, &model)?;
+    let path = model_path(Some(&app), &model)?;
     let language = normalize_language(language.as_deref())?.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
         // 等待上一段推理结束，避免关闭后立即重开时出现忙碌错误。
@@ -140,32 +143,40 @@ pub struct SttModelStatus {
     path: String,
 }
 
-fn model_path(app: &tauri::AppHandle, model: &str) -> Result<PathBuf, String> {
+pub(crate) fn model_path(app: Option<&tauri::AppHandle>, model: &str) -> Result<PathBuf, String> {
     if model != MODEL_ID {
         return Err("不支持的 SenseVoice 模型".into());
     }
-    let bundled_path = app
-        .path()
-        .resource_dir()
-        .map_err(|error| error.to_string())?
-        .join("models")
-        .join(MODEL_ID)
-        .join(MODEL_REVISION);
-    if model_ready(&bundled_path) {
-        return Ok(bundled_path);
+    let model_directory = |base: PathBuf| base.join("models").join(MODEL_ID).join(MODEL_REVISION);
+    if let Some(app) = app {
+        let bundled_path = model_directory(app.path().resource_dir().map_err(|e| e.to_string())?);
+        if model_ready(&bundled_path) {
+            return Ok(bundled_path);
+        }
+        return app
+            .path()
+            .app_data_dir()
+            .map(model_directory)
+            .map_err(|e| e.to_string());
     }
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|error| error.to_string())?
-        .join("models")
-        .join(MODEL_ID)
-        .join(MODEL_REVISION))
+
+    let context = crate::app_context();
+    if let Ok(resources) =
+        tauri::utils::platform::resource_dir(context.package_info(), &Default::default())
+    {
+        let bundled_path = model_directory(resources);
+        if model_ready(&bundled_path) {
+            return Ok(bundled_path);
+        }
+    }
+    dirs::data_dir()
+        .map(|directory| model_directory(directory.join(&context.config().identifier)))
+        .ok_or_else(|| "无法定位应用数据目录".into())
 }
 
 #[tauri::command]
 pub fn stt_model_status(app: tauri::AppHandle, model: String) -> Result<SttModelStatus, String> {
-    let path = model_path(&app, &model)?;
+    let path = model_path(Some(&app), &model)?;
     Ok(SttModelStatus {
         model,
         ready: model_ready(&path),
@@ -200,54 +211,62 @@ async fn download_file(
         .error_for_status()
         .map_err(|error| error.to_string())?;
     let expected = response.content_length();
-    let temporary = path.with_extension("partial");
-    let result = async {
-        let mut file = tokio::fs::File::create(&temporary)
+    // 桌面与独立 CLI 进程可能同时下载，各自使用独立的临时文件。
+    let (file, temporary) = tempfile::NamedTempFile::new_in(root)
+        .map_err(|error| error.to_string())?
+        .into_parts();
+    let mut file = tokio::fs::File::from_std(file);
+    let mut stream = response.bytes_stream();
+    let mut downloaded = 0_u64;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| error.to_string())?;
+        downloaded += chunk.len() as u64;
+        if downloaded > size {
+            break;
+        }
+        file.write_all(&chunk)
             .await
             .map_err(|error| error.to_string())?;
-        let mut stream = response.bytes_stream();
-        let mut downloaded = 0_u64;
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|error| error.to_string())?;
-            file.write_all(&chunk)
-                .await
-                .map_err(|error| error.to_string())?;
-            downloaded += chunk.len() as u64;
-        }
-        if downloaded != size || expected.is_some_and(|length| length != downloaded) {
-            return Err("SenseVoice 模型下载不完整，请重试".into());
-        }
-        file.sync_all().await.map_err(|error| error.to_string())?;
-        drop(file);
-        // Windows 重命名不覆盖已有文件，先移除不完整的旧文件。
-        if path.exists() {
-            tokio::fs::remove_file(&path)
-                .await
-                .map_err(|error| error.to_string())?;
-        }
-        tokio::fs::rename(&temporary, &path)
-            .await
-            .map_err(|error| error.to_string())
     }
-    .await;
-    if result.is_err() {
-        let _ = tokio::fs::remove_file(&temporary).await;
+    if downloaded != size || expected.is_some_and(|length| length != downloaded) {
+        return Err("SenseVoice 模型下载不完整，请重试".into());
     }
-    result
+    file.sync_all().await.map_err(|error| error.to_string())?;
+    drop(file);
+    temporary
+        .persist(&path)
+        .or_else(|error| {
+            if path
+                .metadata()
+                .is_ok_and(|info| info.is_file() && info.len() == size)
+            {
+                Ok(())
+            } else {
+                Err(error)
+            }
+        })
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn stt_download_model(app: tauri::AppHandle, model: String) -> Result<(), String> {
-    let path = model_path(&app, &model)?;
+    let path = model_path(Some(&app), &model)?;
+    ensure_model(&path).await
+}
+
+pub(crate) async fn ensure_model(path: &Path) -> Result<(), String> {
+    if model_ready(path) {
+        return Ok(());
+    }
     static DOWNLOAD_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     let _guard = DOWNLOAD_LOCK
         .get_or_init(|| tokio::sync::Mutex::new(()))
         .lock()
         .await;
-    if model_ready(&path) {
+    if model_ready(path) {
         return Ok(());
     }
-    tokio::fs::create_dir_all(&path)
+    tokio::fs::create_dir_all(path)
         .await
         .map_err(|error| error.to_string())?;
     let client = reqwest::Client::builder()
@@ -256,7 +275,7 @@ pub async fn stt_download_model(app: tauri::AppHandle, model: String) -> Result<
         .build()
         .map_err(|error| error.to_string())?;
     for (name, size) in MODEL_FILES {
-        download_file(&client, &path, name, *size)
+        download_file(&client, path, name, *size)
             .await
             .map_err(|error| format!("下载 {name} 失败：{error}"))?;
     }
@@ -265,7 +284,7 @@ pub async fn stt_download_model(app: tauri::AppHandle, model: String) -> Result<
 
 fn validate_samples(samples: &[f32]) -> Result<(), String> {
     if samples.is_empty()
-        || samples.len() > SAMPLE_RATE * 12
+        || samples.len() > MAX_SEGMENT_SAMPLES
         || samples.iter().any(|sample| !sample.is_finite())
     {
         return Err("音频必须为 16 kHz 单声道有限数值，且长度不超过 12 秒".into());
@@ -283,31 +302,23 @@ pub async fn stt_transcribe(
     request_id: Option<String>,
 ) -> Result<SttTranscription, String> {
     let request_id = request_id.unwrap_or_else(|| "unknown".to_owned());
-    let rms = (samples.iter().map(|sample| sample * sample).sum::<f32>()
-        / samples.len().max(1) as f32)
-        .sqrt();
+    let rms = sample_rms(&samples);
     log::info!(target: "speech", "recognize-start request_id={request_id} samples={} rms={rms:.5} model={model}", samples.len());
     validate_samples(&samples)?;
-    let path = model_path(&app, &model)?;
+    let path = model_path(Some(&app), &model)?;
     let language = normalize_language(language.as_deref())?.to_owned();
     let generation = CANCEL_GENERATION.load(Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         let mut cache = ENGINE.lock().map_err(|_| "语音识别引擎状态不可用")?;
-        check_cancelled(generation)?;
+        let check = || check_cancelled(generation);
+        check()?;
         let engine = engine_for(&mut cache, path, &language)?;
         let filter_noise = filter_noise.unwrap_or(true);
-        let rms = (samples.iter().map(|sample| sample * sample).sum::<f32>()
-            / samples.len() as f32)
-            .sqrt();
-        let text = if filter_noise && rms < 0.008 {
-            String::new()
-        } else {
-            transcribe(engine, &samples, generation)?
-        };
-        check_cancelled(generation)?;
-        let text = filter_transcription(&text, filter_noise);
+        let text = recognize(engine, &samples, rms, filter_noise, check)?;
         let mut hash = 2166136261u32;
-        for byte in text.as_bytes() { hash = hash.wrapping_mul(16777619) ^ u32::from(*byte); }
+        for byte in text.as_bytes() {
+            hash = hash.wrapping_mul(16777619) ^ u32::from(*byte);
+        }
         log::info!(target: "speech", "recognize-result request_id={request_id} text_length={} text_hash={hash:08x}", text.len());
         Ok(SttTranscription {
             text,
@@ -325,13 +336,65 @@ fn check_cancelled(generation: u64) -> Result<(), String> {
     Ok(())
 }
 
-fn transcribe(engine: &Engine, samples: &[f32], generation: u64) -> Result<String, String> {
-    check_cancelled(generation)?;
+pub(crate) fn sample_rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len().max(1) as f32).sqrt()
+}
+
+pub(crate) async fn transcribe_file_segment(
+    path: PathBuf,
+    language: String,
+    samples: Vec<f32>,
+    filter_noise: bool,
+    cancel: watch::Receiver<bool>,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let check = || {
+            if *cancel.borrow() {
+                return Err("识别已取消".into());
+            }
+            Ok(())
+        };
+        check()?;
+        validate_samples(&samples)?;
+        let rms = sample_rms(&samples);
+        if filter_noise && rms < SILENCE_RMS {
+            return Ok(String::new());
+        }
+        let mut cache = ENGINE.lock().map_err(|_| "语音识别引擎状态不可用")?;
+        check()?;
+        let engine = engine_for(&mut cache, path, &language)?;
+        recognize(engine, &samples, rms, filter_noise, check)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn recognize(
+    engine: &Engine,
+    samples: &[f32],
+    rms: f32,
+    filter_noise: bool,
+    check_cancelled: impl Fn() -> Result<(), String>,
+) -> Result<String, String> {
+    check_cancelled()?;
+    if filter_noise && rms < SILENCE_RMS {
+        return Ok(String::new());
+    }
+    let text = transcribe(engine, samples, check_cancelled)?;
+    Ok(filter_transcription(&text, filter_noise))
+}
+
+fn transcribe(
+    engine: &Engine,
+    samples: &[f32],
+    check_cancelled: impl Fn() -> Result<(), String>,
+) -> Result<String, String> {
+    check_cancelled()?;
     let stream = engine.recognizer.create_stream();
     stream.accept_waveform(SAMPLE_RATE as i32, samples);
     // sherpa-onnx 的离线推理没有中断接口，取消后的结果必须丢弃。
     engine.recognizer.decode(&stream);
-    check_cancelled(generation)?;
+    check_cancelled()?;
     stream
         .get_result()
         .map(|result| result.text)

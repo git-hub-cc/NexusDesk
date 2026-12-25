@@ -456,7 +456,7 @@ async fn find_ytdlp() -> Option<PathBuf> {
     find_working_tool(candidates(), "--version").await
 }
 
-async fn find_ffmpeg(ytdlp: Option<&Path>) -> Option<PathBuf> {
+pub(crate) async fn find_ffmpeg(ytdlp: Option<&Path>) -> Option<PathBuf> {
     let name = if cfg!(windows) {
         "ffmpeg.exe"
     } else {
@@ -465,6 +465,10 @@ async fn find_ffmpeg(ytdlp: Option<&Path>) -> Option<PathBuf> {
     let mut paths = Vec::new();
     if let Some(dir) = ytdlp.and_then(Path::parent) {
         paths.push(dir.join(name));
+    }
+    #[cfg(windows)]
+    if let Some(dir) = crate::bundled_software_dir() {
+        paths.push(dir.join("ffmpeg/bin").join(name));
     }
     if let Some(path) = std::env::var_os("PATH") {
         paths.extend(std::env::split_paths(&path).map(|dir| dir.join(name)));

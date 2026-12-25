@@ -23,6 +23,12 @@ pub struct Endpoint {
     pub desktop: bool,
     #[serde(default)]
     pub version: u32,
+    #[serde(default = "legacy_modules")]
+    pub modules: Vec<String>,
+}
+
+fn legacy_modules() -> Vec<String> {
+    ["music", "video", "job"].map(String::from).into()
 }
 
 #[derive(Deserialize, Serialize)]
@@ -565,6 +571,10 @@ fn start(
         token: token.clone(),
         desktop: app.is_some(),
         version: PROTOCOL_VERSION,
+        modules: operations::MODULES
+            .iter()
+            .map(|module| module.name.into())
+            .collect(),
     };
     let directory = endpoint_dir()?;
     let path = directory.join(format!("{id}.json"));
@@ -718,6 +728,23 @@ mod tests {
         assert_eq!(items[0]["name"], "sample.mp4");
         assert_eq!(items[0]["path"], sample.to_string_lossy().as_ref());
         assert_eq!(page.get("nextCursor"), Some(&Value::Null));
+    }
+
+    #[tokio::test]
+    async fn speech_transcribe_accepts_an_omitted_output() {
+        let directory = tempfile::tempdir().unwrap();
+        let missing = directory.path().join("missing.wav");
+        let runtime = headless();
+        let speech = operations::lookup("speech").unwrap();
+        let error = runtime
+            .dispatch(
+                speech,
+                request(speech, "transcribe", json!({"path":missing,"waitMs":1000})),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "NOT_FOUND");
+        assert_eq!(error.details.unwrap()["job"]["state"], "failed");
     }
 
     #[tokio::test]

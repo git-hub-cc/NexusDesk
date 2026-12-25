@@ -2,6 +2,7 @@ mod music;
 mod operations;
 mod protocol;
 mod runtime;
+mod speech;
 mod video;
 
 pub(crate) use runtime::{cleanup_desktop, close_desktop_window, desktop_endpoint, start_desktop};
@@ -224,6 +225,7 @@ async fn discover(request: &Request, action: &Action, desktop: bool) -> Result<O
     for path in paths {
         if let Some(endpoint) = read_endpoint(&path)
             && endpoint.version == runtime::PROTOCOL_VERSION
+            && endpoint.modules.contains(&request.module)
             && (!desktop || endpoint.desktop)
         {
             let connected = tokio::time::timeout(
@@ -246,7 +248,17 @@ async fn connect(request: &Request, action: &Action, desktop: bool) -> Result<En
     if action.job_owner {
         return Err(Error::missing("任务不存在或运行时已退出"));
     }
-    if std::env::var_os("NEXUSDESK_CLI_ENDPOINT").is_some() {
+    if let Some(path) = std::env::var_os("NEXUSDESK_CLI_ENDPOINT") {
+        if let Some(endpoint) = read_endpoint(Path::new(&path))
+            && endpoint.version == runtime::PROTOCOL_VERSION
+            && !endpoint.modules.contains(&request.module)
+        {
+            return Err(Error::new(
+                3,
+                "UNSUPPORTED_MODULE",
+                "当前桌面会话不支持此模块，请使用新版 NexusDesk",
+            ));
+        }
         return Err(Error::new(
             3,
             "SESSION_CLOSED",

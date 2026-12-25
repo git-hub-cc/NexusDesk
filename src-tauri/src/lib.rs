@@ -573,7 +573,7 @@ pub fn run() {
         ]);
             handler(invoke)
         })
-        .build(tauri::generate_context!())
+        .build(app_context())
         .expect("error while building tauri application")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
@@ -593,14 +593,20 @@ pub fn run() {
         });
 }
 
+fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
+#[cfg(windows)]
+fn bundled_software_dir() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    Some(executable.parent()?.join("software"))
+}
+
 fn configure_bundled_software() {
     #[cfg(windows)]
     {
-        let Some(directory) = std::env::current_exe()
-            .ok()
-            .and_then(|path| path.parent().map(|parent| parent.join("software")))
-            .filter(|path| path.is_dir())
-        else {
+        let Some(directory) = bundled_software_dir().filter(|path| path.is_dir()) else {
             return;
         };
         let mut paths: Vec<_> = [

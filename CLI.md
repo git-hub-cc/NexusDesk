@@ -2,7 +2,7 @@
 
 ## 支持范围
 
-NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。当前支持 `music` 和 `video`，后台任务通过配套的 `job` 接口查询、等待或取消。播放器、音乐在线搜索与批量收藏、视频下载使用桌面会话。其余已实现的操作可按需启动本地运行时，任务 ID 可跨调用使用，在所属运行时退出后失效。
+NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。当前支持 `music`、`video` 和 `speech`，后台任务通过配套的 `job` 接口查询、等待或取消。播放器、音乐在线搜索与批量收藏、视频下载使用桌面会话。其余已实现的操作可按需启动本地运行时，任务 ID 可跨调用使用，在所属运行时退出后失效。
 
 版本记录见 [更新记录](docs/changelog/index.md)。
 
@@ -146,6 +146,24 @@ nexusdesk music --action playlist-collect --wait-ms 120000 --name '图片里的 
 & $env:NEXUSDESK_CLI video --action player-list --json | ForEach-Object { $_ }
 & $env:NEXUSDESK_CLI video --action import --paths 'C:/Media/demo.mp4' --wait-ms 30000 --json | ForEach-Object { $_ }
 ```
+
+## 语音转写
+
+`speech --action transcribe` 使用 FFmpeg 解码本地音频或视频的第一条音轨，再用 SenseVoice 在本地识别。完整版自带 FFmpeg；其他版本需安装 FFmpeg。模型缺失时下载与桌面听写相同的模型，模型就绪后可离线转写。
+
+| 参数 | 含义 |
+| --- | --- |
+| `--path <path>` | 本地音频或视频文件，必填 |
+| `--language <auto/zh/en/ja/ko/yue>` | 识别语言，默认 `auto` |
+| `--output <path>` | 可选，写入无 BOM 的 UTF-8 文本。父目录需存在，已有文件返回 `CONFLICT` |
+| `--filter-noise <bool>` | 跳过低音量片段并过滤已知杂音标记，默认 `true` |
+
+```powershell
+$job = & $env:NEXUSDESK_CLI speech --action transcribe --path '.\访谈.mp4' --language zh --output '.\访谈.txt' --json | ForEach-Object { $_ } | ConvertFrom-Json
+& $env:NEXUSDESK_CLI job --action wait --job-id $job.data.id --wait-ms 10000 --json | ForEach-Object { $_ }
+```
+
+任务成功后，`data.result` 包含 `text`、`path`、`outputPath`、`durationMs` 和 `model`。省略 `--output` 时，`outputPath` 为 `null`。文件缺少音轨或音轨未产出采样时返回 `NO_AUDIO`，音频解码失败时返回 `DECODE_FAILED`。有音频但未识别出文字时返回空文本。转写进度以 `processedMs` 表示已处理的音频长度。等待超时后可使用原任务 ID 继续等待。取消任务可使用 `job --action cancel`。
 
 ## 返回值字段
 

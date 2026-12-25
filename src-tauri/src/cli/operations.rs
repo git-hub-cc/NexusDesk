@@ -3,7 +3,7 @@ use super::{
     music,
     protocol::{Error, Result},
     runtime::{Job, MAX_TIMEOUT, Runtime},
-    video,
+    speech, video,
 };
 use serde_json::{Map, Value, json};
 use std::future::Future;
@@ -257,6 +257,8 @@ const MUSIC_JOB: Execution =
 const VIDEO: Execution = Execution::Call(|runtime, request| Box::pin(video::run(runtime, request)));
 const VIDEO_JOB: Execution =
     Execution::Job(|runtime, request, job| Box::pin(video::task(runtime, request, job)));
+const SPEECH_JOB: Execution =
+    Execution::Job(|runtime, request, job| Box::pin(speech::transcribe(runtime, request, job)));
 const VIDEO_ID: Field = Field::new("videoId", NonBlank).required();
 const JOB: Execution = Execution::Call(|runtime, request| Box::pin(runtime.job_operation(request)));
 const WAIT_JOB: Execution =
@@ -314,6 +316,15 @@ pub(super) static MODULES: &[Module] = &[
         ], "Player", Execution::Webview),
         Action::new("player-list", &[], "{tabId,title,available}[]", Execution::Webview),
     ], true),
+    Module::new("speech", &[
+        Action::new("transcribe", &[
+            Field::new("path", Kind::Path).required(),
+            Field::new("language", Choice("auto/zh/en/ja/ko/yue")).default(|| json!("auto")),
+            Field::new("output", Kind::Path),
+            Field::new("filterNoise", Bool).default(|| json!(true)),
+            WAIT,
+        ], "Job", SPEECH_JOB),
+    ], false),
     Module::new("job", &[
         Action::new("get", &[JOB_ID], "Job", JOB).owner(),
         Action::new("list", &[Field::new("state", Choice("queued/running/succeeded/failed/canceled")), CURSOR, LIMIT], "Page<Job>", JOB),
