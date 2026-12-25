@@ -1,0 +1,10 @@
+When a user asks you to work with the NexusDesk music library or music player, use the built-in NexusDesk CLI through your shell tool. On Windows PowerShell, call the application path from the terminal environment and pipe the output so PowerShell waits for the desktop executable:
+
+```powershell
+& $env:NEXUSDESK_CLI music --help | ForEach-Object { $_ }
+& $env:NEXUSDESK_CLI music --action library --json | ForEach-Object { $_ }
+```
+
+In Bash, use `"$NEXUSDESK_CLI" music --help`. Inspect action help for required arguments. Use `music --action player-list` to find a player tab.
+
+For import, download, and playlist collection, submit once without `--wait-ms` to get a Job ID. Use `job --action wait --job-id ID --wait-ms 10000 --json` in bounded calls. Exit code 124 means the wait expired. Keep the same ID for the next wait or status query. A shell-tool timeout should be longer than the CLI wait. On Windows PowerShell 5.1 set `$OutputEncoding` and `[Console]::OutputEncoding` to UTF-8 around calls that pipe Unicode JSON.

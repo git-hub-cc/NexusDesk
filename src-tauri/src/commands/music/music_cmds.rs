@@ -7,14 +7,14 @@ mod lyrics_cache;
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MusicTrack {
-    id: String,
-    title: String,
-    artist: String,
-    album: String,
-    duration: u64,
-    path: Option<String>,
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) artist: String,
+    pub(crate) album: String,
+    pub(crate) duration: u64,
+    pub(crate) path: Option<String>,
     #[serde(default)]
-    cover_path: Option<String>,
+    pub(crate) cover_path: Option<String>,
 }
 
 fn music_client() -> Result<&'static reqwest::Client, String> {
@@ -65,8 +65,8 @@ pub async fn music_cover_url(id: String) -> Result<Option<String>, String> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MusicChorus {
-    start_time: u64,
-    end_time: u64,
+    pub(crate) start_time: u64,
+    pub(crate) end_time: u64,
 }
 
 #[tauri::command]
@@ -127,7 +127,7 @@ pub(in crate::commands) fn music_dir() -> Result<PathBuf, String> {
     Ok(directory)
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MusicPlaylist {
     pub id: String,
@@ -137,7 +137,7 @@ pub struct MusicPlaylist {
     pub track_metadata: std::collections::HashMap<String, MusicPlaylistTrack>,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 pub struct MusicPlaylistTrack {
     pub title: String,
     pub artist: String,
@@ -161,10 +161,56 @@ pub fn list_music_playlists() -> Result<Vec<MusicPlaylist>, String> {
 }
 
 #[tauri::command]
-pub fn save_music_playlists(playlists: Vec<MusicPlaylist>) -> Result<(), String> {
+pub fn save_music_playlists(
+    playlists: Vec<MusicPlaylist>,
+    expected: Option<Vec<MusicPlaylist>>,
+) -> Result<(), String> {
+    with_playlist_lock(|| {
+        if let Some(expected) = expected
+            && list_music_playlists()? != expected
+        {
+            return Err("CONFLICT: 歌单已更新，请在刷新后重新操作".into());
+        }
+        write_playlists(&playlists)
+    })
+}
+
+fn write_playlists(playlists: &[MusicPlaylist]) -> Result<(), String> {
+    use std::io::Write;
     let path = playlist_file()?;
-    let bytes = serde_json::to_vec_pretty(&playlists).map_err(|e| e.to_string())?;
-    std::fs::write(path, bytes).map_err(|e| e.to_string())
+    let mut file =
+        tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(&mut file, playlists).map_err(|e| e.to_string())?;
+    file.flush().map_err(|e| e.to_string())?;
+    file.as_file().sync_all().map_err(|e| e.to_string())?;
+    file.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn with_playlist_lock<T, E: From<String>>(
+    operation: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let path = playlist_file().map_err(E::from)?.with_extension("lock");
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| E::from(e.to_string()))?;
+    lock.lock().map_err(|e| E::from(e.to_string()))?;
+    operation()
+}
+
+pub(crate) fn update_music_playlists<T, E: From<String>>(
+    edit: impl FnOnce(&mut Vec<MusicPlaylist>) -> Result<T, E>,
+) -> Result<T, E> {
+    with_playlist_lock(|| {
+        let mut playlists = list_music_playlists().map_err(E::from)?;
+        let result = edit(&mut playlists)?;
+        write_playlists(&playlists).map_err(E::from)?;
+        Ok(result)
+    })
 }
 
 #[tauri::command]
@@ -629,6 +675,17 @@ pub async fn download_music(
 
 #[tauri::command]
 pub async fn list_local_music() -> Result<Vec<MusicTrack>, String> {
+    let tracks = local_music_tracks()?;
+    let ids = tracks
+        .iter()
+        .filter(|track| !track.id.is_empty() && track.id.bytes().all(|byte| byte.is_ascii_digit()))
+        .map(|track| track.id.clone())
+        .collect();
+    lyrics_cache::backfill(music_dir()?, ids);
+    Ok(tracks)
+}
+
+pub(crate) fn local_music_tracks() -> Result<Vec<MusicTrack>, String> {
     let directory = music_dir()?;
     let mut tracks = Vec::new();
     for entry in std::fs::read_dir(&directory).map_err(|e| e.to_string())? {
@@ -642,7 +699,7 @@ pub async fn list_local_music() -> Result<Vec<MusicTrack>, String> {
         if !path.is_file() {
             continue;
         }
-        if !["mp3", "flac", "m4a", "ogg", "wav", "aac"].contains(&extension.as_str()) {
+        if !crate::commands::media::media_import::AUDIO_EXTENSIONS.contains(&extension.as_str()) {
             continue;
         }
         let Some(file_name) = path.file_stem().and_then(|value| value.to_str()) else {
@@ -674,12 +731,6 @@ pub async fn list_local_music() -> Result<Vec<MusicTrack>, String> {
             cover_path: None,
         }));
     }
-    tracks.sort_by_key(|left| left.title.to_lowercase());
-    let ids = tracks
-        .iter()
-        .filter(|track| !track.id.is_empty() && track.id.bytes().all(|byte| byte.is_ascii_digit()))
-        .map(|track| track.id.clone())
-        .collect();
-    lyrics_cache::backfill(directory, ids);
+    tracks.sort_by_cached_key(|track| (track.title.to_lowercase(), track.id.clone()));
     Ok(tracks)
 }

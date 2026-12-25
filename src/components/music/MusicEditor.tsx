@@ -1,7 +1,8 @@
 import { storedNumber, useGlobalPreference } from "@/hooks/usePersistentState";
 import { settingsStorage } from "@/utils/globalSettings";
 import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -15,6 +16,7 @@ import { importMedia, importSummary } from "@/features/media/utils/mediaImport";
 import { useVirtualList } from "@/hooks/useVirtualList";
 import { chorusRange, type MusicChorus } from "@/features/music/utils/musicChorus";
 import { parseLyrics, activeLyricIndex } from "@/features/music/utils/musicLyrics";
+import { MusicCliError, registerMusicCliPlayer, type PlayerRequest } from "@/features/music/utils/musicCli";
 import {
   registerTabAudioSource, tabAudioAvailable, updatePhoneMusic,
   useAndroidTabAudioStore,
@@ -101,6 +103,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   const [results, setResults] = useState<MusicTrack[]>([]);
   const [localTracks, setLocalTracks] = useState<MusicTrack[]>([]);
   const [playlists, setPlaylists] = useState<MusicPlaylist[]>([]);
+  const savedPlaylists = useRef<MusicPlaylist[]>([]);
   const [playlistDialogOpen, setPlaylistDialogOpen] = useState(false);
   const [playlistName, setPlaylistName] = useState("");
   const [confirmDialog, setConfirmDialog] = useState<{ kind: "track"; track: MusicTrack } | { kind: "playlist"; playlist: MusicPlaylist } | null>(null);
@@ -116,6 +119,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [lyrics, setLyrics] = useState("");
   const [volume, setVolume] = useGlobalPreference("nexusdesk.music.volume", value => storedNumber(value, 0.75, 0, 1));
+  const [muted, setMuted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -166,8 +170,11 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       const lists = rememberPlaylistTracks(savedLists, tracks);
       setLocalTracks(tracks);
       setPlaylists(lists);
+      savedPlaylists.current = savedLists;
       if (JSON.stringify(lists) !== JSON.stringify(savedLists)) {
-        void musicApi.savePlaylists(lists).catch(reason => { if (!cancelled) setError(String(reason)); });
+        void musicApi.savePlaylists(lists, savedLists).then(() => {
+          if (!cancelled && savedPlaylists.current === savedLists) savedPlaylists.current = lists;
+        }).catch(reason => { if (!cancelled) setError(String(reason)); });
       }
       for (const result of [tracksResult, playlistsResult]) {
         if (result.status === "rejected") setError(String(result.reason));
@@ -313,7 +320,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     sendPhoneTrack(phone.session, phone.track);
   }, [phoneSession, playbackMode.id, sendPhoneTrack, volume]);
 
-  const playTrack = async (track: MusicTrack, queue: MusicTrack[], source: LibraryTab = tab) => {
+  const playTrack = async (track: MusicTrack, queue: MusicTrack[], source: LibraryTab = tab, start = true) => {
     const player = audio.current;
     if (!player) return;
     const request = ++playbackRequest.current;
@@ -340,7 +347,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     setPosition(0); setDuration(track.duration / 1000 || 0);
     if (session && mp3Path.current) {
       setCurrent({ ...track, ...saved });
-      startPhoneTrack(session, mp3Path.current, 0, true);
+      startPhoneTrack(session, mp3Path.current, 0, start);
       setError("");
       return;
     }
@@ -355,7 +362,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       if (mp3Path.current && playback?.tabId === tabId && playback.started &&
           playback.status !== "stopping") {
         setCurrent({ ...track, ...saved });
-        startPhoneTrack(playback.id, mp3Path.current, 0, true);
+        startPhoneTrack(playback.id, mp3Path.current, 0, start);
         setError("");
         return;
       }
@@ -365,6 +372,11 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       pendingChorusStart.current = source === "online" ? nextChorus : null;
       player.crossOrigin = tabAudioAvailable ? "anonymous" : null;
       player.src = playUrl;
+      if (!start) {
+        setPlaying(false);
+        setError("");
+        return;
+      }
       try {
         await player.play();
       } catch (reason) {
@@ -456,6 +468,112 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     if (next) void playTrack(next, queueTracks, queueSource);
   };
 
+  const cliBusy = useRef(false);
+  const handleCli = useEffectEvent(async (request: PlayerRequest) => {
+    const player = audio.current;
+    if (!player) throw new MusicCliError("SESSION_CLOSED", "播放器已关闭");
+    if (cliBusy.current) throw new MusicCliError("CONFLICT", "播放器正在处理另一个命令");
+    cliBusy.current = true;
+    try {
+      let media = current;
+      let source: LibraryTab = queueSource;
+      let queue = queueTracks;
+      let next: MusicTrack | undefined;
+      if (request.trackId || request.playlistId || request.step) {
+        const tracks = await musicApi.local();
+        setLocalTracks(tracks);
+        if (request.step) {
+          queue = queueTracks.flatMap(track => tracks.find(item => item.id === track.id) ?? []);
+          if (!media || !queue.length) throw new MusicCliError("NOT_FOUND", "播放队列没有可用的本地曲目");
+          const index = queue.findIndex(track => track.id === media?.id);
+          const direction = request.step === "next" ? 1 : -1;
+          const alternatives = queue.filter(track => track.id !== media?.id);
+          next = playbackMode.id === "shuffle" && alternatives.length
+            ? alternatives[Math.floor(Math.random() * alternatives.length)]
+            : queue[(Math.max(index, 0) + direction + queue.length) % queue.length];
+        } else {
+          source = request.playlistId ? `playlist:${request.playlistId}`
+            : request.source === "local" || request.source === "online" ? request.source : queueSource;
+          if (source.startsWith("playlist:")) {
+            const lists = await musicApi.playlists();
+            const list = lists.find(item => item.id === source.slice(9));
+            if (!list) throw new MusicCliError("NOT_FOUND", "找不到歌单");
+            queue = list.trackIds.flatMap(id => tracks.find(track => track.id === id) ?? []);
+          } else if (source === "local") {
+            queue = tracks;
+          } else {
+            const saved = tracks.find(track => track.id === request.trackId);
+            if (!saved) throw new MusicCliError("FORBIDDEN", "请先将有权使用的曲目导入曲库");
+            queue = [saved];
+          }
+          next = request.trackId ? queue.find(track => track.id === request.trackId) : queue[0];
+        }
+        if (!next) throw new MusicCliError("NOT_FOUND", "队列中没有指定的本地曲目");
+        media = next;
+      }
+      const shouldPlay = request.playing ?? (next ? true : undefined);
+      if ((request.positionMs !== undefined || shouldPlay === true) && !media) {
+        throw new MusicCliError("NOT_FOUND", "请先选择曲目");
+      }
+      if (shouldPlay && !media?.path) throw new MusicCliError("FORBIDDEN", "CLI 仅能播放已保存的本地曲目");
+      if (next) await playTrack(next, queue, source, false);
+      if (shouldPlay && !next) {
+        setQueueTracks(queue.filter(track => track.path));
+      }
+      if (request.positionMs !== undefined) {
+        const seconds = request.positionMs / 1000;
+        seekTo(Number.isFinite(player.duration) ? Math.min(seconds, player.duration) : seconds);
+      }
+      if (request.volume !== undefined) {
+        player.volume = request.volume;
+        setVolume(request.volume);
+      }
+      if (request.muted !== undefined) {
+        player.muted = request.muted;
+        setMuted(request.muted);
+      }
+      if (request.mode) setModeIndex(PLAYBACK_MODES.findIndex(mode => mode.id === request.mode));
+      const phone = phoneTrack.current;
+      if (shouldPlay !== undefined) {
+        if (phone) {
+          phone.track = { ...phone.track, playing: shouldPlay };
+          sendPhoneTrack(phone.session, phone.track);
+        } else if (shouldPlay) {
+          await player.play();
+        } else {
+          player.pause();
+        }
+        setPlaying(shouldPlay);
+      }
+      return {
+        tabId, mediaId: media?.id, playing: phone?.track.playing ?? !player.paused,
+        positionMs: phone?.track.positionMs ?? Math.round(player.currentTime * 1000),
+        durationMs: Number.isFinite(player.duration) ? Math.round(player.duration * 1000) : media?.duration,
+        volume: player.volume, muted: player.muted, mode: request.mode ?? playbackMode.id,
+      };
+    } finally {
+      cliBusy.current = false;
+    }
+  });
+  useEffect(() => registerMusicCliPlayer(tabId, request => handleCli(request)), [tabId]);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    const subscribed = listen("nexusdesk-cli-music-changed", () => {
+      void Promise.all([musicApi.local(), musicApi.playlists()]).then(([tracks, lists]) => {
+        if (disposed) return;
+        setLocalTracks(tracks);
+        savedPlaylists.current = lists;
+        setPlaylists(rememberPlaylistTracks(lists, tracks));
+      }).catch(reason => { if (!disposed) setError(String(reason)); });
+    });
+    void subscribed.catch(console.error);
+    return () => {
+      disposed = true;
+      void subscribed.then(unlisten => unlisten()).catch(console.error);
+    };
+  }, []);
+
 
   const handledPhoneEvent = useRef<typeof phoneEvent>(null);
   const handlePhoneEvent = useEffectEvent((event: typeof phoneEvent) => {
@@ -477,7 +595,18 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
 
   const persistPlaylists = async (next: MusicPlaylist[]) => {
     const remembered = rememberPlaylistTracks(next, localTracks);
-    await musicApi.savePlaylists(remembered);
+    const expected = savedPlaylists.current;
+    try {
+      await musicApi.savePlaylists(remembered, expected);
+    } catch (reason) {
+      if (String(reason).startsWith("CONFLICT:")) {
+        const latest = await musicApi.playlists();
+        savedPlaylists.current = latest;
+        setPlaylists(rememberPlaylistTracks(latest, localTracks));
+      }
+      throw reason;
+    }
+    savedPlaylists.current = remembered;
     setPlaylists(remembered);
   };
   const createPlaylist = async () => {
@@ -577,7 +706,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   const selectedTrack = visibleTracks.find(track => selection?.tab === tab && track.id === selection.id)
     ?? visibleTracks.find(track => track.id === current?.id);
   const coverSource = current?.coverPath ? convertFileSrc(current.coverPath) : onlineCover?.id === current?.id ? onlineCover?.url : undefined;
-  const VolumeIcon = volume === 0 ? VolumeX : volume < .5 ? Volume1 : Volume2;
+  const VolumeIcon = muted || volume === 0 ? VolumeX : volume < .5 ? Volume1 : Volume2;
   const progressPercent = duration ? Math.min(100, position / duration * 100) : 0;
   const highlightedChorus = chorusRange(chorus, duration);
   const chorusLabel = highlightedChorus ? `副歌 ${formatTime(highlightedChorus.start)}–${formatTime(highlightedChorus.end)}` : undefined;
@@ -770,7 +899,21 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     <footer className="music-player shrink-0 border-t border-ide-panel-border">
       <div className="music-now-playing"><div className={`music-cover ${playing ? "is-playing" : ""}`}>{coverSource && current && !coverFailed ? <img src={coverSource} alt={current.album || current.title} onError={() => setCoverFailed(true)} /> : <Music2 size={22} />}</div><div className="min-w-0"><strong>{current ? <MusicSearchButton term={current.title} kind="歌曲" onSearch={searchByKeyword} /> : "尚未播放"}</strong><span>{current ? <MusicSearchButton term={current.artist} kind="歌手" onSearch={searchByKeyword} /> : "从曲库选择一首歌曲"}</span></div></div>
       <div className="music-transport"><div className="music-transport-buttons"><button type="button" title={lyricsOpen ? "收起歌词" : "显示歌词"} aria-label={lyricsOpen ? "收起歌词" : "显示歌词"} disabled={!current} aria-pressed={lyricsOpen} onClick={() => setLyricsOpen(value => !value)}><Captions size={16} /></button><button type="button" title={`${playbackMode.label}（点击切换播放模式）`} aria-label={`播放模式：${playbackMode.label}，点击切换`} onClick={() => setModeIndex(index => (index + 1) % PLAYBACK_MODES.length)}><ModeIcon size={16} /></button><button type="button" title="上一首" aria-label="上一首" disabled={!canSkipTrack} onClick={() => playNext(-1)}><SkipBack size={16} /></button><button type="button" title={playing ? "暂停" : "播放"} aria-label={playing ? "暂停" : "播放"} className="music-play-button" onKeyDown={event => { if (event.code === "Space" || event.key === " ") event.preventDefault(); }} disabled={!current} onClick={() => void togglePlayback()}>{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button><button type="button" title="下一首" aria-label="下一首" disabled={!canSkipTrack} onClick={() => playNext(1)}><SkipForward size={16} /></button></div><div className="music-progress"><span>{formatTime(position)}</span><label className="music-range" title={chorusLabel} style={{"--value": `${progressPercent}%`} as React.CSSProperties}>{highlightedChorus && <span className="music-chorus-highlight" role="img" aria-label={chorusLabel} style={{ left: `${highlightedChorus.start / duration * 100}%`, width: `${(highlightedChorus.end - highlightedChorus.start) / duration * 100}%` }} />}<input aria-label="播放进度" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(position, duration || 0)} onChange={event => seekTo(Number(event.target.value))} onPointerUp={handleProgressPointerUp} /><output>{formatTime(position)}</output></label><span>{formatTime(duration)}</span></div></div>
-      <label className="music-volume"><button type="button" aria-label={volume === 0 ? "恢复音量" : "静音"} onClick={() => setVolume(value => value === 0 ? .75 : 0)}><VolumeIcon size={17} /></button><span className="music-range" style={{"--value": `${volume * 100}%`} as React.CSSProperties}><input type="range" aria-label="音量" min={0} max={1} step={0.01} value={volume} onChange={event => setVolume(Number(event.target.value))} /></span></label>
+      <label className="music-volume"><button type="button" aria-label={muted || volume === 0 ? "恢复音量" : "静音"} onClick={() => {
+        if (muted) {
+          if (audio.current) audio.current.muted = false;
+          setMuted(false);
+          if (volume === 0) setVolume(.75);
+        } else {
+          setVolume(value => value === 0 ? .75 : 0);
+        }
+      }}><VolumeIcon size={17} /></button><span className="music-range" style={{"--value": `${volume * 100}%`} as React.CSSProperties}><input type="range" aria-label="音量" min={0} max={1} step={0.01} value={volume} onChange={event => {
+        if (muted) {
+          if (audio.current) audio.current.muted = false;
+          setMuted(false);
+        }
+        setVolume(Number(event.target.value));
+      }} /></span></label>
     </footer>
   </div>;
 }

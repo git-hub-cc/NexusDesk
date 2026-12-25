@@ -1,4 +1,5 @@
 mod capture_service;
+mod cli;
 mod clone_service;
 pub mod commands;
 pub mod core;
@@ -15,6 +16,10 @@ use state::AppState;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{Emitter, Manager};
+
+pub fn cli_entry() -> Option<i32> {
+    cli::entry()
+}
 
 static STT_SHORTCUT_USERS: OnceLock<Mutex<usize>> = OnceLock::new();
 
@@ -270,6 +275,7 @@ pub fn run() {
             #[cfg(debug_assertions)]
             memory_diagnostics::start(app.handle().clone());
             profiles::create_main(app.handle())?;
+            cli::start_desktop(app.handle());
             commands::desktop::menu_cmds::warmup(app.handle())?;
             capture_service::connect(app.handle().clone());
             Ok(())
@@ -382,6 +388,7 @@ pub fn run() {
             commands::settings::cloud_sync::cloud_connect,
             commands::desktop::navigation_cmds::navigation_fetch_icon,
             commands::music::music_cmds::music_service_resource,
+            cli::cli_music_reply,
             commands::music::music_cmds::music_cover_url,
             commands::music::music_cmds::music_chorus,
             commands::music::music_cmds::music_lyric,
@@ -568,6 +575,7 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                cli::cleanup_desktop();
                 use tauri::Manager;
                 app.state::<commands::android::android_mirror::MirrorState>().shutdown();
                 app.state::<commands::android::android_mirror::app_windows::AppWindows>().shutdown();

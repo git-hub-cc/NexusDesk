@@ -562,6 +562,31 @@ fn fallback_body(body: &[u8], encoding: Option<&str>, model: &str) -> Result<Vec
 
 const BROWSER_PROMPT: &str = include_str!("../../../resources/prompts/codex-browser.md");
 const BROWSER_PROMPT_MARKER: &str = "[NexusDesk browser instructions]";
+const CLI_PROMPT: &str = include_str!("../../../resources/prompts/nexusdesk-cli.md");
+const CLI_PROMPT_MARKER: &str = "[NexusDesk CLI instructions]";
+
+fn cli_request_body(body: &[u8], encoding: Option<&str>) -> Option<Vec<u8>> {
+    let mut value = decode_request(body, encoding).ok()?;
+    if value.get("input")?.is_array() && user_submission(&value).is_none() {
+        return None;
+    }
+    let object = value.as_object_mut()?;
+    let instructions = match object.get("instructions") {
+        None | Some(serde_json::Value::Null) => "",
+        Some(serde_json::Value::String(text)) => text.as_str(),
+        _ => return None,
+    };
+    if instructions.contains(CLI_PROMPT_MARKER) {
+        return None;
+    }
+    object.insert(
+        "instructions".into(),
+        json!(format!(
+            "{instructions}\n\n{CLI_PROMPT_MARKER}\n{CLI_PROMPT}"
+        )),
+    );
+    serde_json::to_vec(&value).ok()
+}
 
 fn browser_request_body(body: &[u8], encoding: Option<&str>) -> Result<Vec<u8>, String> {
     let mut value = decode_request(body, encoding)?;
@@ -1182,6 +1207,21 @@ async fn forward_request(
             }
             Err(error) => return response_error(StatusCode::BAD_REQUEST, &error),
         }
+    } else {
+        body
+    };
+    let body = if runtime.app.is_some()
+        && method == axum::http::Method::POST
+        && uri.path().trim_end_matches('/').ends_with("/responses")
+        && let Some(body) = cli_request_body(
+            &body,
+            headers
+                .get(header::CONTENT_ENCODING)
+                .and_then(|value| value.to_str().ok()),
+        ) {
+        headers.remove(header::CONTENT_ENCODING);
+        headers.remove(header::CONTENT_LENGTH);
+        bytes::Bytes::from(body)
     } else {
         body
     };

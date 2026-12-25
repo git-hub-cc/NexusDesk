@@ -81,7 +81,8 @@ export const musicApi = {
         invoke("download_music", { ...track, url: await resolveGDStudioPlayUrl(track.id) }),
     local: (): Promise<MusicTrack[]> => invoke("list_local_music"),
     playlists: (): Promise<MusicPlaylist[]> => invoke("list_music_playlists"),
-    savePlaylists: (playlists: MusicPlaylist[]): Promise<void> => invoke("save_music_playlists", { playlists }),
+    savePlaylists: (playlists: MusicPlaylist[], expected: MusicPlaylist[]): Promise<void> =>
+        invoke("save_music_playlists", { playlists, expected }),
     deleteLocal: (id: string): Promise<void> => invoke("delete_local_music", { id }),
 };
 export interface VideoToolStatus { ytDlpAvailable: boolean; path: string | null; ffmpegAvailable: boolean }

@@ -118,7 +118,11 @@ fn imported_music_metadata(source: &Path, stem: &str) -> serde_json::Value {
     })
 }
 
-fn import_one(source: &Path, destination: &Path, music: bool) -> Result<Option<bool>, String> {
+fn import_one(
+    source: &Path,
+    destination: &Path,
+    music: bool,
+) -> Result<Option<(PathBuf, bool)>, String> {
     let source = source.canonicalize().map_err(|e| e.to_string())?;
     if !source.is_file() {
         return Err("请选择文件".into());
@@ -223,7 +227,7 @@ fn import_one(source: &Path, destination: &Path, music: bool) -> Result<Option<b
                 return Err(format!("歌曲信息保存失败：{error}"));
             }
         }
-        return Ok(Some(cover.is_some()));
+        return Ok(Some((target, cover.is_some())));
     }
     Err("同名文件过多，无法导入".into())
 }
@@ -248,7 +252,7 @@ fn import_files(
             continue;
         }
         match import_one(source, &destination, music) {
-            Ok(Some(cover)) => {
+            Ok(Some((_, cover))) => {
                 result.imported += 1;
                 result.covers += usize::from(cover);
             }
@@ -260,6 +264,13 @@ fn import_files(
         }
     }
     Ok(result)
+}
+
+pub(crate) fn import_music_path(source: &Path) -> Result<Option<PathBuf>, String> {
+    let destination = crate::commands::music::music_cmds::music_dir()?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    import_one(source, &destination, true).map(|result| result.map(|(path, _)| path))
 }
 
 #[tauri::command]

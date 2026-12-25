@@ -2,7 +2,7 @@
 
 ## 设计范围
 
-NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。本文以 NexusDesk 0.1.45 的源码和桌面功能为基线，定义拟实现的命令及其输入输出。当前仓库的可执行入口启动 Tauri 桌面应用，命令表和示例均为 CLI 实现目标。需要播放器、浏览器、面板或设备输入的命令由对应桌面会话执行，任务和会话由 NexusDesk 运行时持有，供多次 CLI 调用使用。
+NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。本文以 NexusDesk 0.1.45 的桌面功能为基线。首版在应用可执行文件中实现 `music` 以及配套的 `job`，其余模块的命令表描述后续接口。播放器和在线搜索使用桌面会话。其余音乐操作可按需启动本地运行时，任务 ID 可跨调用使用，在所属运行时退出后失效。
 
 功能基线的版本记录见 [更新记录](docs/changelog/index.md)。
 
@@ -12,6 +12,15 @@ NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。�
 `id` 为服务返回的不透明字符串，`str` 为文本，`path` 为路径，`url` 为地址，`bool` 为布尔值，`int` 为整数，`uint` 为非负整数，`num` 为数值，`ratio` 为 0 到 1 的数值。花括号中的斜杠分隔可选枚举值。标记 `?` 的参数可省略，`=` 后为默认值。页码从 1 开始，偏移和数组下标从 0 开始。毫秒、字节和像素在参数名或字段名中标明。jobState 对应 Job.state 枚举。
 
 ## 调用方式
+
+NexusDesk 内置终端和 Codex 会话通过 `NEXUSDESK_CLI` 获取程序的完整路径，并自动连接启动会话的 NexusDesk 窗口。在外部终端中，可通过安装目录下的程序路径调用，或把该目录加入当前终端的 PATH。Windows PowerShell 通过管道等待桌面可执行文件退出，管道结束后可读取 `$LASTEXITCODE`。
+
+```powershell
+& $env:NEXUSDESK_CLI music --action library --json | ForEach-Object { $_ }
+& $env:NEXUSDESK_CLI music --action player-list --json | ForEach-Object { $_ }
+```
+
+`--timeout-ms` 可设置输入和请求的时限，普通操作默认 30000 毫秒。本地运行时启动或连接最多等 5000 毫秒。任务的等待时限由 `--wait-ms` 控制，若同时传 `--timeout-ms`，等待采用较短时限。先提交、再用任务 ID 分段等待，可在每次 shell 调用之间检查进度。批次使用整个批次的请求时限。
 
 ```powershell
 nexusdesk <模块> --action <操作> [--参数 值] [--json]
@@ -120,6 +129,7 @@ nexusdesk document --action extract --path 'C:/Docs/manual.pdf' --output 'C:/Doc
 | `music` | `lyrics` | `--track-id <id>` | `Lyrics` | 获取歌词文本与时间戳 |
 | `music` | `chorus` | `--track-id <id>` | `Range` | 获取副歌区间，缺失时返回 available=false |
 | `music` | `player` | `--tab-id <id>`<br>`--playing <bool>` 可选<br>`--track-id <id>` 可选<br>`--playlist-id <id>` 可选<br>`--source <{local/online/playlist}>` 可选<br>`--step <{previous/next}>` 可选<br>`--position-ms <uint>` 可选<br>`--volume <ratio>` 可选<br>`--muted <bool>` 可选<br>`--mode <{list/single/shuffle}>` 可选 | `Player` | 读取或更新播放器。选曲、切歌和播放规则见下文 |
+| `music` | `player-list` | 无 | `{tabId,title,available}[]` | 发现当前窗口中的音乐标签，打开该标签可使用播放器 |
 | `music` | `playlist-list` | 无 | `Playlist[]` | 列出歌单 |
 | `music` | `playlist-get` | `--playlist-id <id>` | `Playlist` | 读取歌单及失效条目 |
 | `music` | `playlist-create` | `--name <str>`<br>`--track-ids <id[]>` 可选 | `Playlist` | 原子创建歌单和初始条目。已有本地曲目按输入顺序加入，重复 ID 保留首次出现的条目，名称最长 60 字符 |
@@ -130,6 +140,8 @@ nexusdesk document --action extract --path 'C:/Docs/manual.pdf' --output 'C:/Doc
 播放器只传 `tabId` 时返回当前状态。音乐播放器的 `step` 与 `trackId`、`playlistId` 和 `source` 互斥。playlist 来源要求 `playlistId`，local 和 online 来源选曲时要求 `trackId`。仅传 trackId 时用当前播放器来源。选择曲目或切歌默认开始播放，可传 `playing:false` 覆盖。组合更新按选曲或切歌、设置播放位置及其他属性、切换播放状态的顺序应用。参数在更新前统一校验。
 
 ### 一条命令批量收藏
+
+首版在线来源可用于搜索曲目元数据。CLI 播放和收藏使用本地录音。若当前来源缺少可核验的录音下载授权，`download` 可返回已有本地曲目，`playlist-collect` 可复用匹配的本地曲目。需要添加录音时，先用 `import` 导入有权使用的文件。
 
 Codex 从图片识别出歌名后，按原顺序传入每个 `--songs`。知道歌手时，可将歌名和歌手写在同一个搜索词中。以下示例需将占位歌名换成实际可获取的曲目。
 

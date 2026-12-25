@@ -850,6 +850,21 @@ pub async fn start_terminal(
         if let Some(path) = cwd {
             cmd.cwd(path);
         }
+        if let Some(endpoint) = crate::cli::desktop_endpoint() {
+            cmd.env("NEXUSDESK_CLI_ENDPOINT", endpoint);
+            cmd.env("NEXUSDESK_CLI_WINDOW", window.label());
+            if let Ok(executable) = std::env::current_exe() {
+                cmd.env("NEXUSDESK_CLI", &executable);
+                if let Some(directory) = executable.parent() {
+                    let inherited = std::env::var_os("PATH").unwrap_or_default();
+                    if let Ok(path) = std::env::join_paths(
+                        std::iter::once(directory.to_path_buf()).chain(std::env::split_paths(&inherited)),
+                    ) {
+                        cmd.env("PATH", path);
+                    }
+                }
+            }
+        }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         #[cfg(windows)]
