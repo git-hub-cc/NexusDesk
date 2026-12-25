@@ -76,6 +76,37 @@ test('recovers local ConPTY bundle paths when a repaint loses soft wrap flags', 
   }
 });
 
+test('recovers exact Codex installer link ranges without including padding, size or punctuation', async () => {
+  const { Terminal } = require('@xterm/xterm');
+  const head = String.raw`C:\Users\user\Desktop\NexusDesk\src-tauri\target\rust-`;
+  const tail = String.raw`1.95.0\release\bundle\nsis\NexusDesk_0.1.48_x64-setup.exe`;
+  for (const suffix of [' (43.58 MiB)', ';', '；', ',', '.', '; (43.58 MiB)', ' (43.58 MiB);', '']) {
+    const terminal = new Terminal({ cols: 90, rows: 8, allowProposedApi: true });
+    try {
+      await new Promise(resolve => terminal.write(
+        ` › ${head}  \r\n   ${tail}${suffix}  \r\n › C:\\work\\other.exe;\r\n   bin\\another.exe (1 MiB)\r\n`, resolve));
+      const buffer = terminal.buffer.active;
+      assert.equal(buffer.getLine(1).isWrapped, false);
+      for (const row of [1, 2]) {
+        const links = context.exports.terminalBufferFileLinks(buffer, row, terminal.cols, true, true);
+        assert.equal(links.length, 1, suffix);
+        const [link] = links;
+        assert.equal(link.path, head + tail);
+        assert.equal(link.text, head + tail);
+        assert.deepEqual(Array.from(link.rowRanges, ({ start, end }) => [start.x, start.y, end.x, end.y]), [
+          [4, 1, 3 + head.length, 1],
+          [4, 2, 3 + tail.length, 2],
+        ]);
+      }
+      assert.equal(context.exports.terminalBufferFileLinks(buffer, 3, terminal.cols, true, true)[0].path, 'C:\\work\\other.exe');
+      assert.equal(context.exports.terminalBufferFileLinks(buffer, 4, terminal.cols, true, true).length, 0);
+      assert.equal(context.exports.terminalBufferFileLinks(buffer, 2, terminal.cols, true).length, 0);
+    } finally {
+      terminal.dispose();
+    }
+  }
+});
+
 test('reassembles full paths and source positions after terminal reflow', () => {
   const text = 'error C:/projects/a-long-directory/main.ts:12:3';
   for (const cols of [12, 20, 80]) {

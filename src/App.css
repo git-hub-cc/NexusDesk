@@ -680,6 +680,7 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .terminal-history-candidates button:hover, .terminal-history-candidates button:focus-visible { background: var(--ide-hover); outline: none; }
 .terminal-host .xterm { width: 100%; }
 .terminal-host .xterm-viewport { max-height: 100%; overscroll-behavior: contain; }
+.terminal-wrapped-link-underline { position: absolute; margin-top: -2px; border-bottom: 1px solid var(--ide-fg); pointer-events: none; }
 
 /* 语音输入 */
 .stt-floating { position: fixed; z-index: var(--ide-z-floating); right: 24px; bottom: 24px; width: min(390px, calc(100vw - 32px)); padding: 14px; color: var(--ide-text-primary); background: var(--ide-surface-active); border: 1px solid var(--ide-border); border-radius: var(--ide-radius-lg); box-shadow: var(--ide-shadow-dialog); font: var(--ide-font-ui-base) system-ui,sans-serif; }

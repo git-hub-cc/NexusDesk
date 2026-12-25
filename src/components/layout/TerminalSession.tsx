@@ -432,19 +432,49 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       element, terminal, session, getCwd: () => sessionCwd.current, canPaste, focusTerminal, report, setDraggingFiles,
     });
     let hoveredLink: ILink | undefined;
+    let hoveredRowRanges: ILink['range'][] | undefined;
+    const terminalRows = isCodex ? element.querySelector<HTMLElement>('.xterm-rows') : null;
+    const wrappedLinkUnderline = document.createElement('div');
+    wrappedLinkUnderline.setAttribute('aria-hidden', 'true');
+    wrappedLinkUnderline.hidden = true;
+    terminalRows?.after(wrappedLinkUnderline);
+    const drawWrappedLink = () => {
+      wrappedLinkUnderline.replaceChildren();
+      if (!terminalRows || !hoveredRowRanges) return;
+      for (const { start, end } of hoveredRowRanges) {
+        const row = terminalRows.children[start.y - terminal.buffer.active.viewportY - 1];
+        if (!(row instanceof HTMLElement)) continue;
+        const cellWidth = row.getBoundingClientRect().width / terminal.cols;
+        const underline = document.createElement('div');
+        underline.className = 'terminal-wrapped-link-underline';
+        underline.style.left = `${(start.x - 1) * cellWidth}px`;
+        underline.style.top = `${row.offsetTop + row.offsetHeight}px`;
+        underline.style.width = `${(end.x - start.x + 1) * cellWidth}px`;
+        wrappedLinkUnderline.append(underline);
+      }
+    };
+    const redrawWrappedLinkOnScroll = terminal.onScroll(drawWrappedLink);
+    const clearWrappedLinkOnResize = terminal.onResize(() => {
+      if (!hoveredRowRanges) return;
+      hoveredLink = undefined;
+      hoveredRowRanges = undefined;
+      drawWrappedLink();
+    });
     let linkClickTimer: number | undefined;
     let pendingLinkPath: string | undefined;
     const updateLinkModifier = (event: KeyboardEvent | MouseEvent) => {
       if (hoveredLink?.decorations) {
-        hoveredLink.decorations.underline = event.ctrlKey;
+        hoveredLink.decorations.underline = !hoveredRowRanges && event.ctrlKey;
         hoveredLink.decorations.pointerCursor = event.ctrlKey;
       }
+      wrappedLinkUnderline.hidden = !hoveredRowRanges || !event.ctrlKey;
     };
     const clearLinkHover = () => {
       if (hoveredLink?.decorations) {
         hoveredLink.decorations.underline = false;
         hoveredLink.decorations.pointerCursor = false;
       }
+      wrappedLinkUnderline.hidden = true;
     };
     window.addEventListener('keydown', updateLinkModifier);
     window.addEventListener('keyup', updateLinkModifier);
@@ -483,12 +513,23 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
               },
             };
           }
+          const rowRanges = terminalRows ? link.rowRanges : undefined;
           const terminalLink: ILink = {
           text: link.text,
-          range: link.range,
+          range: rowRanges?.find(range => range.start.y === lineNumber) ?? link.range,
           decorations: { underline: false, pointerCursor: false },
-          hover: event => { hoveredLink = terminalLink; updateLinkModifier(event); },
-          leave: () => { if (hoveredLink === terminalLink) hoveredLink = undefined; },
+          hover: event => {
+            hoveredLink = terminalLink;
+            hoveredRowRanges = rowRanges;
+            if (rowRanges) drawWrappedLink();
+            updateLinkModifier(event);
+          },
+          leave: () => {
+            if (hoveredLink !== terminalLink) return;
+            hoveredLink = undefined;
+            hoveredRowRanges = undefined;
+            wrappedLinkUnderline.hidden = true;
+          },
           activate: event => {
             if (!event.ctrlKey || event.button !== 0) return;
             event.preventDefault();
@@ -912,6 +953,9 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       window.removeEventListener("terminal-panel-drag", onPanelDrag);
       setAltCursor(false);
       linkProvider.dispose();
+      redrawWrappedLinkOnScroll.dispose();
+      clearWrappedLinkOnResize.dispose();
+      wrappedLinkUnderline.remove();
       input.dispose();
       themeObserver.disconnect();
       terminal.dispose();

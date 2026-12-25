@@ -5,17 +5,27 @@ function terminalBufferMatches<T extends { start: number; length: number }>(buff
   // ConPTY 可通过 CR/LF 或光标定位重绘自动换行的行，导致
   // xterm 的 isWrapped 标志丢失；仅恢复横跨整行边界的 Windows 路径和网址片段，
   // 普通硬换行和缩进输出仍保持分离。
-  const continues = (row: number): boolean => {
+  const continuationIndent = (row: number): number | undefined => {
     const line = buffer.getLine(row);
-    if (!line) return false;
-    if (line.isWrapped) return true;
-    if (!recoverWindowsWrap || row <= 0) return false;
+    if (!line) return;
+    if (line.isWrapped) return 0;
+    if (!recoverWindowsWrap || row <= 0) return;
     const next = line.translateToString(true);
+    // Codex 工具输出的安装包路径可在终端边界前折行，并添加与标记对齐的缩进。
+    const indentedBundle = includeSourcePaths && next.trimEnd().match(/^( +)[^\s"'<>()|:]*[/\\][^\s"'<>()|:]+\.(?:exe|msi)[;；,.]*(?: \(\d+(?:\.\d+)? (?:B|[KMGT]i?B)\)[;；,.]*)?$/i);
+    if (indentedBundle) {
+      const before = buffer.getLine(row - 1)?.translateToString(true).trimEnd() ?? '';
+      const prefix = before.match(/^ *[›•] +/)?.[0];
+      if (prefix?.length === indentedBundle[1].length && !/\.(?:exe|msi)[;；,.]*$/i.test(before)
+          && /^[A-Za-z]:[/\\][^\s"'<>()|:]+$/.test(before.slice(prefix.length))) {
+        return prefix.length;
+      }
+    }
     const fragment = next.match(/^[^\s"'<>|():]+/)?.[0];
     const position = includeSourcePaths && /^:\d/.test(next);
-    if ((!fragment && !position) || /^[A-Za-z]:[/\\]/.test(next)) return false;
+    if ((!fragment && !position) || /^[A-Za-z]:[/\\]/.test(next)) return;
     const pathFragment = fragment && (/[\\/.]/.test(fragment) || fragment.length === cols);
-    if (!pathFragment && !includeSourcePaths) return false;
+    if (!pathFragment && !includeSourcePaths) return;
     const nextHasPath = includeSourcePaths && parseFilePaths(next).some(link => link.start === 0);
     let prefix = '';
     for (let previous = row - 1; previous >= 0; previous--) {
@@ -25,38 +35,44 @@ function terminalBufferMatches<T extends { start: number; length: number }>(buff
       const prefixLinks = parseFilePaths(prefix);
       const endsAtBoundary = (link: { start: number; length: number }) => link.start + link.length === prefix.length;
       if (includeSourcePaths) {
-        if (!position && prefixLinks.some(link => link.source && endsAtBoundary(link))) return false;
+        if (!position && prefixLinks.some(link => link.source && endsAtBoundary(link))) return;
         if (nextHasPath && (/[;；]$/.test(prefix) || parseFilePaths(prefix + ':1').some(link => link.source
-            && link.start + link.length === prefix.length + 2))) return false;
+            && link.start + link.length === prefix.length + 2))) return;
         // 仅在完整源码位置跨越行边界时恢复 Codex 的重绘续行。
         if (parseFilePaths(prefix + next).some(link => link.source && link.start < prefix.length
             && link.start + link.length > prefix.length
-            && (position || /[/\\]/.test(prefix.slice(link.start))))) return true;
+            && (position || /[/\\]/.test(prefix.slice(link.start))))) return 0;
       }
-      if (pathFragment && (prefixLinks.some(endsAtBoundary) || terminalUrlLinks(prefix).some(endsAtBoundary))) return true;
+      if (pathFragment && (prefixLinks.some(endsAtBoundary) || terminalUrlLinks(prefix).some(endsAtBoundary))) return 0;
       if (/\s/.test(before.getCell(0)?.getChars() ?? '')) break;
     }
-    return false;
   };
   let first = lineNumber - 1;
   if (first < 0 || cols < 1 || !buffer.getLine(first)) return [];
-  while (first > 0 && continues(first)) first--;
+  const indents = new Map<number, number>();
+  for (let indent; first > 0 && (indent = continuationIndent(first)) !== undefined; first--) {
+    indents.set(first, indent);
+  }
   let last = lineNumber - 1;
-  while (last + 1 < buffer.length && continues(last + 1)) last++;
+  for (let indent; last + 1 < buffer.length && (indent = continuationIndent(last + 1)) !== undefined;) {
+    indents.set(++last, indent);
+  }
   let text = '';
   const starts: { x: number; y: number }[] = [];
   const ends: { x: number; y: number }[] = [];
   for (let row = first; row <= last; row++) {
     const line = buffer.getLine(row)!;
-    // 仅续行需要读取完整宽度，最后一行的空白单元格
-    // 属于缓冲区填充，并非输出或文件名的一部分。
+    // 终端自动换行需要读取完整宽度，Codex 提前折行和末行的尾部空白属于缓冲区填充。
     let endCol = cols;
-    if (row === last) {
-      while (endCol > 0 && !line.getCell(endCol - 1)?.getChars()) endCol--;
+    const indentedContinuation = indents.get(row + 1);
+    if (row === last || indentedContinuation) {
+      while (endCol > 0 && !(indentedContinuation
+        ? line.getCell(endCol - 1)?.getChars().trimEnd()
+        : line.getCell(endCol - 1)?.getChars())) endCol--;
       const finalCell = line.getCell(endCol - 1);
       if (finalCell) endCol = Math.min(cols, endCol - 1 + finalCell.getWidth());
     }
-    for (let col = 0; col < endCol; col++) {
+    for (let col = indents.get(row) ?? 0; col < endCol; col++) {
       const cell = line.getCell(col);
       if (!cell || cell.getWidth() === 0) continue;
       const chars = cell.getChars() || ' ';
@@ -73,7 +89,16 @@ function terminalBufferMatches<T extends { start: number; length: number }>(buff
   return parse(text).flatMap(link => {
     const range: ILink['range'] = { start: starts[link.start], end: ends[link.start + link.length - 1] };
     if (lineNumber < range.start.y || lineNumber > range.end.y) return [];
-    return [{ ...link, text: text.slice(link.start, link.start + link.length), range }];
+    let rowRanges: ILink['range'][] | undefined;
+    if ([...indents].some(([row, indent]) => indent > 0 && row >= range.start.y && row < range.end.y)) {
+      rowRanges = [];
+      for (let i = link.start; i < link.start + link.length; i++) {
+        const current = rowRanges.at(-1);
+        if (current?.start.y === starts[i].y) current.end = ends[i];
+        else rowRanges.push({ start: starts[i], end: ends[i] });
+      }
+    }
+    return [{ ...link, text: text.slice(link.start, link.start + link.length), range, rowRanges }];
   });
 }
 
