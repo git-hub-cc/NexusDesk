@@ -1,4 +1,28 @@
 use super::*;
+
+#[test]
+fn existing_entries_keep_their_content_after_source_migration() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch("CREATE TABLE local_history(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, created_at INTEGER NOT NULL, patch TEXT NOT NULL);
+        CREATE TABLE local_history_heads(path TEXT PRIMARY KEY, content TEXT NOT NULL);
+        INSERT INTO local_history_heads VALUES ('old.txt', 'before migration');").unwrap();
+    conn.execute(
+        "INSERT INTO local_history(path,created_at,patch) VALUES ('old.txt',?1,'')",
+        [now()],
+    )
+    .unwrap();
+    init(&conn).unwrap();
+    init(&conn).unwrap();
+    observe(&conn, "old.txt", "after migration", true).unwrap();
+    let entries = list(&conn, "old.txt").unwrap();
+    assert!(entries[0].external);
+    assert!(!entries[1].external);
+    assert_eq!(
+        content(&conn, "old.txt", entries[1].id).unwrap(),
+        "before migration"
+    );
+}
+
 #[test]
 fn identical_adjacent_versions_are_not_stored() {
     let c = Connection::open_in_memory().unwrap();
@@ -17,7 +41,7 @@ fn identical_adjacent_versions_are_not_stored() {
         record(&c, "a", "changed", "changed", now()).unwrap();
     }
     // 插入边界也会直接拒绝重复内容。
-    append(&c, "a", "changed", "changed", now()).unwrap();
+    append(&c, "a", "changed", "changed", now(), false).unwrap();
     let entries = list(&c, "a").unwrap();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].id, latest);

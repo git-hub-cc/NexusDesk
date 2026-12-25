@@ -5,8 +5,10 @@ use gray_matter::engine::YAML;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Read;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct FileNode {
@@ -789,9 +791,12 @@ pub fn create_directory<P: AsRef<Path>>(path: P) -> Result<(), String> {
 }
 
 #[derive(Default)]
-pub struct WatcherState(
-    pub std::sync::Mutex<std::collections::HashMap<String, notify::RecommendedWatcher>>,
-);
+pub struct WatcherState(Mutex<std::collections::HashMap<String, WorkspaceWatcher>>);
+
+struct WorkspaceWatcher {
+    _watcher: notify::RecommendedWatcher,
+    history_enabled: Arc<Mutex<bool>>,
+}
 
 fn should_emit_workspace_path(root: &Path, path: &Path) -> bool {
     if path
@@ -913,10 +918,41 @@ pub fn start_file_watcher(
     app: tauri::AppHandle,
     state: &WatcherState,
 ) -> Result<(), String> {
+    workspace_watcher(path, app, state, true).map(|_| ())
+}
+
+pub fn prepare_workspace_history(
+    path: &str,
+    app: tauri::AppHandle,
+    state: &WatcherState,
+) -> Result<(), String> {
+    let history_enabled = workspace_watcher(path, app, state, false)?;
+    let mut enabled = history_enabled.lock().map_err(|error| error.to_string())?;
+    let root = Path::new(path);
+    capture_workspace_history(db::global_db(), root, [root], false)?;
+    *enabled = true;
+    Ok(())
+}
+
+fn workspace_watcher(
+    path: &str,
+    app: tauri::AppHandle,
+    state: &WatcherState,
+    restart: bool,
+) -> Result<Arc<Mutex<bool>>, String> {
     use notify::Watcher;
     use tauri::Emitter;
+    let mut watchers = state.0.lock().map_err(|error| error.to_string())?;
+    let previous = watchers.get(path);
+    if !restart && let Some(watcher) = previous {
+        return Ok(watcher.history_enabled.clone());
+    }
     let root = std::path::PathBuf::from(path);
     let watched_root = root.clone();
+    let history_enabled = previous
+        .map(|watcher| watcher.history_enabled.clone())
+        .unwrap_or_default();
+    let capture_enabled = history_enabled.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     let mut watcher = notify::recommended_watcher(move |event| {
         let _ = sender.send(event);
@@ -925,11 +961,13 @@ pub fn start_file_watcher(
     watcher
         .watch(&root, notify::RecursiveMode::Recursive)
         .map_err(|e| e.to_string())?;
-    state
-        .0
-        .lock()
-        .map_err(|e| e.to_string())?
-        .insert(path.to_string(), watcher);
+    watchers.insert(
+        path.to_string(),
+        WorkspaceWatcher {
+            _watcher: watcher,
+            history_enabled: history_enabled.clone(),
+        },
+    );
     std::thread::spawn(move || {
         while let Ok(first) = receiver.recv() {
             let mut events = vec![first];
@@ -960,6 +998,27 @@ pub fn start_file_watcher(
                 .collect();
             if needs_rescan || !paths.is_empty() {
                 let overflow = needs_rescan || paths.len() > 2048;
+                let captured = capture_enabled
+                    .lock()
+                    .map_err(|error| error.to_string())
+                    .and_then(|enabled| {
+                        if !*enabled {
+                            return Ok(Vec::new());
+                        }
+                        let scopes: Vec<_> = if overflow {
+                            vec![watched_root.as_path()]
+                        } else {
+                            paths.iter().map(PathBuf::as_path).collect()
+                        };
+                        capture_workspace_history(db::global_db(), &watched_root, scopes, true)
+                    });
+                match captured {
+                    Ok(changed) if !changed.is_empty() => {
+                        let _ = app.emit("local-history-changed", changed);
+                    }
+                    Err(error) => log::warn!("Cannot record workspace history: {error}"),
+                    Ok(_) => (),
+                }
                 let paths: Vec<_> = if overflow {
                     Vec::new()
                 } else {
@@ -972,7 +1031,110 @@ pub fn start_file_watcher(
             }
         }
     });
-    Ok(())
+    Ok(history_enabled)
+}
+
+const MAX_HISTORY_FILE_SIZE: u64 = 2 * 1024 * 1024;
+
+fn capture_workspace_history<'a>(
+    database: &db::Database,
+    root: &Path,
+    scopes: impl IntoIterator<Item = &'a Path>,
+    external: bool,
+) -> Result<Vec<String>, String> {
+    let canonical_root = root.canonicalize().map_err(|error| error.to_string())?;
+    let policy = WorkspacePathPolicy::new(root);
+    {
+        let guard = db::lock_db(database)?;
+        super::local_history::prune(guard.as_ref().expect("SQLite connection initialized"))
+            .map_err(|error| error.to_string())?;
+    }
+    let mut pending: Vec<_> = scopes.into_iter().map(Path::to_path_buf).collect();
+    let mut visited = std::collections::HashSet::new();
+    let mut changed = Vec::new();
+    while let Some(path) = pending.pop() {
+        if !visited.insert(index_path_key(&path.to_string_lossy()))
+            || !should_emit_workspace_path(root, &path)
+            || !policy.allows(&path)
+        {
+            continue;
+        }
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if metadata.is_symlink() {
+            continue;
+        }
+        let Ok(canonical) = path.canonicalize() else {
+            continue;
+        };
+        if !canonical.starts_with(&canonical_root) {
+            continue;
+        }
+        if metadata.is_dir() {
+            if let Ok(entries) = fs::read_dir(&path) {
+                pending.extend(entries.flatten().map(|entry| entry.path()));
+            }
+        } else if metadata.is_file()
+            && metadata.len() <= MAX_HISTORY_FILE_SIZE
+            && let Some(path) = path.to_str()
+            && capture_file_history(database, path, &canonical, external)?
+        {
+            changed.push(path.to_owned());
+        }
+    }
+    Ok(changed)
+}
+
+fn capture_file_history(
+    database: &db::Database,
+    path: &str,
+    canonical: &Path,
+    external: bool,
+) -> Result<bool, String> {
+    use super::path_operations::Scan;
+    let source = Path::new(path);
+    for _ in 0..3 {
+        let scan = Scan::begin([canonical]);
+        let Some(content) = read_history_text(source) else {
+            return Ok(false);
+        };
+        let guard = db::lock_db(database)?;
+        if let Some(result) = scan.apply(|| {
+            let transaction = guard
+                .as_ref()
+                .expect("SQLite connection initialized")
+                .unchecked_transaction()
+                .map_err(|error| error.to_string())?;
+            let changed = super::local_history::observe(&transaction, path, &content, external)?;
+            transaction.commit().map_err(|error| error.to_string())?;
+            Ok(changed)
+        }) {
+            return result;
+        }
+    }
+    Ok(false)
+}
+
+fn read_history_text(path: &Path) -> Option<String> {
+    let before = fs::symlink_metadata(path).ok()?;
+    if !before.is_file() || before.len() > MAX_HISTORY_FILE_SIZE {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(MAX_HISTORY_FILE_SIZE + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_HISTORY_FILE_SIZE
+        || !text_file::unchanged(&Some(before), &fs::symlink_metadata(path).ok())
+    {
+        return None;
+    }
+    decode_text_file(bytes, None)
+        .ok()
+        .map(|(content, _)| content)
 }
 
 fn index_revisions() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {

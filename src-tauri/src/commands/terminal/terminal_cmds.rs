@@ -775,7 +775,7 @@ pub async fn start_terminal(
             window.app_handle().clone(),
             id.clone(),
             cwd.clone().or_else(|| workspace_root.clone()),
-            workspace_root,
+            workspace_root.clone(),
             &proxy_state,
             browser_automation.unwrap_or(false),
         )
@@ -874,6 +874,13 @@ pub async fn start_terminal(
         }
         let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+        if is_codex && let Some(root) = workspace_root.as_deref() {
+            crate::core::fs::prepare_workspace_history(
+                root,
+                window.app_handle().clone(),
+                &window.state::<crate::core::fs::WatcherState>(),
+            )?;
+        }
         let output = output_state.open(window.label(), &id, on_event)?;
         let child = match pair.slave.spawn_command(cmd) {
             Ok(child) => child,

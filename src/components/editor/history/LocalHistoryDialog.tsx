@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
 import { DialogShell } from "@/components/DialogShell";
 import { fsApi, type LocalHistoryEntry, type TextSnapshot } from "@/utils/api";
 import { flushPendingWrites, readOpenFileSnapshot, restoreLocalVersion, useWorkspaceStore } from "@/stores/workspaceStore";
@@ -18,10 +19,13 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
   const [contentLoading, setContentLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
+  const listRequest = useRef(0);
+  const selectedVersion = useRef<number | undefined>(undefined);
   const writes = useRef(Promise.resolve());
   const disk = useRef<Pick<TextSnapshot, "version" | "encoding">>({});
   const selectVersion = useCallback((id: number | undefined) => {
     const token = ++request.current;
+    selectedVersion.current = id;
     setSelected(id); setError(""); setContents(undefined); setPatch("");
     setContentLoading(id !== undefined);
     if (id === undefined) return;
@@ -36,26 +40,37 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
       .catch(e => { if (token === request.current) setError(String(e)); })
       .finally(() => { if (token === request.current) setContentLoading(false); });
   }, [path]);
-  const load = useCallback(async () => {
-    const token = ++request.current;
-    setListLoading(true); setContents(undefined); setContentLoading(false);
+  const load = useCallback(async (background = false) => {
+    const token = ++listRequest.current;
+    if (!background) setListLoading(true);
     try {
       if (isBinaryAsset(path)) throw new Error("二进制文件不支持本地文本历史");
-      await flushPendingWrites();
+      if (!background) await flushPendingWrites();
       const items = await fsApi.localHistory(path);
-      if (token !== request.current) return;
-      setEntries(items); selectVersion(items[0]?.id);
+      if (token !== listRequest.current) return;
+      setEntries(items);
+      if (!background || !items.some(item => item.id === selectedVersion.current)) {
+        selectVersion(items[0]?.id);
+      }
     } catch (e) {
-      if (token !== request.current) return;
-      setError(String(e));
+      if (token === listRequest.current) setError(String(e));
+    } finally {
+      if (token === listRequest.current) setListLoading(false);
     }
-    setListLoading(false);
   }, [path, selectVersion]);
   useEffect(() => {
+    let disposed = false;
+    const requests = [request, listRequest];
+    const subscription = listen<string[]>("local-history-changed", ({ payload }) => {
+      if (!disposed && payload.some(changed => samePath(changed, path))) void load(true);
+    }).catch(console.error);
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 当前值是请求计数器，卸载时递增以取消全部待返回结果。
-    return () => { request.current++; };
-  }, [load]);
+    return () => {
+      disposed = true;
+      for (const counter of requests) counter.current++;
+      void subscription.then(unlisten => unlisten?.());
+    };
+  }, [load, path]);
   const loading = listLoading || contentLoading;
   const canRestore = selected !== undefined && !!contents && !loading && !busy;
   const restore = async () => {
@@ -95,7 +110,7 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
         <button disabled={!canRestore} onClick={() => void restore()} className="shrink-0 rounded-sm ide-button ide-button-secondary px-3 py-1.5">恢复此版本</button>
         <Dialog.Close disabled={busy} aria-label="关闭" title="关闭" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm enabled:hover:bg-ide-hover disabled:cursor-not-allowed disabled:opacity-40"><X size={18} /></Dialog.Close>
       </div>
-      <Dialog.Description id="local-history-description" className="px-3 py-2 text-ui-sm/4 text-ide-text-secondary">保留最近 30 天的保存记录。恢复时也会保留当前版本。</Dialog.Description>
+      <Dialog.Description id="local-history-description" className="px-3 py-2 text-ui-sm/4 text-ide-text-secondary">保留最近 30 天的文本版本。恢复时也会保留当前版本。</Dialog.Description>
       {error && <div role="alert" className="px-3 py-2 text-ide-status-red">{error}</div>}
       <div className="flex min-h-0 flex-1">
         <div className="w-56 shrink-0 overflow-auto border-r border-ide-panel-border" aria-label="历史版本">
@@ -103,6 +118,7 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
             if (selected !== entry.id || (!contents && !contentLoading)) selectVersion(entry.id);
           }} className={`block w-full px-3 py-2 text-left text-ui-sm/4 ${selected === entry.id ? "bg-ide-selection-subtle" : "enabled:hover:bg-ide-hover"}`}>
             {new Date(entry.created_at).toLocaleString()}<span className="ml-2 text-ide-text-muted">#{entry.id}</span>
+            {entry.external && <span className="ml-2 text-ide-text-muted">外部修改</span>}
           </button>)}
         </div>
         <div className="relative min-w-0 flex-1">

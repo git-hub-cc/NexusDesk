@@ -52,7 +52,7 @@ export const searchApi = {
     cancel: (requestId: string): Promise<void> => invoke("cancel_search", { requestId }),
 };
 
-export interface LocalHistoryEntry { id: number; created_at: number }
+export interface LocalHistoryEntry { id: number; created_at: number; external: boolean }
 export type TextEncoding = "utf8" | "utf8Bom" | "utf16Le" | "utf16Be" | "utf16LeNoBom" | "utf16BeNoBom" | "gb18030";
 export interface TextSnapshot { content: string; version?: string; encoding?: TextEncoding; encodingError?: boolean }
 export interface TextSaveResult { logicalChanged: boolean; version: string; encoding: TextEncoding }
