@@ -52,7 +52,7 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
   const started = [Promise.withResolvers(), Promise.withResolvers()];
   const acknowledged = [Promise.withResolvers(), Promise.withResolvers()];
   const writes = [Promise.withResolvers(), Promise.withResolvers()];
-  const element = { clientWidth: 800, clientHeight: 300, addEventListener() {}, removeEventListener() {}, toggleAttribute() {} };
+  const element = { clientWidth: 800, clientHeight: 300, addEventListener() {}, removeEventListener() {}, toggleAttribute() {}, querySelector: () => null };
   class MockTerminal {
     constructor(options) {
       this.options = options;
@@ -64,6 +64,8 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
     loadAddon() {} open() {} focus() {} dispose() { this.disposed = true; }
     attachCustomKeyEventHandler() {}
     onWriteParsed() { return { dispose() {} }; }
+    onScroll() { return { dispose() {} }; }
+    onResize() { return { dispose() {} }; }
     registerLinkProvider() { return { dispose() {} }; }
     onData(handler) { this.input = handler; return { dispose() {} }; }
     write(_data, callback) { assert.ok(!this.disposed); this.input('\x1b[1;1R'); callback(); }
@@ -112,7 +114,7 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
         '--ide-terminal-bright-black': ' #6f737a',
       })[name] ?? '' };
     },
-    document: { documentElement: {}, fonts: { ready: Promise.resolve() } },
+    document: { documentElement: {}, createElement: () => ({ setAttribute() {}, replaceChildren() {}, remove() {}, style: {} }), fonts: { ready: Promise.resolve() } },
     requestAnimationFrame: callback => setImmediate(callback),
     cancelAnimationFrame: clearImmediate,
     MutationObserver: class { observe() {} disconnect() {} },

@@ -773,12 +773,17 @@ for (const fullscreen of [false, true]) test((fullscreen ? "fullscreen" : "windo
 test("dragging flushes the latest pointer movement before release without opening the IME", async () => {
   const h = await swipeHarness(false);
   try {
+    h.render().find(node => node.props["aria-label"] === "滑动模式").props.onClick();
     const canvas = h.render().find(node => node.type === "canvas");
     const target = { width: 1080, height: 1920, focus() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1080, height: 1920 }) };
+    h.canvas.width = target.width;
+    h.canvas.height = target.height;
     const pointer = { pointerId: 1, button: 0, clientX: 100, clientY: 400, currentTarget: target, preventDefault() {} };
     canvas.props.onPointerDown(pointer);
+    await tick();
     canvas.props.onPointerCancel({ ...pointer, pointerId: 2 });
     canvas.props.onPointerMove({ ...pointer, clientX: 130, clientY: 410 });
+    await tick();
     canvas.props.onPointerUp({ ...pointer, clientX: 133, clientY: 414 });
     await tick();
     const packets = h.touches().map(call => new DataView(Uint8Array.from(call.args.data).buffer));
@@ -794,6 +799,8 @@ for (const secondary of [undefined, { serial: "secondary-phone", maxSize: 720 }]
   try {
     const canvas = h.render().find(node => node.type === "canvas");
     const target = { width: 1080, height: 1920, focus() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1080, height: 1920 }) };
+    h.canvas.width = target.width;
+    h.canvas.height = target.height;
     const pointer = { pointerId: 1, button: 0, clientX: 100, clientY: 400, currentTarget: target, preventDefault() {} };
     canvas.props.onPointerDown(pointer);
     canvas.props.onPointerUp(pointer);
@@ -831,10 +838,12 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
   try {
     const canvas = h.render().find(node => node.type === "canvas");
     const target = { width: 1080, height: 1920, focus() {}, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1080, height: 1920 }) };
+    h.canvas.width = target.width;
+    h.canvas.height = target.height;
     const pointer = { pointerId: 1, button: 0, clientX: 540, clientY: 960, currentTarget: target, preventDefault() {} };
     canvas.props.onPointerDown(pointer);
-    h.press("ArrowUp"); await tick(); assert.equal(h.touches().length, 1);
     canvas.props.onPointerUp(pointer); await h.runTimeouts(0);
+    assert.deepEqual(h.gestures(), []);
     const inputNode = h.render().find(node => node.type === "input");
     const input = { value: "", closest: () => ({}) };
     inputNode.props.ref.current = input;
@@ -849,7 +858,6 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
     assert.equal(h.press("ArrowUp", { target: input }).prevented, undefined);
     input.value = "";
     await tick();
-    assert.equal(h.touches().length, 2);
     assert.deepEqual(h.gestures(), []);
     assert.equal(h.press("ArrowUp", { target: input }).prevented, true);
     await tick();

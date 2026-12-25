@@ -1043,6 +1043,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const send = (bytes: Uint8Array) => {
     const current = connection.current;
     if (!current || current.ended) return Promise.resolve();
+    const message = bytes.slice();
     const diagnostic = bytes[0] === 2 ? pointerDiagnostics.current : null;
     const action = bytes[1];
     const queuedAt = performance.now();
@@ -1067,7 +1068,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       }
       if (current.ended) return;
       if (actionTiming) actionTiming.startedAt = performance.now();
-      await invoke("mirror_control", { id: current.id, data: Array.from(bytes) });
+      await invoke("mirror_control", { id: current.id, data: Array.from(message) });
       if (actionTiming) actionTiming.completedAt = performance.now();
     }).catch(reason => { if (mounted.current && connection.current === current) { setError(String(reason)); disconnect(); } });
     return current.queue;
@@ -1442,6 +1443,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
               lastTouch.current = touch(e, 1);
             } else {
               if (lastMove.current) send(lastMove.current);
+              else if (current.dragged || distance > 8) send(touch(e, 2));
               lastTouch.current = touch(e, 1);
             }
             releasePointer();

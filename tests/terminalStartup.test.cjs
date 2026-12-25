@@ -131,7 +131,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     await new Promise(resolve => setImmediate(resolve));
   };
   const wheelHandlers = [];
-  const element = { clientWidth: 800, clientHeight: 400, toggleAttribute() {}, addEventListener(type, handler) { if (type === 'wheel') wheelHandlers.push(handler); }, removeEventListener() {} };
+  const element = { clientWidth: 800, clientHeight: 400, toggleAttribute() {}, querySelector: () => null, addEventListener(type, handler) { if (type === 'wheel') wheelHandlers.push(handler); }, removeEventListener() {} };
   class MockTerminal {
     options = {};
     oscHandlers = new Map();
@@ -145,6 +145,8 @@ test('terminal preserves startup and releases proxy when closed', async () => {
       } };
     }
     onWriteParsed(handler) { this.parsed = handler; return { dispose() {} }; }
+    onScroll() { return { dispose() {} }; }
+    onResize() { return { dispose() {} }; }
     attachCustomKeyEventHandler(handler) { this.keys = handler; }
     refresh(first, last) { this.refreshedRows = [first, last]; }
     scrollLines(lines) { this.scrolled = (this.scrolled ?? 0) + lines; }
@@ -259,7 +261,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
       },
       removeEventListener(type, handler) { windowHandlers.get(type)?.delete(handler); },
     }, setTimeout, clearTimeout,
-    document: { documentElement: root, fonts: { ready: Promise.resolve(), addEventListener() {}, removeEventListener() {} } },
+    document: { documentElement: root, createElement: () => ({ setAttribute() {}, replaceChildren() {}, remove() {}, style: {} }), fonts: { ready: Promise.resolve(), addEventListener() {}, removeEventListener() {} } },
     requestAnimationFrame: callback => { frames.set(++frameId, callback); return frameId; },
     cancelAnimationFrame: id => frames.delete(id),
     MutationObserver: class {
