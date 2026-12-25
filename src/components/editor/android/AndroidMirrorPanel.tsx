@@ -362,6 +362,12 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     cancelGesture();
     const current = connection.current;
     connection.current = null;
+    wheelGeneration.current++;
+    wheelDelta.current = 0;
+    if (wheelStopTimer.current !== null) {
+      window.clearTimeout(wheelStopTimer.current);
+      wheelStopTimer.current = null;
+    }
     pointer.current = null;
     setSwipeMode(false);
     imeComposingRef.current = false;
@@ -1197,10 +1203,49 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const sendAndroidBackRef = useRef(sendAndroidBack);
   const setMirrorFullscreenRef = useRef(setMirrorFullscreen);
   const startGestureRef = useRef(startGesture);
+  const wheelGestureQueue = useRef(Promise.resolve());
+  const wheelDelta = useRef(0);
+  const wheelGeneration = useRef(0);
+  const wheelStopTimer = useRef<number | null>(null);
   keyRef.current = key;
   sendAndroidBackRef.current = sendAndroidBack;
   setMirrorFullscreenRef.current = setMirrorFullscreen;
   startGestureRef.current = startGesture;
+  const handleWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
+    if (!connected || !visible.current || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const session = connection.current;
+    if (!session || session.ended) return;
+    if (wheelStopTimer.current !== null) window.clearTimeout(wheelStopTimer.current);
+    const generation = wheelGeneration.current;
+    wheelStopTimer.current = window.setTimeout(() => {
+      wheelGeneration.current++;
+      wheelDelta.current = 0;
+      wheelStopTimer.current = null;
+    }, 120);
+    const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.currentTarget.clientHeight : 1;
+    wheelDelta.current += event.deltaY * scale;
+    const action = wheelDelta.current < 0 ? "down" : "up";
+    const count = Math.floor(Math.abs(wheelDelta.current) / 80);
+    if (!count) return;
+    wheelDelta.current %= 80;
+    wheelGestureQueue.current = wheelGestureQueue.current.then(async () => {
+      for (let index = 0; index < count; index++) {
+        while (gesture.current?.connection === session) {
+          await new Promise(resolve => setTimeout(resolve, 16));
+        }
+        if (wheelGeneration.current !== generation || !visible.current
+          || connection.current !== session || session.ended) return;
+        await startGestureRef.current(action);
+      }
+    }).catch(reason => {
+      console.warn("[android-mirror] wheel gesture failed", reason);
+    });
+  };
+  useEffect(() => () => {
+    if (wheelStopTimer.current !== null) window.clearTimeout(wheelStopTimer.current);
+  }, []);
   useEffect(() => {
     const onWindowKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !active || !connected || document.hidden || !document.hasFocus()) return;
@@ -1346,6 +1391,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           aspectRatio: dimensions.width ? `${dimensions.width}/${dimensions.height}` : undefined,
         }}
         onContextMenu={e => e.preventDefault()}
+        onWheel={handleWheel}
         onPointerDown={e => {
           if (!connected || pointer.current !== null || gesture.current) return;
           e.preventDefault(); e.currentTarget.focus();
