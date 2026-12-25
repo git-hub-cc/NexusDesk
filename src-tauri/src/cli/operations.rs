@@ -3,6 +3,7 @@ use super::{
     music,
     protocol::{Error, Result},
     runtime::{Job, MAX_TIMEOUT, Runtime},
+    video,
 };
 use serde_json::{Map, Value, json};
 use std::future::Future;
@@ -253,6 +254,10 @@ const CURSOR: Field = Field::new("cursor", NonBlank);
 const MUSIC: Execution = Execution::Call(|runtime, request| Box::pin(music::run(runtime, request)));
 const MUSIC_JOB: Execution =
     Execution::Job(|runtime, request, job| Box::pin(music::task(runtime, request, job)));
+const VIDEO: Execution = Execution::Call(|runtime, request| Box::pin(video::run(runtime, request)));
+const VIDEO_JOB: Execution =
+    Execution::Job(|runtime, request, job| Box::pin(video::task(runtime, request, job)));
+const VIDEO_ID: Field = Field::new("videoId", NonBlank).required();
 const JOB: Execution = Execution::Call(|runtime, request| Box::pin(runtime.job_operation(request)));
 const WAIT_JOB: Execution =
     Execution::Wait(|runtime, request| Box::pin(runtime.job_operation(request)));
@@ -293,6 +298,21 @@ pub(super) static MODULES: &[Module] = &[
             Field::new("intervalMs", uint(0, MAX_TIMEOUT)).default(|| json!(0)), Field::new("randomMs", uint(0, MAX_TIMEOUT)).default(|| json!(0)),
             Field::new("resultNumber", uint(1, SAFE_INTEGER)).default(|| json!(1)), WAIT,
         ], "Job", MUSIC_JOB).desktop(|_, _| true).rules(music::validate_name, "歌单名称最长为 60 字符。"),
+    ], true),
+    Module::new("video", &[
+        Action::new("library-list", &[Field::new("query", Text), CURSOR, LIMIT], "Page<Video>", VIDEO),
+        Action::new("import", &[Field::new("paths", Paths).required(), WAIT], "Job", VIDEO_JOB).partial_items("/result/items"),
+        Action::new("delete", &[VIDEO_ID], "Ack", VIDEO),
+        Action::new("reveal", &[VIDEO_ID], "Ack", VIDEO),
+        Action::new("tools", &[], "VideoTools", VIDEO),
+        Action::new("download", &[Field::new("input", NonBlank).required(), WAIT], "Job", VIDEO_JOB).desktop(|_, _| true),
+        Action::new("convert-mkv", &[Field::new("path", Kind::Path).required(), WAIT], "Job", VIDEO_JOB),
+        Action::new("player", &[
+            Field::new("tabId", NonBlank).required(), Field::new("playing", Bool), Field::new("videoId", NonBlank),
+            Field::new("positionMs", uint(0, SAFE_INTEGER)), Field::new("volume", Ratio), Field::new("muted", Bool),
+            Field::new("display", Choice("normal/expanded/fullscreen")),
+        ], "Player", Execution::Webview),
+        Action::new("player-list", &[], "{tabId,title,available}[]", Execution::Webview),
     ], true),
     Module::new("job", &[
         Action::new("get", &[JOB_ID], "Job", JOB).owner(),

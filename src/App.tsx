@@ -17,10 +17,11 @@ import { showError } from "@/utils/dialogs";
 import { isRemotePath, remotePath } from "@/features/workspace/utils/remote";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { dispatchMusicCli } from "@/features/music/utils/musicCli";
+import { dispatchVideoCli } from "@/features/video/utils/videoCli";
 import { listenDesktopCli } from "@/utils/desktopCli";
 
 function App() {
-  useEffect(() => listenDesktopCli(new Map([["music", dispatchMusicCli]])), []);
+  useEffect(() => listenDesktopCli(new Map([["music", dispatchMusicCli], ["video", dispatchVideoCli]])), []);
   const [searchOpen, setSearchOpen] = useState(false);
   const openSearch = useCallback(() => { setRecentOpen(false); setSearchOpen(true); }, []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);

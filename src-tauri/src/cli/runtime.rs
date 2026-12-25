@@ -13,7 +13,7 @@ use tauri::{Emitter, Manager};
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
-pub(super) const PROTOCOL_VERSION: u32 = 1;
+pub(super) const PROTOCOL_VERSION: u32 = 2;
 pub(super) const MAX_TIMEOUT: u64 = 86_400_000;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -79,6 +79,7 @@ pub(super) struct Runtime {
     jobs: Mutex<Vec<Arc<Job>>>,
 }
 
+#[derive(Clone)]
 pub(super) struct Job {
     status: watch::Sender<Value>,
     cancel: watch::Sender<bool>,

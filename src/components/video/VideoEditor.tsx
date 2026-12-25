@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import type Plyr from "plyr";
 import { homeDir, join } from "@tauri-apps/api/path";
 import { listen } from "@tauri-apps/api/event";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -12,6 +14,8 @@ import { fsApi, videoApi, type LocalVideo, type VideoToolStatus } from "@/utils/
 import { AssetVideo } from "@/components/editor/markdown/MarkdownEditor";
 import { useVirtualList } from "@/hooks/useVirtualList";
 import { registerTabAudioSource, tabAudioAvailable } from "@/stores/androidTabAudioStore";
+import { registerVideoCliPlayer, waitForVideoMetadata } from "@/features/video/utils/videoCli";
+import { CliError } from "@/utils/desktopCli";
 
 const size = (value: number) => value > 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(1)} GB` : `${(value / 1024 ** 2).toFixed(0)} MB`;
 type DownloadProgress = {
@@ -57,6 +61,8 @@ function VideoCover({ path }: { path: string | null }) {
 const videoRowHeight = 58;
 
 export function VideoEditor({ active, tabId }: { active: boolean; tabId: string }) {
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const audioSource = useId();
   useEffect(() => {
     if (tabAudioAvailable) return registerTabAudioSource(tabId, audioSource);
@@ -69,6 +75,14 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
   const [selection, setSelection] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<HTMLElement>(null);
+  const cliPlayer = useRef<{ player: Plyr; signal: AbortSignal } | null>(null);
+  const onPlayer = useCallback((player: Plyr, signal: AbortSignal) => {
+    cliPlayer.current = { player, signal };
+    signal.addEventListener("abort", () => {
+      if (player.fullscreen.active) player.fullscreen.exit();
+      cliPlayer.current = null;
+    }, { once: true });
+  }, []);
   const [playRequest, setPlayRequest] = useState(0);
   const [query, setQuery] = useState("");
   const [destination, setDestination] = useState("");
@@ -103,7 +117,11 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [active, expanded, confirmVideo]);
   useEffect(() => {
-    if (!active) setExpanded(false);
+    if (!active) {
+      setExpanded(false);
+      const fullscreen = cliPlayer.current?.player.fullscreen;
+      if (fullscreen?.active) fullscreen.exit();
+    }
   }, [active]);
   const refresh = useCallback(async () => {
     try { setVideos(await videoApi.local()); }
@@ -115,6 +133,74 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
       setMessage(String(reason)); setError(true);
     });
   }, [refresh]);
+  useEffect(() => {
+    let disposed = false;
+    const subscription = listen("nexusdesk-cli-video-changed", () => {
+      if (!disposed) void refresh();
+    });
+    return () => {
+      disposed = true;
+      void subscription.then(unlisten => unlisten()).catch(console.error);
+    };
+  }, [refresh]);
+  useLayoutEffect(() => registerVideoCliPlayer(tabId, async request => {
+    const { videoId, display, positionMs, volume, muted } = request;
+    const playing = request.playing ?? (videoId === undefined ? undefined : true);
+    const updates = [videoId, display, positionMs, volume, muted, playing].some(value => value !== undefined);
+    const next = videoId === undefined ? current : (await videoApi.local()).find(video => video.path === videoId);
+    if (!activeRef.current && updates) throw new CliError("CONFLICT", "请先激活视频标签");
+    if (videoId !== undefined && !next) throw new CliError("NOT_FOUND", "本地视频不存在");
+    if (!next && (positionMs !== undefined || playing === true || (display && display !== "normal")
+      || volume !== undefined || muted !== undefined)) {
+      throw new CliError("INVALID_ARGUMENT", "请先选择要控制的视频");
+    }
+    if (next && videoId !== undefined) {
+      flushSync(() => {
+        setSelection(next.path);
+        setCurrent(next);
+        setPlayRequest(0);
+      });
+    }
+    const controller = cliPlayer.current;
+    const media = playerRef.current?.querySelector("video");
+    if ((positionMs !== undefined || playing) && media && controller) {
+      await waitForVideoMetadata(media, controller.signal);
+      if (!activeRef.current) throw new CliError("CONFLICT", "请先激活视频标签");
+    }
+    if (positionMs !== undefined && media) {
+      media.currentTime = Number.isFinite(media.duration) ? Math.min(media.duration, positionMs / 1000) : positionMs / 1000;
+    }
+    if (media && volume !== undefined) media.volume = volume;
+    if (media && muted !== undefined) media.muted = muted;
+
+    let isExpanded = expanded;
+    const fullscreen = controller?.player.fullscreen as (Plyr.FullscreenControl & { forceFallback: boolean }) | undefined;
+    if (display !== undefined) {
+      isExpanded = display === "expanded";
+      setExpanded(isExpanded);
+      if (display === "fullscreen" && fullscreen && !fullscreen.active) {
+        // CLI 请求没有用户手势，使用 Plyr 的窗口内全屏。
+        fullscreen.forceFallback = true;
+        controller?.player.once("exitfullscreen", () => { fullscreen.forceFallback = false; });
+        fullscreen.enter();
+      } else if (display !== "fullscreen" && fullscreen?.active) {
+        if (document.fullscreenElement?.contains(media ?? null)) await document.exitFullscreen();
+        else fullscreen.exit();
+      }
+    }
+    if (playing && media) await media.play();
+    if (playing === false) media?.pause();
+    return {
+      tabId,
+      mediaId: next?.path,
+      playing: !!media && !media.paused && !media.ended,
+      positionMs: Math.round((media?.currentTime ?? 0) * 1000),
+      durationMs: media && Number.isFinite(media.duration) ? Math.round(media.duration * 1000) : undefined,
+      volume: media?.volume ?? 1,
+      muted: media?.muted ?? false,
+      display: fullscreen?.active ? "fullscreen" : isExpanded ? "expanded" : "normal",
+    };
+  }), [current, expanded, tabId]);
   useEffect(() => {
     if (!active) return;
     let disposed = false;
@@ -337,7 +423,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
         <button type="button" className="video-expand-button" aria-label={expanded ? "收起播放器" : "扩展播放器"} aria-pressed={expanded} title={expanded ? "收起播放器（Esc）" : "扩展播放器"} disabled={!current} onClick={() => setExpanded(value => !value)}>
           {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
         </button>
-        {current && <AssetVideo source={current.path} note={current.path} alt={current.name} poster={current.coverPath ? convertFileSrc(current.coverPath) : undefined} fit active={active} playRequest={playRequest} tabAudioSource={tabAudioAvailable ? audioSource : undefined} />}
+        {current && <AssetVideo source={current.path} note={current.path} alt={current.name} poster={current.coverPath ? convertFileSrc(current.coverPath) : undefined} fit active={active} playRequest={playRequest} tabAudioSource={tabAudioAvailable ? audioSource : undefined} onPlayer={onPlayer} />}
       </section>
     </div>
     <Dialog.Root open={!!overwriteDownload} onOpenChange={open => { if (!open) setOverwriteDownload(null); }}>

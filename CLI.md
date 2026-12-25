@@ -2,7 +2,7 @@
 
 ## 设计范围
 
-NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。本文以 NexusDesk 0.1.45 的桌面功能为基线。首版在应用可执行文件中实现 `music` 以及配套的 `job`，其余模块的命令表描述后续接口。播放器、在线搜索和批量收藏使用桌面会话。其余音乐操作可按需启动本地运行时，任务 ID 可跨调用使用，在所属运行时退出后失效。
+NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。本文以 NexusDesk 0.1.45 的桌面功能为基线。应用可执行文件已实现 `music`、`video` 及配套的 `job`，其余模块的命令表描述后续接口。播放器、音乐在线搜索与批量收藏、视频下载使用桌面会话。其余已实现的操作可按需启动本地运行时，任务 ID 可跨调用使用，在所属运行时退出后失效。
 
 功能基线的版本记录见 [更新记录](docs/changelog/index.md)。
 
@@ -169,8 +169,17 @@ nexusdesk music --action playlist-collect --wait-ms 120000 --name '图片里的 
 | `video` | `download` | `--input <str>` | `Job` | 解析视频直链、分享文案或工具支持的链接，可用任务接口取消 |
 | `video` | `convert-mkv` | `--path <path>` | `Job` | 执行 MKV 到 MP4 转换，可用任务接口取消 |
 | `video` | `player` | `--tab-id <id>`<br>`--playing <bool>` 可选<br>`--video-id <id>` 可选<br>`--position-ms <uint>` 可选<br>`--volume <ratio>` 可选<br>`--muted <bool>` 可选<br>`--display <{normal/expanded/fullscreen}>` 可选 | `Player` | 读取或更新播放器。选片和播放规则见下文 |
+| `video` | `player-list` | 无 | `{tabId,title,available}[]` | 发现当前窗口中的视频标签 |
 
-视频播放器只传 `tabId` 时读状态。指定视频默认播放，可用 `playing:false` 覆盖。positionMs、volume、muted 和 display 可以在同一次请求中设置，先选片，再更新属性和播放状态。
+从 `library-list` 或下载任务的 `data.result.id` 获取视频 ID。视频重命名后重新查询 ID。导入结果按输入顺序返回，已在视频库中的文件和同一次请求中的重复文件标记为 `skipped:true`。下载到视频库，发现同名文件时返回 `CONFLICT`。转换在源 MKV 所在目录生成 MP4，任务结果的 `path` 可用于后续导入。视频支持同模块 `batch`。
+
+视频播放器只传 `tabId` 时读状态。修改前请激活对应视频标签。指定视频默认播放，可用 `playing:false` 覆盖。positionMs、volume、muted 和 display 可以在同一次请求中设置，先选片，再更新属性和播放状态。`fullscreen` 使用视频播放器的窗口内全屏。
+
+```powershell
+& $env:NEXUSDESK_CLI video --action library-list --query '演示' --json | ForEach-Object { $_ }
+& $env:NEXUSDESK_CLI video --action player-list --json | ForEach-Object { $_ }
+& $env:NEXUSDESK_CLI video --action import --paths 'C:/Media/demo.mp4' --wait-ms 30000 --json | ForEach-Object { $_ }
+```
 
 ## 导航、浏览器与云同步
 

@@ -129,13 +129,18 @@ pub struct LocalVideo {
     pub modified: u64,
 }
 
-#[tauri::command]
-pub fn list_local_videos() -> Result<Vec<LocalVideo>, String> {
+pub(crate) fn video_directory() -> Result<PathBuf, String> {
     let root = dirs::home_dir()
         .ok_or("无法获取用户目录")?
         .join(".nexus")
         .join("video");
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    Ok(root)
+}
+
+#[tauri::command]
+pub fn list_local_videos() -> Result<Vec<LocalVideo>, String> {
+    let root = video_directory()?;
     let mut videos = Vec::new();
     for entry in std::fs::read_dir(&root).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -169,6 +174,7 @@ pub fn list_local_videos() -> Result<Vec<LocalVideo>, String> {
         b.modified
             .cmp(&a.modified)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.path.cmp(&b.path))
     });
     Ok(videos)
 }
@@ -822,6 +828,7 @@ fn douyin_target(input: &reqwest::Url) -> Result<reqwest::Url, String> {
 async fn resolve_douyin(
     app: &tauri::AppHandle,
     input: &reqwest::Url,
+    cancel: &mut oneshot::Receiver<()>,
 ) -> Result<(String, String), String> {
     let target = douyin_target(input)?;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -848,10 +855,13 @@ async fn resolve_douyin(
             }
             matches!(url.scheme(), "http" | "https")
         }).build().map_err(|e| format!("无法启动抖音解析器：{e}"))?;
-    let result = tokio::time::timeout(std::time::Duration::from_secs(60), rx)
-        .await
-        .map_err(|_| "抖音解析超时，请检查网络或分享链接".to_string())
-        .and_then(|received| received.map_err(|_| "抖音解析已中断".to_string()));
+    let result = tokio::select! {
+        _ = cancel => Err("下载已取消".into()),
+        received = tokio::time::timeout(std::time::Duration::from_secs(60), rx) => {
+            received.map_err(|_| "抖音解析超时，请检查网络或分享链接".to_string())
+                .and_then(|received| received.map_err(|_| "抖音解析已中断".to_string()))
+        }
+    };
     let _ = window.close();
     result?
 }
@@ -985,6 +995,13 @@ pub async fn transcode_video_for_preview(path: String) -> Result<String, String>
 
 #[tauri::command]
 pub async fn convert_mkv_to_mp4(path: String) -> Result<String, String> {
+    convert_mkv_with_cancel(path, std::future::pending()).await
+}
+
+pub(crate) async fn convert_mkv_with_cancel(
+    path: String,
+    cancel_request: impl Future<Output = ()>,
+) -> Result<String, String> {
     let source = PathBuf::from(&path)
         .canonicalize()
         .map_err(|_| "MKV 文件不存在或无法访问")?;
@@ -1000,17 +1017,25 @@ pub async fn convert_mkv_to_mp4(path: String) -> Result<String, String> {
     }
     let task_key = source.to_string_lossy().to_ascii_lowercase();
     let (cancel_tx, mut cancel_rx) = oneshot::channel();
+    let cancel = std::sync::Arc::new(tokio::sync::Mutex::new(Some(cancel_tx)));
     {
         let mut tasks = conversion_tasks().lock().await;
         if tasks.contains_key(&task_key) {
             return Err("该 MKV 文件正在转码".into());
         }
-        tasks.insert(
-            task_key.clone(),
-            std::sync::Arc::new(tokio::sync::Mutex::new(Some(cancel_tx))),
-        );
+        tasks.insert(task_key.clone(), cancel.clone());
     }
-    let result = convert_mkv_to_mp4_inner(&source, &mut cancel_rx).await;
+    let operation = convert_mkv_to_mp4_inner(&source, &mut cancel_rx);
+    tokio::pin!(operation);
+    let result = tokio::select! {
+        result = &mut operation => result,
+        _ = cancel_request => {
+            if let Some(sender) = cancel.lock().await.take() {
+                let _ = sender.send(());
+            }
+            operation.await
+        }
+    };
     conversion_tasks().lock().await.remove(&task_key);
     result
 }
@@ -1268,7 +1293,7 @@ pub async fn download_video(
     )
     .await;
     video_download_tasks().lock().await.remove(&request_id);
-    result
+    result.map(|(_, message)| message)
 }
 
 #[tauri::command]
@@ -1279,14 +1304,14 @@ pub async fn cancel_video_download(request_id: String) -> Result<(), String> {
     Ok(())
 }
 
-async fn download_video_inner(
+pub(crate) async fn download_video_inner(
     app: tauri::AppHandle,
     url: String,
     destination: String,
     request_id: &str,
     cancel: &mut oneshot::Receiver<()>,
     overwrite: bool,
-) -> Result<String, String> {
+) -> Result<(PathBuf, String), String> {
     let _download_guard = tokio::select! {
         _ = &mut *cancel => return Err("下载已取消".into()),
         guard = VIDEO_DOWNLOAD_LOCK.lock() => guard,
@@ -1302,11 +1327,22 @@ async fn download_video_inner(
         || host == "iesdouyin.com"
         || host.ends_with(".iesdouyin.com");
     let (download_url, suggested_title) = if is_douyin {
-        resolve_douyin(&app, &parsed).await?
+        resolve_douyin(&app, &parsed, cancel).await?
     } else {
         (parsed.to_string(), String::new())
     };
-    if !is_douyin && let Some(program) = find_ytdlp().await {
+    let direct_file = Path::new(parsed.path())
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| {
+            VIDEO_EXTENSIONS
+                .iter()
+                .any(|ext| value.eq_ignore_ascii_case(ext))
+        });
+    if !is_douyin
+        && !direct_file
+        && let Some(program) = find_ytdlp().await
+    {
         let ffmpeg = find_ffmpeg(Some(&program)).await;
         let cookies = if host == "youtube.com"
             || host.ends_with(".youtube.com")
@@ -1370,12 +1406,11 @@ async fn download_video_inner(
         )
         .await?;
         if output.status.success() {
-            if let (Some(ffmpeg), Some(path)) =
-                (ffmpeg.as_deref(), downloaded_video_path(&output.stdout))
-            {
+            let path = downloaded_video_path(&output.stdout).ok_or("无法确定下载文件路径")?;
+            if let Some(ffmpeg) = ffmpeg.as_deref() {
                 generate_video_cover(&app, &path, ffmpeg, request_id, cancel).await;
             }
-            return Ok("下载完成".into());
+            return Ok((path, "下载完成".into()));
         }
         let stderr = String::from_utf8_lossy(&output.stderr);
         if stderr.contains("HTTP Error 403") {
@@ -1403,13 +1438,12 @@ async fn download_video_inner(
             );
             let retry_output = run_ytdlp_with_progress(&app, retry, request_id, cancel).await?;
             if retry_output.status.success() {
-                if let (Some(ffmpeg), Some(path)) = (
-                    ffmpeg.as_deref(),
-                    downloaded_video_path(&retry_output.stdout),
-                ) {
+                let path =
+                    downloaded_video_path(&retry_output.stdout).ok_or("无法确定下载文件路径")?;
+                if let Some(ffmpeg) = ffmpeg.as_deref() {
                     generate_video_cover(&app, &path, ffmpeg, request_id, cancel).await;
                 }
-                return Ok("下载完成".into());
+                return Ok((path, "下载完成".into()));
             }
             let retry_stderr = String::from_utf8_lossy(&retry_output.stderr);
             let detail = retry_stderr
@@ -1492,7 +1526,14 @@ async fn download_video_inner(
             .to_string()
     };
     let name = safe_filename(&name);
-    let name = if Path::new(&name).extension().is_some() {
+    let name = if Path::new(&name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| {
+            VIDEO_EXTENSIONS
+                .iter()
+                .any(|ext| value.eq_ignore_ascii_case(ext))
+        }) {
         name
     } else {
         format!("{name}.{ext}")
@@ -1551,6 +1592,11 @@ async fn download_video_inner(
     tokio::fs::write(&validator_path, &validator_record)
         .await
         .map_err(|e| e.to_string())?;
+    let mut received = if append { received } else { 0 };
+    let total = response
+        .content_length()
+        .map(|remaining| remaining + received);
+    let mut last_progress = std::time::Instant::now();
     loop {
         let chunk = tokio::select! {
             _ = &mut *cancel => {
@@ -1563,6 +1609,21 @@ async fn download_video_inner(
         file.write_all(&chunk)
             .await
             .map_err(|e| format!("保存失败：{e}"))?;
+        received += chunk.len() as u64;
+        if last_progress.elapsed() >= std::time::Duration::from_millis(250)
+            || total == Some(received)
+        {
+            let percent = total
+                .filter(|total| *total != 0)
+                .map(|total| (received as f64 * 100.0 / total as f64).min(100.0));
+            let _ = app.emit(
+                &format!("video-download-progress-{request_id}"),
+                serde_json::json!({
+                    "stage":"media","percent":percent,"detail":"","received":received,"total":total,
+                }),
+            );
+            last_progress = std::time::Instant::now();
+        }
     }
     file.flush().await.map_err(|e| e.to_string())?;
     drop(file);
@@ -1573,5 +1634,6 @@ async fn download_video_inner(
     if let Some(ffmpeg) = find_ffmpeg(None).await {
         generate_video_cover(&app, &path, &ffmpeg, request_id, cancel).await;
     }
-    Ok(format!("已保存到 {}", path.display()))
+    let message = format!("已保存到 {}", path.display());
+    Ok((path, message))
 }

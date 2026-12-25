@@ -273,6 +273,13 @@ pub(crate) fn import_music_path(source: &Path) -> Result<Option<PathBuf>, String
     import_one(source, &destination, true).map(|result| result.map(|(path, _)| path))
 }
 
+pub(crate) fn import_video_path(source: &Path) -> Result<Option<PathBuf>, String> {
+    let destination = super::video_cmds::video_directory()?
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    import_one(source, &destination, false).map(|result| result.map(|(path, _)| path))
+}
+
 #[tauri::command]
 pub async fn import_media_files(paths: Vec<String>, kind: String) -> Result<ImportResult, String> {
     if !matches!(kind.as_str(), "music" | "video") {

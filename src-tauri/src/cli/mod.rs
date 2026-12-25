@@ -2,6 +2,7 @@ mod music;
 mod operations;
 mod protocol;
 mod runtime;
+mod video;
 
 pub(crate) use runtime::{cleanup_desktop, close_desktop_window, desktop_endpoint, start_desktop};
 

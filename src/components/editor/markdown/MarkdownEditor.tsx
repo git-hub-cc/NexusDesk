@@ -26,7 +26,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 // 将进度保留在组件外部，因为切换标签页会卸载播放器。
 const videoProgress = new Map<string, number>();
 
-export function AssetVideo({ source, note, alt, poster, fit = false, active = true, playRequest = 0, playbackRequest, tabAudioSource }: { source: string; note: string; alt?: string; poster?: string; fit?: boolean; active?: boolean; playRequest?: number; playbackRequest?: MediaPlaybackRequest; tabAudioSource?: string }) {
+export function AssetVideo({ source, note, alt, poster, fit = false, active = true, playRequest = 0, playbackRequest, tabAudioSource, onPlayer }: { source: string; note: string; alt?: string; poster?: string; fit?: boolean; active?: boolean; playRequest?: number; playbackRequest?: MediaPlaybackRequest; tabAudioSource?: string; onPlayer?: (player: Plyr, signal: AbortSignal) => void }) {
   const playerHostRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -63,6 +63,8 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
       controls: ['play-large', 'play', 'progress', 'current-time', 'mute', 'volume', 'captions', 'settings', 'pip', 'airplay', 'fullscreen'],
       settings: ['captions', 'quality', 'speed', 'loop'],
     });
+    const lifetime = onPlayer && new AbortController();
+    if (lifetime) onPlayer?.(player, lifetime.signal);
     const savedTime = videoProgress.get(asset.url) ?? 0;
     let restored = false;
     let restoringSeek = false;
@@ -148,6 +150,7 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
       video.src = asset.url;
     }
     return () => {
+      lifetime?.abort();
       // 在 Plyr 销毁时重置媒体之前，捕获精确播放位置。
       saveProgress();
       video.removeEventListener("loadedmetadata", restoreProgress);
@@ -163,7 +166,7 @@ export function AssetVideo({ source, note, alt, poster, fit = false, active = tr
       player.destroy();
       host.replaceChildren();
     };
-  }, [asset.url, note, poster, source, tabAudioSource]);
+  }, [asset.url, note, onPlayer, poster, source, tabAudioSource]);
 
   useEffect(() => {
     if (!playRequest || !activeRef.current) return;
