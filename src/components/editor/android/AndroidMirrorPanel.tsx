@@ -14,6 +14,17 @@ import { AndroidAppManager } from "./AndroidAppManager";
 import { AndroidRecentApps } from "./AndroidRecentApps";
 
 type Device = AndroidDevice;
+type PointerDiagnostics = {
+  moves: number;
+  queuedMoves: number;
+  maxDistance: number;
+  startedAt: number;
+  queueWaitMs: number;
+  down?: { queuedAt: number; startedAt?: number; completedAt?: number };
+  up?: { queuedAt: number; startedAt?: number; completedAt?: number };
+  cancelReason?: string;
+};
+const pointerDiagnosticsKey = "nexusdesk.debug.androidPointer";
 const emptyDevices: Device[] = [];
 const clipboardSubscribers = new Set<(text: string) => void>();
 let stopClipboardMonitor: (() => void) | undefined;
@@ -161,6 +172,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const isUsbDevice = Boolean(serial) && !serial.includes(":");
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenHint, setFullscreenHint] = useState(false);
+  const [swipeMode, setSwipeMode] = useState(false);
   const gesture = useRef<Gesture | null>(null);
   const nextGestureId = useRef(0);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -184,7 +196,8 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const mounted = useRef(false);
   const tabOpenRef = useRef(tabOpen);
   const visible = useRef(active && !document.hidden);
-  const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean } | null>(null);
+  const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean; swipeMode: boolean } | null>(null);
+  const pointerDiagnostics = useRef<PointerDiagnostics | null>(null);
   const pendingMove = useRef<number | null>(null);
   const lastMove = useRef<Uint8Array | null>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -345,6 +358,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     const current = connection.current;
     connection.current = null;
     pointer.current = null;
+    setSwipeMode(false);
     imeComposingRef.current = false;
     imeCommittedRef.current = "";
     imeTextRef.current = "";
@@ -1017,6 +1031,17 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const send = (bytes: Uint8Array) => {
     const current = connection.current;
     if (!current || current.ended) return Promise.resolve();
+    const diagnostic = bytes[0] === 2 ? pointerDiagnostics.current : null;
+    const action = bytes[1];
+    const queuedAt = performance.now();
+    const actionTiming: { queuedAt: number; startedAt?: number; completedAt?: number } | null = diagnostic && (action === 0 || action === 1)
+      ? { queuedAt }
+      : null;
+    if (diagnostic && action === 2) diagnostic.queuedMoves++;
+    if (diagnostic && actionTiming) {
+      if (action === 0) diagnostic.down = actionTiming;
+      else diagnostic.up = actionTiming;
+    }
     const textInput = bytes[0] === 1 || (bytes[0] === 9 && bytes[9] === 1);
     const keyOrTouch = bytes[0] === 0 || bytes[0] === 2;
     if (textInput || (keyOrTouch && bytes[1] === 1)) {
@@ -1024,8 +1049,14 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     }
     if (textInput || (keyOrTouch && bytes[1] === 0 && (bytes[0] !== 0 || new DataView(bytes.buffer).getUint32(2) !== 4))) noteSecondaryInput(current);
     // 串行发送控制消息，确保释放操作不会先于按下操作到达。
-    current.queue = current.queue.then(() => {
-      if (!current.ended) return invoke("mirror_control", { id: current.id, data: Array.from(bytes) });
+    current.queue = current.queue.then(async () => {
+      if (diagnostic && action === 2) {
+        diagnostic.queueWaitMs += performance.now() - queuedAt;
+      }
+      if (current.ended) return;
+      if (actionTiming) actionTiming.startedAt = performance.now();
+      await invoke("mirror_control", { id: current.id, data: Array.from(bytes) });
+      if (actionTiming) actionTiming.completedAt = performance.now();
     }).catch(reason => { if (mounted.current && connection.current === current) { setError(String(reason)); disconnect(); } });
     return current.queue;
   };
@@ -1068,6 +1099,28 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       const bytes = lastTouch.current.slice(); bytes[1] = 1;
       const view = new DataView(bytes.buffer); view.setUint16(22, 0); view.setUint32(28, 0); send(bytes);
     }
+    const diagnostic = pointerDiagnostics.current;
+    if (diagnostic && localStorage.getItem(pointerDiagnosticsKey) === "true") {
+      const durationMs = Math.round(performance.now() - diagnostic.startedAt);
+      const current = connection.current;
+      void (current?.queue ?? Promise.resolve()).finally(() => {
+        console.info("[android-mirror][pointer] gesture", {
+          durationMs,
+          moveEvents: diagnostic.moves,
+          queuedMoves: diagnostic.queuedMoves,
+          maxDistanceCssPx: Math.round(diagnostic.maxDistance * 10) / 10,
+          averageQueueWaitMs: diagnostic.queuedMoves ? Math.round(diagnostic.queueWaitMs / diagnostic.queuedMoves * 10) / 10 : 0,
+          downQueueWaitMs: diagnostic.down?.startedAt === undefined ? null : Math.round(diagnostic.down.startedAt - diagnostic.down.queuedAt),
+          downInvokeMs: diagnostic.down?.completedAt === undefined || diagnostic.down.startedAt === undefined
+            ? null : Math.round(diagnostic.down.completedAt - diagnostic.down.startedAt),
+          upQueueWaitMs: diagnostic.up?.startedAt === undefined ? null : Math.round(diagnostic.up.startedAt - diagnostic.up.queuedAt),
+          upInvokeMs: diagnostic.up?.completedAt === undefined || diagnostic.up.startedAt === undefined
+            ? null : Math.round(diagnostic.up.completedAt - diagnostic.up.startedAt),
+          cancelReason: diagnostic.cancelReason ?? null,
+        });
+      });
+    }
+    pointerDiagnostics.current = null;
     pointer.current = null;
   };
   const connected = status === "connected";
@@ -1245,6 +1298,10 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         <button disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
           {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
         </button>
+        <button type="button" aria-label="滑动模式" aria-pressed={swipeMode} title="开启后，拖动画面会转换为方向键滑动" disabled={!connected}
+          onClick={() => setSwipeMode(enabled => !enabled)}>
+          滑动
+        </button>
       </>}
       <button type="button" aria-label="返回" aria-keyshortcuts="Escape" title="返回（Esc）" disabled={backDisabled} onClick={() => void sendAndroidBack()}><ArrowLeft size={14} /></button>
       {!secondary && ([["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
@@ -1260,7 +1317,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         <button aria-label="最近任务投屏" title="最近任务投屏" aria-pressed={recentsOpen} disabled={!serial} onClick={() => { setRecentsOpen(open => !open); setFilesOpen(false); setAppsOpen(false); }}><History size={14} aria-hidden="true" /></button>
       </>}
     </div>
-    {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-sm bg-ide-video-bg/60 px-3 py-2 text-ui-sm/4 text-ide-text-on-accent">方向键滑动 · 空格单击，连按两次双击 · Esc 退出</div>}
+    {fullscreen && fullscreenHint && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-sm bg-ide-video-bg/60 px-3 py-2 text-ui-sm/4 text-ide-text-on-accent">{swipeMode ? "拖动滑动 · 短距离点击" : "方向键滑动 · 空格单击，连按两次双击"} · Esc 退出</div>}
     {error && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-status-red">{error}</div>}
     {status === "idle" && deviceError && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-status-red">{deviceError}</div>}
     <div className="flex min-h-0 min-w-0 flex-1">
@@ -1283,26 +1340,54 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           e.preventDefault(); e.currentTarget.focus();
           if (e.button === 2) { sendAndroidBack(); return; }
           if (e.button !== 0) return;
-          pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false };
+          pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false, swipeMode };
+          if (localStorage.getItem(pointerDiagnosticsKey) === "true") {
+            pointerDiagnostics.current = { moves: 0, queuedMoves: 0, maxDistance: 0, startedAt: performance.now(), queueWaitMs: 0 };
+          }
           e.currentTarget.setPointerCapture(e.pointerId);
-          send(touch(e, 0));
+          if (pointer.current.swipeMode) lastTouch.current = null;
+          else send(touch(e, 0));
         }}
         onPointerMove={e => {
           const current = pointer.current;
           if (current?.id !== e.pointerId) return;
-          current.dragged ||= Math.hypot(e.clientX - current.x, e.clientY - current.y) > 8;
-          lastMove.current = touch(e, 2);
-          if (pendingMove.current === null) pendingMove.current = requestAnimationFrame(() => {
-            pendingMove.current = null; if (lastMove.current) send(lastMove.current); lastMove.current = null;
-          });
+          const distance = Math.hypot(e.clientX - current.x, e.clientY - current.y);
+          current.dragged ||= distance > 8;
+          if (pointerDiagnostics.current) {
+            pointerDiagnostics.current.moves++;
+            pointerDiagnostics.current.maxDistance = Math.max(pointerDiagnostics.current.maxDistance, distance);
+          }
+          if (!current.swipeMode) {
+            lastMove.current = touch(e, 2);
+            if (pendingMove.current === null) pendingMove.current = requestAnimationFrame(() => {
+              pendingMove.current = null; if (lastMove.current) send(lastMove.current); lastMove.current = null;
+            });
+          }
         }}
         onPointerUp={e => {
           const current = pointer.current;
           if (current?.id === e.pointerId) {
-            if (lastMove.current) send(lastMove.current);
-            lastTouch.current = touch(e, 1);
+            const deltaX = e.clientX - current.x;
+            const deltaY = e.clientY - current.y;
+            const distance = Math.hypot(deltaX, deltaY);
+            if (current.swipeMode) {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const threshold = Math.max(12, Math.min(40, Math.min(rect.width, rect.height) * 0.04));
+              if (distance >= threshold) {
+                releasePointer();
+                void startGesture(Math.abs(deltaX) > Math.abs(deltaY)
+                  ? deltaX < 0 ? "left" : "right"
+                  : deltaY < 0 ? "up" : "down");
+                return;
+              }
+              send(touch(e, 0));
+              lastTouch.current = touch(e, 1);
+            } else {
+              if (lastMove.current) send(lastMove.current);
+              lastTouch.current = touch(e, 1);
+            }
             releasePointer();
-            if (current.dragged || Math.hypot(e.clientX - current.x, e.clientY - current.y) > 8) return;
+            if (current.dragged || distance > 8) return;
             const stage = mirrorStage.current;
             if (stage) {
               const rect = stage.getBoundingClientRect();
@@ -1314,9 +1399,9 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
             activateIme();
           }
         }}
-        onPointerCancel={e => { if (pointer.current?.id === e.pointerId) releasePointer(); }}
-        onLostPointerCapture={e => { if (pointer.current?.id === e.pointerId) releasePointer(); }}
-        onBlur={releasePointer}
+        onPointerCancel={e => { if (pointer.current?.id === e.pointerId) { if (pointerDiagnostics.current) pointerDiagnostics.current.cancelReason = "pointercancel"; releasePointer(); } }}
+        onLostPointerCapture={e => { if (pointer.current?.id === e.pointerId) { if (pointerDiagnostics.current) pointerDiagnostics.current.cancelReason = "lostpointercapture"; releasePointer(); } }}
+        onBlur={() => { if (pointerDiagnostics.current) pointerDiagnostics.current.cancelReason = "blur"; releasePointer(); }}
         onKeyDown={e => {
           if (!connected || e.nativeEvent.isComposing) return;
           e.stopPropagation();
