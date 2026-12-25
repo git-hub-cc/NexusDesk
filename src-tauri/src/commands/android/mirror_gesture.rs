@@ -104,7 +104,11 @@ impl GesturePlanner {
             (lower, upper)
         };
         const MOVE_COUNT: u32 = 16;
-        let duration_ms = 180 + 40 * u32::from(sample[3]) / 255;
+        let duration_ms = if horizontal {
+            100 + 20 * u32::from(sample[3]) / 255
+        } else {
+            180 + 40 * u32::from(sample[3]) / 255
+        };
         let drift =
             (axis_size * (upper - lower) * (0.06 + 0.01 * unit(2))).min(cross_axis_size * 0.05);
         let mut steps = Vec::with_capacity(MOVE_COUNT as usize + 2);
@@ -184,7 +188,12 @@ mod tests {
             assert_eq!(steps[17].phase, Phase::Release);
             assert_eq!((steps[17].x, steps[17].y), end);
             let duration_ms = steps.iter().map(|step| step.delay_ms).sum::<u64>();
-            assert!((180..=220).contains(&duration_ms));
+            let expected_duration = if matches!(gesture, Gesture::Left | Gesture::Right) {
+                100..=120
+            } else {
+                180..=220
+            };
+            assert!(expected_duration.contains(&duration_ms));
         }
     }
 
