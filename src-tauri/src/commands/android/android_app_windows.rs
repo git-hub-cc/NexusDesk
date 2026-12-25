@@ -675,6 +675,9 @@ pub async fn android_open_recent_app(
     }
 
     let started = async {
+        let _adb = tauri::async_runtime::spawn_blocking(super::adb_runtime::acquire)
+            .await
+            .map_err(|error| error.to_string())??;
         let prepared = tauri::async_runtime::spawn_blocking({
             let app = app.clone();
             let target = target.clone();

@@ -447,7 +447,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       return;
     }
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     const checkSecondary = async () => {
       if (current.ended || connection.current !== current) return;
       try {
@@ -464,12 +464,12 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         if (cancelled) return;
         console.warn("[android-mirror] could not check secondary sessions", String(reason));
       }
-      if (!cancelled) timer = setTimeout(() => void checkSecondary(), 1000);
+      if (!cancelled) timer = window.setTimeout(() => void checkSecondary(), 1000);
     };
     void checkSecondary();
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      window.clearTimeout(timer);
     };
   }, [tabOpen, secondary, sessionSerial]);
 

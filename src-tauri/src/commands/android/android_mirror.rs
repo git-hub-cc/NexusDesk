@@ -1,6 +1,9 @@
 //! scrcpy 5.0.0+ 协议，统一转换为前端数据包格式。
 use super::mirror_display_power::DisplayWakeLock;
 use crate::core::process::hidden_command;
+#[path = "adb_runtime.rs"]
+pub(super) mod adb_runtime;
+pub(crate) use adb_runtime::shutdown as shutdown_adb;
 #[path = "android_app_windows.rs"]
 pub mod app_windows;
 #[path = "mirror_gesture.rs"]
@@ -50,6 +53,7 @@ pub(super) struct AudioSession {
     socket: Option<TcpStream>,
     control: Option<TcpStream>,
     pub(super) ended: tokio::sync::oneshot::Receiver<()>,
+    _adb: adb_runtime::Lease,
 }
 
 impl Drop for AudioSession {
@@ -149,6 +153,7 @@ fn start_audio_source(
     if let Some(session) = &tab_audio_session {
         log::info!(target: "android_tab_audio", "route_start session={session} scrcpy_id=audio-{scid:08x}");
     }
+    let adb_lease = adb_runtime::acquire()?;
     let remote = format!("/data/local/tmp/nexusdesk-audio-{scid:08x}.jar");
     let mut push = adb();
     push.args(["-s", serial, "push"]).arg(server).arg(&remote);
@@ -162,6 +167,7 @@ fn start_audio_source(
             socket: None,
             control: None,
             ended,
+            _adb: adb_runtime::acquire()?,
         };
         let mut forward = adb();
         forward.args([
@@ -217,6 +223,7 @@ fn start_audio_source(
         }
         activate();
         let mut child = command
+            .env("ADB_SERVER_SOCKET", adb_lease.socket())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -475,6 +482,7 @@ struct Session {
     restore_screen: AtomicBool,
     visible: AtomicBool,
     display_wake: Mutex<DisplayWakeState>,
+    adb_lease: Mutex<Option<adb_runtime::Lease>>,
     gestures: Mutex<mirror_gesture::GesturePlanner>,
     cancelled_gesture: AtomicU32,
 }
@@ -569,6 +577,12 @@ fn output_with_timeout_untrimmed(command: Command, timeout: Duration) -> Result<
 }
 
 fn output_bytes_with_timeout(mut command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
+    let adb_lease = adb_runtime::acquire()?;
+    command.env("ADB_SERVER_SOCKET", adb_lease.socket());
+    run_output_bytes(command, timeout)
+}
+
+fn run_output_bytes(mut command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
     // 为子进程轮询设置截止时间，避免设备拔出后永久阻塞关闭流程。
     let executable = command.get_program().to_string_lossy().into_owned();
     log::info!(target: "android_mirror", "adb command start executable={executable}");
@@ -1397,6 +1411,7 @@ impl Session {
                 log::warn!(target: "android_mirror", "stop forward cleanup id={} serial={} port={port} error={error}", self.id, self.serial);
             }
         }
+        self.adb_lease.lock().unwrap().take();
         log::info!(target: "android_mirror", "stop complete id={} serial={} elapsed_ms={}", self.id, self.serial, started.elapsed().as_millis());
     }
 }
@@ -1464,6 +1479,7 @@ impl MirrorState {
             restore_screen: AtomicBool::new(false),
             visible: AtomicBool::new(true),
             display_wake: Mutex::new(DisplayWakeState::default()),
+            adb_lease: Mutex::new(None),
             gestures: Mutex::default(),
             cancelled_gesture: AtomicU32::new(0),
         });
@@ -1554,7 +1570,7 @@ static ADB_DISCOVERY_START: Mutex<()> = Mutex::new(());
 const DEVICE_DISCOVERY_BACKOFF_MS: [u64; 3] = [250, 500, 1000];
 
 fn adb_discovery_command(args: &[&str]) -> Result<String, String> {
-    // devices 和 start-server 都可能启动同一个 ADB 服务。
+    // 串行执行设备枚举与恢复，避免并发修改连接状态。
     let _startup = ADB_DISCOVERY_START
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -1649,11 +1665,12 @@ pub(crate) fn mirror_track_devices(
             let mut delay = Duration::from_secs(1);
             loop {
                 let result = async {
-                    tauri::async_runtime::spawn_blocking(|| adb_discovery_command(&["start-server"]))
+                    let adb_lease = tauri::async_runtime::spawn_blocking(adb_runtime::acquire)
                         .await
                         .map_err(io::Error::other)?
                         .map_err(io::Error::other)?;
                     let mut child = crate::core::process::hidden_async_command(resolve_adb())
+                        .env("ADB_SERVER_SOCKET", adb_lease.socket())
                         .args(["track-devices", "-l"])
                         .stdin(Stdio::null())
                         .stdout(Stdio::piped())
@@ -1723,6 +1740,7 @@ pub async fn mirror_devices(
     startup: Option<bool>,
 ) -> Result<Vec<Device>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _adb = adb_runtime::acquire()?;
         let recover = recover.unwrap_or(false);
         if recover {
             DEVICE_PROPERTIES
@@ -1958,6 +1976,7 @@ pub async fn android_play_alert(serial: String, volume_percent: Option<f64>) -> 
         return Err("提醒音量必须在 1% 到 100% 之间。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let _adb = adb_runtime::acquire()?;
         require_supported_android(&serial)?;
 
         let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
@@ -2002,6 +2021,7 @@ pub async fn android_play_alert(serial: String, volume_percent: Option<f64>) -> 
 #[tauri::command]
 pub async fn mirror_connect_wifi(serial: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _adb = adb_runtime::acquire()?;
         let mut devices = adb();
         devices.args(["devices", "-l"]);
         if !parse_devices(&output(devices)?).iter().any(|device| {
@@ -2041,6 +2061,7 @@ pub async fn mirror_connect_wifi(serial: String) -> Result<String, String> {
         if result.contains("unable") || result.contains("failed") {
             return Err(format!("无法连接到 {endpoint}：{result}"));
         }
+        adb_runtime::remember_wifi_endpoint(&endpoint);
         Ok(endpoint)
     })
     .await
@@ -2155,7 +2176,8 @@ fn server_tools() -> Result<(PathBuf, String), String> {
         }
         let mut command = hidden_command(executable);
         command.arg("--version");
-        parse_version(&output(command)?)?
+        let bytes = run_output_bytes(command, Duration::from_secs(15))?;
+        parse_version(&String::from_utf8_lossy(&bytes))?
     };
     validate_version(&version)?;
     Ok((server, version))
@@ -2238,6 +2260,9 @@ fn start(
         &mut app_windows::OpenAppResult,
     )>,
 ) -> Result<(), String> {
+    let adb_lease = adb_runtime::acquire()?;
+    let adb_socket = adb_lease.socket().to_owned();
+    *session.adb_lease.lock().unwrap() = Some(adb_lease);
     require_supported_android(&session.serial)?;
     let (server, version) = server_tools()?;
     let adb_path = resolve_adb();
@@ -2305,6 +2330,7 @@ fn start(
                 return Err("连接已取消".into());
             }
             let mut process = command
+                .env("ADB_SERVER_SOCKET", &adb_socket)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()

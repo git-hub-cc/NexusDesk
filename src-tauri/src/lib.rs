@@ -571,6 +571,7 @@ pub fn run() {
                 use tauri::Manager;
                 app.state::<commands::android::android_mirror::MirrorState>().shutdown();
                 app.state::<commands::android::android_mirror::app_windows::AppWindows>().shutdown();
+                commands::android::android_mirror::shutdown_adb();
                 app.state::<commands::capture::capture_cmds::CaptureState>().shutdown();
                 app.state::<commands::terminal::terminal_output::TerminalOutputState>().shutdown();
                 app.state::<commands::terminal::terminal_cmds::TerminalState>().shutdown();

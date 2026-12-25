@@ -3,7 +3,7 @@ import { Minimize, Minus, Square, X } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { EditorTabs } from "@/components/editor/shared/EditorTabs";
-import { useWorkspaceStore } from "@/stores/workspaceStore";
+import { hasAndroidMirrorTab, useWorkspaceStore } from "@/stores/workspaceStore";
 import { refreshAndroidDevices, supportsTabAudio, useAndroidTabAudioStore, watchAndroidDevices } from "@/stores/androidTabAudioStore";
 import { useLayoutStore } from "@/stores/layoutStore";
 import { isSnapshot } from "@/features/workspace/utils/snapshot";
@@ -17,6 +17,7 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef
   const isSplitMode = useWorkspaceStore(state => state.isSplitMode);
   const hasAudioTabs = useWorkspaceStore(state => state.leftTabs.some(supportsTabAudio)
     || (state.isSplitMode && state.rightTabs.some(supportsTabAudio)));
+  const mirrorOpen = useWorkspaceStore(hasAndroidMirrorTab);
   const mirroring = useAndroidTabAudioStore(state => state.mirrorSessionCount > 0);
   const hasConnectedDevice = useAndroidTabAudioStore(state => !state.deviceDiscoveryFailed
     && (state.devices?.some(device => device.status === "device") ?? false));
@@ -26,15 +27,21 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef
   const appWindow = getCurrentWindow();
 
   useEffect(() => {
-    if (!discoverDevices || mirroring) return;
+    if (!discoverDevices) return;
     const refresh = () => {
       if (!useAndroidTabAudioStore.getState().mirrorSessionCount) {
         void refreshAndroidDevices().catch(() => {});
       }
     };
-    refresh();
-    return watchAndroidDevices(refresh);
-  }, [discoverDevices, mirroring]);
+    if (mirrorOpen) {
+      refresh();
+      return watchAndroidDevices(refresh);
+    }
+    // 普通音频标签按需更新设备状态，避免后台持续占用 ADB。
+    if (useAndroidTabAudioStore.getState().devices === null) refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [discoverDevices, mirrorOpen]);
 
   return (
     <header className="window-title-bar flex h-9 shrink-0 items-center border-b border-ide-panel-border bg-ide-tab-bg select-none">

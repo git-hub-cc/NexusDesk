@@ -265,10 +265,13 @@ mod windows_audio {
         Ok(())
     }
 
-    fn adb(serial: &str) -> Command {
+    fn adb(serial: &str, adb_socket: &str) -> Command {
         let mut command =
             crate::core::process::hidden_async_command(super::super::android_mirror::resolve_adb());
-        command.args(["-s", serial]).kill_on_drop(true);
+        command
+            .env("ADB_SERVER_SOCKET", adb_socket)
+            .args(["-s", serial])
+            .kill_on_drop(true);
         command
     }
 
@@ -276,6 +279,7 @@ mod windows_audio {
         serial: &str,
         remote: &str,
         key: &str,
+        adb_socket: &str,
     ) -> Result<(Child, BufReader<tokio::process::ChildStdout>), String> {
         let started = Instant::now();
         let temp = tempfile::NamedTempFile::new().map_err(|error| error.to_string())?;
@@ -284,7 +288,7 @@ mod windows_audio {
             include_bytes!("../../../android/tab-audio.dex"),
         )
         .map_err(|error| error.to_string())?;
-        let result = adb(serial)
+        let result = adb(serial, adb_socket)
             .arg("push")
             .arg(temp.path())
             .arg(remote)
@@ -299,7 +303,7 @@ mod windows_audio {
         }
         log::info!(target: "android_tab_audio", "dex_pushed session={key} elapsed_ms={}", started.elapsed().as_millis());
         let started = Instant::now();
-        let mut child = adb(serial)
+        let mut child = adb(serial, adb_socket)
             .args([
                 "shell",
                 "-e",
@@ -345,6 +349,12 @@ mod windows_audio {
         music: watch::Receiver<MusicUpdate>,
         audio_return: bool,
     ) -> Result<(), String> {
+        let adb_lease = tauri::async_runtime::spawn_blocking(
+            super::super::android_mirror::adb_runtime::acquire,
+        )
+        .await
+        .map_err(|error| error.to_string())??;
+        let adb_socket = adb_lease.socket();
         let key = source.key;
         let mut route = if audio_return {
             let route_serial = serial.clone();
@@ -385,14 +395,16 @@ mod windows_audio {
         let opened = tokio::select! {
             _ = &mut cancelled => Ok(None),
             _ = &mut route_ended => Err("手机原生音频路由已断开。".into()),
-            result = timeout(Duration::from_secs(12), player(&serial, &remote, key)) => match result {
+            result = timeout(Duration::from_secs(12), player(&serial, &remote, key, adb_socket)) => match result {
                 Ok(result) => result.map(Some),
                 Err(_) => Err("连接安卓播放器超时。".into()),
             },
         };
         let result = match opened {
             Ok(Some((mut child, stdout))) => {
-                let stream = stream(source, events, &mut child, stdout, music, &serial);
+                let stream = stream(
+                    source, events, &mut child, stdout, music, &serial, adb_socket,
+                );
                 let result = tokio::select! {
                     _ = &mut cancelled => Ok(()),
                     _ = &mut route_ended => {
@@ -416,7 +428,7 @@ mod windows_audio {
         drop(route_ended);
         let _ = timeout(
             Duration::from_secs(3),
-            adb(&serial)
+            adb(&serial, adb_socket)
                 .args([
                     "shell",
                     &format!("rm -f {remote} /data/local/tmp/{key}_music_*"),
@@ -435,6 +447,7 @@ mod windows_audio {
         stdout: BufReader<tokio::process::ChildStdout>,
         mut music: watch::Receiver<MusicUpdate>,
         serial: &str,
+        adb_socket: &str,
     ) -> Result<(), String> {
         let CaptureSource {
             window,
@@ -521,7 +534,7 @@ mod windows_audio {
                         let _ = events.send("waiting".into());
                     }
                     let remote = {
-                        let upload = cache_track(serial, key, &track.path, update.revision, &mut cached);
+                        let upload = cache_track(serial, key, &track.path, update.revision, &mut cached, adb_socket);
                         tokio::pin!(upload);
                         tokio::select! {
                             result = &mut upload => result?,
@@ -581,6 +594,7 @@ mod windows_audio {
         path: &std::path::Path,
         revision: u32,
         cached: &mut Option<CachedTrack>,
+        adb_socket: &str,
     ) -> Result<String, String> {
         let root = crate::commands::music::music_cmds::music_dir()
             .and_then(|root| root.canonicalize().map_err(|error| error.to_string()))?;
@@ -605,7 +619,11 @@ mod windows_audio {
         log::info!(target: "android_tab_audio", "music_push_start session={key} revision={revision} bytes={}", metadata.len());
         let result = timeout(
             Duration::from_secs(60),
-            adb(serial).arg("push").arg(&path).arg(&remote).output(),
+            adb(serial, adb_socket)
+                .arg("push")
+                .arg(&path)
+                .arg(&remote)
+                .output(),
         )
         .await
         .map_err(|_| "传送本地音乐到手机超时。")?
@@ -626,7 +644,7 @@ mod windows_audio {
         if let Some(previous) = previous {
             let _ = timeout(
                 Duration::from_secs(3),
-                adb(serial)
+                adb(serial, adb_socket)
                     .args(["shell", "rm", "-f", &previous.remote])
                     .output(),
             )
