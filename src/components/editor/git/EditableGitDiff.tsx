@@ -10,20 +10,19 @@ import { useDiffSplit } from "./useDiffSplit";
 
 const inlineHighlight = Decoration.mark({ class: "git-diff-inline" });
 
-export function EditableGitDiff({ path, contents, initialContent, title, labels, onChange, onLoad, loadSnapshot, saveStatus, saveError, initialEdge, onBoundary, navigationBusy }: {
+export function EditableGitDiff({ path, contents, initialContent, title, labels, onChange, onLoad, loadSnapshot, saveStatus, saveError, initialEdge, onBoundary, navigationBusy, unavailableDirections }: {
   path: string; patch: string; contents?: [string, string]; initialContent?: string; title: string;
   labels?: [string, string]; onChange: (text: string) => void;
   onLoad?: (snapshot: TextSnapshot) => void; loadSnapshot?: () => Promise<TextSnapshot & { left?: string }>;
   saveStatus?: string; saveError?: string;
-  initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean;
+  initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean; unavailableDirections?: ReadonlySet<number>;
 }) {
   const { splitContainerRef, splitStyle, splitHandle } = useDiffSplit();
   const hosts = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
   const callback = useRef(onChange);
   const editorViews = useRef<EditorView[]>([]);
   const changesRef = useRef<DiffChange[]>([]);
-  const selectedRef = useRef(-1);
-  const cursorLine = useRef<number | null>(null);
+  const [cursorLine, setCursorLine] = useState<number | null>(null);
   const jumping = useRef(false);
   const [changes, setChanges] = useState<DiffChange[]>([]);
   const [selected, setSelected] = useState(-1);
@@ -31,8 +30,8 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
   const selectChange = (index: number) => {
     const change = changesRef.current[index];
     if (!change) return;
-    selectedRef.current = index; setSelected(index);
-    cursorLine.current = null;
+    setSelected(index);
+    setCursorLine(null);
     jumping.current = true;
     editorViews.current.forEach((view, side) => {
       const line = Math.min(view.state.doc.lines, side ? change.rightLine : change.leftLine);
@@ -44,6 +43,7 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
   callback.current = onChange;
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
+  const [diffReady, setDiffReady] = useState(false);
   useEffect(() => {
     let disposed = false;
     let views: EditorView[] = [];
@@ -51,7 +51,7 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
     let generation = 0;
     let scrolling = false;
     let firstRefresh = true;
-    setReady(false); setError("");
+    setReady(false); setDiffReady(false); setError("");
     const init = async () => {
       const snapshot = contents ? { content: contents[1] } : (loadSnapshot ? await loadSnapshot() : await fsApi.readFileSnapshot(path, initialContent !== undefined));
       // 保留的编辑只用于右侧，不能替换后端读取的原文与保存校验基线。
@@ -86,8 +86,10 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
             firstRefresh = false;
             if (initialEdge && blocks.length) selectChange(initialEdge === "last" ? blocks.length - 1 : 0);
           } else {
-            selectedRef.current = -1; setSelected(-1);
+            setSelected(-1);
           }
+          setError("");
+          setDiffReady(true);
         } catch (e) { if (!disposed && token === generation) setError(String(e)); }
       };
       const highlights = [new Compartment(), new Compartment()];
@@ -129,11 +131,12 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
           } }),
           EditorView.updateListener.of(update => {
             if (index && update.selectionSet && !jumping.current) {
-              cursorLine.current = update.state.doc.lineAt(update.state.selection.main.head).number;
-              selectedRef.current = -1; setSelected(-1);
+              setCursorLine(update.state.doc.lineAt(update.state.selection.main.head).number);
+              setSelected(-1);
             }
             if (!index || !update.docChanged) return;
             generation++;
+            setDiffReady(false);
             callback.current(update.state.doc.toString());
             clearTimeout(timer); timer = setTimeout(() => void refresh(), 180);
           }),
@@ -148,22 +151,30 @@ export function EditableGitDiff({ path, contents, initialContent, title, labels,
     // 每个比较独立拥有编辑器状态，输入时不得重建它或重置撤销与选区。
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 比较编辑器按路径持有独立状态，其他参数是初始化快照，变化时重建会丢失未保存编辑。
   }, [path]);
-  const jump = (direction: number) => {
-    const blocks = changesRef.current;
-    if (!ready || navigationBusy) return;
-    const line = cursorLine.current;
-    const target = line !== null ? (direction > 0 ? blocks.findIndex(block => block.rightLine > line)
-      : blocks.reduce((found, block, index) => block.rightLine < line ? index : found, -1))
-      : selectedRef.current < 0 ? (direction > 0 ? 0 : blocks.length - 1) : selectedRef.current + direction;
-    if (target < 0 || target >= blocks.length) { onBoundary?.(direction); return; }
-    selectChange(target);
+  const getJump = (direction: number) => {
+    if (!ready || !diffReady || error || navigationBusy) return;
+    const target = cursorLine !== null ? (direction > 0 ? changes.findIndex(block => block.rightLine > cursorLine)
+      : changes.reduce((found, block, index) => block.rightLine < cursorLine ? index : found, -1))
+      : selected < 0 ? (direction > 0 ? 0 : changes.length - 1) : selected + direction;
+    if (target >= 0 && target < changes.length) return () => selectChange(target);
+    if (onBoundary && !unavailableDirections?.has(direction)) return () => onBoundary(direction);
   };
+  const previous = getJump(-1);
+  const next = getJump(1);
   return <div ref={splitContainerRef} tabIndex={-1} style={splitStyle} className="git-diff-editor outline-none focus:outline-none" onKeyDown={event => {
     if (event.key === "F7" && !event.ctrlKey && !event.altKey && !event.metaKey) {
-      event.preventDefault(); event.stopPropagation(); jump(event.shiftKey ? -1 : 1);
+      event.preventDefault(); event.stopPropagation(); (event.shiftKey ? previous : next)?.();
     }
   }}>
-    <div className="workspace-toolbar git-diff-toolbar"><span className="truncate">{title}</span><div className="flex shrink-0 items-center gap-3"><span className="text-ide-text-secondary">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jump(-1)} title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异">↑</button><button disabled={!ready || navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jump(1)} title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异">↓</button><span>左侧只读 · 右侧可编辑</span></div></div>
+    <div className="workspace-toolbar git-diff-toolbar">
+      <span className="truncate">{title}</span>
+      <div className="flex shrink-0 items-center gap-3">
+        <span className="text-ide-text-secondary">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span>
+        <button disabled={!previous} onClick={previous} title={previous ? "上一处差异" : undefined} aria-label="上一处差异">↑</button>
+        <button disabled={!next} onClick={next} title={next ? "下一处差异" : undefined} aria-label="下一处差异">↓</button>
+        <span>左侧只读 · 右侧可编辑</span>
+      </div>
+    </div>
     <div className="git-diff-headings"><span>{labels?.[0] ?? "暂存区 · 修改前"}</span><span>{labels?.[1] ?? "工作区 · 修改后"}</span></div>
     {ready && !saveError && saveStatus && <div role="status" className="shrink-0 px-3 py-1 text-ui-sm/4 text-ide-text-secondary">{saveStatus}</div>}
     {saveError && <div role="alert" className="shrink-0 px-3 py-1 text-ui-sm/4 text-ide-status-red">自动保存失败：{saveError}</div>}

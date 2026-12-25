@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { gitApi } from "@/utils/api";
 import { canCompareAsText } from "@/utils/assets";
 import { isSnapshot } from "@/features/workspace/utils/snapshot";
@@ -11,14 +11,23 @@ let navigationToken = 0;
 export function GitComparison({ tab, pane, onChange }: { tab: Tab; pane: "left" | "right"; onChange: (text: string) => void }) {
   const navigating = useRef(false);
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(0);
+  const [unavailableDirections, setUnavailableDirections] = useState<ReadonlySet<number>>(() => new Set());
+  const navigationGeneration = useRef(0);
+  const invalidateNavigation = useCallback(() => {
+    navigationGeneration.current++;
+    setUnavailableDirections(directions => directions.size ? new Set() : directions);
+    setNotice(message => message === "已是第一处差异" || message === "已是最后一处差异" ? "" : message);
+  }, []);
   const displayed = useRef<{ left: string; right: string } | null>(null);
   useEffect(() => {
     const context = tab.diffContext;
-    if (!context || tab.revision || isSnapshot || tab.isDirty || tab.saveError) return;
+    if (!context || tab.revision || isSnapshot) return;
     let generation = 0;
     const refresh = async (event: Event) => {
       if (event instanceof CustomEvent && event.detail !== context.root) return;
+      invalidateNavigation();
+      if (tab.isDirty || tab.saveError) return;
       const request = ++generation;
       const mode = tab.diffStaged ? "staged" : "local";
       try {
@@ -47,13 +56,14 @@ export function GitComparison({ tab, pane, onChange }: { tab: Tab; pane: "left" 
       window.removeEventListener("workspace-status-refresh", refresh);
       window.removeEventListener("git-comparison-refresh", refresh);
     };
-  }, [tab]);
+  }, [tab, invalidateNavigation]);
   const boundary = async (direction: number) => {
     const context = tab.diffContext;
-    if (!context || navigating.current) return;
-    navigating.current = true; setBusy(true); setNotice("");
+    if (!context || navigating.current || unavailableDirections.has(direction)) return;
+    navigating.current = true; setBusy(direction); setNotice("");
     try {
       await flushPendingWrites();
+      const generation = navigationGeneration.current;
       const staged = !!tab.diffStaged;
       const files = tab.revision ? await gitApi.revisionChanges(context.root, tab.revision)
         : (await gitApi.status(context.root)).filter(file => !file.conflict && (file.staged || (!staged && file.unstaged)));
@@ -62,12 +72,12 @@ export function GitComparison({ tab, pane, onChange }: { tab: Tab; pane: "left" 
       // 在同一比较范围内继续，不循环回到第一个文件。
       const candidates = current >= 0 ? (direction > 0 ? ordered.slice(current + 1) : ordered.slice(0, current).reverse())
         : ordered.filter(file => direction > 0 ? file.path.localeCompare(context.path) > 0 : file.path.localeCompare(context.path) < 0).sort((a, b) => direction * a.path.localeCompare(b.path));
-      const match = await gitApi.findTextDiff(context.root, candidates.map(file => file.path), staged ? "staged" : "local", tab.revision);
+      const match = candidates.length ? await gitApi.findTextDiff(context.root, candidates.map(file => file.path), staged ? "staged" : "local", tab.revision) : null;
+      const store = useWorkspaceStore.getState();
+      if ((pane === "left" ? store.activeLeftTabId : store.activeRightTabId) !== tab.id || store.rootPath !== context.root) return;
       if (match) {
         const [path, patch] = match;
         const file = candidates.find(file => file.path === path)!;
-        const store = useWorkspaceStore.getState();
-        if ((pane === "left" ? store.activeLeftTabId : store.activeRightTabId) !== tab.id || store.rootPath !== context.root) return;
         store.setFocusedPane(pane);
         store.openTab({
           id: tab.revision ? `git-revision:${context.root}:${tab.revision}:${file.path}` : `git-diff:${context.root}:${file.path}:${staged ? "staged" : "local"}`,
@@ -79,13 +89,16 @@ export function GitComparison({ tab, pane, onChange }: { tab: Tab; pane: "left" 
         });
         return;
       }
+      if (generation !== navigationGeneration.current) return;
+      setUnavailableDirections(directions => new Set(directions).add(direction));
       setNotice(direction > 0 ? "已是最后一处差异" : "已是第一处差异");
     } catch (error) { setNotice(String(error)); }
-    finally { navigating.current = false; setBusy(false); }
+    finally { navigating.current = false; setBusy(0); }
   };
   const editable = !isSnapshot && !tab.readOnly && !tab.revision && (!tab.diffStaged || !!tab.diffContext) && !tab.diffReadOnly && !/^(?:Binary files |GIT binary patch)/m.test(tab.diff ?? "");
   const props = { patch: tab.diff ?? "", title: tab.title, labels: tab.diffLabels ?? (tab.diffStaged ? ["HEAD · 提交前", "暂存区 · 即将提交"] as [string, string] : ["HEAD · 最近提交", "工作区 · 当前文件"] as [string, string]), initialEdge: tab.diffEntry?.edge,
-    onBoundary: tab.diffContext ? boundary : undefined, navigationBusy: busy };
+    onBoundary: tab.diffContext ? boundary : undefined, navigationBusy: busy !== 0, unavailableDirections };
+  const navigationNotice = busy ? (busy > 0 ? "正在查找下一处差异…" : "正在查找上一处差异…") : notice;
   return <>
     {editable ? <EditableGitDiff key={tab.reloadToken ?? 0} {...props} path={tab.path}
       saveStatus={tab.isDirty ? "正在自动保存…" : tab.diffStaged ? "已自动保存 · 本地文件和暂存区同步" : "已自动保存"}
@@ -100,6 +113,7 @@ export function GitComparison({ tab, pane, onChange }: { tab: Tab; pane: "left" 
       } : undefined}
       initialContent={tab.isDirty ? tab.content : undefined} onChange={content => {
         if (displayed.current) displayed.current.right = content;
+        invalidateNavigation();
         onChange(content);
       }} onLoad={snapshot => {
       if ("left" in snapshot && typeof snapshot.left === "string") {
@@ -109,6 +123,6 @@ export function GitComparison({ tab, pane, onChange }: { tab: Tab; pane: "left" 
         ? { ...item, content: snapshot.content, diskVersion: snapshot.version } : item);
       useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
     }} /> : <GitDiffEditor {...props} staged={!!tab.diffStaged} />}
-    {notice && <div role="status" className="git-diff-navigation-notice" onClick={() => setNotice("")}>{notice}</div>}
+    {navigationNotice && <div role="status" className="git-diff-navigation-notice" onClick={() => setNotice("")}>{navigationNotice}</div>}
   </>;
 }

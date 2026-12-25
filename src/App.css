@@ -623,6 +623,7 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .git-diff-overview-mark.modified { background: var(--ide-info); }
 .git-diff-overview-mark.selected { outline: 1px solid var(--ide-text-on-accent); z-index: 1; }
 .git-diff-current { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ide-link) 53%, transparent); }
+.git-diff-toolbar button:enabled:hover { background: var(--ide-hover); color: var(--ide-text-on-accent); }
 .git-diff-toolbar button:disabled { opacity: .35; cursor: default; }
 .git-diff-navigation-notice { position: absolute; right: 16px; bottom: 24px; z-index: 5; padding: 8px 12px; border: 1px solid var(--ide-panel-border); border-radius: var(--ide-radius-sm); background: var(--ide-panel-bg); font-size: var(--ide-font-ui-sm); }
 .git-diff-lines { width: max-content; min-width: 100%; font: var(--ide-font-ui-sm)/var(--ide-diff-line-height) var(--ide-font-mono); padding-bottom: 12px; }

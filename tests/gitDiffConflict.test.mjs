@@ -29,10 +29,11 @@ function render(tab, gitApi = {}) {
   const dependencies = {
     gitApi,
     window: { addEventListener: (name, listener) => listeners.set(name, listener) },
+    useCallback: callback => callback,
     useEffect: effect => effect(),
     isSnapshot: false,
     React: { createElement: (type, props, ...children) => ({ type, props, children }) },
-    useRef: value => ({ current: value }), useState: value => [value, () => {}],
+    useRef: value => ({ current: value }), useState: value => [typeof value === "function" ? value() : value, () => {}],
     EditableGitDiff: "editable", GitDiffEditor: "readonly",
     useWorkspaceStore: { setState(update) { Object.assign(state, update(state)); } },
   };
@@ -50,7 +51,9 @@ test("local comparisons refresh on commit and retain dirty edits", async () => {
   await listeners.get("git-comparison-refresh")(new CustomEvent("git-comparison-refresh", { detail: "/project" }));
   assert.equal(state.leftTabs[0].diff, "");
   const dirty = render({ ...tab, isDirty: true, content: "pending" });
-  assert.equal(dirty.listeners.size, 0);
+  await dirty.listeners.get("git-comparison-refresh")(new CustomEvent("git-comparison-refresh", { detail: "/project" }));
+  assert.equal(dirty.state.leftTabs[0].diff, "old patch");
+  assert.equal(dirty.state.leftTabs[0].content, "pending");
 });
 
 async function initialize(props, disk) {

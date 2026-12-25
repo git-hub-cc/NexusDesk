@@ -9,7 +9,7 @@ import { useDiffSplit } from "./useDiffSplit";
 const diffHunkHeight = 26;
 const diffHunkStyle = { height: diffHunkHeight };
 
-export function GitDiffEditor({ patch, title, staged, labels, contents, initialEdge, onBoundary, navigationBusy }: { patch: string; title: string; staged: boolean; labels?: [string, string]; contents?: [string, string]; initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean }) {
+export function GitDiffEditor({ patch, title, staged, labels, contents, initialEdge, onBoundary, navigationBusy, unavailableDirections }: { patch: string; title: string; staged: boolean; labels?: [string, string]; contents?: [string, string]; initialEdge?: "first" | "last"; onBoundary?: (direction: number) => void; navigationBusy?: boolean; unavailableDirections?: ReadonlySet<number> }) {
   const { splitContainerRef, splitStyle, splitHandle } = useDiffSplit();
   const [measureDiffLine, { height: diffLineHeight }] = useElementSize();
   const [model, setModel] = useState<DiffModel>({ rows: [], changes: [], binary: false });
@@ -59,16 +59,18 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
   useEffect(() => {
     if (ready && initialEdge && changes.length) selectChange(initialEdge === "last" ? changes.length - 1 : 0);
   }, [initialEdge, changes, ready, selectChange]);
-  const jumpToDiff = (direction: number) => {
-    if (navigationBusy || !ready) return;
+  const getJump = (direction: number) => {
+    if (!ready || error || navigationBusy) return;
     const target = selected < 0 ? (direction > 0 ? 0 : changes.length - 1) : selected + direction;
-    if (target < 0 || target >= changes.length) { onBoundary?.(direction); return; }
-    selectChange(target);
+    if (target >= 0 && target < changes.length) return () => selectChange(target);
+    if (onBoundary && !unavailableDirections?.has(direction)) return () => onBoundary(direction);
   };
+  const previous = getJump(-1);
+  const next = getJump(1);
 
   return <div ref={splitContainerRef} tabIndex={-1} style={splitStyle} className="git-diff-editor outline-none focus:outline-none" aria-label="Git 双栏差异" onKeyDown={event => {
     if (event.key === "F7" && !event.ctrlKey && !event.altKey && !event.metaKey) {
-      event.preventDefault(); event.stopPropagation(); jumpToDiff(event.shiftKey ? -1 : 1);
+      event.preventDefault(); event.stopPropagation(); (event.shiftKey ? previous : next)?.();
     }
   }}>
     <div ref={measureDiffLine} aria-hidden="true" className="git-diff-line invisible absolute w-px" />
@@ -77,8 +79,8 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-1">
           <span className="text-ide-text-secondary">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span>
-          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === 0))} onClick={() => jumpToDiff(-1)} className="p-1 enabled:hover:bg-ide-hover rounded-sm text-ide-text-secondary enabled:hover:text-ide-text-on-accent" title="上一处差异（文件开头继续查看上一文件）" aria-label="上一处差异"><ChevronUp size={14} /></button>
-          <button disabled={navigationBusy || (!onBoundary && (!changes.length || selected === changes.length - 1))} onClick={() => jumpToDiff(1)} className="p-1 enabled:hover:bg-ide-hover rounded-sm text-ide-text-secondary enabled:hover:text-ide-text-on-accent" title="下一处差异（文件末尾继续查看下一文件）" aria-label="下一处差异"><ChevronDown size={14} /></button>
+          <button disabled={!previous} onClick={previous} className="p-1 rounded-sm text-ide-text-secondary" title={previous ? "上一处差异" : undefined} aria-label="上一处差异"><ChevronUp size={14} /></button>
+          <button disabled={!next} onClick={next} className="p-1 rounded-sm text-ide-text-secondary" title={next ? "下一处差异" : undefined} aria-label="下一处差异"><ChevronDown size={14} /></button>
         </div>
         <span className="shrink-0 text-ide-text-secondary">只读 · 左右同步滚动</span>
       </div>
