@@ -8,7 +8,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
 import { CircleCheck, Download, FolderOpen, Import, ListMusic, LoaderCircle, LocateFixed, Music2, Pause, Play, Plus, Repeat, Repeat1, Search, Shuffle, SkipBack, SkipForward, Volume2, Volume1, VolumeX, Trash2, X, AlertTriangle, Captions } from "lucide-react";
 import { musicApi, type MusicPlaylist, type MusicTrack } from "@/utils/api";
-import { resolveGDStudioPlayUrl, searchGDStudio } from "@/features/music/utils/gdMusic";
+import { GD_MUSIC_ORIGIN, GDStudioVerificationRequired, resolveGDStudioPlayUrl, searchGDStudio } from "@/features/music/utils/gdMusic";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { rememberPlaylistTracks, removePlaylistTrack, resolvePlaylistTracks } from "@/features/music/utils/musicPlaylist";
 import { importMedia, importSummary } from "@/features/media/utils/mediaImport";
 import { useVirtualList } from "@/hooks/useVirtualList";
@@ -29,6 +30,25 @@ const PLAYBACK_MODES = [
 ] as const;
 const SEARCH_PAGE_SIZE = 30;
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+function musicOperationError(reason: unknown, musicTabId: string, fallback = String(reason)): string {
+  if (!(reason instanceof GDStudioVerificationRequired)) return fallback;
+  const workspace = useWorkspaceStore.getState();
+  const musicPane = workspace.leftTabs.some(tab => tab.id === musicTabId) ? "left"
+    : workspace.rightTabs.some(tab => tab.id === musicTabId) ? "right" : null;
+  if (!musicPane) return reason.message;
+
+  const id = "browser:gd-music-verification";
+  const left = workspace.leftTabs.find(tab => tab.id === id);
+  const right = workspace.rightTabs.find(tab => tab.id === id);
+  const pane = left ? "left" : right ? "right" : musicPane;
+  workspace.setFocusedPane(pane);
+  workspace.openTab(left ?? right ?? {
+    id, path: id, title: "音乐网站验证",
+    browser: { root: workspace.rootPath ?? "", url: `${GD_MUSIC_ORIGIN}/`, gdMusicProfile: true },
+  }, { pane });
+  return `${reason.message} 请在打开的网页中完成验证，然后返回音乐页重试。`;
+}
 
 function MusicSearchButton({ term, kind, onSearch, className = "" }: {
   term: string;
@@ -58,6 +78,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
   const phoneEvent = useAndroidTabAudioStore(state => state.musicEvent?.session === phoneSession
     ? state.musicEvent : null);
   const playbackRequest = useRef(0);
+  const pendingPlaybackRequest = useRef<number | null>(null);
   const pendingChorusStart = useRef<MusicChorus | null>(null);
   const searchGeneration = useRef(0);
   const queueSearchTerm = useRef("");
@@ -182,7 +203,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       if (generation !== searchGeneration.current) return;
       setResults(page); setSearchOffset(page.length); setHasMore(page.length === SEARCH_PAGE_SIZE);
     }
-    catch (reason) { if (generation === searchGeneration.current) { setError(String(reason)); setResults([]); } }
+    catch (reason) { if (generation === searchGeneration.current) { setError(musicOperationError(reason, tabId)); setResults([]); } }
     finally { if (generation === searchGeneration.current) setBusy(false); }
   };
 
@@ -212,9 +233,9 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       if (queueSource === "online" && queueSearchTerm.current === searchTerm) setQueueTracks(previous => previous.length ? [...previous, ...additions.filter(track => !previous.some(item => item.id === track.id))] : previous);
       setSearchOffset(offset => offset + page.length);
       setHasMore(page.length === SEARCH_PAGE_SIZE && additions.length > 0);
-    } catch (reason) { if (generation === searchGeneration.current) setPageError(String(reason)); }
+    } catch (reason) { if (generation === searchGeneration.current) setPageError(musicOperationError(reason, tabId)); }
     finally { if (generation === searchGeneration.current) { pageRequest.current = null; setLoadingMore(false); } }
-  }, [active, tab, busy, hasMore, searchTerm, searchOffset, results, queueSource]);
+  }, [active, tab, busy, hasMore, searchTerm, searchOffset, results, queueSource, tabId]);
 
   useEffect(() => {
     if (!active || tab !== "online" || busy || loadingMore || !hasMore || pageError) return;
@@ -323,6 +344,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       setError("");
       return;
     }
+    pendingPlaybackRequest.current = request;
     try {
       const [playUrl, nextChorus] = await Promise.all([
         saved?.path ? Promise.resolve(convertFileSrc(saved.path)) : resolveGDStudioPlayUrl(track.id),
@@ -355,7 +377,12 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       }
       if (request === playbackRequest.current && !phoneTrack.current) { setPlaying(true); setError(""); }
     } catch (reason) {
-      if (request === playbackRequest.current && !phoneTrack.current) { setPlaying(false); setError(reason instanceof Error ? reason.message : "播放失败，请检查网络或尝试其他歌曲"); }
+      if (request === playbackRequest.current && !phoneTrack.current) {
+        setPlaying(false);
+        setError(musicOperationError(reason, tabId, reason instanceof Error ? reason.message : "播放失败，请检查网络或尝试其他歌曲"));
+      }
+    } finally {
+      if (pendingPlaybackRequest.current === request) pendingPlaybackRequest.current = null;
     }
   };
 
@@ -397,6 +424,11 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       phone.track = { ...phone.track, playing: !phone.track.playing };
       setPlaying(phone.track.playing);
       sendPhoneTrack(phone.session, phone.track);
+      return;
+    }
+    if (pendingPlaybackRequest.current === playbackRequest.current) return;
+    if (!audio.current.getAttribute("src")) {
+      await playTrack(current, queueTracks, queueSource);
       return;
     }
     if (audio.current.paused) {
@@ -505,7 +537,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
       await refreshLocal();
       setCurrent(value => value?.id === saved.id ? { ...value, ...saved } : value);
       setNotice(`已保存到本地曲库：${saved.title}`);
-    } catch (reason) { setError(String(reason)); }
+    } catch (reason) { setError(musicOperationError(reason, tabId)); }
     finally { downloadRequests.current.delete(track.id); setDownloading(new Set(downloadRequests.current)); }
   };
 

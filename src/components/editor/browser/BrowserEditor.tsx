@@ -214,7 +214,7 @@ function NavigationEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "rig
 }
 
 function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
-  const { root: browserRoot, codexProfile, automation } = tab.browser!;
+  const { root: browserRoot, codexProfile, gdMusicProfile, automation } = tab.browser!;
   const host = useRef<HTMLDivElement>(null);
   const isHome = tab.browser!.url === BROWSER_HOME;
   const initialUrl = isHome ? tab.browser!.homeHistory!.url : tab.browser!.url;
@@ -367,7 +367,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         const id = `browser:${crypto.randomUUID()}`;
         state.openTab({
           id, path: id, title: url.hostname,
-          browser: { root: browserRoot, url: url.href, codexProfile, automation },
+          browser: { root: browserRoot, url: url.href, codexProfile, gdMusicProfile, automation },
         }, { background, pane });
       });
       if (disposed) { unlistenNewTab(); return; }
@@ -389,7 +389,8 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         await invoke("browser_action", { label, action: "navigate", url: urlToLoad });
       } else if (!warm) await invoke("create_browser", {
         label, url: urlToLoad, suppressInitialDownloads: !!tab.suppressInitialDownloads,
-        codexProfile, automation, focusOnCreate,
+        profile: codexProfile ? "codex" : gdMusicProfile ? "gdMusic" : undefined,
+        automation, focusOnCreate,
       });
       logStage(warm ? (loaded ? "reuse-view" : "navigate-view") : "create-view", nativeStarted, `url=${browserDiagnosticUrl(tab.browser!.url)}`);
       if (disposed) {
@@ -689,7 +690,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       const state = useWorkspaceStore.getState();
       state.setFocusedPane(pane);
       const id = `browser:${crypto.randomUUID()}`;
-      state.openTab({ id, path: id, title: url.hostname, browser: { root: browserRoot, url: url.href, codexProfile, automation } });
+      state.openTab({ id, path: id, title: url.hostname, browser: { root: browserRoot, url: url.href, codexProfile, gdMusicProfile, automation } });
     } catch (reason) { setError(reason instanceof Error ? reason.message : "请输入有效的网址"); }
   };
   const navigateFromHome = (value: string) => {

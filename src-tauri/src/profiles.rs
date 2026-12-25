@@ -239,6 +239,8 @@ pub fn mark_project_window(_: &tauri::Window, _: Option<&Path>) {}
 
 pub struct ProjectProfile {
     pub directory: PathBuf,
+    #[cfg(windows)]
+    root: PathBuf,
     // 防止两个应用实例（包括启动器或切换项目后的实例）
     // 使用同一活动 UDF，同时保持配置目录稳定。
     _lease: std::fs::File,
@@ -274,6 +276,8 @@ pub fn allocate(root: &Path, project: Option<&Path>) -> Result<ProjectProfile, S
         }
         Ok(ProjectProfile {
             directory,
+            #[cfg(windows)]
+            root: root.to_path_buf(),
             _lease: file,
         })
     };
@@ -298,6 +302,13 @@ pub fn browser_webview_directory(root: &Path) -> PathBuf {
 
 pub fn codex_browser_webview_directory(root: &Path) -> PathBuf {
     root.join("browser/codex")
+}
+
+#[cfg(windows)]
+pub fn gd_music_webview_directory(app: &tauri::AppHandle) -> PathBuf {
+    app.state::<ProjectProfile>()
+        .root
+        .join("launcher/browser/gd-music")
 }
 
 pub fn profile_key(project: Option<&Path>) -> Result<String, String> {

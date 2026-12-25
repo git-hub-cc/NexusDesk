@@ -50,6 +50,7 @@ export interface Tab {
     root: string;
     url: string;
     codexProfile?: boolean;
+    gdMusicProfile?: boolean;
     automation?: boolean;
     openedFromNavigationHome?: boolean;
     homeHistory?: { url: string; title: string; direction?: "forward" };

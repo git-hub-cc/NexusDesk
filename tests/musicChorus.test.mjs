@@ -86,6 +86,7 @@ function playerHarness(options = {}) {
   const media = {
     url: '', currentTime: 0, duration: options.duration ?? 180, paused: true,
     pause() { this.paused = true; },
+    getAttribute() { return this.src || null; },
     removeAttribute() { this.src = ''; },
     load() { this.currentTime = 0; },
     async play() {
@@ -100,6 +101,7 @@ function playerHarness(options = {}) {
   };
   const bindings = {
     audio: { current: media }, playbackRequest: { current: 0 }, pendingChorusStart: { current: null },
+    pendingPlaybackRequest: { current: null },
     mp3Path: { current: null }, phoneTrack, tabId: 'music-tab',
     useAndroidTabAudioStore: { getState: () => ({ playback: options.phoneSession
       ? { id: 'session', tabId: 'music-tab', started: true } : null }) },
@@ -108,24 +110,61 @@ function playerHarness(options = {}) {
       phoneCommands.push({ session, path, position, playing });
     },
     sendPhoneTrack(session, track) { phoneCommands.push({ session, track }); },
-    tab: 'online', queueTracks: [], queueSearchTerm: { current: '' }, searchTerm: '',
-    localTracks: options.localTracks ?? [], current: {}, chorusRange,
+    tab: 'online', queueSearchTerm: { current: '' }, searchTerm: '',
+    localTracks: options.localTracks ?? [], chorusRange,
     tabAudioAvailable: false,
     convertFileSrc: path => `asset:${path}`,
-    resolveGDStudioPlayUrl: async id => `https://example.com/${id}.mp3`,
+    resolveGDStudioPlayUrl: options.playUrl ?? (async id => `https://example.com/${id}.mp3`),
+    musicOperationError: options.operationError ?? ((_, __, fallback) => fallback),
     musicApi: { chorus: options.chorus ?? (async () => ({ startTime: 47500, endTime: 88500 })) },
-    setQueueTracks() {}, setQueueSource() {}, setSelection() {}, setCurrent() {}, setDuration() {},
+    setSelection() {}, setDuration() {},
     setError(value) { state.error = value; },
     setChorus(value) { state.chorus = value; },
     setPosition(value) { state.position = value; },
     setPlaying(value) { state.playing = value; },
     setLyrics(value) { state.lyrics = value; },
   };
-  const handlers = new Function(...Object.keys(bindings), `${playback}\nreturn { playTrack, handleLoadedMetadata, togglePlayback, seekTo };`)(...Object.values(bindings));
+  const handlers = new Function(...Object.keys(bindings), `
+    let current = null, queueTracks = [], queueSource = 'online';
+    const setCurrent = value => { current = value; };
+    const setQueueTracks = value => { queueTracks = value; };
+    const setQueueSource = value => { queueSource = value; };
+    ${playback}
+    return { playTrack, handleLoadedMetadata, togglePlayback, seekTo };
+  `)(...Object.values(bindings));
   return { ...handlers, media, state, phoneCommands };
 }
 
 const song = { id: '33894312', duration: 180000, path: null };
+
+test('the playback button retries the same song once after verification', async () => {
+  const failure = new Error('verification required');
+  let lookups = 0;
+  let finishRetry;
+  const player = playerHarness({
+    playUrl: async id => {
+      assert.equal(id, song.id);
+      if (++lookups === 1) throw failure;
+      return new Promise(resolve => { finishRetry = resolve; });
+    },
+    operationError(reason, tabId) {
+      assert.equal(reason, failure);
+      assert.equal(tabId, 'music-tab');
+      return 'verification tab opened';
+    },
+  });
+  await player.playTrack(song, [song], 'online');
+  assert.equal(player.state.error, 'verification tab opened');
+  assert.equal(player.state.playing, false);
+  const retry = player.togglePlayback();
+  await player.togglePlayback();
+  assert.equal(lookups, 2);
+  finishRetry('https://example.com/retry.mp3');
+  await retry;
+  assert.equal(player.media.src, 'https://example.com/retry.mp3');
+  assert.equal(player.state.playing, true);
+  assert.equal(player.state.error, '');
+});
 
 test('phone output sends a local MP3 and returns to browser playback for an online song', async () => {
   const player = playerHarness({ phoneSession: true });

@@ -313,18 +313,142 @@ fn browser_environment_options(automation: bool) -> (&'static str, String) {
     (mode, args)
 }
 
+#[derive(Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserProfile {
+    #[default]
+    Web,
+    Codex,
+    #[cfg(windows)]
+    GdMusic,
+}
+
 fn browser_directory(
     app: &tauri::AppHandle,
-    codex_profile: bool,
+    profile: BrowserProfile,
 ) -> Result<std::path::PathBuf, String> {
     let root = crate::profiles::data_directory(app);
-    let directory = if codex_profile {
-        crate::profiles::codex_browser_webview_directory(&root)
-    } else {
-        crate::profiles::browser_webview_directory(&root)
+    let directory = match profile {
+        BrowserProfile::Web => crate::profiles::browser_webview_directory(&root),
+        BrowserProfile::Codex => crate::profiles::codex_browser_webview_directory(&root),
+        #[cfg(windows)]
+        BrowserProfile::GdMusic => crate::profiles::gd_music_webview_directory(app),
     };
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     Ok(directory)
+}
+
+#[cfg(windows)]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::commands) struct GdMusicResourceResponse {
+    #[serde(default)]
+    pub status: u16,
+    pub mitigation: Option<String>,
+    pub ray: Option<String>,
+    pub content_type: Option<String>,
+    #[serde(default)]
+    pub body: String,
+    pub error: Option<String>,
+}
+
+#[cfg(windows)]
+pub(in crate::commands) async fn gd_music_resource(
+    window: tauri::Window,
+    url: tauri::Url,
+) -> Result<GdMusicResourceResponse, String> {
+    let view = {
+        let _creation = CREATION.lock().await;
+        on_window_thread(window, |window| {
+            let label = format!("{}-gd-music-session", window.label());
+            if let Some(view) = window.get_webview(&label) {
+                return Ok(view);
+            }
+            let directory = browser_directory(window.app_handle(), BrowserProfile::GdMusic)?;
+            let (_, browser_args) = browser_environment_options(false);
+            let builder = tauri::webview::WebviewBuilder::new(
+                &label,
+                tauri::WebviewUrl::External(browser_url("https://music.gdstudio.org/")?),
+            )
+            .on_navigation(|url| {
+                url.as_str() == "about:blank"
+                    || url.origin().ascii_serialization() == "https://music.gdstudio.org"
+            })
+            .focused(false)
+            .data_directory(directory)
+            .incognito(false)
+            .additional_browser_args(&browser_args)
+            .browser_extensions_enabled(true);
+            let view = super::browser_native::add_child(&window, &label, builder)?;
+            if let Err(error) = super::browser_native::hide(&view) {
+                let _ = view.close();
+                return Err(error);
+            }
+            Ok(view)
+        })
+        .await?
+    };
+    let cookies = view
+        .cookies_for_url(url.clone())
+        .map_err(|error| error.to_string())?;
+    log::info!(
+        target: "browser",
+        "GDStudio session path={} cf_clearance_present={}",
+        url.path(),
+        cookies.iter().any(|cookie| cookie.name() == "cf_clearance")
+    );
+    let key = format!("__nexusGdMusic{}", uuid::Uuid::new_v4().simple());
+    let script = format!(
+        "{}pollGdMusicResource({}, {})",
+        include_str!("gd_music_resource.js"),
+        serde_json::to_string(&key).map_err(|error| error.to_string())?,
+        serde_json::to_string(url.as_str()).map_err(|error| error.to_string())?
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(25), async {
+        loop {
+            let value = gd_music_execute_script(&view, script.clone()).await?;
+            if value != "null" {
+                let response: GdMusicResourceResponse =
+                    serde_json::from_str(&value).map_err(|error| error.to_string())?;
+                if let Some(error) = response.error.as_deref() {
+                    return Err(format!("音乐网站请求失败：{error}"));
+                }
+                return Ok(response);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .map_err(|_| "等待音乐网站响应超时")?
+}
+
+#[cfg(windows)]
+async fn gd_music_execute_script(view: &tauri::Webview, script: String) -> Result<String, String> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    view.with_webview(move |platform| {
+        let send = std::sync::Arc::new(std::sync::Mutex::new(Some(send)));
+        let completed = send.clone();
+        let result = (|| unsafe {
+            let core = platform.controller().CoreWebView2()?;
+            let script = windows::core::HSTRING::from(script);
+            let handler = webview2_com::ExecuteScriptCompletedHandler::create(Box::new(
+                move |error, value| {
+                    if let Some(send) = completed.lock().unwrap().take() {
+                        let _ = send.send(error.map(|_| value).map_err(|error| error.to_string()));
+                    }
+                    Ok(())
+                },
+            ));
+            core.ExecuteScript(&script, &handler)
+        })();
+        if let Err(error) = result
+            && let Some(send) = send.lock().unwrap().take()
+        {
+            let _ = send.send(Err(error.to_string()));
+        }
+    })
+    .map_err(|error| error.to_string())?;
+    receive.await.map_err(|error| error.to_string())?
 }
 
 fn close_browser_children(window: &tauri::Window, parent_label: &str) {
@@ -725,7 +849,7 @@ pub async fn create_browser(
     label: String,
     url: String,
     suppress_initial_downloads: bool,
-    codex_profile: Option<bool>,
+    profile: Option<BrowserProfile>,
     automation: Option<bool>,
     focus_on_create: Option<bool>,
 ) -> Result<(), String> {
@@ -735,8 +859,13 @@ pub async fn create_browser(
         return Err("无效的网页标签".into());
     }
     let automation = automation.unwrap_or(false);
-    let codex_profile = codex_profile.unwrap_or(false) || automation;
-    let directory = browser_directory(window.app_handle(), codex_profile)?;
+    let profile = if automation {
+        BrowserProfile::Codex
+    } else {
+        profile.unwrap_or_default()
+    };
+    let codex_profile = matches!(profile, BrowserProfile::Codex);
+    let directory = browser_directory(window.app_handle(), profile)?;
     #[cfg(windows)]
     let probe_directory = directory.clone();
     let owner = window.clone();

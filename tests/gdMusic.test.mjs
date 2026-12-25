@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const source = fs.readFileSync(new URL('../src/features/music/utils/gdMusic.ts', import.meta.url), 'utf8');
+const tauriMock = 'data:text/javascript,' + encodeURIComponent('export const invoke = (...args) => globalThis.gdMusicTestInvoke(...args);');
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText
-  .replace('"../../../utils/jsonTypes"', JSON.stringify(new URL('../src/utils/jsonTypes.ts', import.meta.url).href));
+  .replace('"../../../utils/jsonTypes"', JSON.stringify(new URL('../src/utils/jsonTypes.ts', import.meta.url).href))
+  .replace('"@tauri-apps/api/core"', JSON.stringify(tauriMock));
 const upstream = fs.readFileSync(new URL('./fixtures/gdstudio-crc32-20261026.js', import.meta.url), 'utf8');
 const capturedUpstream = fs.readFileSync(new URL('./fixtures/gdstudio-crc32-20261130.js', import.meta.url), 'utf8');
 const capture = JSON.parse(fs.readFileSync(new URL('./fixtures/gdstudio-search-20261201.json', import.meta.url), 'utf8'));
@@ -157,4 +159,97 @@ test('empty searches avoid network requests', async () => {
     assert.deepEqual(await music.searchGDStudio('  '), []);
     assert.equal(env.requests.length, 0);
   } finally { env.restore(); }
+});
+
+test('desktop search distinguishes a plain 403 from a challenge and can retry on the same page', async () => {
+  const music = await load();
+  const paths = [];
+  let blocked = '/time';
+  const forbidden = '音乐服务拒绝访问 /time（HTTP 403，CF-Ray test-ray）。';
+  let failure = `GD_MUSIC_FORBIDDEN:${forbidden}`;
+  const env = environment(url => {
+    assert.equal(url.searchParams.get('pages'), '2');
+    return Response.json([{ id: 42, name: '测试歌曲' }]);
+  });
+  globalThis.window = { __TAURI_INTERNALS__: {} };
+  globalThis.gdMusicTestInvoke = async (command, { path, useBrowserSession }) => {
+    assert.equal(command, 'music_service_resource');
+    assert.equal(useBrowserSession, true);
+    const url = new URL(path, music.GD_MUSIC_ORIGIN);
+    paths.push(url.pathname);
+    if (url.pathname === blocked) throw failure;
+    return (await fetch(url)).text();
+  };
+  try {
+    await assert.rejects(music.searchGDStudio('测试歌曲', 30), error =>
+      error.message === forbidden && !(error instanceof music.GDStudioVerificationRequired));
+    assert.equal(paths.filter(path => path === '/time').length, 1);
+    assert.ok(!paths.includes('/api.php'));
+    paths.length = 0;
+    failure = 'GD_MUSIC_VERIFICATION_REQUIRED:';
+    await assert.rejects(music.searchGDStudio('测试歌曲', 30), music.GDStudioVerificationRequired);
+    assert.equal(paths.filter(path => path === '/time').length, 1);
+    assert.ok(!paths.includes('/api.php'));
+    blocked = '/api.php';
+    failure = `GD_MUSIC_FORBIDDEN:${forbidden}`;
+    await assert.rejects(music.searchGDStudio('测试歌曲', 30), error =>
+      error.message === forbidden && !(error instanceof music.GDStudioVerificationRequired));
+    assert.equal(paths.filter(path => path === '/api.php').length, 1);
+    paths.length = 0;
+    failure = 'GD_MUSIC_VERIFICATION_REQUIRED:';
+    await assert.rejects(music.searchGDStudio('测试歌曲', 30), music.GDStudioVerificationRequired);
+    assert.equal(paths.filter(path => path === '/api.php').length, 1);
+    blocked = null;
+    assert.equal((await music.searchGDStudio('测试歌曲', 30))[0].id, '42');
+    assert.equal(paths.filter(path => path === '/api.php').length, 2);
+  } finally {
+    delete globalThis.gdMusicTestInvoke;
+    delete globalThis.window;
+    env.restore();
+  }
+});
+
+test('download verification opens a tab and reuses it if the user retries', async () => {
+  const { GDStudioVerificationRequired, GD_MUSIC_ORIGIN } = await load();
+  const editor = fs.readFileSync(new URL('../src/components/music/MusicEditor.tsx', import.meta.url), 'utf8');
+  const handlers = ts.transpileModule([
+    editor.slice(editor.indexOf('function musicOperationError('), editor.indexOf('function MusicSearchButton(')),
+    editor.slice(editor.indexOf('  const download ='), editor.indexOf('  const filteredLocalTracks =')),
+  ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const focused = [];
+  const opened = [];
+  const errors = [];
+  const forbidden = new Error('音乐服务拒绝访问（HTTP 403）。');
+  let downloadError = forbidden;
+  const workspace = {
+    rootPath: 'C:/project',
+    leftTabs: [],
+    rightTabs: [{ id: 'music-tab' }],
+    setFocusedPane(pane) { focused.push(pane); },
+    openTab(tab, { pane }) {
+      opened.push({ tab, pane });
+      if (!this.rightTabs.some(existing => existing.id === tab.id)) this.rightTabs.push(tab);
+    },
+  };
+  const download = vm.runInNewContext(`${handlers}\ndownload`, {
+    GDStudioVerificationRequired, GD_MUSIC_ORIGIN, tabId: 'music-tab',
+    useWorkspaceStore: { getState: () => workspace },
+    downloadRequests: { current: new Set() }, downloadedIds: new Set(),
+    setDownloading() {}, setNotice() {}, setError: value => errors.push(value),
+    musicApi: { async download() { throw downloadError; } },
+  });
+
+  await download({ id: '42' });
+  assert.equal(opened.length, 0);
+  assert.match(errors.at(-1), /HTTP 403/);
+  downloadError = new GDStudioVerificationRequired();
+  await download({ id: '42' });
+  await download({ id: '42' });
+  assert.deepEqual(focused, ['right', 'right']);
+  assert.equal(opened.length, 2);
+  assert.equal(opened[0].tab.id, 'browser:gd-music-verification');
+  assert.equal(opened[0].tab.browser.gdMusicProfile, true);
+  assert.equal(opened[0].pane, 'right');
+  assert.equal(opened[1].tab, opened[0].tab);
+  assert.match(errors.at(-1), /返回音乐页重试/);
 });

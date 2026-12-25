@@ -432,11 +432,18 @@ async fn save_artwork(client: &reqwest::Client, track: MusicTrack) -> MusicTrack
 }
 
 #[tauri::command]
-pub async fn music_service_resource(path: String) -> Result<String, String> {
+pub async fn music_service_resource(
+    window: tauri::Window,
+    path: String,
+    use_browser_session: Option<bool>,
+) -> Result<String, String> {
     let url = reqwest::Url::parse(&format!("https://music.gdstudio.org{path}"))
         .map_err(|e| e.to_string())?;
     if url.scheme() != "https"
         || url.host_str() != Some("music.gdstudio.org")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
         || !matches!(
             url.path(),
             "/" | "/time" | "/js/player.js" | "/js/crc32.min.js" | "/api.php"
@@ -444,20 +451,85 @@ pub async fn music_service_resource(path: String) -> Result<String, String> {
     {
         return Err("无效的音乐服务资源地址".into());
     }
+    #[cfg(windows)]
+    if use_browser_session.unwrap_or(false) {
+        return gd_music_session_resource(window, url).await;
+    }
+    #[cfg(not(windows))]
+    let _ = (window, use_browser_session);
     let response = music_client()?
         .get(url)
         .header("Cache-Control", "no-cache")
         .header("Referer", "https://music.gdstudio.org/")
         .send()
         .await
-        .map_err(|e| format!("无法连接音乐服务：{e}"))?
+        .map_err(|e| format!("无法连接音乐服务：{}", e.without_url()))?;
+    let response = response
         .error_for_status()
-        .map_err(|e| format!("音乐服务请求失败：{e}"))?;
+        .map_err(|e| format!("音乐服务请求失败：{}", e.without_url()))?;
     if response.url().host_str() != Some("music.gdstudio.org") || response.url().scheme() != "https"
     {
         return Err("音乐服务资源重定向无效".into());
     }
-    response.text().await.map_err(|e| e.to_string())
+    response
+        .text()
+        .await
+        .map_err(|e| e.without_url().to_string())
+}
+
+#[cfg(windows)]
+async fn gd_music_session_resource(
+    window: tauri::Window,
+    url: reqwest::Url,
+) -> Result<String, String> {
+    if url.path() == "/api.php" {
+        let types = url
+            .query_pairs()
+            .filter_map(|(key, value)| (key == "types").then_some(value))
+            .collect::<Vec<_>>();
+        if types.len() != 1 || !matches!(types[0].as_ref(), "search" | "url") {
+            return Err("无效的音乐服务请求地址".into());
+        }
+    }
+    let path = url.path().to_owned();
+    let response = crate::commands::browser::browser_cmds::gd_music_resource(window, url).await?;
+    let status =
+        reqwest::StatusCode::from_u16(response.status).map_err(|_| "音乐服务返回了无效的状态码")?;
+    let mitigation = response.mitigation.as_deref();
+    let ray = response.ray.as_deref();
+    let content_type = response.content_type.as_deref();
+    let challenge = mitigation.is_some_and(|value| value.eq_ignore_ascii_case("challenge"));
+    let level = if challenge || status.is_client_error() || status.is_server_error() {
+        log::Level::Warn
+    } else {
+        log::Level::Info
+    };
+    log::log!(
+        level,
+        "GDStudio resource path={path} status={} cf-mitigated={} cf-ray={} content-type={}",
+        status.as_u16(),
+        mitigation.unwrap_or("-"),
+        ray.unwrap_or("-"),
+        content_type.unwrap_or("-")
+    );
+    if challenge || status == reqwest::StatusCode::FORBIDDEN {
+        let ray = ray.map_or_else(String::new, |value| format!("，CF-Ray {value}"));
+        let status = status.as_u16();
+        return Err(if challenge {
+            format!(
+                "GD_MUSIC_VERIFICATION_REQUIRED:音乐网站要求验证 {path}（HTTP {status}{ray}）。"
+            )
+        } else {
+            format!("GD_MUSIC_FORBIDDEN:音乐服务拒绝访问 {path}（HTTP {status}{ray}）。")
+        });
+    }
+    if status.is_redirection() {
+        return Err("音乐服务资源重定向无效".into());
+    }
+    if !status.is_success() {
+        return Err(format!("音乐服务请求失败 {path}（HTTP {status}）"));
+    }
+    Ok(response.body)
 }
 
 async fn save_download_assets(client: &reqwest::Client, track: MusicTrack) -> MusicTrack {

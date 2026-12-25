@@ -212,7 +212,7 @@ for (const loaded of [false, true]) {
       initialUrl: 'https://example.com', setNativeHistory: () => {}, refreshNativeHistory: { current: () => {} },
       performance: { now: () => 0 }, browserDiagnosticUrl: value => value,
       tab: { id: 'tab', browser: { root: 'project', url: 'https://example.com', openedFromNavigationHome: true } },
-      codexProfile: undefined, automation: undefined,
+      codexProfile: undefined, gdMusicProfile: true, automation: undefined,
       finishBrowserOpen: () => assert.fail('launch completed after disposal'),
       reserveBrowser: () => ({ label: 'main-browser-test', warm: loaded, loaded }),
       browserOpenFocusOnCreate: () => undefined,
@@ -229,6 +229,7 @@ for (const loaded of [false, true]) {
     const cleanup = vm.runInNewContext(compiled, context);
     await new Promise(setImmediate);
     assert.equal(calls.length, 1);
+    if (!loaded) assert.equal(calls[0].profile, 'gdMusic');
     assert.deepEqual(historyEntries.current, ['nexusdesk:nav', 'main-browser-test']);
     historyEntries.current = []; // 组件卸载时先关闭其保留的原生视图。
     cleanup();
@@ -256,7 +257,7 @@ function browserRestore(url = 'https://saved.example/') {
   let address = url === 'about:blank' ? '' : url;
   const context = vm.createContext({
     URL, pane: 'left', ready: false, error: '', isHome: false, initialUrl: url, tab,
-    BROWSER_HOME: 'nexusdesk:nav', codexProfile: undefined, automation: undefined,
+    BROWSER_HOME: 'nexusdesk:nav', codexProfile: undefined, gdMusicProfile: undefined, automation: undefined,
     switching: {}, homeTransitioning: {}, movingHistory: {}, pendingView: {},
     historyEntries: { current: [] }, historyIndex: {}, labelRef: {},
     viewPages: { current: new Map() }, nativeStepsToHome: { current: new Map() },
