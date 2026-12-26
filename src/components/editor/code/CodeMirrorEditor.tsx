@@ -770,7 +770,7 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
           // 保持 CodeMirror 面板和提示框位于应用对话框下方。
           "&": { height: "100%", isolation: "isolate", backgroundColor: "var(--ide-bg)", color: "var(--ide-fg)" },
           ".cm-scroller": { cursor: "default" },
-          ".cm-content": { cursor: "text" },
+          ".cm-content": { cursor: "var(--ide-text-pointer)" },
           ".cm-gutters": { backgroundColor: "var(--ide-bg)", color: "var(--ide-text-subtle)", border: "none" },
           ".cm-activeLineGutter": { backgroundColor: "var(--ide-selection-inactive)" },
           ".cm-activeLine": { backgroundColor: "var(--ide-hover)" },

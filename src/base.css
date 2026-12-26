@@ -26,6 +26,7 @@
 
   :root {
     color-scheme: dark;
+    --ide-text-pointer: url("./assets/text-pointer-light.svg") 8 12, text;
     --ide-bg: #2b2d30;
     --ide-fg: #a9b7c6;
     --ide-text: var(--ide-fg);
@@ -150,6 +151,7 @@
 /* 可切换主题。所有主题保持正文与背景至少 4.5:1 的文字对比度。 */
 :root[data-theme="light"] {
   color-scheme: light;
+  --ide-text-pointer: url("./assets/text-pointer-dark.svg") 8 12, text;
   --ide-bg: #f4f6f8;
   --ide-fg: #25313d;
   --ide-text-primary: #17212b;
@@ -201,6 +203,13 @@
   --ide-button-secondary-hover: #c8d4df;
   --ide-button-secondary-fg: #17212b;
   --ide-button-secondary-border: #9daab6;
+}
+
+@media (forced-colors: active) {
+  :root,
+  :root[data-theme] {
+    --ide-text-pointer: text;
+  }
 }
 :root[data-theme="ocean"] {
   --ide-bg: #0b1f33;

@@ -19,6 +19,13 @@
 }
 
 /* 全局焦点与通用表单控件 */
+:where(
+  textarea,
+  input:not([type]),
+  input:is([type="text"], [type="search"], [type="url"], [type="email"], [type="tel"], [type="password"], [type="number"]),
+  [contenteditable]:not([contenteditable="false"])
+) { cursor: var(--ide-text-pointer); }
+
 /* 指针聚焦时收起浏览器外框，键盘焦点仍由下方统一显示。 */
 :focus:not(input, textarea, [contenteditable], [data-dialog-focus] button):not(:focus-visible), input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="image"]):focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; }
 
@@ -672,8 +679,9 @@ body:has([data-mirror-fullscreen="true"]) .window-title-bar { visibility: hidden
 .react-flow__node.mind-map-node.reverse-tree-chain-dimmed { opacity: 0.32; }
 
 /* 终端与历史候选 */
-.terminal-host[data-alt-pressed], .terminal-host[data-alt-pressed] * { cursor: text !important; }
-.terminal-host .xterm.column-select.focus { cursor: text !important; }
+.terminal-host .xterm:where(:not(.enable-mouse-events, .xterm-cursor-pointer)) { cursor: var(--ide-text-pointer); }
+.terminal-host[data-alt-pressed], .terminal-host[data-alt-pressed] * { cursor: var(--ide-text-pointer) !important; }
+.terminal-host .xterm.column-select.focus { cursor: var(--ide-text-pointer) !important; }
 .terminal-pane, .terminal-host, .terminal-host .xterm, .terminal-host .xterm-screen, .terminal-host .xterm-viewport, .terminal-host canvas { min-height: 0; height: 100%; background-color: var(--ide-bg) !important; }
 .terminal-pane { position: relative; box-sizing: border-box; }
 .terminal-pane > .terminal-host { flex: 1 1 0%; }
