@@ -164,6 +164,7 @@
   --ide-panel-bg: #edf1f4;
   --ide-panel-border: #c3ccd5;
   --ide-selection: #b9d5ff;
+  --ide-editor-selection-bg: var(--ide-selection);
   --ide-selection-inactive: #aeb9c4;
   --ide-tab-bg: #edf1f4;
   --ide-tab-active-bg: #d5dde6;
