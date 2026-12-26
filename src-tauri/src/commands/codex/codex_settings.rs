@@ -693,6 +693,30 @@ pub async fn codex_browser_mcp_enable(
         .strip_prefix("about:blank#codex-")
         .ok_or("无效的网页标识")?;
     uuid::Uuid::parse_str(marker).map_err(|_| "无效的网页标识")?;
+    let node = std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .map_err(|error| format!("浏览器 MCP 无法启动：未找到 Node.js。请安装 Node.js 22 或更高版本，并确保 node 在 NexusDesk 的 PATH 中。{error}"))?;
+    if !node.status.success() {
+        return Err(format!(
+            "浏览器 MCP 无法启动：Node.js 版本检查失败：{}",
+            String::from_utf8_lossy(&node.stderr).trim()
+        ));
+    }
+    let version = String::from_utf8_lossy(&node.stdout);
+    let major = version
+        .trim()
+        .trim_start_matches('v')
+        .split('.')
+        .next()
+        .and_then(|value| value.parse::<u32>().ok())
+        .ok_or_else(|| format!("浏览器 MCP 无法识别 Node.js 版本：{}", version.trim()))?;
+    if major < 22 {
+        return Err(format!(
+            "浏览器 MCP 需要 Node.js 22 或更高版本，当前版本为 {}。",
+            version.trim()
+        ));
+    }
     let profile =
         crate::profiles::codex_browser_webview_directory(&crate::profiles::data_directory(&app))
             .join("EBWebView");

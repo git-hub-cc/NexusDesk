@@ -4,7 +4,7 @@ import { useGlobalPreference } from "./usePersistentState";
 const settingKey = "nexusdesk.codex.browserMcpEnabled";
 
 function normalizeBrowserMcpEnabled(value: unknown): boolean {
-  return value !== false;
+  return value === true;
 }
 
 export function useCodexBrowserMcp() {
@@ -12,5 +12,5 @@ export function useCodexBrowserMcp() {
 }
 
 export async function readCodexBrowserMcpEnabled(): Promise<boolean> {
-  return await readPersistedGlobalSetting(settingKey) !== "false";
+  return await readPersistedGlobalSetting(settingKey) === "true";
 }
