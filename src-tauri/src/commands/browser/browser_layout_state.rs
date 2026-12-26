@@ -4,6 +4,7 @@ use std::collections::HashMap;
 pub(super) struct BrowserWindow {
     panes: [BrowserPaneState; 2],
     revisions: HashMap<String, u64>,
+    pub(super) background: Option<tauri::webview::Color>,
     #[cfg(windows)]
     pub(super) fullscreen: Option<(String, bool)>,
 }

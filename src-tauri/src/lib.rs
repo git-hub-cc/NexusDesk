@@ -375,6 +375,7 @@ pub fn run() {
             stt_shortcut_unregister,
             commands::browser::browser_cmds::create_browser,
             commands::browser::browser_cmds::browser_begin_session,
+            commands::browser::browser_cmds::browser_set_theme,
             commands::browser::browser_cmds::browser_restart_application,
             commands::browser::browser_extensions::browser_list_extensions,
             commands::browser::browser_extensions::browser_remove_extension,

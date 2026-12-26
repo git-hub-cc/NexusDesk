@@ -142,6 +142,22 @@ async function boot() {
     import("./App"), import("./stores/workspaceStore"),
     import("./stores/terminalStore"),
   ]);
+  if (isTauri() && !isSnapshot) {
+    const themeRoot = document.documentElement;
+    let pendingTheme = Promise.resolve();
+    const syncBrowserTheme = () => {
+      const style = getComputedStyle(themeRoot);
+      const hex = style.getPropertyValue("--ide-bg").trim();
+      if (!/^#[0-9a-f]{6}$/i.test(hex)) return pendingTheme;
+      const background = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16));
+      const light = style.colorScheme === "light";
+      pendingTheme = pendingTheme.then(() => invoke<void>("browser_set_theme", { background, light }))
+        .catch(error => console.error("无法同步浏览器主题", error));
+      return pendingTheme;
+    };
+    new MutationObserver(syncBrowserTheme).observe(themeRoot, { attributeFilter: ["data-theme"] });
+    await syncBrowserTheme();
+  }
   if (import.meta.env.APP_DEBUG) {
     // 诊断模块依赖工作区 Store，必须等全局配置加载后再初始化。
     await import("./utils/memoryDiagnostics");

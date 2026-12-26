@@ -119,6 +119,62 @@ fn browser_window<T>(window: &tauri::Window, apply: impl FnOnce(&mut BrowserWind
         .with_borrow_mut(|windows| apply(windows.entry(window.label().into()).or_default()))
 }
 
+fn browser_background(window: &tauri::Window) -> tauri::webview::Color {
+    browser_window(window, |state| state.background).unwrap_or_else(|| {
+        let [_, red, green, blue] = theme_palette::BACKGROUND.to_be_bytes();
+        tauri::webview::Color(red, green, blue, 255)
+    })
+}
+
+#[tauri::command]
+pub async fn browser_set_theme(
+    window: tauri::Window,
+    background: [u8; 3],
+    light: bool,
+) -> Result<(), String> {
+    let _creation = CREATION.lock().await;
+    on_window_thread(window, move |window| {
+        let [red, green, blue] = background;
+        let color = tauri::webview::Color(red, green, blue, 255);
+        browser_window(&window, |state| state.background = Some(color));
+        let theme = Some(if light {
+            tauri::Theme::Light
+        } else {
+            tauri::Theme::Dark
+        });
+        // Windows 上 Tauri 通过窗口主题设置 WebView2 配置的网页配色偏好。
+        let theme_result = if cfg!(windows) {
+            window.set_theme(theme)
+        } else {
+            Ok(())
+        };
+        let prefix = format!("{}-browser-", window.label());
+        for view in window.webviews() {
+            if view.label().starts_with(&prefix) {
+                let _ = trace_browser_result(
+                    view.label(),
+                    "set-background",
+                    view.set_background_color(Some(color)),
+                );
+            }
+        }
+        for (label, popup) in window.app_handle().webview_windows() {
+            if label.starts_with(&prefix) {
+                let _ = trace_browser_result(
+                    &label,
+                    "set-background",
+                    popup.set_background_color(Some(color)),
+                );
+                if cfg!(windows) {
+                    let _ = trace_browser_result(&label, "set-theme", popup.set_theme(theme));
+                }
+            }
+        }
+        theme_result.map_err(|error| error.to_string())
+    })
+    .await
+}
+
 async fn on_window_thread<T: Send + 'static>(
     window: tauri::Window,
     apply: impl FnOnce(tauri::Window) -> Result<T, String> + Send + 'static,
@@ -898,7 +954,6 @@ pub async fn create_browser(
     let page_load_started = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
     let load_clock = page_load_started.clone();
     let popup_parent_label = label.clone();
-    let [_, red, green, blue] = theme_palette::BACKGROUND.to_be_bytes();
     let builder = tauri::webview::WebviewBuilder::new(&label, tauri::WebviewUrl::External(initial_url))
         .focused(focus_on_create.unwrap_or(true))
         // 让 WebView2 将文件拖拽事件交给网页，保留原生上传行为。
@@ -907,8 +962,6 @@ pub async fn create_browser(
         .initialization_script(include_str!("browser_gemini.js"))
         .initialization_script(include_str!("browser_video_progress.js"))
         .initialization_script(include_str!("browser_extensions.js"))
-        // 在页面绘制前应用主题背景，避免白屏闪烁。
-        .background_color(tauri::webview::Color(red, green, blue, 255))
         // 在标签页和应用重启之间复用磁盘配置目录，让浏览器
         // 按照常规缓存响应头缓存 HTTP 资源。
         .data_directory(directory)
@@ -1013,6 +1066,7 @@ pub async fn create_browser(
                 tauri::WebviewUrl::External(tauri::Url::parse("about:blank").unwrap()),
             )
             .window_features(features)
+            .background_color(browser_background(&popup_owner))
             .disable_drag_drop_handler()
             .data_directory(popup_directory.clone())
             .incognito(false)
@@ -1037,7 +1091,7 @@ pub async fn create_browser(
             })
             .title("网页授权");
             #[cfg(target_os = "windows")]
-            let builder = builder.additional_browser_args(&popup_browser_args).browser_extensions_enabled(true);
+            let builder = builder.theme(popup_owner.theme().ok()).additional_browser_args(&popup_browser_args).browser_extensions_enabled(true);
             match builder.build() {
                 Ok(window) => {
                     #[cfg(windows)]
@@ -1077,6 +1131,7 @@ pub async fn create_browser(
     let _creation = CREATION.lock().await;
     let created_view = on_window_thread(window.clone(), move |window| {
         validate_browser_session(window.label(), &create_label)?;
+        let builder = builder.background_color(browser_background(&window));
         #[cfg(windows)]
         let view = trace_browser_result(&create_label, "add-child", super::browser_native::add_child(&window, &create_label, builder)).map_err(|error| {
             if codex_profile && error.to_ascii_lowercase().contains("0x8007139f") {

@@ -8,6 +8,8 @@ fn stale_layout_cannot_reshow_a_tab_or_replace_the_other_pane() {
     use browser_layout_state::{BrowserPane::*, BrowserWindow, LayoutChange::*};
 
     let mut window = BrowserWindow::default();
+    let background = tauri::webview::Color(244, 246, 248, 255);
+    window.background = Some(background);
     assert!(matches!(
         window.layout(Left, "old", 1, true, true),
         Apply { .. }
@@ -38,6 +40,7 @@ fn stale_layout_cannot_reshow_a_tab_or_replace_the_other_pane() {
     window.forget("right");
     assert!(!window.owns_pane("right"));
     assert!(window.fullscreen.is_none());
+    assert_eq!(window.background, Some(background));
 }
 
 #[test]
