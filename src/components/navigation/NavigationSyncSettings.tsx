@@ -69,7 +69,7 @@ export function NavigationSyncSettings() {
 
   return <SettingsPage title="云同步" description="选择需要同步的内容，数据保存到你自己的私有代码仓库。不允许多用户使用同一个仓库。" onKeyDown={event => event.stopPropagation()}>
     <div className="flex flex-col gap-4 text-ui-title">
-      <div className="flex items-center gap-2 text-ide-text-primary"><Cloud size={16} /><span>{statusLabel}</span>{(state.status === "connecting" || state.status === "syncing") && <LoaderCircle size={14} className="animate-spin" />}</div>
+      <div className="flex items-center gap-2 text-ide-text-primary"><Cloud size={14} /><span>{statusLabel}</span>{(state.status === "connecting" || state.status === "syncing") && <LoaderCircle size={14} className="animate-spin" />}</div>
       <fieldset className="grid gap-2 border-b border-ide-panel-border pb-4">
         <legend className="mb-2 font-medium">同步内容</legend>
         <label className="flex items-center gap-2"><input type="checkbox" checked={selection.myNavigation} onChange={event => { const next = { ...selection, myNavigation: event.target.checked }; setSelection(next); setCloudSyncSelection(next); }} />我的导航</label>

@@ -79,8 +79,8 @@ export function GitDiffEditor({ patch, title, staged, labels, contents, initialE
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-1">
           <span className="text-ide-text-secondary">{selected < 0 ? changes.length : `${selected + 1}/${changes.length}`} 处差异</span>
-          <button disabled={!previous} onClick={previous} className="p-1 rounded-sm text-ide-text-secondary" title={previous ? "上一处差异" : undefined} aria-label="上一处差异"><ChevronUp size={14} /></button>
-          <button disabled={!next} onClick={next} className="p-1 rounded-sm text-ide-text-secondary" title={next ? "下一处差异" : undefined} aria-label="下一处差异"><ChevronDown size={14} /></button>
+          <button disabled={!previous} onClick={previous} className="ide-compact-icon-button rounded-sm text-ide-text-secondary" title={previous ? "上一处差异" : undefined} aria-label="上一处差异"><ChevronUp size={14} /></button>
+          <button disabled={!next} onClick={next} className="ide-compact-icon-button rounded-sm text-ide-text-secondary" title={next ? "下一处差异" : undefined} aria-label="下一处差异"><ChevronDown size={14} /></button>
         </div>
         <span className="shrink-0 text-ide-text-secondary">只读 · 左右同步滚动</span>
       </div>

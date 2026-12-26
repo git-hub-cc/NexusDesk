@@ -425,7 +425,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
                 {showLinkBadge ? (
                   <span className="relative inline-flex h-[18px] w-[18px] shrink-0 items-start" aria-hidden="true">
                     {getIcon(node)}
-                    <LinkIcon size={10} strokeWidth={2.5} className={`absolute bottom-0 right-0 ${node.data.missing ? "text-ide-text-muted" : "text-ide-accent"}`} />
+                    <LinkIcon size={14} strokeWidth={2.5} className={`absolute bottom-0 right-0 ${node.data.missing ? "text-ide-text-muted" : "text-ide-accent"}`} />
                   </span>
                 ) : getIcon(node)}<span className="truncate ml-1">{speedSearch.highlight(node.data.name)}</span>
               </div>

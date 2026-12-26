@@ -124,21 +124,21 @@ export const TabUI = forwardRef<HTMLDivElement, {
           {...props}
       >
         <span className="truncate flex-1 flex items-center gap-1" title={(tab.isTemporary ?? !!tab.reverseTree) ? "临时视图 · 反向生成树" : tab.isExternal ? `不属于当前项目\n${displayPath(tab.path)}` : displayPath(tab.path)}>
-          {(tab.isVersionControl ?? (tab.diff !== undefined || !!tab.revision)) && <GitBranch size={12} aria-label="版本控制" className="shrink-0" />}
-          {!(tab.isTemporary ?? !!tab.reverseTree) && tab.isExternal && <ExternalLink size={12} aria-hidden="true" className="shrink-0 text-ide-status-yellow" />}
-          {(tab.isTemporary ?? !!tab.reverseTree) && <Clock size={12} aria-label="临时视图" className="shrink-0 text-ide-link" />}
-          {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-ide-link" /> : <Globe size={12} className="shrink-0 text-ide-link" />)}
+          {(tab.isVersionControl ?? (tab.diff !== undefined || !!tab.revision)) && <GitBranch size={14} aria-label="版本控制" className="shrink-0" />}
+          {!(tab.isTemporary ?? !!tab.reverseTree) && tab.isExternal && <ExternalLink size={14} aria-hidden="true" className="shrink-0 text-ide-status-yellow" />}
+          {(tab.isTemporary ?? !!tab.reverseTree) && <Clock size={14} aria-label="临时视图" className="shrink-0 text-ide-link" />}
+          {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={14} className="shrink-0 text-ide-link" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={14} className="shrink-0 text-ide-link" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={14} className="shrink-0 text-ide-link" /> : tab.browser?.url === VIDEO_HOME ? <Video size={14} className="shrink-0 text-ide-link" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={14} className="shrink-0 text-ide-link" /> : <Globe size={14} className="shrink-0 text-ide-link" />)}
           <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓连接" : tab.title}</span>
         </span>
         {audioDevice !== undefined && <span className="shrink-0" title={`声音输出到 ${audioDevice || "安卓设备"}`}>
-          <Speaker size={12} role="img" aria-label={`声音输出到 ${audioDevice || "安卓设备"}`} />
+          <Speaker size={14} role="img" aria-label={`声音输出到 ${audioDevice || "安卓设备"}`} />
         </span>}
         {tab.autoRefreshTimedOut && (
           <span className="shrink-0 text-ide-status-yellow" title="文件读取超时，自动更新已停用。关闭并重新打开文件可恢复自动更新。">
-            <RefreshCwOff size={12} role="img" aria-label="自动更新已停用" />
+            <RefreshCwOff size={14} role="img" aria-label="自动更新已停用" />
           </span>
         )}
-        {tab.isPinned && <Pin size={12} className="shrink-0 text-ide-text-secondary rotate-45" />}
+        {tab.isPinned && <Pin size={14} className="shrink-0 text-ide-text-secondary rotate-45" />}
         <SaveIndicator isDirty={!!tab.isDirty} error={tab.saveError} path={tab.path} />
         <button
             type="button"
@@ -381,13 +381,13 @@ function EditorTabList({ pane }: EditorTabsProps) {
                         }}
                     >
                       <span className="truncate flex-1 flex items-center gap-1" title={tab.isTemporary ? "临时视图 · 反向生成树" : tab.isExternal ? `不属于当前项目\n${displayPath(tab.path)}` : displayPath(tab.path)}>
-                        {tab.isVersionControl && <GitBranch size={12} aria-label="版本控制" className="shrink-0" />}
-                        {!tab.isTemporary && tab.isExternal && <ExternalLink size={12} aria-label="不属于当前项目" className="shrink-0 text-ide-status-yellow" />}
-                        {tab.isTemporary && <Clock size={12} aria-label="临时视图" className="shrink-0 text-ide-link" />}
-                        {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === VIDEO_HOME ? <Video size={12} className="shrink-0 text-ide-link" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={12} className="shrink-0 text-ide-link" /> : <Globe size={12} className="shrink-0 text-ide-link" />)}
+                        {tab.isVersionControl && <GitBranch size={14} aria-label="版本控制" className="shrink-0" />}
+                        {!tab.isTemporary && tab.isExternal && <ExternalLink size={14} aria-label="不属于当前项目" className="shrink-0 text-ide-status-yellow" />}
+                        {tab.isTemporary && <Clock size={14} aria-label="临时视图" className="shrink-0 text-ide-link" />}
+                        {tab.isBrowser && (tab.browser?.url === "nexusdesk:nav" ? <Compass size={14} className="shrink-0 text-ide-link" /> : tab.browser?.url === MUSIC_HOME ? <Music2 size={14} className="shrink-0 text-ide-link" /> : tab.browser?.url === MIRROR_HOME ? <Smartphone size={14} className="shrink-0 text-ide-link" /> : tab.browser?.url === VIDEO_HOME ? <Video size={14} className="shrink-0 text-ide-link" /> : tab.browser?.url === CHAT_HOME ? <MessageCircle size={14} className="shrink-0 text-ide-link" /> : <Globe size={14} className="shrink-0 text-ide-link" />)}
                         <span className="truncate">{tab.browser?.url === MIRROR_HOME ? "安卓连接" : tab.title}</span>
                       </span>
-                      {tab.isPinned && <Pin size={12} className="shrink-0 text-ide-text-secondary rotate-45 mr-1" />}
+                      {tab.isPinned && <Pin size={14} className="shrink-0 text-ide-text-secondary rotate-45 mr-1" />}
                       {tab.isDirty && <span className="w-2 h-2 rounded-full bg-ide-info shrink-0" />}
                     </DropdownMenu.Item>
                 ))}

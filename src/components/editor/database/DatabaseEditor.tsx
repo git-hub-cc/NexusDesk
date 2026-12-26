@@ -390,7 +390,7 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
         {tables.map(name => <button key={name} type="button" title={name} aria-current={!sqlView && name === table ? "true" : undefined}
           disabled={busy} onClick={() => changeTable(name)}
           className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${!sqlView && name === table ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "enabled:hover:bg-ide-tab-hover"}`}>
-          <Table2 size={13} className="shrink-0" /><span className="truncate">{name}</span>
+          <Table2 size={14} className="shrink-0" /><span className="truncate">{name}</span>
         </button>)}
       </div>
     </aside>
@@ -399,8 +399,8 @@ export function DatabaseEditor({ tab, pane, active }: { tab: Tab; pane: "left" |
         <span title={table ?? undefined} className="min-w-0 flex-1 truncate font-medium">{sqlView ? "SQL 会话" : table}</span>
         {!sqlView && data && !data.columns.some(column => column.editable) && <span className="shrink-0 text-ide-text-secondary">只读</span>}
         <button className={toolbarButton} disabled={busy} aria-pressed={sqlView} onClick={openSql}>SQL 会话</button>
-        <button className={toolbarButton} title="保存 (Ctrl+S)" disabled={busy || !dirty || stale} onClick={() => void save()}><Save size={13} />保存</button>
-        <button className={toolbarButton} disabled={busy} onClick={refresh}><RefreshCw size={13} />刷新</button>
+        <button className={toolbarButton} title="保存 (Ctrl+S)" disabled={busy || !dirty || stale} onClick={() => void save()}><Save size={14} />保存</button>
+        <button className={toolbarButton} disabled={busy} onClick={refresh}><RefreshCw size={14} />刷新</button>
       </header>
       {sqlView && <div className="flex shrink-0 flex-col gap-2 border-b border-ide-panel-border p-3">
         <textarea data-allow-native-focus aria-label="SQL 编辑器" spellCheck={false}

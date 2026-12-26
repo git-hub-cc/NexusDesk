@@ -621,16 +621,16 @@ export function ChatEditor({ active }: { active: boolean }) {
   return <div className={`chat-page absolute inset-0 flex bg-ide-bg text-ide-text-primary ${active ? "" : "hidden"}`}>
     <aside className="chat-history" aria-label="保存的对话">
       <div className="chat-history-heading workspace-toolbar"><strong>历史记录</strong></div>
-      <div className="chat-history-list">{history.map(item => <div className={`chat-history-row ${activeHistoryId === item.id ? "is-active" : ""}`} key={item.id}><button type="button" className="chat-history-item" disabled={busy || readingImages} title={item.title} onClick={() => { restoreComposerDraft(); clearAttachments(); setMessages(item.messages); setActiveHistoryId(item.id); setError(""); setNotice(""); }}><span>{item.title}</span><small>{new Date(item.savedAt).toLocaleString()}</small></button><button type="button" className="chat-icon-button chat-history-rename" title="重命名对话" aria-label={`重命名对话：${item.title}`} onClick={() => openRenameDialog(item)}><Pencil size={13} /></button><button type="button" className="chat-icon-button chat-history-delete" title="删除对话" aria-label={`删除对话：${item.title}`} onClick={() => void deleteConversation(item)}><Trash2 size={13} /></button></div>)}{!history.length && <p className="chat-history-empty">保存或创建分支后，对话会显示在这里。</p>}</div>
+      <div className="chat-history-list">{history.map(item => <div className={`chat-history-row ${activeHistoryId === item.id ? "is-active" : ""}`} key={item.id}><button type="button" className="chat-history-item" disabled={busy || readingImages} title={item.title} onClick={() => { restoreComposerDraft(); clearAttachments(); setMessages(item.messages); setActiveHistoryId(item.id); setError(""); setNotice(""); }}><span>{item.title}</span><small>{new Date(item.savedAt).toLocaleString()}</small></button><button type="button" className="chat-icon-button chat-history-rename" title="重命名对话" aria-label={`重命名对话：${item.title}`} onClick={() => openRenameDialog(item)}><Pencil size={14} /></button><button type="button" className="chat-icon-button chat-history-delete" title="删除对话" aria-label={`删除对话：${item.title}`} onClick={() => void deleteConversation(item)}><Trash2 size={14} /></button></div>)}{!history.length && <p className="chat-history-empty">保存或创建分支后，对话会显示在这里。</p>}</div>
     </aside>
     <section className="chat-workspace">
       <header className="chat-header workspace-toolbar">
         <div className="chat-heading">
-          <MessageCircle size={16} />
+          <MessageCircle size={14} />
           <h2>对话</h2>
           <p title={modelLabel}>{modelLabel}</p>
         </div>
-        <div className="chat-header-actions"><span className={`chat-config-state ${config.ready && !(mode === "image" && imageError) ? "is-ready" : ""}`}><span />{mode === "image" && imageError ? "配置未完成" : config.label}</span><button type="button" className="chat-icon-button" title="对话设置" aria-label="对话设置" onClick={() => setShowConfig(value => !value)}><Settings2 size={16} /></button><button type="button" className="chat-icon-button" title="新对话" aria-label="新对话" disabled={(!messages.length && !textAttachments.length && !imageAttachments.length) || busy || readingImages} onClick={() => { restoreComposerDraft(); clearAttachments(); setMessages([]); setActiveHistoryId(null); setError(""); setNotice(""); composer.current?.focus(); }}><Plus size={16} /></button></div>
+        <div className="chat-header-actions"><span className={`chat-config-state ${config.ready && !(mode === "image" && imageError) ? "is-ready" : ""}`}><span />{mode === "image" && imageError ? "配置未完成" : config.label}</span><button type="button" className="chat-icon-button" title="对话设置" aria-label="对话设置" onClick={() => setShowConfig(value => !value)}><Settings2 size={14} /></button><button type="button" className="chat-icon-button" title="新对话" aria-label="新对话" disabled={(!messages.length && !textAttachments.length && !imageAttachments.length) || busy || readingImages} onClick={() => { restoreComposerDraft(); clearAttachments(); setMessages([]); setActiveHistoryId(null); setError(""); setNotice(""); composer.current?.focus(); }}><Plus size={14} /></button></div>
       </header>
       {showConfig && <ChatRequestSettings config={config} mode={mode} imageError={imageError} onClose={() => setShowConfig(false)} />}
       <div className="chat-conversation-area">
@@ -643,7 +643,7 @@ export function ChatEditor({ active }: { active: boolean }) {
           elapsedLabel={stage === "正在接收回复" ? "已用时" : "已等待"}
           action={textRequest && (
             <button type="button" className="chat-icon-button" title="停止生成" aria-label="停止生成" onClick={stop}>
-              <Square size={12} fill="currentColor" aria-hidden="true" />
+              <Square size={14} fill="currentColor" aria-hidden="true" />
             </button>
           )}
         />
@@ -662,7 +662,7 @@ export function ChatEditor({ active }: { active: boolean }) {
           </ContextMenu.Portal>}
         </ContextMenu.Root>
       {selectionCopied.visible && <div role="status" className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-sm bg-ide-panel-bg px-3 py-2 text-ui-sm/4 text-ide-status-green">已复制</div>}
-      {!following && <button type="button" className="chat-jump-bottom" title="回到底部" aria-label="回到底部" onClick={jumpToBottom}><ArrowDownToLine size={18} aria-hidden="true" /></button>}</div>
+      {!following && <button type="button" className="chat-jump-bottom" title="回到底部" aria-label="回到底部" onClick={jumpToBottom}><ArrowDownToLine size={14} aria-hidden="true" /></button>}</div>
       <form className={`chat-composer ide-control-shell ${composerExpanded ? "is-expanded" : ""} ${draggingImages ? "is-dragging-images" : ""}`} onSubmit={event => void send(event)}
         onDragEnter={event => {
           if (!isFileDrag(event)) return;
@@ -682,22 +682,22 @@ export function ChatEditor({ active }: { active: boolean }) {
         }} onDrop={dropImages}>
         {draggingImages && <p className="chat-drop-hint" role="status">松开以添加{attachmentLabel}</p>}
         <div className="chat-composer-tools"><select data-allow-native-focus className="ide-control" aria-label="对话模式" value={mode} disabled={readingImages} onChange={event => { composerRevision.current += 1; setMode(event.target.value as "text" | "image"); }}><option value="text">文字对话</option><option value="image">图片生成 / 修改</option></select><input ref={fileInput} type="file" accept={IMAGE_TYPES.join(",")} multiple hidden onChange={event => { void addImages(Array.from(event.target.files ?? [])); event.target.value = ""; }} /><button type="button" className="chat-icon-button" title={`添加${attachmentLabel}`} aria-label={`添加${attachmentLabel}`} disabled={readingImages || attachments.length >= 4} onClick={() => fileInput.current?.click()}>
-          {readingImages ? <LoaderCircle size={16} className="animate-spin" /> : <ImagePlus size={16} />}
-        </button><button type="button" className="chat-icon-button" title="预存提示词" aria-label="预存提示词" onClick={() => setPromptDialogOpen(true)}><TextCursorInput size={16} /></button><span>支持粘贴或拖入{attachmentLabel}（最多 4 张）</span></div>
-        {!!attachments.length && <div className="chat-attachments">{attachments.map((image, index) => <div key={index}><button type="button" title={`查看${attachmentLabel}`} onClick={() => setPreview(image)}><img src={image.url} alt={image.name} /></button><button type="button" className="chat-icon-button" aria-label={`移除${attachmentLabel}：${image.name}`} disabled={readingImages} onClick={() => { composerRevision.current += 1; setAttachments(current => current.filter((_, itemIndex) => itemIndex !== index)); }}><X size={12} /></button></div>)}</div>}
+          {readingImages ? <LoaderCircle size={14} className="animate-spin" /> : <ImagePlus size={14} />}
+        </button><button type="button" className="chat-icon-button" title="预存提示词" aria-label="预存提示词" onClick={() => setPromptDialogOpen(true)}><TextCursorInput size={14} /></button><span>支持粘贴或拖入{attachmentLabel}（最多 4 张）</span></div>
+        {!!attachments.length && <div className="chat-attachments">{attachments.map((image, index) => <div key={index}><button type="button" title={`查看${attachmentLabel}`} onClick={() => setPreview(image)}><img src={image.url} alt={image.name} /></button><button type="button" className="chat-icon-button" aria-label={`移除${attachmentLabel}：${image.name}`} disabled={readingImages} onClick={() => { composerRevision.current += 1; setAttachments(current => current.filter((_, itemIndex) => itemIndex !== index)); }}><X size={14} /></button></div>)}</div>}
         {matches.length > 0 && <div id="chat-prompt-options" role="listbox" aria-label="匹配的提示词" className="ide-menu max-h-36">
           {matches.map((match, index) => <button type="button" role="option" tabIndex={-1} key={match.name} id={`chat-prompt-option-${index}`}
             className="ide-menu-item chat-prompt-option w-full" aria-selected={selectedPromptIndex === index}
             onMouseDown={event => event.preventDefault()} onClick={() => fillPrompt(match.name)}><span>/{renderPromptMatch(match)}</span></button>)}
         </div>}
-        <textarea id="chat-message-input" ref={composer} aria-autocomplete="list" aria-controls={selectedPrompt ? "chat-prompt-options" : undefined} aria-activedescendant={selectedPrompt ? `chat-prompt-option-${selectedPromptIndex}` : undefined} onBlur={() => setPromptMenuOpen(false)} onFocus={() => setPromptMenuOpen(true)} onPaste={pasteImages} value={input} onChange={event => { composerHistory.current = null; composerRevision.current += 1; setPromptIndex(0); setPromptMenuOpen(true); setInput(event.target.value); }} onKeyDown={handleComposerKeyDown} placeholder={mode === "image" ? (attachments.length ? "描述如何修改参考图片…" : "描述要生成的图片…") : "发送消息…"} aria-label="消息内容" rows={3} /><div className="chat-composer-footer"><span>/ 选择提示词 · Shift + Enter 换行{messages.some(message => message.role === "user" && message.content.trim()) && " · ↑ / ↓ 历史输入"}</span><button type="button" className="chat-composer-toggle" aria-expanded={composerExpanded} aria-controls="chat-message-input" onClick={() => setComposerExpanded(value => !value)}>{composerExpanded ? "折叠" : "展开"}</button><button className="ide-button ide-button-primary" type="submit" title="发送消息" aria-label="发送消息" disabled={busy || readingImages || !canSend}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Send size={15} />}</button></div></form>
+        <textarea id="chat-message-input" ref={composer} aria-autocomplete="list" aria-controls={selectedPrompt ? "chat-prompt-options" : undefined} aria-activedescendant={selectedPrompt ? `chat-prompt-option-${selectedPromptIndex}` : undefined} onBlur={() => setPromptMenuOpen(false)} onFocus={() => setPromptMenuOpen(true)} onPaste={pasteImages} value={input} onChange={event => { composerHistory.current = null; composerRevision.current += 1; setPromptIndex(0); setPromptMenuOpen(true); setInput(event.target.value); }} onKeyDown={handleComposerKeyDown} placeholder={mode === "image" ? (attachments.length ? "描述如何修改参考图片…" : "描述要生成的图片…") : "发送消息…"} aria-label="消息内容" rows={3} /><div className="chat-composer-footer"><span>/ 选择提示词 · Shift + Enter 换行{messages.some(message => message.role === "user" && message.content.trim()) && " · ↑ / ↓ 历史输入"}</span><button type="button" className="chat-composer-toggle" aria-expanded={composerExpanded} aria-controls="chat-message-input" onClick={() => setComposerExpanded(value => !value)}>{composerExpanded ? "折叠" : "展开"}</button><button className="ide-button ide-button-primary" type="submit" title="发送消息" aria-label="发送消息" disabled={busy || readingImages || !canSend}>{busy ? <LoaderCircle size={14} className="animate-spin" /> : <Send size={14} />}</button></div></form>
     </section>
     {promptDialogOpen && <ChatPromptDialog prompts={prompts} onChange={setPrompts} onClose={() => setPromptDialogOpen(false)} />}
     <Dialog.Root open={preview !== null} onOpenChange={open => { if (!open) setPreview(null); }}>
       <DialogShell wide layout="centered-panel" className="chat-image-dialog">
         <header>
           <Dialog.Title>{preview?.name || "图片预览"}</Dialog.Title>
-          <Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close>
+          <Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={14} /></Dialog.Close>
         </header>
         <Dialog.Description className="sr-only">查看对话中的图片</Dialog.Description>
         {preview && <img src={preview.url} alt={preview.name} />}
@@ -709,14 +709,14 @@ export function ChatEditor({ active }: { active: boolean }) {
             <Dialog.Title className="chat-save-title">保存对话</Dialog.Title>
             <Dialog.Description className="chat-save-description">选择要保存的对话内容</Dialog.Description>
           </div>
-          <Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close>
+          <Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={14} /></Dialog.Close>
         </header>
         <div className="chat-save-actions"><button type="button" onClick={() => setSelectedMessages(messages.map((_, index) => index))}>全选</button><button type="button" onClick={() => setSelectedMessages([])}>清空</button></div>
         <div className="chat-save-list">{messages.map((message, index) => <label key={`${index}-${message.role}`}><input type="checkbox" checked={selectedMessages.includes(index)} onChange={event => setSelectedMessages(current => event.target.checked ? [...current, index].sort((a, b) => a - b) : current.filter(item => item !== index))} /><span><strong>{message.role === "user" ? "你" : "助手"}</strong><span>{message.content || (message.images?.length ? "图片消息" : "（暂无内容）")}{message.images?.length ? `（含 ${message.images.length} 张图片）` : ""}</span></span></label>)}</div>
         <footer><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-3 py-1.5 text-ui-sm/4">取消</Dialog.Close><button type="button" className="chat-save-confirm ide-button ide-button-primary" disabled={!selectedMessages.length} onClick={() => { saveSnapshot(selectedMessages.map(index => messages[index])); setSaveOpen(false); }}>{selectedMessages.length ? <Check size={14} /> : <Save size={14} />}保存所选内容</button></footer>
       </DialogShell></Dialog.Root>
     <Dialog.Root open={renameTarget !== null} onOpenChange={open => { if (!open) setRenameTarget(null); }}><DialogShell className="chat-rename-dialog">
-        <header><Dialog.Title>重命名对话</Dialog.Title><Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={16} /></Dialog.Close></header>
+        <header><Dialog.Title>重命名对话</Dialog.Title><Dialog.Close className="chat-icon-button" aria-label="关闭"><X size={14} /></Dialog.Close></header>
         <form onSubmit={event => { event.preventDefault(); renameConversation(); }}><label htmlFor="chat-rename-input">对话名称</label><input className="ide-control" id="chat-rename-input" autoFocus value={renameValue} onChange={event => setRenameValue(event.target.value)} maxLength={100} /><footer><Dialog.Close className="ide-button ide-button-secondary rounded-sm px-3 py-1.5 text-ui-sm/4">取消</Dialog.Close><button type="submit" className="chat-save-confirm ide-button ide-button-primary" disabled={!renameValue.trim()}><Check size={14} />保存名称</button></footer></form>
       </DialogShell></Dialog.Root>
   </div>;

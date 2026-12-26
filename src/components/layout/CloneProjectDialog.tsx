@@ -169,7 +169,7 @@ export function CloneProjectDialog({ onClone, onClose }: CloneProjectDialogProps
         onEscapeKeyDown={event => { if (working.current) event.preventDefault(); }}>
         <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
           <Dialog.Title className="font-medium">克隆 Git 项目</Dialog.Title>
-          <button type="button" disabled={busy && (!canCancel || canceling)} onClick={() => busy ? void cancelClone() : onClose()} aria-label={busy ? "取消克隆" : "关闭"} className="rounded-sm p-1 enabled:hover:bg-ide-hover disabled:opacity-40"><X size={16} /></button>
+          <button type="button" disabled={busy && (!canCancel || canceling)} onClick={() => busy ? void cancelClone() : onClose()} aria-label={busy ? "取消克隆" : "关闭"} className="rounded-sm ide-compact-icon-button enabled:hover:bg-ide-hover disabled:opacity-40"><X size={14} /></button>
         </header>
         <form onSubmit={event => void submit(event)} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4" aria-busy={busy}>
           <label htmlFor={`${id}-provider`} className="text-ui-sm/4">代码托管平台</label>

@@ -62,7 +62,7 @@ function SessionTabLabel({ session, exited, active }: { session: SessionInfo; ex
   return <>
     {exited ? <CircleDot size={14} className={active ? undefined : "text-ide-text-muted"} /> : session.name.includes("自动审核") ? <ClipboardCheck size={14} /> : <ToolIcon icon={getTerminalIcon(session)} />}
     <span className="truncate">{getSessionLabel(session.cwd, session.name)}</span>
-    {session.isPinned && <Pin size={12} className="shrink-0 text-ide-text-secondary rotate-45" />}
+    {session.isPinned && <Pin size={14} className="shrink-0 text-ide-text-secondary rotate-45" />}
   </>;
 }
 
@@ -285,7 +285,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
               removeSession(session.id);
               setExitedSessions(prev => { const next = { ...prev }; delete next[session.id]; return next; });
               if (sessions.length === 1 && gitInstalled) setBottomPanelTab("git");
-            }}><X size={12} /></button>
+            }}><X size={14} /></button>
             </div>
           </ContextMenu.Trigger></SessionTab>
           <ContextMenu.Portal>
@@ -310,7 +310,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
           <DragOverlay dropAnimation={null} className="pointer-events-none" style={{ maxWidth: tabsElement?.clientWidth }}>
             {draggedSession && <div aria-hidden="true" className={`${sessionTabClass} w-full cursor-grabbing bg-ide-tab-active-bg text-ui-sm/4 text-ide-text-on-accent shadow-popover opacity-90`}>
               <span className={sessionTabLabelClass}><SessionTabLabel session={draggedSession} exited={!!exitedSessions[draggedSession.id]} active /></span>
-              <span className={sessionTabCloseClass}><X size={12} /></span>
+              <span className={sessionTabCloseClass}><X size={14} /></span>
             </div>}
           </DragOverlay>
         </DndContext>
@@ -358,7 +358,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     {launchError && <div role="alert" className="flex items-center gap-2 px-3 py-2 text-ui-sm/4 text-ide-status-red">
       <span className="flex-1">{launchError}</span>
       <button onClick={onOpenTerminalSettings} className="underline shrink-0">修改配置</button>
-      <button onClick={clearLaunchError} aria-label="关闭错误提示"><X size={14} /></button>
+      <button className="ide-compact-icon-button" onClick={clearLaunchError} aria-label="关闭错误提示"><X size={14} /></button>
     </div>}
     <div className="flex-1 min-h-0 overflow-hidden">
       {gitInstalled && activeTab === "git" && <PanelErrorBoundary panelName="Git 面板"><GitPanel /></PanelErrorBoundary>}

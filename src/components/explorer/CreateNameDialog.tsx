@@ -65,7 +65,7 @@ export function CreateNameDialog({ title, description, label, onClose, onCreate,
         onEscapeKeyDown={event => { if (submitting.current) event.preventDefault(); }}>
         <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
           <Dialog.Title className="font-medium">{title}</Dialog.Title>
-          <Dialog.Close disabled={busy} aria-label="取消新建" className="rounded-sm p-1 enabled:hover:bg-ide-hover disabled:opacity-40"><X size={16} /></Dialog.Close>
+          <Dialog.Close disabled={busy} aria-label="取消新建" className="rounded-sm ide-compact-icon-button enabled:hover:bg-ide-hover disabled:opacity-40"><X size={14} /></Dialog.Close>
         </header>
         <form onSubmit={event => void submit(event)} className="flex flex-col gap-3 p-4" aria-busy={busy}>
           <Dialog.Description className="break-all text-ui-sm/4 text-ide-text-secondary">{description}</Dialog.Description>

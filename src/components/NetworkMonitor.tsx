@@ -218,7 +218,7 @@ export const NetworkMonitor: React.FC<{ open: boolean; onToggle: () => void }> =
           onClick={() => void exportRequests()}
           className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {exporting ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
+          {exporting ? <LoaderCircle size={14} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={14} aria-hidden="true" />}
           <span className="network-monitor-export-label">{exporting ? "导出中…" : "导出请求"}</span>
         </button>}
         <button
@@ -232,10 +232,10 @@ export const NetworkMonitor: React.FC<{ open: boolean; onToggle: () => void }> =
           onClick={() => void exportLogs()}
           className="flex shrink-0 items-center gap-1 rounded-sm p-1 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {exportingLogs ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={13} aria-hidden="true" />}
+          {exportingLogs ? <LoaderCircle size={14} className="motion-safe:animate-spin" aria-hidden="true" /> : <FileDown size={14} aria-hidden="true" />}
           <span className="network-monitor-export-label">{exportingLogs ? "汇总中…" : "导出日志"}</span>
         </button>
-        <button type="button" title="清空面板记录，保留已落盘的诊断日志" aria-label="清空请求记录" data-allow-keyboard-focus tabIndex={0} onClick={clearRequests} className="shrink-0 p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={13} aria-hidden="true" /></button>
+        <button type="button" title="清空面板记录，保留已落盘的诊断日志" aria-label="清空请求记录" data-allow-keyboard-focus tabIndex={0} onClick={clearRequests} className="shrink-0 ide-compact-icon-button text-ide-text-secondary hover:text-ide-text-on-accent"><Trash2 size={14} aria-hidden="true" /></button>
       </div>
     </header>
     {exportStatus && <div role="status" className="px-2 py-1 text-ui-sm/4 text-ide-text-secondary break-all">{exportStatus}</div>}
@@ -257,9 +257,9 @@ export const NetworkMonitor: React.FC<{ open: boolean; onToggle: () => void }> =
         <div className="flex items-center justify-between gap-2 shrink-0">
           <Dialog.Title className="text-ui-title font-semibold">请求详情</Dialog.Title>
           {selected && <button type="button" data-allow-keyboard-focus tabIndex={0} onClick={() => void copyMessage("链接", selected.url)} className="ml-auto flex select-none items-center gap-1 rounded-sm px-2 py-1 text-ui-sm/4 text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent">
-            <Copy size={13} aria-hidden="true" />复制链接
+            <Copy size={14} aria-hidden="true" />复制链接
           </button>}
-          <Dialog.Close aria-label="关闭请求详情" className="p-1 text-ide-text-secondary hover:text-ide-text-on-accent"><X size={16} /></Dialog.Close>
+          <Dialog.Close aria-label="关闭请求详情" className="ide-compact-icon-button text-ide-text-secondary hover:text-ide-text-on-accent"><X size={14} /></Dialog.Close>
         </div>
         <Dialog.Description id="network-detail-description" className="text-ui-sm/4 text-ide-text-secondary shrink-0">
           {selected && <span className="block break-all text-ide-text-primary">{selected.source === "codex" ? "Codex · " : ""}{selected.method} {selected.url} · {selected.status ?? "ERR"} · {streamLabel(selected)} · {selected.metricsUnavailable ? "网络耗时未记录" : `${selected.timeMs} ms`}</span>}

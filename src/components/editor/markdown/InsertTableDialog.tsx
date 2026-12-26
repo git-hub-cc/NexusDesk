@@ -24,7 +24,7 @@ export function InsertTableDialog({ onClose, onInsert }: InsertTableDialogProps)
       <DialogShell>
         <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
           <Dialog.Title className="font-medium">插入表格</Dialog.Title>
-          <Dialog.Close aria-label="取消" className="rounded-sm p-1 hover:bg-ide-hover"><X size={16} /></Dialog.Close>
+          <Dialog.Close aria-label="取消" className="rounded-sm ide-compact-icon-button hover:bg-ide-hover"><X size={14} /></Dialog.Close>
         </header>
         <form onSubmit={submit} className="flex flex-col gap-4 p-4">
           <div className="flex gap-4">

@@ -91,7 +91,7 @@ export function GitHistoryDialog({ path, directory, onClose }: { path: string; d
         <span className="truncate flex-1" title={path}>{path}</span>
         {showRestore && <button type="button" disabled={!canRestore} onClick={() => void restoreSelected()} className="min-w-0 truncate rounded-sm ide-button ide-button-secondary px-3 py-1.5" title={`恢复 ${pathName(path)} 到此版本`}>恢复 {pathName(path)} 到此版本</button>}
         {commit?.isHead && <button type="button" disabled={busy} onClick={() => void undoSelected()} className="flex items-center gap-1 px-2 py-1 enabled:hover:bg-ide-hover disabled:opacity-40"><Undo2 size={14} />撤销</button>}
-        <Dialog.Close disabled={busy} aria-label="关闭" title="关闭" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm enabled:hover:bg-ide-hover disabled:cursor-not-allowed disabled:opacity-40"><X size={18} /></Dialog.Close>
+        <Dialog.Close disabled={busy} aria-label="关闭" title="关闭" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm enabled:hover:bg-ide-hover disabled:cursor-not-allowed disabled:opacity-40"><X size={14} /></Dialog.Close>
       </div>
       <Dialog.Description id="git-history-description" className="px-3 py-2 text-ui-sm/4 text-ide-text-secondary">当前分支中影响所选路径的提交 · F7 / Shift+F7 跳转差异{showRestore && " · 恢复文本版本时会保留覆盖前的本地历史"}</Dialog.Description>
       {hasVersion && <div className="flex flex-wrap items-center gap-2 px-3 pb-2 text-ui-sm/4 text-ide-text-secondary">

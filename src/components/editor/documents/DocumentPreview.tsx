@@ -164,7 +164,7 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
   };
   return <div className="flex flex-col h-full min-h-0">
     <div className="workspace-toolbar flex gap-3 px-3 py-2 border-b border-ide-panel-border text-ui-sm/4">
-      <button title="上一页" disabled={page === 1} onClick={() => scrollToPage(page - 1)}><ChevronLeft size={16} /></button>
+      <button title="上一页" disabled={page === 1} onClick={() => scrollToPage(page - 1)}><ChevronLeft size={14} /></button>
       <form className="flex shrink-0 items-center gap-1 tabular-nums" onSubmit={event => {
         event.preventDefault();
         const input = pageInput?.trim() ?? "";
@@ -179,10 +179,10 @@ function PdfPreview({ resource, active, root, path }: { resource: PdfPreviewReso
           onBlur={() => setPageInput(null)} />
         <span>/ {totalPages} 页</span>
       </form>
-      <button title="下一页" disabled={page === totalPages} onClick={() => scrollToPage(page + 1)}><ChevronRight size={16} /></button>
-      <button title="缩小" onClick={() => setZoom(value => Math.max(0.25, value / 1.2))}><ZoomOut size={16} /></button>
+      <button title="下一页" disabled={page === totalPages} onClick={() => scrollToPage(page + 1)}><ChevronRight size={14} /></button>
+      <button title="缩小" onClick={() => setZoom(value => Math.max(0.25, value / 1.2))}><ZoomOut size={14} /></button>
       <button title="适合宽度" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
-      <button title="放大" onClick={() => setZoom(value => Math.min(4, value * 1.2))}><ZoomIn size={16} /></button>
+      <button title="放大" onClick={() => setZoom(value => Math.min(4, value * 1.2))}><ZoomIn size={14} /></button>
     </div>
     <div ref={host} onScroll={onScroll} className="relative flex-1 min-h-0 overflow-auto p-6">
       {Array.from({ length: totalPages }, (_, index) => <div key={index + 1} ref={element => { pages.current[index] = element; }} data-pdf-page={index + 1} className="mb-6 last:mb-0 min-w-fit">

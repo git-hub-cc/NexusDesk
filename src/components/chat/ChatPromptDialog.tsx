@@ -82,7 +82,7 @@ export function ChatPromptDialog({ prompts, onChange, onClose }: {
     }}>
       <header>
         <Dialog.Title>预存提示词</Dialog.Title>
-        <Dialog.Close className="chat-icon-button" aria-label="关闭" disabled={saving} tabIndex={0} data-allow-keyboard-focus><X size={16} /></Dialog.Close>
+        <Dialog.Close className="chat-icon-button" aria-label="关闭" disabled={saving} tabIndex={0} data-allow-keyboard-focus><X size={14} /></Dialog.Close>
       </header>
       <Dialog.Description className="sr-only">保存选项名称和完整提示词，在对话输入框输入 / 后选择回填。</Dialog.Description>
       <div className="chat-prompt-layout">
@@ -107,7 +107,7 @@ export function ChatPromptDialog({ prompts, onChange, onClose }: {
                     }}>
                     <span className="truncate">/{key}</span>
                   </button>
-                  <span className="chat-prompt-row-actions"><button type="button" className="chat-icon-button" title="编辑提示词" aria-label={`编辑提示词 /${key}`} onClick={() => { selectPrompt(key); nameInput.current?.focus(); }}><Pencil size={13} /></button><button type="button" className="chat-icon-button" title="删除提示词" aria-label={`删除提示词 /${key}`} onClick={async () => { const next = readChatPrompts(); next.delete(key); setSaving(true); try { settingsStorage.setItem(PROMPTS_KEY, JSON.stringify(Object.fromEntries(next))); await flushGlobalSettings(); onChange(readChatPrompts()); if (selected === key) { setSelected(""); setName(""); setContent(""); } } catch (reason) { setError(`删除失败：${String(reason)}`); } finally { setSaving(false); } }}><Trash2 size={13} /></button></span>
+                  <span className="chat-prompt-row-actions"><button type="button" className="chat-icon-button" title="编辑提示词" aria-label={`编辑提示词 /${key}`} onClick={() => { selectPrompt(key); nameInput.current?.focus(); }}><Pencil size={14} /></button><button type="button" className="chat-icon-button" title="删除提示词" aria-label={`删除提示词 /${key}`} onClick={async () => { const next = readChatPrompts(); next.delete(key); setSaving(true); try { settingsStorage.setItem(PROMPTS_KEY, JSON.stringify(Object.fromEntries(next))); await flushGlobalSettings(); onChange(readChatPrompts()); if (selected === key) { setSelected(""); setName(""); setContent(""); } } catch (reason) { setError(`删除失败：${String(reason)}`); } finally { setSaving(false); } }}><Trash2 size={14} /></button></span>
                   </div>
                 </li>)}
               </ul>

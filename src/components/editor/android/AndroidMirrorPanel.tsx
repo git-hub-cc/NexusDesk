@@ -1336,7 +1336,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     <div className="workspace-toolbar android-connection-toolbar flex border-b border-ide-panel-border pr-2" style={{ display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
       <div className="workspace-toolbar-scroll markdown-toolbar workspace-toolbar-start min-w-0 flex-1 items-center !border-0">
         {!secondary && <>
-          <Smartphone size={15} />
+          <Smartphone size={14} />
           <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
             <option value="">{refreshing ? (discoveredDevices === null ? "正在连接 ADB…" : "正在查找设备…") : !deviceError && discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>
             {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>

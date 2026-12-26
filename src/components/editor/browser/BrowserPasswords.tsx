@@ -62,11 +62,11 @@ export function BrowserPasswords({ onImported }: { onImported?: () => Promise<vo
     finally { setBusy(false); }
   };
   return <Dialog.Root open={opened} onOpenChange={value => { if (!busy) { setOpened(value); setMessage(""); setError(""); } }}>
-    <Dialog.Trigger asChild><button type="button" title="密码管理" aria-label="密码管理" className="rounded-sm p-1.5 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent"><KeyRound size={15} /></button></Dialog.Trigger>
+    <Dialog.Trigger asChild><button type="button" title="密码管理" aria-label="密码管理" className="rounded-sm p-1.5 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent"><KeyRound size={14} /></button></Dialog.Trigger>
     <DialogShell onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => { if (busy) event.preventDefault(); }}>
       <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
         <Dialog.Title>密码管理</Dialog.Title>
-        <Dialog.Close disabled={busy} aria-label="关闭密码管理" className="rounded-sm p-1 enabled:hover:bg-ide-hover"><X size={16} /></Dialog.Close>
+        <Dialog.Close disabled={busy} aria-label="关闭密码管理" className="rounded-sm ide-compact-icon-button enabled:hover:bg-ide-hover"><X size={14} /></Dialog.Close>
       </header>
       <div className="flex flex-col gap-4 p-4 text-ui-title">
         <Dialog.Description className="text-ide-text-secondary">导入 Chrome 密码管理工具导出的 CSV 文件，或将已保存的密码导出为兼容 Chrome 的 CSV。</Dialog.Description>

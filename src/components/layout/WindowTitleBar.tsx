@@ -55,14 +55,14 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef
         {isSplitMode && <div className="min-w-0 flex-1 border-l border-ide-panel-border"><EditorTabs pane="right" phoneConnected={phoneConnected} /></div>}
       </div>
       <div className={fullscreen ? "hidden" : "flex h-full shrink-0 no-drag-region"}>
-        <button type="button" className="window-control" aria-label="最小化窗口" onClick={() => void appWindow.minimize()}><Minus size={16} /></button>
+        <button type="button" className="window-control" aria-label="最小化窗口" onClick={() => void appWindow.minimize()}><Minus size={14} /></button>
         <button type="button" className="window-control" aria-label="最大化或还原窗口" onClick={() => void appWindow.toggleMaximize()}><Square size={14} /></button>
-        <button type="button" className="window-control window-control-close" aria-label="关闭窗口" onClick={() => void appWindow.close()}><X size={16} /></button>
+        <button type="button" className="window-control window-control-close" aria-label="关闭窗口" onClick={() => void appWindow.close()}><X size={14} /></button>
       </div>
       {fullscreen && (
         <div className="flex h-full shrink-0 no-drag-region">
           <button type="button" className="window-control !w-auto gap-1.5 px-2" aria-keyshortcuts="Escape F11" title="退出全屏（Esc / F11）" onClick={onToggleFullscreen}>
-            <Minimize size={16} aria-hidden="true" />
+            <Minimize size={14} aria-hidden="true" />
             <span className="whitespace-nowrap text-ui-sm/4">退出全屏</span>
           </button>
         </div>

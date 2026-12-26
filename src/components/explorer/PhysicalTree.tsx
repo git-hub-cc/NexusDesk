@@ -731,7 +731,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                             <Dialog.Title className="flex-1 font-medium text-ui-heading">
                                 {conflictState.type === "DIR" ? "目录已存在" : "文件已存在"}
                             </Dialog.Title>
-                            <Dialog.Close data-dialog-action="close" aria-label="关闭提示" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close>
+                            <Dialog.Close data-dialog-action="close" aria-label="关闭提示" className="rounded-sm ide-compact-icon-button text-ide-text-secondary hover:bg-ide-hover"><X size={14} /></Dialog.Close>
                         </header>
                         <div className="px-5 py-4">
                             <Dialog.Description className="text-ui-sm/4 leading-6 text-ide-text-secondary">
@@ -763,8 +763,8 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 </Dialog.Root>
             )}
 
-            {convertingPath && <div className="flex items-center gap-2 p-2 text-ui-sm/4 text-ide-text-secondary" role="status"><span className="flex-1 truncate">正在转换：{convertingPath.split(/[\\/]/).pop()}</span><button type="button" className="rounded-sm p-1 text-ide-text-primary hover:bg-ide-hover" title="取消转码" aria-label="取消转码" onClick={() => void cancelConvertMkvToMp4()}><Square size={13} fill="currentColor" /></button></div>}
-            {ocrProgress && <div className="flex items-center gap-2 p-2 text-ui-sm/4 text-ide-text-secondary" role="status"><span className="flex-1 truncate">{ocrProgress}</span><button type="button" className="rounded-sm p-1 text-ide-text-primary hover:bg-ide-hover" title="取消识别" aria-label="取消识别" onClick={() => { ocrController.current?.abort(); setOcrProgress("正在取消识别..."); }}><Square size={13} fill="currentColor" /></button></div>}
+            {convertingPath && <div className="flex items-center gap-2 p-2 text-ui-sm/4 text-ide-text-secondary" role="status"><span className="flex-1 truncate">正在转换：{convertingPath.split(/[\\/]/).pop()}</span><button type="button" className="rounded-sm ide-compact-icon-button text-ide-text-primary hover:bg-ide-hover" title="取消转码" aria-label="取消转码" onClick={() => void cancelConvertMkvToMp4()}><Square size={14} fill="currentColor" /></button></div>}
+            {ocrProgress && <div className="flex items-center gap-2 p-2 text-ui-sm/4 text-ide-text-secondary" role="status"><span className="flex-1 truncate">{ocrProgress}</span><button type="button" className="rounded-sm ide-compact-icon-button text-ide-text-primary hover:bg-ide-hover" title="取消识别" aria-label="取消识别" onClick={() => { ocrController.current?.abort(); setOcrProgress("正在取消识别..."); }}><Square size={14} fill="currentColor" /></button></div>}
             {error && <div role="alert" className="p-2 text-ui-sm/4 text-ide-status-red break-words">{error}</div>}
             {locateNotice && <div className="flex items-start gap-2 border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-text-primary">
                 <div className="min-w-0 flex-1">
@@ -774,9 +774,9 @@ export const PhysicalTree: React.FC = React.memo(() => {
                             void invoke("write_text_clipboard", { text: locateNotice.path })
                                 .then(() => setLocateNotice(current => current === locateNotice ? { ...current, message: "已复制路径。" } : current))
                                 .catch(error => setError(String(error)));
-                        }}><Copy size={12} />复制路径</button>
+                        }}><Copy size={14} />复制路径</button>
                 </div>
-                <button type="button" aria-label="关闭定位提示" className="hover:text-ide-text-on-accent"
+                <button type="button" aria-label="关闭定位提示" className="ide-compact-icon-button hover:text-ide-text-on-accent"
                     onClick={() => setLocateNotice(null)}><X size={14} /></button>
             </div>}
             <div ref={containerRef} className="relative flex-1 w-full p-1 overflow-hidden">

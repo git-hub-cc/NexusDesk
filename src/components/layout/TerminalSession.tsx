@@ -1048,7 +1048,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
                   }).catch(error => setHistoryError(String(error)));
                 }}
                 className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-ide-text-secondary opacity-0 hover:bg-ide-danger/20 hover:text-ide-status-red focus:opacity-100 focus:outline-none group-hover:opacity-100">
-                <Trash2 size={12} />
+                <Trash2 size={14} />
               </button>
             </div>)}
           </div>

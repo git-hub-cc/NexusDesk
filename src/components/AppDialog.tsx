@@ -13,8 +13,8 @@ export function AppDialog() {
   return <Dialog.Root open onOpenChange={open => { if (!open) finish(false); }}>
     <DialogShell purpose="confirmation" defaultAction={request.defaultAction ?? "confirm"} focusRequest={request}>
       <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
-        <Dialog.Title className="flex items-center gap-2 font-medium"><AlertTriangle size={18} className="text-ide-status-yellow" />{request.title}</Dialog.Title>
-        <Dialog.Close data-dialog-action="close" aria-label="关闭提示" className="rounded-sm p-1 hover:bg-ide-hover"><X size={16} /></Dialog.Close>
+        <Dialog.Title className="flex items-center gap-2 font-medium"><AlertTriangle size={14} className="text-ide-status-yellow" />{request.title}</Dialog.Title>
+        <Dialog.Close data-dialog-action="close" aria-label="关闭提示" className="rounded-sm ide-compact-icon-button hover:bg-ide-hover"><X size={14} /></Dialog.Close>
       </header>
       <Dialog.Description tabIndex={-1} data-allow-text-selection className="max-h-64 overflow-auto whitespace-pre-wrap break-words p-4 text-ide-text-primary select-text">{request.description}</Dialog.Description>
       <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-4 py-3">

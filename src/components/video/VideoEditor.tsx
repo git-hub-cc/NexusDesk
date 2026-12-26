@@ -55,7 +55,7 @@ function VideoCover({ path }: { path: string | null }) {
   const source = path && !failed ? (fallback ? fallbackUrl : convertFileSrc(path)) : undefined;
   return <span className="video-thumb">{source
     ? <img src={source} alt="" loading="lazy" onError={() => fallback ? setFailed(true) : setFallback(true)} />
-    : <Video size={17} />}</span>;
+    : <Video size={14} />}</span>;
 }
 
 const videoRowHeight = 58;
@@ -353,7 +353,7 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
       <aside className="video-list-panel">
         <div className="video-search-row">
           <form className="music-search-form ide-control-shell" onSubmit={event => event.preventDefault()}>
-            <Search size={15} className="shrink-0 text-ide-text-muted" />
+            <Search size={14} className="shrink-0 text-ide-text-muted" />
             <input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索视频文件名" aria-label="搜索视频" />
           </form>
         </div>
@@ -362,13 +362,13 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
           <div className="flex shrink-0 items-center gap-1">
             {canLocateCurrent && (
               <button type="button" className="music-icon-button" title="定位当前视频" aria-label="定位当前视频" onClick={locateCurrentVideo}>
-                <LocateFixed size={15} />
+                <LocateFixed size={14} />
               </button>
             )}
             <button type="button" className="music-icon-button" disabled={importing || busy} onClick={() => void importFiles()}
               aria-label={importing ? "正在导入视频" : "导入视频"}
               title={importing ? "正在导入视频" : "导入视频（自动匹配同目录内的封面）"}>
-              {importing ? <LoaderCircle size={15} className="animate-spin" /> : <Import size={15} />}
+              {importing ? <LoaderCircle size={14} className="animate-spin" /> : <Import size={14} />}
             </button>
           </div>
         </div>
@@ -421,21 +421,21 @@ export function VideoEditor({ active, tabId }: { active: boolean; tabId: string 
       </aside>
       <section className="video-view-panel" ref={playerRef} aria-label="视频播放器">
         <button type="button" className="video-expand-button" aria-label={expanded ? "收起播放器" : "扩展播放器"} aria-pressed={expanded} title={expanded ? "收起播放器（Esc）" : "扩展播放器"} disabled={!current} onClick={() => setExpanded(value => !value)}>
-          {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
+          {expanded ? <Minimize size={14} /> : <Maximize size={14} />}
         </button>
         {current && <AssetVideo source={current.path} note={current.path} alt={current.name} poster={current.coverPath ? convertFileSrc(current.coverPath) : undefined} fit active={active} playRequest={playRequest} tabAudioSource={tabAudioAvailable ? audioSource : undefined} onPlayer={onPlayer} />}
       </section>
     </div>
     <Dialog.Root open={!!overwriteDownload} onOpenChange={open => { if (!open) setOverwriteDownload(null); }}>
       <DialogShell purpose="confirmation" defaultAction="overwrite-download">
-        <header className="flex items-center gap-3 px-5 pt-5"><Dialog.Title className="flex-1 font-medium text-ui-heading">覆盖下载视频</Dialog.Title><Dialog.Close data-dialog-action="close" aria-label="取消" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+        <header className="flex items-center gap-3 px-5 pt-5"><Dialog.Title className="flex-1 font-medium text-ui-heading">覆盖下载视频</Dialog.Title><Dialog.Close data-dialog-action="close" aria-label="取消" className="rounded-sm ide-compact-icon-button text-ide-text-secondary hover:bg-ide-hover"><X size={14} /></Dialog.Close></header>
         <div className="px-5 py-4"><Dialog.Description className="text-ui-sm/4 leading-6 text-ide-text-secondary">该视频已下载完成，是否覆盖并重新下载？</Dialog.Description></div>
         <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close data-dialog-action="cancel" className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" data-dialog-action="overwrite-download" className="delete-confirm-action" onClick={() => { const request = overwriteDownload; setOverwriteDownload(null); if (request) void startDownload(request.url, request.destination, true); }}>覆盖下载</button></footer>
       </DialogShell>
     </Dialog.Root>
     <Dialog.Root open={!!confirmVideo} onOpenChange={open => { if (!open) setConfirmVideo(null); }}>
       <DialogShell purpose="confirmation" defaultAction="delete">
-        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-ui-heading">删除本地视频</Dialog.Title><Dialog.Close data-dialog-action="close" aria-label="取消" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-ui-heading">删除本地视频</Dialog.Title><Dialog.Close data-dialog-action="close" aria-label="取消" className="rounded-sm ide-compact-icon-button text-ide-text-secondary hover:bg-ide-hover"><X size={14} /></Dialog.Close></header>
         <div className="px-5 py-4"><Dialog.Description className="text-ui-sm/4 leading-6 text-ide-text-secondary">将删除本地视频“{confirmVideo?.name}”及配套封面文件，此操作无法撤销。</Dialog.Description></div>
         <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close data-dialog-action="cancel" className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" data-dialog-action="delete" className="delete-confirm-action" onClick={() => { const video = confirmVideo; setConfirmVideo(null); if (video) void deleteVideo(video); }}>删除</button></footer>
       </DialogShell>

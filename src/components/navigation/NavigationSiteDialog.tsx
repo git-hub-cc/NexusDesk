@@ -95,7 +95,7 @@ export function NavigationSiteDialog({ site, mode, focusDescription = false, onS
       className="p-5">
       <header className="mb-5 flex items-center justify-between">
         <Dialog.Title className="text-ui-heading font-semibold">{mode === "add" ? "新增网站" : "编辑网站"}</Dialog.Title>
-        <Dialog.Close disabled={busy} aria-label="关闭"><X size={18} /></Dialog.Close>
+        <Dialog.Close className="ide-compact-icon-button" disabled={busy} aria-label="关闭"><X size={14} /></Dialog.Close>
       </header>
       <Dialog.Description className="sr-only">填写网站名称、网址、图标和描述，保存到导航页。</Dialog.Description>
       <form ref={formRef} onSubmit={event => { void submit(event); }} className="space-y-3">

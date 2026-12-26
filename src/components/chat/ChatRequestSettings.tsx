@@ -45,7 +45,7 @@ export function ChatRequestSettings({ config, mode, imageError, onClose }: Props
   const codexName = codex?.profiles.find(item => item.id === codex.activeProfileId)?.name;
   const buttonClass = "ide-button ide-button-secondary px-3 py-1.5";
   return <section className="chat-config-panel" aria-label="对话请求设置">
-    <div className="chat-config-title"><strong>{mode === "text" ? "文字对话" : "图片生成"} · 请求设置</strong><button type="button" className="chat-icon-button" title="关闭" aria-label="关闭" onClick={onClose}><X size={15} /></button></div>
+    <div className="chat-config-title"><strong>{mode === "text" ? "文字对话" : "图片生成"} · 请求设置</strong><button type="button" className="chat-icon-button" title="关闭" aria-label="关闭" onClick={onClose}><X size={14} /></button></div>
     {config.loaded && <>
       <label>当前配置组<select data-allow-native-focus className="ide-control" value={group.activeId} onChange={event => changeGroup(event.target.value)}>
         <option value="codex">使用 Codex 配置（默认）</option>

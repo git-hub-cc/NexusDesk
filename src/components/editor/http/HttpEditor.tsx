@@ -404,7 +404,7 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                   }}
                   className={`grid size-8 shrink-0 place-items-center rounded-sm cursor-pointer hover:bg-ide-tree-hover ${loading[req.id] ? "text-ide-status-red" : "text-ide-status-green"}`}
                 >
-                  {loading[req.id] ? <Square size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+                  {loading[req.id] ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
                 </button>
               </div>
             ))}

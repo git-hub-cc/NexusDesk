@@ -486,7 +486,7 @@ function RepositoryPanel({ root }: { root: string }) {
               className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
               onClick={() => void run(refresh, false, "正在刷新 Git 状态")}
             >
-              <RefreshCw size={13} aria-hidden="true" className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} />
+              <RefreshCw size={14} aria-hidden="true" className={busy && stage === "正在刷新 Git 状态" ? "animate-spin" : ""} />
               <span>刷新 Git 状态</span>
             </button>
             <button type="button" title="刷新远程 Git 状态" disabled={operationsPending || !hasRemote} className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed" onClick={() => void run(async () => {
@@ -498,14 +498,14 @@ function RepositoryPanel({ root }: { root: string }) {
                     setNotice(behind > 0 ? `发现远程更新（落后 ${behind} 个提交）` : "远程分支已是最新");
                 }
             }, false, "正在刷新远程 Git 状态")}>
-                <CloudSync size={13} aria-hidden="true" className={busy && stage === "正在刷新远程 Git 状态" ? "animate-pulse" : ""} />
+                <CloudSync size={14} aria-hidden="true" className={busy && stage === "正在刷新远程 Git 状态" ? "animate-pulse" : ""} />
                 <span>刷新远程 Git 状态</span>
             </button>
             {!revision && isRepository && <button type="button" disabled={operationsPending}
               className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
               onClick={() => void recoverIncompleteRevert()}
             >
-                <RotateCcw size={13} aria-hidden="true" />
+                <RotateCcw size={14} aria-hidden="true" />
                 <span>恢复未完成回退</span>
             </button>}
             {revision && <span className="text-ide-text-secondary truncate">历史快照 {revision.id.slice(0, 8)}</span>}

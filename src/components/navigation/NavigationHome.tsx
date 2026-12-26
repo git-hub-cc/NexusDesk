@@ -144,7 +144,7 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
             onClick={toggleProxy}
             className={`inline-flex shrink-0 items-center gap-2 rounded-sm px-2 py-1.5 text-ui-sm/4 ${proxyMode ? "bg-nav-accent/10 text-nav-accent" : navIconButtonIdleClass}`}
           >
-            <Globe size={16} aria-hidden="true" />
+            <Globe size={14} aria-hidden="true" />
             <span>显示代理资源</span>
           </button>
         </div>
@@ -154,13 +154,13 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
           <section className="nav-search mb-8">
             <div className="mb-4 flex flex-wrap gap-1.5">{searchConfig.categories.map(category => <button key={category.value} onClick={() => { setSearchType(category.value); setSelectedEngines(searchConfig.engines[category.value]?.length ? [0] : []); }} className={`rounded-sm px-3 py-1.5 text-ui-sm/4 transition-colors duration-150 ${searchType === category.value ? "bg-ide-accent text-ide-text-on-accent" : "text-nav-muted hover:bg-ide-hover hover:text-nav-fg"}`}>{category.label}</button>)}</div>
             <form onSubmit={submitSearch} className="flex h-12 items-center gap-3 rounded-md border border-ide-border bg-nav-sidebar px-4 focus-within:border-ide-accent">
-              <Search size={18} className="shrink-0 opacity-60" />
+              <Search size={14} className="shrink-0 opacity-60" />
               <input aria-label="搜索" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
                 if (event.key === "Enter" && event.ctrlKey && !event.nativeEvent.isComposing) submitSearch(event, true);
               }} placeholder="搜索网络内容..." className="min-w-0 flex-1 bg-transparent text-ui-title outline-none" />
               <button type="submit" aria-label="开始搜索" title="搜索（Ctrl+点击或 Ctrl+Enter 在新标签页打开）" onClick={event => {
                 if (event.ctrlKey) submitSearch(event, true);
-              }} className={`${navIconButtonClass} ${navIconButtonIdleClass}`}><ExternalLink size={17} /></button>
+              }} className={`${navIconButtonClass} ${navIconButtonIdleClass}`}><ExternalLink size={14} /></button>
             </form>
             <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-x-4 gap-y-2">
               {engines.map(({ engine, index }) => <label key={`${searchType}-${index}`} title={engine.desc ? `${engine.name} · ${engine.desc}` : engine.name} className="flex min-w-0 items-center gap-1.5 text-ui-sm/4 opacity-70">
@@ -186,7 +186,7 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
                 </button>
                 {canEdit(category) && <div className="absolute bottom-2 right-2 hidden gap-1 group-hover:flex [@media(hover:none)]:flex">
                   <button type="button" className="inline-flex h-6 min-w-7 items-center justify-center rounded-xs bg-nav-sidebar px-1.5 text-ui-xs text-nav-muted hover:text-nav-accent" title="编辑" onClick={() => setEditing({ categoryId: category.categoryId, site })}>编辑</button>
-                  <button type="button" className="inline-flex h-6 min-w-7 items-center justify-center rounded-xs bg-nav-sidebar px-1.5 text-ui-xs text-nav-muted hover:text-ide-status-red" title="删除" onClick={() => deleteSite(category.categoryId, site.id)}><Trash2 size={13} /></button>
+                  <button type="button" className="inline-flex h-6 min-w-7 items-center justify-center rounded-xs bg-nav-sidebar px-1.5 text-ui-xs text-nav-muted hover:text-ide-status-red" title="删除" onClick={() => deleteSite(category.categoryId, site.id)}><Trash2 size={14} /></button>
                 </div>}
               </article>)}
             </div>

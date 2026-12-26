@@ -774,19 +774,19 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     <audio ref={audio} data-android-tab-audio="music" loop={playbackMode.id === "single"} onLoadedMetadata={handleLoadedMetadata} onTimeUpdate={event => { if (!phoneTrack.current) setPosition(event.currentTarget.currentTime); }} onDurationChange={event => { if (!phoneTrack.current) setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0); }} onPlay={() => { if (!phoneTrack.current) setPlaying(true); }} onPause={() => { if (!phoneTrack.current) setPlaying(false); }} onEnded={() => { if (!phoneTrack.current) playNext(1); }} onError={() => { if (!phoneTrack.current && current && audio.current?.src) { setPlaying(false); setError(`歌曲“${current.title}”加载失败，播放地址可能已失效或当前浏览器无法访问该音源`); } }} />
     <div className="music-search-row flex shrink-0 items-center gap-3 px-5 py-4">
       <form onSubmit={search} className="music-search-form ide-control-shell min-w-0 flex-1">
-        <Search size={16} className="shrink-0 text-ide-text-muted" />
+        <Search size={14} className="shrink-0 text-ide-text-muted" />
         <input value={query} onChange={event => { setQuery(event.target.value); if (tab === "local" && !event.target.value.trim()) setLocalSearchTerm(""); }} placeholder={tab === "local" ? "搜索本地歌曲、歌手或专辑" : "搜索歌曲、歌手或专辑"} aria-label={tab === "local" ? "搜索本地歌曲" : "搜索在线歌曲"} />
-        <button className="ide-button ide-button-secondary" type="submit" disabled={searching || (tab === "online" && !query.trim())}>{searching ? <LoaderCircle size={15} className="animate-spin" /> : <Search size={15} />}<span>搜索</span></button>
+        <button className="ide-button ide-button-secondary" type="submit" disabled={searching || (tab === "online" && !query.trim())}>{searching ? <LoaderCircle size={14} className="animate-spin" /> : <Search size={14} />}<span>搜索</span></button>
       </form>
     </div>
 
     <div className="music-body flex min-h-0 flex-1">
       <aside className="music-sidebar shrink-0 border-r border-ide-panel-border px-3 py-3">
         <div className="music-section-label px-2">曲库</div>
-        <button type="button" className={`music-nav-item ${tab === "online" ? "is-active" : ""}`} onClick={() => setTab("online")}><Search size={15} /><span>在线搜索</span></button>
-        <button type="button" className={`music-nav-item ${tab === "local" ? "is-active" : ""}`} onClick={() => setTab("local")}><ListMusic size={15} /><span>本地音乐</span><span className="music-count">{localTracks.length}</span></button>
+        <button type="button" className={`music-nav-item ${tab === "online" ? "is-active" : ""}`} onClick={() => setTab("online")}><Search size={14} /><span>在线搜索</span></button>
+        <button type="button" className={`music-nav-item ${tab === "local" ? "is-active" : ""}`} onClick={() => setTab("local")}><ListMusic size={14} /><span>本地音乐</span><span className="music-count">{localTracks.length}</span></button>
         <div className="music-section-label pl-2 mt-5 flex items-center justify-between">歌单 <button type="button" title="新建歌单" aria-label="新建歌单" className="px-2 py-1 ml-auto shrink-0 hover:bg-ide-hover rounded-sm flex items-center justify-center" onClick={() => setPlaylistDialogOpen(true)}><Plus size={14} /></button></div>
-        {playlists.map(playlist => <ContextMenu.Root key={playlist.id}><ContextMenu.Trigger asChild><button type="button" className={`music-nav-item ${tab === `playlist:${playlist.id}` ? "is-active" : ""}`} onClick={() => { setTab(`playlist:${playlist.id}`); setQuery(""); }}><ListMusic size={15} /><span className="truncate">{playlist.name}</span><span className="music-count">{playlist.trackIds.length}</span></button></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content data-panel-menu className="ide-menu music-context-menu"><ContextMenu.Item className="music-context-item is-danger" onSelect={() => setConfirmDialog({ kind: "playlist", playlist })}><Trash2 size={14} />删除歌单</ContextMenu.Item></ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>)}
+        {playlists.map(playlist => <ContextMenu.Root key={playlist.id}><ContextMenu.Trigger asChild><button type="button" className={`music-nav-item ${tab === `playlist:${playlist.id}` ? "is-active" : ""}`} onClick={() => { setTab(`playlist:${playlist.id}`); setQuery(""); }}><ListMusic size={14} /><span className="truncate">{playlist.name}</span><span className="music-count">{playlist.trackIds.length}</span></button></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content data-panel-menu className="ide-menu music-context-menu"><ContextMenu.Item className="music-context-item is-danger" onSelect={() => setConfirmDialog({ kind: "playlist", playlist })}><Trash2 size={14} />删除歌单</ContextMenu.Item></ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>)}
       </aside>
 
       <section className="music-results flex min-h-0 min-w-0 flex-1 flex-col">
@@ -798,13 +798,13 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
           <div className="flex shrink-0 items-center gap-1">
             {current && (currentTrackIndex >= 0 || downloadedIds.has(current.id)) && (
               <button type="button" className="music-icon-button" title="定位当前歌曲" aria-label="定位当前歌曲" onClick={locateCurrentTrack}>
-                <LocateFixed size={15} />
+                <LocateFixed size={14} />
               </button>
             )}
             <button type="button" className="music-icon-button" disabled={importing} onClick={() => void importFiles()}
               aria-label={importing ? "正在导入音乐" : "导入音乐"}
               title={importing ? "正在导入音乐" : "导入音乐（自动匹配同名专辑封面）"}>
-              {importing ? <LoaderCircle size={15} className="animate-spin" /> : <Import size={15} />}
+              {importing ? <LoaderCircle size={14} className="animate-spin" /> : <Import size={14} />}
             </button>
           </div>
         </div>
@@ -821,7 +821,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
           const element = event.currentTarget;
           if (!pageError && element.scrollHeight - element.scrollTop - element.clientHeight < 240) void loadMore();
         }}>
-          {searching && <div className="music-empty"><LoaderCircle size={20} className="animate-spin" /><span>正在搜索…</span></div>}
+          {searching && <div className="music-empty"><LoaderCircle size={14} className="animate-spin" /><span>正在搜索…</span></div>}
           {!searching && <div className="media-virtual-list" style={{ height: trackWindow.totalHeight }}>
           {visibleTracks.slice(trackWindow.start, trackWindow.end).map((track, offset) => {
             const index = trackWindow.start + offset;
@@ -852,7 +852,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
                   disabled={isDownloading || isDownloaded}
                   onClick={() => void download(track)}
                 >
-                  {isDownloaded ? <CircleCheck size={15} /> : isDownloading ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />}
+                  {isDownloaded ? <CircleCheck size={14} /> : isDownloading ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}
                 </button>
               )}
             </div></ContextMenu.Trigger>
@@ -865,7 +865,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
           {tab === "online" && hasMore && <div ref={loadMoreRef} className="min-h-px" />}
           {tab === "online" && pageError && <div role="alert" className="music-message is-error">{pageError} <button type="button" className="music-text-button ide-button ide-button-secondary" onClick={() => void loadMore()}>重试加载</button></div>}
           {tab === "online" && !busy && results.length > 0 && !hasMore && <div className="music-load-more">已加载全部歌曲</div>}
-          {tab === "online" && loadingMore && <div className="music-load-more"><LoaderCircle size={15} className="animate-spin" />正在加载更多歌曲</div>}
+          {tab === "online" && loadingMore && <div className="music-load-more"><LoaderCircle size={14} className="animate-spin" />正在加载更多歌曲</div>}
           {!searching && !visibleTracks.length && <div className="music-empty"><Music2 size={25} /><strong>{tab === "online" ? "搜索你想听的歌曲" : localSearchTerm ? "没有找到匹配的本地歌曲" : "本地曲库还是空的"}</strong><span>{tab === "online" ? "在线找到歌曲后，可以下载并保存到本机" : localSearchTerm ? "尝试其他关键词，或清空搜索查看全部本地歌曲" : "点击「导入音乐」添加文件，自动匹配源目录中的同名图片作为专辑封面"}</span></div>}
         </div>
       </section>
@@ -873,13 +873,13 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
 
     <Dialog.Root open={playlistDialogOpen} onOpenChange={setPlaylistDialogOpen}>
       <DialogShell onOpenAutoFocus={event => { event.preventDefault(); document.getElementById("music-playlist-name")?.focus(); }}>
-        <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3"><Dialog.Title className="font-medium">新建歌单</Dialog.Title><Dialog.Close aria-label="关闭" className="rounded-sm p-1 hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+        <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3"><Dialog.Title className="font-medium">新建歌单</Dialog.Title><Dialog.Close aria-label="关闭" className="rounded-sm ide-compact-icon-button hover:bg-ide-hover"><X size={14} /></Dialog.Close></header>
         <form className="flex flex-col gap-3 p-4" onSubmit={event => { event.preventDefault(); void createPlaylist(); }}><Dialog.Description className="text-ui-sm/4 text-ide-text-secondary">创建一个歌单来整理本地歌曲。</Dialog.Description><label htmlFor="music-playlist-name" className="text-ui-sm/4">歌单名称</label><input id="music-playlist-name" value={playlistName} onChange={event => setPlaylistName(event.target.value)} maxLength={60} autoComplete="off" className="w-full ide-control rounded-sm px-3 py-2" /><footer className="mt-2 flex justify-end gap-2"><Dialog.Close data-dialog-action="cancel" className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="submit" data-dialog-action="create" disabled={!playlistName.trim()} className="rounded-sm ide-button ide-button-primary px-4 py-1.5">创建</button></footer></form>
       </DialogShell>
     </Dialog.Root>
     <Dialog.Root open={!!confirmDialog} onOpenChange={open => { if (!open) setConfirmDialog(null); }}>
       <DialogShell purpose="confirmation" defaultAction="delete">
-        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-ui-heading">{confirmDialog?.kind === "track" ? "删除本地歌曲" : "删除歌单"}</Dialog.Title><Dialog.Close data-dialog-action="close" aria-label="取消" className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close></header>
+        <header className="flex items-center gap-3 px-5 pt-5"><span className="delete-confirm-icon"><AlertTriangle size={20} /></span><Dialog.Title className="flex-1 font-medium text-ui-heading">{confirmDialog?.kind === "track" ? "删除本地歌曲" : "删除歌单"}</Dialog.Title><Dialog.Close data-dialog-action="close" aria-label="取消" className="rounded-sm ide-compact-icon-button text-ide-text-secondary hover:bg-ide-hover"><X size={14} /></Dialog.Close></header>
         <div className="px-5 py-4"><Dialog.Description className="text-ui-sm/4 leading-6 text-ide-text-secondary">{confirmDialog?.kind === "track" ? <>将从本地曲库删除“{confirmDialog.track.title}”。歌单中对应条目会保留为失效状态。</> : <>确定删除歌单“{confirmDialog?.kind === "playlist" ? confirmDialog.playlist.name : ""}”？其中的歌曲文件不会被删除。</>}</Dialog.Description></div>
         <footer className="flex justify-end gap-2 border-t border-ide-panel-border px-5 py-3"><Dialog.Close data-dialog-action="cancel" className="ide-button ide-button-secondary rounded-sm px-4 py-1.5">取消</Dialog.Close><button type="button" data-dialog-action="delete" className="delete-confirm-action" onClick={() => { const request = confirmDialog; setConfirmDialog(null); if (request?.kind === "track") void removeTrack(request.track); else if (request?.kind === "playlist") void removePlaylist(request.playlist); }}>删除</button></footer>
       </DialogShell>
@@ -898,7 +898,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
     </section>}
     <footer className="music-player shrink-0 border-t border-ide-panel-border">
       <div className="music-now-playing"><div className={`music-cover ${playing ? "is-playing" : ""}`}>{coverSource && current && !coverFailed ? <img src={coverSource} alt={current.album || current.title} onError={() => setCoverFailed(true)} /> : <Music2 size={22} />}</div><div className="min-w-0"><strong>{current ? <MusicSearchButton term={current.title} kind="歌曲" onSearch={searchByKeyword} /> : "尚未播放"}</strong><span>{current ? <MusicSearchButton term={current.artist} kind="歌手" onSearch={searchByKeyword} /> : "从曲库选择一首歌曲"}</span></div></div>
-      <div className="music-transport"><div className="music-transport-buttons"><button type="button" title={lyricsOpen ? "收起歌词" : "显示歌词"} aria-label={lyricsOpen ? "收起歌词" : "显示歌词"} disabled={!current} aria-pressed={lyricsOpen} onClick={() => setLyricsOpen(value => !value)}><Captions size={16} /></button><button type="button" title={`${playbackMode.label}（点击切换播放模式）`} aria-label={`播放模式：${playbackMode.label}，点击切换`} onClick={() => setModeIndex(index => (index + 1) % PLAYBACK_MODES.length)}><ModeIcon size={16} /></button><button type="button" title="上一首" aria-label="上一首" disabled={!canSkipTrack} onClick={() => playNext(-1)}><SkipBack size={16} /></button><button type="button" title={playing ? "暂停" : "播放"} aria-label={playing ? "暂停" : "播放"} className="music-play-button" onKeyDown={event => { if (event.code === "Space" || event.key === " ") event.preventDefault(); }} disabled={!current} onClick={() => void togglePlayback()}>{playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button><button type="button" title="下一首" aria-label="下一首" disabled={!canSkipTrack} onClick={() => playNext(1)}><SkipForward size={16} /></button></div><div className="music-progress"><span>{formatTime(position)}</span><label className="music-range" title={chorusLabel} style={{"--value": `${progressPercent}%`} as React.CSSProperties}>{highlightedChorus && <span className="music-chorus-highlight" role="img" aria-label={chorusLabel} style={{ left: `${highlightedChorus.start / duration * 100}%`, width: `${(highlightedChorus.end - highlightedChorus.start) / duration * 100}%` }} />}<input aria-label="播放进度" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(position, duration || 0)} onChange={event => seekTo(Number(event.target.value))} onPointerUp={handleProgressPointerUp} /><output>{formatTime(position)}</output></label><span>{formatTime(duration)}</span></div></div>
+      <div className="music-transport"><div className="music-transport-buttons"><button type="button" title={lyricsOpen ? "收起歌词" : "显示歌词"} aria-label={lyricsOpen ? "收起歌词" : "显示歌词"} disabled={!current} aria-pressed={lyricsOpen} onClick={() => setLyricsOpen(value => !value)}><Captions size={14} /></button><button type="button" title={`${playbackMode.label}（点击切换播放模式）`} aria-label={`播放模式：${playbackMode.label}，点击切换`} onClick={() => setModeIndex(index => (index + 1) % PLAYBACK_MODES.length)}><ModeIcon size={14} /></button><button type="button" title="上一首" aria-label="上一首" disabled={!canSkipTrack} onClick={() => playNext(-1)}><SkipBack size={14} /></button><button type="button" title={playing ? "暂停" : "播放"} aria-label={playing ? "暂停" : "播放"} className="music-play-button" onKeyDown={event => { if (event.code === "Space" || event.key === " ") event.preventDefault(); }} disabled={!current} onClick={() => void togglePlayback()}>{playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}</button><button type="button" title="下一首" aria-label="下一首" disabled={!canSkipTrack} onClick={() => playNext(1)}><SkipForward size={14} /></button></div><div className="music-progress"><span>{formatTime(position)}</span><label className="music-range" title={chorusLabel} style={{"--value": `${progressPercent}%`} as React.CSSProperties}>{highlightedChorus && <span className="music-chorus-highlight" role="img" aria-label={chorusLabel} style={{ left: `${highlightedChorus.start / duration * 100}%`, width: `${(highlightedChorus.end - highlightedChorus.start) / duration * 100}%` }} />}<input aria-label="播放进度" type="range" min={0} max={duration || 0} step={0.1} value={Math.min(position, duration || 0)} onChange={event => seekTo(Number(event.target.value))} onPointerUp={handleProgressPointerUp} /><output>{formatTime(position)}</output></label><span>{formatTime(duration)}</span></div></div>
       <label className="music-volume"><button type="button" aria-label={muted || volume === 0 ? "恢复音量" : "静音"} onClick={() => {
         if (muted) {
           if (audio.current) audio.current.muted = false;
@@ -907,7 +907,7 @@ export function MusicEditor({ active, tabId }: { active: boolean; tabId: string 
         } else {
           setVolume(value => value === 0 ? .75 : 0);
         }
-      }}><VolumeIcon size={17} /></button><span className="music-range" style={{"--value": `${volume * 100}%`} as React.CSSProperties}><input type="range" aria-label="音量" min={0} max={1} step={0.01} value={volume} onChange={event => {
+      }}><VolumeIcon size={14} /></button><span className="music-range" style={{"--value": `${volume * 100}%`} as React.CSSProperties}><input type="range" aria-label="音量" min={0} max={1} step={0.01} value={volume} onChange={event => {
         if (muted) {
           if (audio.current) audio.current.muted = false;
           setMuted(false);

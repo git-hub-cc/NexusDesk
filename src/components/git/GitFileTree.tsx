@@ -69,7 +69,7 @@ function GitTreeRow({ node, tree, style }: NodeRendererProps<GitTreeNode>) {
         onChange={event => context.selection!.onChange(data, event.currentTarget.checked)} />}
       <button className="flex min-w-0 flex-1 items-center gap-1 text-ide-text-secondary text-left" aria-expanded={node.isOpen}
         title={data.root ? context.rootPath : data.path} onClick={() => node.toggle()}>
-        {node.isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}<Folder size={13} className="shrink-0" />
+        {node.isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}<Folder size={14} className="shrink-0" />
         <span className="truncate">{data.name}</span>
         <span className="shrink-0 text-ide-text-muted">{data.root ? `（已暂存 ${counts.checked} / ${counts.eligible}）` : `(${counts.total})`}</span>
       </button>

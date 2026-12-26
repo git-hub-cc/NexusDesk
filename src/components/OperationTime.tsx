@@ -73,7 +73,7 @@ export function OperationTime({ details }: { details: OperationDetails | null })
             <button type="button" title="复制命令" aria-label={`复制第 ${index + 1} 条命令`}
               onClick={() => void copyCommand(call.id, call.command)}
               className="shrink-0 rounded-sm p-1 text-ide-text-secondary hover:text-ide-text-on-accent focus-visible:outline focus-visible:outline-ide-accent">
-              {copyResult?.id === call.id && copyResult.success ? <Check size={13} /> : <Copy size={13} />}
+              {copyResult?.id === call.id && copyResult.success ? <Check size={14} /> : <Copy size={14} />}
             </button>
             <pre className="min-w-0 whitespace-pre-wrap break-all font-mono">{call.command.length > 1200 ? `${call.command.slice(0, 1200)}…\n（完整参数请查看本行请求的响应详情）` : call.command}</pre>
           </div>

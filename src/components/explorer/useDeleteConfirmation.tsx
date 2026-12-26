@@ -35,7 +35,7 @@ export function useDeleteConfirmation(project: string | null, restoreFocusFallba
         <header className="flex items-center gap-3 px-5 pt-5">
           <span className="delete-confirm-icon">{request.notice ? <AlertTriangle size={20} className="text-ide-status-yellow" /> : <Trash2 size={20} />}</span>
           <Dialog.Title className="flex-1 font-medium text-ui-heading">{request.title}</Dialog.Title>
-          <Dialog.Close data-dialog-action="close" aria-label={request.notice ? "关闭提示" : "取消删除"} className="rounded-sm p-1 text-ide-text-secondary hover:bg-ide-hover"><X size={16} /></Dialog.Close>
+          <Dialog.Close data-dialog-action="close" aria-label={request.notice ? "关闭提示" : "取消删除"} className="rounded-sm ide-compact-icon-button text-ide-text-secondary hover:bg-ide-hover"><X size={14} /></Dialog.Close>
         </header>
         <div className="px-5 py-4">
           <Dialog.Description className="whitespace-pre-wrap break-words text-ui-sm/4 leading-6 text-ide-text-secondary">{request.description}</Dialog.Description>

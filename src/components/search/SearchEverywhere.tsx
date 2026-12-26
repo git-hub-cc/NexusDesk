@@ -132,7 +132,7 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
                                     event.preventDefault(); void open(results[selected]);
                                 }
                             }}>
-                <header><Dialog.Title asChild><span>{recent ? "最近打开的文件" : "Search Everywhere"}</span></Dialog.Title><span className="search-scope">{recent ? "最近文件" : `搜索范围：${mode !== "physical" ? `${mode === "logical" ? "\u903b\u8f91\u5206\u533a" : "\u56fe\u8c31\u5206\u533a"}${partitionSelection ? "\u6240\u9009\u76ee\u5f55" : "\u5168\u90e8\u5185\u5bb9"}` : scope ? scope.slice(root!.length).replace(/^[\\/]+/, "") || scope : "当前项目"} · ${options.includeIgnored ? "包含 .gitignore 文件与目录" : "忽略 .gitignore 文件与目录"}`}</span><Dialog.Close asChild><button aria-label="关闭搜索"><X size={16} /></button></Dialog.Close></header>
+                <header><Dialog.Title asChild><span>{recent ? "最近打开的文件" : "Search Everywhere"}</span></Dialog.Title><span className="search-scope">{recent ? "最近文件" : `搜索范围：${mode !== "physical" ? `${mode === "logical" ? "\u903b\u8f91\u5206\u533a" : "\u56fe\u8c31\u5206\u533a"}${partitionSelection ? "\u6240\u9009\u76ee\u5f55" : "\u5168\u90e8\u5185\u5bb9"}` : scope ? scope.slice(root!.length).replace(/^[\\/]+/, "") || scope : "当前项目"} · ${options.includeIgnored ? "包含 .gitignore 文件与目录" : "忽略 .gitignore 文件与目录"}`}</span><Dialog.Close asChild><button className="ide-compact-icon-button" aria-label="关闭搜索"><X size={14} /></button></Dialog.Close></header>
                 <div className="search-input"><Search size={20} /><input ref={input} value={inputValue} maxLength={256}
                                                                          placeholder={recent ? "搜索最近文件…" : "搜索文件名、路径或正文…"} aria-label={recent ? "搜索最近文件" : "搜索文件名、路径或正文"}
                                                                          role="combobox" aria-expanded={results.length > 0} aria-controls="search-results"
@@ -153,7 +153,7 @@ export function SearchEverywhere({ onClose, recent = false }: { onClose: () => v
                     {results.map((result, index) => <div key={result.path} id={`search-result-${index}`} role="option"
                                                          aria-selected={selected === index} className="search-result" onMouseMove={() => setSelected(index)}
                                                          onClick={() => void open(result)}>
-                        <FileText size={18} /><div className="search-result-text">
+                        <FileText size={14} /><div className="search-result-text">
                         <div className="search-result-heading">
                             <strong><HighlightedText text={result.title} query={query} options={recent ? undefined : options} /></strong>
                             <span title={result.relativePath}><HighlightedText text={result.relativePath} query={recent || !query.includes("/") ? query : ""} options={recent ? undefined : options} matchRange={result.pathMatchRange} /></span>

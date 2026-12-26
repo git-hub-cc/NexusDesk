@@ -471,9 +471,9 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
 
   return createPortal(<div className="stt-floating" role="region" aria-label="语音转文字">
     <div className="stt-top">
-      <div className="stt-indicator"><Activity size={16} /></div>
+      <div className="stt-indicator"><Activity size={14} /></div>
       <div className="stt-status"><strong>{finishing ? "正在完成" : busy ? "正在处理" : paused ? "已暂停" : "语音转文字"}</strong><span title={status} role="status">{status}</span></div>
-      <button title="关闭" aria-label="关闭" disabled={isStopping} onClick={() => void stop()}><X size={17} /></button>
+      <button className="ide-compact-icon-button" title="关闭" aria-label="关闭" disabled={isStopping} onClick={() => void stop()}><X size={17} /></button>
     </div>
     <div className={`stt-waveform ${paused || preparing ? "is-idle" : ""}`} role="img" aria-label={`麦克风音量 ${Math.round(level * 100)}%`}>
       {Array.from({ length: 25 }, (_, i) => { const shape = Math.abs(Math.sin(i * .67) * Math.cos(i * .19)); const scale = Math.min(32, 4 + shape * (5 + level * 24)) / 32; return <span key={i} style={{ transform: `scaleY(${scale})`, opacity: .35 + shape * .65 }} />; })}
@@ -495,8 +495,8 @@ export function SpeechToText({ onInsert, onClose, finishOnClose = false }: Props
     </label>
     <div className="stt-actions">
       {startupFailed
-        ? <button disabled={isStopping || preparing} title="重试启动麦克风" aria-label="重试启动麦克风" onClick={togglePause}><Play size={16} />重试</button>
-        : <button disabled={preparing || finishing || !streamRef.current?.active} title={paused ? "继续录音" : "暂停录音"} aria-label={paused ? "继续录音" : "暂停录音"} onClick={togglePause}>{paused ? <Play size={16} /> : <Pause size={16} />}{paused ? "继续" : "暂停"}</button>}
+        ? <button disabled={isStopping || preparing} title="重试启动麦克风" aria-label="重试启动麦克风" onClick={togglePause}><Play size={14} />重试</button>
+        : <button disabled={preparing || finishing || !streamRef.current?.active} title={paused ? "继续录音" : "暂停录音"} aria-label={paused ? "继续录音" : "暂停录音"} onClick={togglePause}>{paused ? <Play size={14} /> : <Pause size={14} />}{paused ? "继续" : "暂停"}</button>}
     </div>
   </div>, document.body);
 }

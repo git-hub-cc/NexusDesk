@@ -54,7 +54,7 @@ export function BrowserToolbar({
     {/^https?:\/\//i.test(currentUrl) && <BrowserBookmarks currentUrl={currentUrl} pageTitle={pageTitle} />}
     {currentUrl && <button type="button" title="导航页" aria-label="导航页" disabled={!ready} onClick={onHome}
       className="rounded-sm p-1.5 enabled:hover:bg-ide-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40">
-      <House size={15} />
+      <House size={14} />
     </button>}
     {([
       ["后退", ArrowLeft, onBack, canGoBack, true],
@@ -64,7 +64,7 @@ export function BrowserToolbar({
       disabled={!enabled} onClick={onClick} className={`rounded-sm p-1.5 ${historyButton
         ? enabled ? "enabled:hover:bg-ide-hover enabled:hover:text-ide-text-on-accent" : "cursor-default text-ide-text-muted opacity-60"
         : "enabled:hover:bg-ide-hover enabled:hover:text-ide-text-on-accent disabled:opacity-40"}`}>
-      <Icon size={15} />
+      <Icon size={14} />
     </button>)}
     <div className="relative ml-1 flex h-7 min-w-0 flex-1 items-center gap-2 rounded-sm ide-control-shell px-2">
       <Globe size={14} className="shrink-0" />

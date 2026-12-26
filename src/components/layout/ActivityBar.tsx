@@ -126,7 +126,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
             title={`${visible ? "隐藏" : "显示"}${label}`}
             onClick={() => { toggle(); onLeaveSettings(); }}
           >
-            <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+            <Icon strokeWidth={1.75} aria-hidden="true" />
           </button>
         ))}
       </div>
@@ -147,7 +147,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
               layout.openBottomPanel(layout.bottomPanelTab);
               onLeaveSettings();
             }}>
-            <Icon width={20} height={20} aria-hidden="true" />
+            <Icon aria-hidden="true" />
           </button>
         ))}
         <button
@@ -158,7 +158,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
           title="截图（Alt+A）"
           onClick={() => void invoke("capture_start").catch(error => console.error("无法启动截图:", error))}
         >
-          <ScreenshotIcon width={20} height={20} aria-hidden="true" />
+          <ScreenshotIcon aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -169,11 +169,11 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
           title="语音转文字 (Alt+鼠标左键)"
           onClick={() => window.dispatchEvent(new CustomEvent("nexusdesk-speech-toggle"))}
         >
-          <Mic size={20} strokeWidth={1.75} aria-hidden="true" />
+          <Mic strokeWidth={1.75} aria-hidden="true" />
         </button>
         <Dialog.Trigger asChild>
           <button type="button" disabled={isSnapshot} className={activityBarButtonClass} aria-label="设置" title="设置" aria-pressed={settingsOpen}>
-            <Settings size={20} strokeWidth={1.75} aria-hidden="true" />
+            <Settings strokeWidth={1.75} aria-hidden="true" />
           </button>
         </Dialog.Trigger>
       </div>

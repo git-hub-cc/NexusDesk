@@ -153,7 +153,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
             <DropdownMenu.Trigger asChild onBeforeOpen={refreshRecentProjects}>
               <button type="button" aria-label={`项目：${projectName}`} title={projectName} className={`no-drag-region ${expanded ? "project-name-button" : "project-badge"}`}>
                 {expanded ? <>
-                  <img src={nexusdeskIcon} alt="" className="w-5 h-5 shrink-0" />
+                  <img src={nexusdeskIcon} alt="" className="w-3.5 h-3.5 shrink-0" />
                   <span className="min-w-0 flex-1 truncate text-left">{projectName}</span>
                   <ChevronDown size={14} className="shrink-0" aria-hidden="true" />
                 </> : projectInitials}
@@ -213,7 +213,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
           <DialogShell>
             <header className="flex items-center justify-between border-b border-ide-panel-border px-4 py-3">
               <Dialog.Title className="font-medium">打开项目</Dialog.Title>
-              <Dialog.Close className="rounded-sm p-1 hover:bg-ide-hover"><X size={16} /></Dialog.Close>
+              <Dialog.Close className="rounded-sm ide-compact-icon-button hover:bg-ide-hover"><X size={14} /></Dialog.Close>
             </header>
             <div className="p-4 text-ui-title">
               <p>你想在哪个窗口打开项目？</p>

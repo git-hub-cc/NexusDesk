@@ -170,7 +170,7 @@ export function SoftwareSettings() {
           disabled={controlsDisabled}
           onClick={() => { setError(""); void refresh(); }}
           className={`${ICON_BUTTON} mb-1`}
-        ><RefreshCw size={15} aria-hidden="true" /></button>}
+        ><RefreshCw size={14} aria-hidden="true" /></button>}
       </div>
       {tab === "installed" ? <div className="divide-y divide-ide-panel-border">
         {installed.map(item => <div key={item.id} className="flex min-w-0 items-center gap-3 py-3">
@@ -210,7 +210,7 @@ export function SoftwareSettings() {
             aria-label={`卸载 ${item.name}`}
             title="卸载"
             className={ICON_BUTTON}
-          >{busy === item.id ? <LoaderCircle size={15} className="animate-spin" /> : <Trash2 size={15} />}</button>}
+          >{busy === item.id ? <LoaderCircle size={14} className="animate-spin" /> : <Trash2 size={14} />}</button>}
         </div>)}
         {loading && <p role="status" className="py-5 text-center text-ui-sm/4 text-ide-text-muted">正在读取软件状态…</p>}
         {!loading && inventory && !installed.length && !inventory.listError &&
@@ -233,18 +233,18 @@ export function SoftwareSettings() {
             className="ide-control h-8 min-w-0 flex-1 rounded-sm px-3"
           />
           <button type="submit" disabled={searching} className={BUTTON}>
-            {searching ? <LoaderCircle size={15} className="animate-spin" /> : <Search size={15} />}搜索
+            {searching ? <LoaderCircle size={14} className="animate-spin" /> : <Search size={14} />}搜索
           </button>
         </form>
         {hasStore && <button type="button" className={BUTTON} disabled={controlsDisabled} onClick={() => void removeStore()}>
-          {busy === "msstore" && <LoaderCircle size={15} className="animate-spin" />}
+          {busy === "msstore" && <LoaderCircle size={14} className="animate-spin" />}
           移除 Microsoft Store 源（管理员）
         </button>}
         {sourceError && <p role="alert" className="break-words text-ui-sm/4 text-ide-status-red">{sourceError}</p>}
         {showRecommendations && available.length > 0 && <div className="flex items-center justify-between gap-2">
           <span className="text-ide-text-secondary">常用软件</span>
           <button type="button" disabled={controlsDisabled || !selected.length} onClick={() => void run(selected, "install")} className={BUTTON}>
-            <Download size={15} aria-hidden="true" />安装所选软件
+            <Download size={14} aria-hidden="true" />安装所选软件
           </button>
         </div>}
         {searching && <p role="status" className="py-5 text-center text-ui-sm/4 text-ide-text-muted">正在搜索软件…</p>}
@@ -275,10 +275,10 @@ export function SoftwareSettings() {
                 </div>
                 {outdatedMessage && <p className="mt-1 text-ui-sm/4 text-ide-status-red">{outdatedMessage}</p>}
               </div>
-              {isInstalled ? <span className="inline-flex items-center gap-1 text-ui-sm/4 text-ide-status-green"><Check size={13} />已安装</span>
+              {isInstalled ? <span className="inline-flex items-center gap-1 text-ui-sm/4 text-ide-status-green"><Check size={14} />已安装</span>
                 : <button type="button" disabled={controlsDisabled} onClick={() => void run([item], "install")}
                   title="安装" aria-label={`安装 ${item.name}`} className={ICON_BUTTON}>
-                  {busy === item.id ? <LoaderCircle size={15} className="animate-spin" /> : <Download size={15} />}
+                  {busy === item.id ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}
                 </button>}
             </div>;
           })}
