@@ -137,7 +137,8 @@ export const LogicalTree = React.memo(function LogicalTree() {
     const logical = drag?.source === "logical";
     const alreadyHere = logical && drag.entries.every(entry => entry.category === category);
     if (!isCategory) {
-      fileDrop.over(event, logical && drag.entries[0].category === category ? "move" : "none");
+      fileDrop.over(event, kind === "physical" || (logical && drag.entries[0].category === category) ? "move" : "none",
+        kind === "physical" ? (drag?.source === "logical" && drag.entries.every(entry => entry.category === category) ? null : category) : null);
     } else {
       fileDrop.over(event, logical ? "move" : "link", alreadyHere ? null : category);
     }
@@ -148,7 +149,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
     if (!kind || !category) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!isCategory) return;
+    if (!isCategory && kind !== "physical") return;
 
     const drag = currentFileDrag(event.dataTransfer);
     const existing = new Set(drag?.source === "logical"
@@ -408,7 +409,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
                 tabIndex={-1}
                 onKeyDown={openContextMenuFromKeyboard}
                 onContextMenu={() => { if (!node.isSelected) node.select(); }}
-                className={`flex h-full items-center gap-1 px-1 text-ui-title cursor-default rounded-sm ${node.data.missing ? "text-ide-text-muted opacity-60" : ""} ${isCategory && fileDrop.target === node.data.name ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
+                className={`flex h-full items-center gap-1 px-1 text-ui-title cursor-default rounded-sm ${node.data.missing ? "text-ide-text-muted opacity-60" : ""} ${fileDrop.target === (isCategory ? node.data.name : node.id) ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
                 onClick={event => selectTreeNode(event, node)}
                 onDoubleClick={event => activateTreeFile(event, node, () => void handleNodeClick(node, true))}
                 draggable={canDrag(node)}
