@@ -503,7 +503,11 @@ function RepositoryPanel({ root }: { root: string }) {
             </button>
             {!revision && isRepository && <button type="button" disabled={operationsPending}
               className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
-              onClick={() => void recoverIncompleteRevert()}>恢复未完成回退</button>}
+              onClick={() => void recoverIncompleteRevert()}
+            >
+                <RotateCcw size={13} aria-hidden="true" />
+                <span>恢复未完成回退</span>
+            </button>}
             {revision && <span className="text-ide-text-secondary truncate">历史快照 {revision.id.slice(0, 8)}</span>}
         </div>
         {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="text-ide-status-red px-2 whitespace-pre-wrap select-text">{error}</p>}
