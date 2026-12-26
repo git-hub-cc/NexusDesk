@@ -25,19 +25,19 @@ pub fn cli_entry() -> Option<i32> {
 static STT_SHORTCUT_USERS: OnceLock<Mutex<usize>> = OnceLock::new();
 
 #[tauri::command]
-fn toggle_page_devtools(window: tauri::WebviewWindow) -> Result<(), String> {
-    if window.is_devtools_open() {
-        window.close_devtools();
+fn toggle_page_devtools(webview: tauri::Webview) -> Result<(), String> {
+    if webview.is_devtools_open() {
+        webview.close_devtools();
     } else {
-        window.open_devtools();
+        webview.open_devtools();
     }
     Ok(())
 }
 
 #[tauri::command]
-fn close_page_devtools(window: tauri::WebviewWindow) {
-    if window.is_devtools_open() {
-        window.close_devtools();
+fn close_page_devtools(webview: tauri::Webview) {
+    if webview.is_devtools_open() {
+        webview.close_devtools();
     }
 }
 
