@@ -115,7 +115,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
           aria-label={(tab.isTemporary ?? !!tab.reverseTree) ? `${tab.title}（临时视图）` : tab.isExternal ? `${tab.title}（不属于当前项目）` : tab.title}
           onKeyDown={onKeyDown}
           onClick={onClick}
-          className={`group flex items-center gap-2 px-3 workbench-tab-width h-9 border-r border-ide-panel-border text-ui-title select-none shrink-0 outline-none ${
+          className={`group flex items-center gap-2 pl-3 pr-2 workbench-tab-width h-9 border-r border-ide-panel-border text-ui-title select-none shrink-0 outline-none ${
               isOverlay ? "cursor-grabbing shadow-popover bg-ide-tab-active-bg text-ide-text-on-accent border-t-2 border-t-transparent opacity-90" :
                   isDraggingPlaceholder ? "opacity-20 bg-ide-tab-bg border-t-2 border-t-transparent" :
                   isActive ? `bg-ide-tab-active-bg text-ide-text-on-accent border-t-2 border-t-transparent ${tab.browser?.url === MIRROR_HOME ? "cursor-default" : tab.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}` :
@@ -147,7 +147,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
             data-allow-keyboard-focus={isMirror && !isOverlay ? true : undefined}
             disabled={isMirror && isOverlay}
             onClick={onClose}
-            className={`flex h-5 w-5 items-center justify-center rounded-sm text-ide-text-secondary enabled:hover:bg-ide-hover enabled:hover:text-ide-text-on-accent enabled:active:bg-ide-selection-inactive ${isActive || isOverlay ? "opacity-100" : "opacity-0 group-hover:opacity-100"} focus-visible:opacity-100`}
+            className={`flex size-6 shrink-0 items-center justify-center rounded-sm text-ide-text-secondary enabled:hover:bg-ide-hover enabled:hover:text-ide-text-on-accent enabled:active:bg-ide-selection-inactive ${isActive || isOverlay ? "opacity-100" : "opacity-0 group-hover:opacity-100"} focus-visible:opacity-100`}
         >
           <X size={14} aria-hidden="true" />
         </button>

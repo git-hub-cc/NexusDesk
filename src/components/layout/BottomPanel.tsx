@@ -76,7 +76,7 @@ const restrictSessionTabDrag: Modifier = ({ activeNodeRect, containerNodeRect, t
 
 const sessionTabClass = "group flex h-full shrink-0 items-center border-r border-ide-panel-border";
 const sessionTabLabelClass = "flex h-full min-w-0 flex-1 items-center gap-2 px-3 [&>svg]:shrink-0";
-const sessionTabCloseClass = "mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ide-text-secondary";
+const sessionTabCloseClass = "mr-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm text-ide-text-secondary";
 
 const sessionSortingStrategy: SortingStrategy = args => {
   const pinnedCount = useTerminalStore.getState().sessions.filter(session => session.isPinned).length;
