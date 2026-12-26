@@ -3,7 +3,7 @@
   const prompt = new URLSearchParams(location.search).get('prompt');
   if (!prompt?.trim()) return;
 
-  // Gemini 异步渲染编辑器，填充一次后即停止。
+  // Gemini 异步渲染编辑器，URL 提示词优先并只填充一次。
   let observer, timeout;
   const stop = () => {
     observer?.disconnect();
@@ -12,8 +12,6 @@
   const fill = () => {
     const editor = document.querySelector('rich-textarea [contenteditable="true"], .ql-editor[contenteditable="true"]');
     if (!editor || !editor.getClientRects().length || editor.getAttribute('aria-disabled') === 'true') return;
-    // 保留用户已经开始输入的文本。
-    if (editor.textContent.trim()) { stop(); return; }
     editor.focus();
     const selection = window.getSelection();
     const range = document.createRange();
