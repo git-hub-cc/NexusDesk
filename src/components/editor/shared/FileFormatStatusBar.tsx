@@ -18,7 +18,7 @@ const encodings: Record<TextEncoding, string> = {
 };
 const separators: Record<LineEnding, string> = { LF: "LF (Unix)", CRLF: "CRLF (Windows)", CR: "CR (经典 Mac)" };
 const reloadEncodings: TextEncoding[] = ["utf8Bom", "utf16Le", "utf16Be", "gb18030"];
-const triggerClass = "h-full px-2 hover:bg-ide-hover focus-visible:bg-ide-hover disabled:opacity-40";
+const triggerClass = "h-full px-2 enabled:hover:bg-ide-hover focus-visible:bg-ide-hover disabled:opacity-40";
 
 export function FileFormatStatusBar() {
   const tab = useWorkspaceStore(state => state.focusedPane === "left"

@@ -57,6 +57,7 @@
 
 .editor-empty-brand { font-size: 2.25rem; line-height: 2.5rem; }
 
+.activity-bar-button:enabled:hover:not([aria-pressed="true"], [aria-expanded="true"]) { background: var(--ide-tab-hover); color: var(--ide-fg); }
 .activity-bar-button[aria-pressed="true"]::before { content: ""; position: absolute; left: -5px; top: 8px; bottom: 8px; width: 2px; border-radius: var(--ide-radius-xs); background: var(--ide-accent); }
 .project-badge { display: flex; align-items: center; justify-content: center; width: 30px; height: 28px; border-radius: var(--ide-radius-md); background: var(--ide-selection); color: var(--ide-fg); font-size: var(--ide-font-ui-sm); font-weight: 600; }
 .project-badge:hover { background: var(--ide-tab-hover); }

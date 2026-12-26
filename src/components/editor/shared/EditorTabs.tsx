@@ -147,7 +147,7 @@ export const TabUI = forwardRef<HTMLDivElement, {
             data-allow-keyboard-focus={isMirror && !isOverlay ? true : undefined}
             disabled={isMirror && isOverlay}
             onClick={onClose}
-            className={`flex h-5 w-5 items-center justify-center rounded-sm text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive ${isActive || isOverlay ? "opacity-100" : "opacity-0 group-hover:opacity-100"} focus-visible:opacity-100`}
+            className={`flex h-5 w-5 items-center justify-center rounded-sm text-ide-text-secondary enabled:hover:bg-ide-hover enabled:hover:text-ide-text-on-accent enabled:active:bg-ide-selection-inactive ${isActive || isOverlay ? "opacity-100" : "opacity-0 group-hover:opacity-100"} focus-visible:opacity-100`}
         >
           <X size={14} aria-hidden="true" />
         </button>

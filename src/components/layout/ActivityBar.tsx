@@ -11,7 +11,7 @@ import { useLayoutStore } from "@/stores/layoutStore";
 import * as Dialog from "@radix-ui/react-dialog";
 import { isSnapshot } from "@/features/workspace/utils/snapshot";
 
-const activityBarButtonClass = "activity-bar-button relative flex size-8 items-center justify-center rounded-md text-ide-text-secondary transition-colors duration-150 hover:bg-ide-tab-hover hover:text-ide-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ide-text-secondary aria-pressed:bg-ide-selection aria-pressed:text-ide-fg aria-expanded:bg-ide-selection aria-expanded:text-ide-fg no-drag-region";
+const activityBarButtonClass = "activity-bar-button relative flex size-8 items-center justify-center rounded-md text-ide-text-secondary transition-colors duration-150 disabled:cursor-default disabled:opacity-40 aria-pressed:bg-ide-selection aria-pressed:text-ide-fg aria-expanded:bg-ide-selection aria-expanded:text-ide-fg no-drag-region";
 
 export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: boolean; onLeaveSettings: () => void }) {
   const [speechOpen, setSpeechOpen] = useState(false);

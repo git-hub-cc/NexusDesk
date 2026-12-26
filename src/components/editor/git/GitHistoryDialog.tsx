@@ -118,7 +118,7 @@ export function GitHistoryDialog({ path, directory, onClose }: { path: string; d
               if (event.detail !== 0 && selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return;
               if (commit.id !== selected) setPreview(undefined);
               setSelected(commit.id);
-            }} className={`block w-full select-text px-3 py-2 text-left text-ui-sm/4 ${commit.id === selected ? "bg-ide-selection-subtle" : "hover:bg-ide-hover"}`}>
+            }} className={`block w-full select-text px-3 py-2 text-left text-ui-sm/4 ${commit.id === selected ? "bg-ide-selection-subtle" : "enabled:hover:bg-ide-hover"}`}>
               <div className="truncate" title={commit.message}>{commit.message.split("\n")[0]}</div>
               <div className="mt-1 truncate text-ide-text-secondary" title={commit.author}>{commit.author}<span className="ml-2 text-ide-text-muted">{commit.id.slice(0, 8)}</span></div>
               <div className="mt-1 text-ide-text-muted">{new Date(commit.time * 1000).toLocaleString()}</div>

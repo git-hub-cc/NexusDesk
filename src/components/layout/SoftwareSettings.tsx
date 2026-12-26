@@ -12,7 +12,7 @@ const TABS = [
   { id: "search", label: "搜索软件" },
 ] as const;
 const BUTTON = "inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-sm ide-button ide-button-secondary px-3";
-const ICON_BUTTON = "flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-ide-panel-border text-ide-text-primary hover:bg-ide-hover disabled:opacity-40";
+const ICON_BUTTON = "flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-ide-panel-border text-ide-text-primary enabled:hover:bg-ide-hover disabled:opacity-40";
 
 export function SoftwareSettings() {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("installed");
