@@ -118,7 +118,7 @@ export function LocalHistoryDialog({ path, onClose }: { path: string; onClose: (
             if (selected !== entry.id || (!contents && !contentLoading)) selectVersion(entry.id);
           }} className={`block w-full px-3 py-2 text-left text-ui-sm/4 ${selected === entry.id ? "bg-ide-selection-subtle" : "enabled:hover:bg-ide-hover"}`}>
             {new Date(entry.created_at).toLocaleString()}<span className="ml-2 text-ide-text-muted">#{entry.id}</span>
-            {entry.external && <span className="ml-2 text-ide-text-muted">外部修改</span>}
+            {entry.external && <span className="ml-2 text-ide-text-muted">外部</span>}
           </button>)}
         </div>
         <div className="relative min-w-0 flex-1">
