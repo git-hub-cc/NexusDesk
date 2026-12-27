@@ -121,10 +121,15 @@ async fn sends_generation_json_and_multiple_edit_parts() {
     )
     .await
     .unwrap();
-    let references = (0..2)
-        .map(|index| ChatImage {
-            name: format!("reference-{index}.png"),
-            url: "data:image/png;base64,aGVsbG8=".into(),
+    let reference_files = [
+        ("参考 图.png", &b"\x89PNG\r\n\x1a\n\0\xff"[..]),
+        ("reference-1.png", &b"second image"[..]),
+    ];
+    let references = reference_files
+        .iter()
+        .map(|(name, bytes)| ChatImage {
+            name: (*name).into(),
+            url: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(bytes)),
         })
         .collect();
     request_images(
@@ -151,16 +156,28 @@ async fn sends_generation_json_and_multiple_edit_parts() {
     assert_eq!(custom_payload["size"], "1280x720");
     assert_eq!(custom_payload["n"], 4);
     assert_eq!(custom_payload["quality"], "high");
-    assert!(
-        requests[2].0["content-type"]
-            .to_str()
-            .unwrap()
-            .starts_with("multipart/form-data; boundary=")
-    );
+    let boundary = requests[2].0["content-type"]
+        .to_str()
+        .unwrap()
+        .strip_prefix("multipart/form-data; boundary=")
+        .unwrap();
     let body = String::from_utf8_lossy(&requests[2].1);
     assert!(body.contains("name=\"n\"\r\n\r\n4\r\n"));
     assert!(body.contains("name=\"quality\"\r\n\r\nhigh\r\n"));
     assert_eq!(body.matches("name=\"image\";").count(), 2);
     assert!(body.contains("修改测试"));
-    assert!(body.contains("reference-1.png"));
+    for (name, bytes) in reference_files {
+        let mut part = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        .into_bytes();
+        part.extend_from_slice(bytes);
+        part.extend_from_slice(format!("\r\n--{boundary}").as_bytes());
+        assert!(
+            requests[2]
+                .1
+                .windows(part.len())
+                .any(|window| window == part)
+        );
+    }
 }

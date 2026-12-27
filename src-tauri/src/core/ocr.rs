@@ -2,8 +2,10 @@ use image::{
     GrayImage, Luma, RgbImage,
     imageops::{self, FilterType},
 };
-use ort::{session::Session, value::Tensor};
-use std::path::Path;
+use ort::{environment::Environment, session::Session, value::Tensor};
+use std::{path::Path, sync::OnceLock};
+
+static OCR_ENVIRONMENT: OnceLock<Result<Environment, String>> = OnceLock::new();
 
 pub struct Ocr {
     det: Session,
@@ -67,12 +69,6 @@ fn ctc(data: &[f32], classes: usize, keys: &[String]) -> String {
 }
 impl Ocr {
     pub fn load(dir: &Path) -> Result<Self, String> {
-        let load = |name| {
-            Session::builder()
-                .and_then(|b| b.with_intra_threads(2))
-                .and_then(|b| b.commit_from_file(dir.join(name)))
-                .map_err(|e| e.to_string())
-        };
         let mut keys = vec![String::new()];
         keys.extend(
             std::fs::read_to_string(dir.join("keys.txt"))
@@ -81,6 +77,18 @@ impl Ocr {
                 .map(str::to_owned),
         );
         keys.push(" ".into());
+        let environment = OCR_ENVIRONMENT
+            .get_or_init(|| ort::init().build().map_err(|error| error.to_string()))
+            .as_ref()
+            .map_err(Clone::clone)?;
+        let load = |name| -> Result<Session, String> {
+            let builder = Session::builder(environment).map_err(|error| error.to_string())?;
+            builder
+                .with_intra_threads(2)
+                .map_err(|error| error.to_string())?
+                .commit_from_file(dir.join(name))
+                .map_err(|error| error.to_string())
+        };
         Ok(Self {
             det: load("ch_PP-OCRv4_det_infer.onnx")?,
             cls: load("cls.onnx")?,

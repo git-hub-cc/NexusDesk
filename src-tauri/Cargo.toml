@@ -74,12 +74,12 @@ csv = "1"
 percent-encoding = "2"
 encoding_rs = "0.8"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "api-31"] }
 
 [target.'cfg(not(windows))'.dependencies]
-ort = "=2.0.0-rc.10"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["copy-dylibs"] }
 
 [target.'cfg(windows)'.dependencies]
-ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries"] }
 winreg = "0.56.0"
 windows = { version = "0.62", features = ["Win32_Graphics_Gdi", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"

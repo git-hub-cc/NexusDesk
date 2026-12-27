@@ -37,3 +37,10 @@ fn ctc_blank_and_repeats() {
         "中中文"
     );
 }
+
+#[test]
+fn reloads_models_in_the_same_process() {
+    let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/ocr");
+    drop(Ocr::load(&models).unwrap());
+    Ocr::load(&models).unwrap();
+}
