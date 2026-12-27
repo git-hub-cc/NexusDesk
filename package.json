@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "cargo": "node scripts/cargo.mjs",
+    "clean:rust": "node scripts/clean-rust.mjs",
     "lint:rust": "node scripts/lint-rust.mjs",
     "test": "node --test",
     "test:desktop": "node scripts/check-desktop.mjs",

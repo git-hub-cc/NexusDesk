@@ -5,10 +5,19 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
-export function rustEnvironment() {
+function rustChannel() {
   const config = readFileSync(path.join(root, 'rust-toolchain.toml'), 'utf8');
   const channel = config.match(/^channel\s*=\s*"([^"]+)"/m)?.[1];
   if (!channel) throw new Error('rust-toolchain.toml 缺少 channel');
+  return channel;
+}
+
+export function rustTargetDirectory(channel = rustChannel()) {
+  return path.join(root, 'src-tauri', 'target', `rust-${channel}`);
+}
+
+export function rustEnvironment() {
+  const channel = rustChannel();
   const result = spawnSync('rustup', ['which', '--toolchain', channel, 'cargo'], {
     cwd: root, encoding: 'utf8', windowsHide: true,
   });
@@ -24,6 +33,6 @@ export function rustEnvironment() {
   env.RUSTDOC = executable('rustdoc');
   env.RUSTUP_TOOLCHAIN = channel;
   // 与此前由系统工具链生成的缓存隔离，各项目脚本共享此目录。
-  env.CARGO_TARGET_DIR = path.join(root, 'src-tauri', 'target', `rust-${channel}`);
+  env.CARGO_TARGET_DIR = rustTargetDirectory(channel);
   return env;
 }

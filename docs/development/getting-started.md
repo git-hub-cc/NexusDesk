@@ -46,6 +46,22 @@ npm test
 npm run test:rust
 ```
 
+### 清理 Rust 构建缓存
+
+结束构建和开发会话后，可在项目根目录运行以下命令。预览会列出目录和文件大小，执行时会保留当前工具链的缓存。
+
+```powershell
+npm run clean:rust
+npm run clean:rust -- --apply
+```
+
+默认选择其他 Rust 版本的缓存。清理 Cargo 默认目录或临时验证目录时，传入 `src-tauri/target` 下的目录名。请先归档需要保留的安装包。清理后再次使用对应的构建目录时会重新编译。
+
+```powershell
+npm run clean:rust -- debug release
+npm run clean:rust -- --apply debug release
+```
+
 ### Windows 打包
 
 运行 `npm run package:windows` 会生成基础版、模型版和联机安装版，输出到 `release` 目录。也可以单独构建各版。
