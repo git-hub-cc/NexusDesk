@@ -152,7 +152,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     attachCustomKeyEventHandler(handler) { this.keys = handler; }
     refresh(first, last) { this.refreshedRows = [first, last]; }
     resize(cols, rows) {
-      this.reflowDisabledDuringResize = this.options.windowsPty?.disableReflow === true;
+      this.windowsPtyDuringResize = this.options.windowsPty;
       this.cols = cols;
       this.rows = rows;
     }
@@ -440,6 +440,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.equal(sizes.length, 0, 'size changes within a frame are coalesced');
   await flushLayout();
   assert.equal(sizes.length, 1, 'splitter changes resize the Codex PTY once per frame');
+  assert.deepEqual({ ...terminal.windowsPtyDuringResize }, { backend: 'conpty' }, 'the alternate screen keeps scrollback reflow enabled');
   assert.equal(terminal.rows, 40, 'growing the panel expands the terminal grid');
   assert.equal(sizes[0].rows, 40, 'PTY receives the expanded row count');
   assert.equal(sizes[0].cols, 90);
@@ -479,8 +480,8 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   await flushLayout();
   assert.equal(sizes.length, 4);
   assert.deepEqual(screenClears, [], 'a resize preserves the display and scrollback');
-  assert.equal(terminal.reflowDisabledDuringResize, true, 'Codex redraws the normal screen without xterm reflow');
-  assert.equal(terminal.options.windowsPty.disableReflow, undefined, 'the normal-screen resize restores the reflow option');
+  assert.deepEqual({ ...terminal.windowsPtyDuringResize }, { backend: 'conpty', buildNumber: 21375 }, 'Codex redraws the normal screen without xterm reflow');
+  assert.deepEqual({ ...terminal.options.windowsPty }, { backend: 'conpty' }, 'the normal-screen resize restores the reflow option');
   firstChannel.onmessage(Uint8Array.of(0xe4, 0xb8).buffer);
   firstChannel.onmessage(Uint8Array.of(0xad).buffer);
   assert.equal(output.length, 2, 'output batches are scheduled together');

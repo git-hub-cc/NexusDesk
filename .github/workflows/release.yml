@@ -24,13 +24,13 @@ jobs:
       changed: ${{ steps.version.outputs.changed }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           ref: ${{ inputs.tag || github.sha }}
       - name: Detect version change
         id: version
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             const fs = require('node:fs');
@@ -88,15 +88,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag || github.sha }}
       - name: Checkout current release tooling
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           path: .release-tools
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '26'
           cache: npm
@@ -123,7 +123,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NEXUSDESK_SOURCE_ROOT: ${{ github.workspace }}
       - name: Cache verified software downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/software-cache/*.download
           key: full-software-${{ runner.os }}-${{ steps.software.outputs.cache-key }}
@@ -138,13 +138,13 @@ jobs:
         run: npm run package:windows-full
       - name: Preserve software provenance
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ needs.version.outputs.tag }}-software-provenance
           path: release/software-lock.json
           if-no-files-found: warn
       - name: Preserve installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ needs.version.outputs.tag }}-windows
           path: release/*.exe

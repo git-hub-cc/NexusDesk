@@ -758,7 +758,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
         // 普通屏幕由 Codex 重绘。备用屏幕活动时，允许普通缓冲区的历史记录重排。
         const windowsPty = terminal.options.windowsPty;
         try {
-          terminal.options.windowsPty = { ...windowsPty, disableReflow: true };
+          // xterm 对低于 21376 的 ConPTY 兼容模式禁用重排。
+          terminal.options.windowsPty = { ...windowsPty, buildNumber: 21375 };
           terminal.resize(cols, rows);
         } finally {
           terminal.options.windowsPty = windowsPty;
