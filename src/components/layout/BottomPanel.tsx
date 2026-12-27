@@ -188,10 +188,9 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
         commitId = latestCommit.id;
       }
       const prompt = settingsStorage.getItem(AUTO_REVIEW_PROMPT_KEY)?.trim() || DEFAULT_AUTO_REVIEW_PROMPT;
-      const reviewText = `${commitId}${prompt}`.replace(/[\r\n]+/g, " ").replace(/'/g, "''");
-      const reviewCommand = `codex --no-alt-screen '${reviewText}'`;
-      const reviewProfile = { id: "codex-auto-review", name: "Codex 自动审核", command: reviewCommand };
-      if (await createSession(reviewProfile, root)) {
+      const reviewText = `${commitId}${prompt}`.replace(/\p{Cc}+/gu, " ");
+      const reviewProfile = { id: "codex-auto-review", name: "Codex 自动审核", command: "codex --no-alt-screen" };
+      if (await createSession(reviewProfile, root, reviewText)) {
         const id = useTerminalStore.getState().activeSessionId;
         setExitedSessions(prev => { const next = { ...prev }; delete next[id]; return next; });
         setBottomPanelTab("terminal");

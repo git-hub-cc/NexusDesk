@@ -200,6 +200,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
 
   useEffect(() => {
     clearScrollbackAfterCommand.current = false;
+    const { initialPaste, ...launchSession } = session;
+    let pendingPaste = initialPaste;
     let composing = false;
     let focusAfterComposition = false;
     let historyReady = false;
@@ -363,9 +365,20 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       if (state.previewTarget !== previous.previewTarget) updateAlertPreview();
     });
     updateAlertPreview();
+    const pasteWhenReady = () => {
+      if (!pendingPaste || !started || disposed || exited || !terminal.modes.bracketedPasteMode) return;
+      const buffer = terminal.buffer.active;
+      const line = buffer.getLine(buffer.baseY + buffer.cursorY);
+      // Codex 会先开启括号粘贴模式，再绘制输入框。
+      if (!/^\s*› +$/.test(line?.translateToString(false, 0, buffer.cursorX) ?? '')) return;
+      const text = pendingPaste;
+      pendingPaste = undefined;
+      terminal.paste(text);
+    };
     const parsedOutput = terminal.onWriteParsed(() => {
       updateAlertPreview();
       if (disposed || exited) return;
+      pasteWhenReady();
       // cls/clear 会清屏，但 shell 不会替 xterm 清理其滚动缓冲。
       // 等清屏序列解析完成后再清除，避免把命令本身或清屏前的内容保留下来。
       if (clearScrollbackAfterCommand.current && terminal.buffer.active.type === 'normal') {
@@ -853,7 +866,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
         await submissionListener;
         if (disposed) return;
         startRequested = true;
-        await terminalInvoke("start_terminal", { ...session, command, browserAutomation: session.icon === "codex-browser", workspaceRoot: captureWorkspaceRoot && !isRemotePath(captureWorkspaceRoot) ? captureWorkspaceRoot : null, ...initialSize, onEvent: channel });
+        await terminalInvoke("start_terminal", { ...launchSession, command, browserAutomation: session.icon === "codex-browser", workspaceRoot: captureWorkspaceRoot && !isRemotePath(captureWorkspaceRoot) ? captureWorkspaceRoot : null, ...initialSize, onEvent: channel });
         started = true;
         if (disposed) {
           await terminalInvoke("close_terminal", { id });
@@ -862,6 +875,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
           // 在此期间保留 xterm 的回复，避免启动停滞。
           const initialInput = pendingInput.splice(0).join("");
           if (initialInput) queueInput(initialInput);
+          pasteWhenReady();
         }
       } catch (e) {
         report(e);
@@ -968,7 +982,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       });
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- cwd 会随 shell 报告动态更新，不应销毁 PTY。
-  }, [session.id, session.name, session.command, session.remoteId]);
+  }, [session.id, session.name, session.command, session.remoteId, session.initialPaste]);
 
   useEffect(() => {
     if (!focusRequest) return;

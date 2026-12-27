@@ -111,7 +111,31 @@ function clipboardTextStats(text: string) {
     tabs: text.split("\t").length - 1,
   };
 }
-type Connection = { audioRoute?: MirrorAudioRoute; secondaryAudioApps?: string; appliedSecondaryAudioApps?: string; secondaryAudioUpdatesUnavailable?: boolean; unregisterAudio?: () => void; audioPending?: boolean; audioGeneration: number; id: string; serial: string; startup?: Promise<unknown>; stopRequested?: Promise<void>; decoder?: VideoDecoder; worker?: Worker; initialPageTracker?: ReturnType<typeof createMirrorInitialPageTracker>; backPending?: boolean; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0; lastFrameAt: number; lastKeepaliveAt: number };
+const mirrorIdleMs = 3000;
+const mirrorRefreshTimeoutMs = 6000;
+const mirrorProbeIntervalMs = 2000;
+const mirrorStatusLabels = {
+  waiting: "等待画面",
+  streaming: "传输中",
+  idle: "画面静止 · 设备在线",
+  stalled: "画面未更新",
+  refreshing: "正在重新获取画面",
+  unresponsive: "连接无响应",
+  disconnected: "连接中断",
+};
+type MirrorVideoStatus = keyof typeof mirrorStatusLabels;
+type MirrorTransfer = {
+  ready: boolean;
+  visibleSince: number;
+  lastPacketAt: number;
+  lastFrameAt: number;
+  lastProbeAt: number;
+  probePending: boolean;
+  probeFailures: number;
+  lastResponseAt: number;
+  refreshAt: number;
+};
+type Connection = { audioRoute?: MirrorAudioRoute; secondaryAudioApps?: string; appliedSecondaryAudioApps?: string; secondaryAudioUpdatesUnavailable?: boolean; unregisterAudio?: () => void; audioPending?: boolean; audioGeneration: number; id: string; serial: string; startup?: Promise<unknown>; stopRequested?: Promise<void>; decoder?: VideoDecoder; worker?: Worker; initialPageTracker?: ReturnType<typeof createMirrorInitialPageTracker>; backPending?: boolean; audio?: MirrorAudio; config: Uint8Array; waiting: boolean; ended: boolean; queue: Promise<unknown>; statsTimer: ReturnType<typeof setInterval> | 0; transfer: MirrorTransfer };
 
 function emptyReceiveStats() {
   return { packets: 0, bytes: 0, config: 0, key: 0, delta: 0, waitingDrop: 0, forwarded: 0, audioPackets: 0 };
@@ -163,6 +187,8 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const [preferredMaxSize, setMaxSize] = useGlobalPreference<number>("nexusdesk.android.maxSize", value => value === 720 || value === 1440 ? value : 1080);
   const maxSize = secondary?.maxSize ?? preferredMaxSize;
   const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "stopping">("idle");
+  const [videoStatus, setVideoStatus] = useState<MirrorVideoStatus>("waiting");
+  const [videoActivity, setVideoActivity] = useState(0);
   const [error, setError] = useState("");
   const [screenPowerPending, setScreenPowerPending] = useState(false);
   const [deviceError, setDeviceError] = useState("");
@@ -592,6 +618,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       const current = connection.current;
       if (current) {
         current.waiting = true;
+        current.transfer.visibleSince = performance.now();
         current.worker?.postMessage({ type: "visible", id: current.id, visible: visible.current });
         void invoke("mirror_visible", { id: current.id, visible: visible.current }).catch(() => {});
       }
@@ -698,14 +725,20 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     refreshRequest.current++;
     refreshPending.current = false;
     setRefreshing(false);
-    setError(""); setStatus("connecting");
+    setError(""); setStatus("connecting"); setVideoStatus("waiting"); setVideoActivity(0);
     setPhoneAudioEnabled(false); setAudioSwitching(false);
     const id = crypto.randomUUID();
     const fail = (reason: unknown) => {
-      if (connection.current?.id !== id) return;
+      const current = connection.current;
+      if (current?.id !== id) return;
       console.error("[android-mirror] connect failed", { id, serial, error: String(reason) });
       disconnect();
-      if (mounted.current) reportStartupError(String(reason));
+      if (mounted.current) {
+        if (current.transfer.ready) {
+          setVideoStatus("disconnected");
+          setError(String(reason));
+        } else reportStartupError(String(reason));
+      }
     };
     let decoder: VideoDecoder | undefined;
     let worker: Worker | undefined;
@@ -732,13 +765,15 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           mirrorWorker.current = worker;
         }
         worker.onmessage = event => {
-          if (connection.current?.id !== id || (event.data.id && event.data.id !== id)) return;
+          const current = connection.current;
+          if (current?.id !== id || (event.data.id && event.data.id !== id)) return;
           if (event.data.type === "dimensions") setDimensions({ width: event.data.width, height: event.data.height });
           else if (event.data.type === "initial-page") setAtInitialPage(event.data.initial);
           else if (event.data.type === "stats" && event.data.id === id) {
             const { type: _type, endedAt, ...stats } = event.data;
             if (visible.current && stats.visible && stats.windowMs > 0) {
               setFps(Math.round(stats.drawn * 1000 / stats.windowMs));
+              recordVideoActivity(current.transfer, stats.packets, stats.drawn);
             }
             console.info("[android-mirror] video worker", {
               ...stats, endedAtMs: Math.round(endedAt),
@@ -780,7 +815,11 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       if (!secondary) void refresh();
       return;
     }
-    const current: Connection = { audioGeneration: 0, id, serial, decoder, worker, initialPageTracker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, lastFrameAt: performance.now(), lastKeepaliveAt: 0 };
+    const transfer: MirrorTransfer = {
+      ready: false, visibleSince: performance.now(), lastPacketAt: 0, lastFrameAt: 0,
+      lastProbeAt: 0, probePending: false, probeFailures: 0, lastResponseAt: 0, refreshAt: 0,
+    };
+    const current: Connection = { audioGeneration: 0, id, serial, decoder, worker, initialPageTracker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, transfer };
     connection.current = current;
     setSessionSerial(serial);
     onSessionChange?.(true);
@@ -793,11 +832,33 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       const now = performance.now();
       const windowMs = Math.round(now - statsStarted);
       statsStarted = now;
+      const decode = decoder && decoderMetrics.take();
+      if (visible.current && decode) recordVideoActivity(transfer, receiveStats.packets - receiveStats.config, decode.drawn);
+      if (visible.current && transfer.ready) {
+        const frameAge = now - Math.max(transfer.lastFrameAt, transfer.visibleSince);
+        if (frameAge >= mirrorIdleMs && !transfer.probePending && now - transfer.lastProbeAt >= mirrorProbeIntervalMs) {
+          transfer.lastProbeAt = now;
+          transfer.probePending = true;
+          void invoke("mirror_probe", { id }).then(() => {
+            transfer.lastResponseAt = performance.now();
+            transfer.probeFailures = 0;
+            if (connection.current === current && visible.current) setVideoActivity(transfer.lastResponseAt);
+          }).catch(() => { transfer.probeFailures++; }).finally(() => { transfer.probePending = false; });
+        }
+        if (transfer.probeFailures >= 3 && frameAge >= mirrorIdleMs) setVideoStatus("unresponsive");
+        else if (transfer.refreshAt) {
+          setVideoStatus(now - transfer.refreshAt < mirrorRefreshTimeoutMs ? "refreshing" : "stalled");
+        } else if (frameAge < mirrorIdleMs && transfer.lastFrameAt >= transfer.visibleSince) {
+          setVideoStatus("streaming");
+        } else if (frameAge >= mirrorIdleMs && (!transfer.lastFrameAt || now - transfer.lastPacketAt < mirrorIdleMs)) {
+          setVideoStatus("stalled");
+        } else setVideoStatus(now - transfer.lastResponseAt < mirrorRefreshTimeoutMs && transfer.lastResponseAt > 0 ? "idle" : "waiting");
+      }
       console.info("[android-mirror] video page", {
         id, endedAtMs: Date.now(), windowMs, timerLagMs: Math.max(0, windowMs - 1000),
         path: worker ? "worker" : "main", visible: visible.current, ...receiveStats,
         rustToPageMs: ipcMs.take(), videoHandlerMs: videoHandlerMs.take(), audioHandlerMs: audioHandlerMs.take(),
-        ...(decoder && { decoderQueue: decoder.decodeQueueSize, decode: decoderMetrics.take() }),
+        ...(decoder && { decoderQueue: decoder.decodeQueueSize, decode }),
       });
       receiveStats = emptyReceiveStats();
     }, 1000);
@@ -922,7 +983,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       const receivedAt = performance.now();
       const receivedAtMs = Date.now();
       try {
-        if (!buffer.byteLength) { fail("设备连接已断开，请检查 USB 连接后重试。"); return; }
+        if (!buffer.byteLength) { fail("设备连接已断开，请重新连接投屏。"); return; }
         const { config, key, data, timestamp, sentAtMs, packetSize } = readMirrorVideoPacket(buffer);
         if (sentAtMs > 0) ipcMs.add(receivedAtMs - sentAtMs);
         receiveStats.packets++;
@@ -1009,9 +1070,24 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         if (current.ended || connection.current !== current) return;
         console.info("[android-mirror] connect established", { id, serial });
         setSwipeMode(true);
+        transfer.visibleSince = performance.now();
+        transfer.ready = true;
         setStatus("connected");
       }
     } catch (reason) { fail(reason); }
+  };
+
+  const recordVideoActivity = (transfer: MirrorTransfer, packets: number, drawn: number) => {
+    const now = performance.now();
+    if (packets) {
+      transfer.lastPacketAt = now;
+      transfer.probeFailures = 0;
+      setVideoActivity(now);
+    }
+    if (drawn) {
+      transfer.lastFrameAt = now;
+      transfer.refreshAt = 0;
+    }
   };
 
   const connectRef = useRef(connect);
@@ -1070,8 +1146,32 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       if (actionTiming) actionTiming.startedAt = performance.now();
       await invoke("mirror_control", { id: current.id, data: Array.from(message) });
       if (actionTiming) actionTiming.completedAt = performance.now();
-    }).catch(reason => { if (mounted.current && connection.current === current) { setError(String(reason)); disconnect(); } });
+    }).catch(reason => {
+      if (mounted.current && connection.current === current) {
+        setError(String(reason));
+        if (current.transfer.ready) setVideoStatus("disconnected");
+        disconnect();
+      }
+    });
     return current.queue;
+  };
+  const refreshVideo = () => {
+    const current = connection.current;
+    if (!current || current.ended || videoStatus === "refreshing") return;
+    setVideoStatus("refreshing");
+    current.transfer.refreshAt = performance.now();
+    current.queue = current.queue.then(async () => {
+      if (current.ended) return;
+      current.transfer.refreshAt = performance.now();
+      // scrcpy 的重置请求只重启当前会话的视频采集和编码。
+      await invoke("mirror_control", { id: current.id, data: [17] });
+    }).catch(reason => {
+      if (mounted.current && connection.current === current) {
+        current.transfer.refreshAt = performance.now() - mirrorRefreshTimeoutMs;
+        setVideoStatus("stalled");
+        setError(`重新获取画面失败：${String(reason)}`);
+      }
+    });
   };
   const toggleScreenPower = () => {
     const current = connection.current;
@@ -1173,6 +1273,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     } catch (reason) {
       if (mounted.current && connection.current === session && !session.ended) {
         setError(String(reason));
+        setVideoStatus("disconnected");
         disconnect();
       }
     } finally {
@@ -1350,11 +1451,11 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           <button disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
             {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
           </button>
-          <button type="button" aria-label="滑动模式" aria-pressed={swipeMode} title="开启后，拖动画面会转换为方向键滑动" disabled={!connected}
-            onClick={() => setSwipeMode(enabled => !enabled)}>
-            滑动
-          </button>
         </>}
+        <button type="button" aria-label="滑动模式" aria-pressed={swipeMode} title="开启后，拖动画面会转换为方向键滑动" disabled={!connected}
+          onClick={() => setSwipeMode(enabled => !enabled)}>
+          滑动
+        </button>
         <button type="button" aria-label="返回" aria-keyshortcuts="Escape" title="返回（Esc）" disabled={backDisabled} onClick={() => void sendAndroidBack()}><ArrowLeft size={14} /></button>
         {!secondary && ([["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
           <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
@@ -1380,8 +1481,19 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     {status === "idle" && deviceError && <div role="alert" className="shrink-0 break-words border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-status-red">{deviceError}</div>}
     <div className="flex min-h-0 min-w-0 flex-1">
     <div ref={mirrorStage} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden" style={{ containerType: "size" }}>
-      {connected && <div className="pointer-events-none absolute left-2 top-2 z-10 select-none rounded-sm bg-ide-video-bg/60 px-2 py-1 font-mono text-ui-sm/4 tabular-nums text-ide-text-on-accent" title="每秒实际绘制的投屏帧数">
-        {fps} FPS
+      {(connected || videoStatus === "disconnected") && <div className="pointer-events-none absolute left-2 top-2 z-10 flex max-w-[calc(100%_-_1rem)] select-none flex-wrap items-center gap-x-2 rounded-sm bg-ide-video-bg/60 px-2 py-1 text-ui-sm/4 text-ide-text-on-accent">
+        <span key={videoActivity} aria-hidden="true" className={`size-1.5 shrink-0 rounded-full bg-current ${videoActivity ? "android-mirror-transfer-pulse" : ""} ${
+          videoStatus === "unresponsive" || videoStatus === "disconnected" ? "text-ide-status-red" :
+          videoStatus === "stalled" ? "text-ide-status-yellow" :
+          videoStatus === "streaming" ? "text-ide-status-green" : ""
+        }`} />
+        {connected && <span className="whitespace-nowrap font-mono tabular-nums" title="每秒实际绘制的投屏帧数">{fps} FPS</span>}
+        <span role="status" className={videoStatus === "streaming" ? "sr-only" : undefined}>
+          {mirrorStatusLabels[videoStatus]}
+        </span>
+        {connected && (videoStatus === "idle" || videoStatus === "stalled" || videoStatus === "unresponsive") &&
+          <button type="button" className="ide-control pointer-events-auto grid size-6 place-items-center rounded-sm"
+            aria-label="重新获取画面" title="重新获取画面" onClick={refreshVideo}><RefreshCw size={14} aria-hidden="true" /></button>}
       </div>}
       <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制"
         className={`${dimensions.width ? "block" : "hidden"} shrink-0 touch-none bg-ide-video-bg outline-none focus-visible:outline-none`}

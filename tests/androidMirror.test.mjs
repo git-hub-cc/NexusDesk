@@ -770,6 +770,37 @@ for (const fullscreen of [false, true]) test((fullscreen ? "fullscreen" : "windo
   } finally { h.unmount(); await tick(); }
 });
 
+test("the main mirror and each secondary window switch swipe mode independently", async () => {
+  const main = harness();
+  const first = harness();
+  const second = harness();
+  const target = { serial: "phone", maxSize: 720 };
+  const swipe = tree => tree.find(node => node.props["aria-label"] === "滑动模式").props;
+  const mainSwipe = () => swipe(main.render());
+  const firstSwipe = () => swipe(first.render(true, "left", target));
+  const secondSwipe = () => swipe(second.render(true, "left", target));
+  try {
+    main.render(); await tick(); connect(main.render());
+    assert.equal(firstSwipe().disabled, true);
+    assert.equal(secondSwipe().disabled, true);
+    await tick();
+
+    assert.equal(firstSwipe().disabled, false);
+    assert.equal(secondSwipe().disabled, false);
+    const modes = () => [mainSwipe(), firstSwipe(), secondSwipe()].map(button => button["aria-pressed"]);
+    assert.deepEqual(modes(), [true, true, true]);
+    firstSwipe().onClick();
+    assert.deepEqual(modes(), [true, false, true]);
+    mainSwipe().onClick();
+    assert.deepEqual(modes(), [false, false, true]);
+    secondSwipe().onClick();
+    firstSwipe().onClick();
+    assert.deepEqual(modes(), [false, true, false]);
+  } finally {
+    main.unmount(); first.unmount(); second.unmount(); await tick();
+  }
+});
+
 test("dragging flushes the latest pointer movement before release without opening the IME", async () => {
   const h = await swipeHarness(false);
   try {
@@ -1064,6 +1095,41 @@ test("FPS measures drawn frames over elapsed time and resets on stalls, hiding a
   connect(h.render()); await tick();
   assert.equal(fps(), 0);
   h.unmount();
+});
+
+test("idle mirror probes the device and can refresh only its video session", async () => {
+  const h = harness();
+  h.render(); await tick(); connect(h.render()); await tick();
+  const status = () => h.render().find(node => node.props.role === "status");
+  const poll = async ms => { h.advance(ms); h.poll(); await tick(); };
+  const draw = () => h.decoders.at(-1).options.output({ displayWidth: 1080, displayHeight: 1920, close() {} });
+  try {
+    draw(); draw(); await poll(1000);
+    assert.ok(status().children.includes("传输中"));
+    const tree = h.render();
+    const transferStatus = tree.find(node => node.props.role === "status" && node.children.includes("传输中"));
+    const indicator = tree.find(node => node.children.includes(transferStatus));
+    assert.ok(indicator.children.some(child => child?.children?.includes(" FPS")));
+    await poll(3000); await poll(1000);
+    const id = h.calls.find(call => call.command === "mirror_start").args.id;
+    assert.equal(h.calls.find(call => call.command === "mirror_probe").args.id, id);
+    assert.ok(status().children.includes("画面静止 · 设备在线"));
+
+    h.render().find(node => node.type === "button" && node.props["aria-label"] === "重新获取画面").props.onClick();
+    await tick();
+    assert.ok(status().children.includes("正在重新获取画面"));
+    const reset = h.calls.find(call => call.command === "mirror_control" && call.args.data[0] === 17);
+    assert.equal(reset.args.id, id);
+    assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
+    draw(); await poll(1000);
+    assert.ok(status().children.includes("传输中"));
+
+    const probeCount = h.calls.filter(call => call.command === "mirror_probe").length;
+    h.visibility(true); await poll(4000);
+    assert.equal(h.calls.filter(call => call.command === "mirror_probe").length, probeCount);
+  } finally {
+    h.unmount();
+  }
 });
 
 test("reconnecting at the same resolution shows the first frame and ignores frames from old sessions", async () => {

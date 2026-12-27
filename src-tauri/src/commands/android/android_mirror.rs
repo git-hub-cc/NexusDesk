@@ -2319,7 +2319,7 @@ fn start(
             "clipboard_autosync=true",
             if secondary.is_some() { "max_fps=30" } else { "max_fps=60" },
             "video_bit_rate=4000000",
-            "video_codec_options=i-frame-interval=1",
+            "video_codec_options=i-frame-interval=1,repeat-previous-frame-after:long=2000000",
             &format!("max_size={max_size}"),
         ]);
         let (display_sender, display_receiver) = std::sync::mpsc::sync_channel(1);
@@ -2804,6 +2804,39 @@ pub fn mirror_visible(
 }
 
 #[tauri::command]
+pub async fn mirror_probe(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+) -> Result<(), String> {
+    let session = state.session(window.label(), &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let mut child = session.child.lock().unwrap();
+            let child = child.as_mut().ok_or("投屏已断开")?;
+            if child
+                .try_wait()
+                .map_err(|error| error.to_string())?
+                .is_some()
+            {
+                return Err("投屏服务已退出".into());
+            }
+        }
+        let mut command = adb();
+        command.args(["-s", &session.serial, "shell", "echo", "nexusdesk"]);
+        if output_with_timeout(command, Duration::from_secs(2))? != "nexusdesk" {
+            return Err("设备未返回探测响应".into());
+        }
+        if session.stopped.load(Ordering::Acquire) {
+            return Err("投屏已断开".into());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn mirror_secondary_page_changed(
     window: tauri::Window,
     state: tauri::State<'_, MirrorState>,
@@ -3106,7 +3139,7 @@ pub async fn mirror_control(
     id: String,
     data: Vec<u8>,
 ) -> Result<(), String> {
-    // 仅允许 scrcpy 的按键、文本、触摸、屏幕电源和旋转消息。
+    // 仅允许投屏面板使用的 scrcpy 控制消息。
     let valid = match data.first() {
         Some(0) => data.len() == 14,
         Some(1) => {
@@ -3122,7 +3155,7 @@ pub async fn mirror_control(
         }
         Some(2) => data.len() == 32,
         Some(10) => data.len() == 2 && valid_display_power_mode(data[1]),
-        Some(11) => data.len() == 1,
+        Some(11 | 17) => data.len() == 1,
         _ => false,
     };
     if !valid {
