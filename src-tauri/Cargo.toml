@@ -18,7 +18,7 @@ tauri-build = { version = "2", features = [] }
 
 # 构建脚本复制运行库前，确保语音依赖已生成 Windows DLL。
 [target.'cfg(windows)'.build-dependencies]
-sherpa-onnx-sys = { version = "=2.0.1", default-features = false, features = ["shared"] }
+sherpa-onnx-sys = { version = "=2.0.4", default-features = false, features = ["shared"] }
 
 [dependencies]
 log = { version = "0.4", features = ["std"] }
@@ -64,7 +64,7 @@ raw-window-handle = "0.6"
 softbuffer = "0.4"
 ab_glyph = "0.2"
 tauri-plugin-global-shortcut = "2"
-sherpa-onnx = { version = "=2.0.1", default-features = false, features = ["shared"] }
+sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["shared"] }
 roxmltree = "0.21"
 calamine = "0.31"
 pdf-extract = "0.10"
