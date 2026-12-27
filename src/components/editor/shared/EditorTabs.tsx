@@ -223,7 +223,6 @@ const SortableTab = ({ tab, pane, isActive, closeImages, tabs, phoneConnected }:
                 {switchingPhoneAudio ? "正在切换手机外发声音" : phoneAudioSelected ? "停止在手机上外发声音" : tabOnMirrorPhone ? "切换为播放手机自身声音" : "在手机上外发声音"}
               </ContextMenu.Item>}
             <ContextMenu.Separator className="h-px bg-ide-border my-1 mx-2" />
-            {isMirror && <ContextMenu.Item className="ide-menu-item" onSelect={closeCurrentTab}>关闭安卓连接</ContextMenu.Item>}
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.filter(t => t.id !== tab.id && !t.isPinned).map(t => t.id), () => closeOtherTabs(tab.id, pane))}>关闭其他</ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.slice(0, tabs.indexOf(tab)).filter(t => !t.isPinned).map(t => t.id), () => closeLeftTabs(tab.id, pane))}>关闭左侧</ContextMenu.Item>
             <ContextMenu.Item className="ide-menu-item" onSelect={() => void closeImages(tabs.slice(tabs.indexOf(tab) + 1).filter(t => !t.isPinned).map(t => t.id), () => closeRightTabs(tab.id, pane))}>关闭右侧</ContextMenu.Item>
