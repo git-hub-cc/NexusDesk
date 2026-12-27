@@ -21,6 +21,13 @@
     "windows": false
   },
   {
+    "source": "commands/android/adb_runtime.rs",
+    "scope": null,
+    "module": "tests",
+    "test": "tests/unit/commands/adb_runtime/tests.rs",
+    "windows": false
+  },
+  {
     "source": "commands/files/file_drag_virtual.rs",
     "scope": null,
     "module": "tests",

@@ -19,12 +19,18 @@ function page({ hostname = 'gemini.google.com', search = '?prompt=hello', text =
       readyState: 'complete', documentElement: {},
       querySelector: () => available ? editor : null,
       createRange: () => ({ selectNodeContents() {} }),
-      execCommand: (command, ui, value) => { inserted = value; return native; },
+      execCommand: (command, ui, value) => {
+        assert.equal(command, 'insertText');
+        assert.equal(ui, false);
+        inserted = value;
+        if (native) editor.textContent = value;
+        return native;
+      },
     },
     MutationObserver: class {
       constructor(callback) { changed = callback; }
       observe() {}
-      disconnect() { stopped = true; }
+      disconnect() { stopped = true; changed = undefined; }
     },
     InputEvent: class { constructor(type, options) { Object.assign(this, { type }, options); } },
     setTimeout: () => 1, clearTimeout() {},
@@ -55,9 +61,16 @@ test('unrelated pages, frames, missing and blank prompts do nothing', () => {
   }
 });
 
-test('existing user text is preserved', () => {
-  const view = page({ text: 'draft' });
-  assert.equal(view.editor.textContent, 'draft');
-  assert.equal(view.focused(), false);
-  assert.equal(view.stopped(), true);
+test('the URL prompt replaces existing text once without sending', () => {
+  for (const native of [true, false]) {
+    const view = page({ text: 'draft', native });
+    assert.equal(view.editor.textContent, 'hello');
+    assert.equal(view.focused(), true);
+    assert.equal(view.stopped(), true);
+    assert.deepEqual(view.events.map(event => event.type), native ? [] : ['input']);
+
+    view.editor.textContent = 'user edit';
+    view.render();
+    assert.equal(view.editor.textContent, 'user edit');
+  }
 });

@@ -2,10 +2,10 @@ use super::resolve_adb;
 use crate::core::process::hidden_command;
 use std::{
     env,
-    io::{Read, Write},
+    io::{Read, Write, sink},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-    process::{Child, Stdio},
-    sync::Mutex,
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -37,7 +37,7 @@ impl Server {
                 socket,
             });
         }
-        // Windows ????????? USB ???????????????
+        // 优先复用本机已运行的 ADB 服务。
         let standard_address = SocketAddr::from((Ipv4Addr::LOCALHOST, 5037));
         if accepts_adb(standard_address) {
             return Ok(Self {
@@ -52,58 +52,99 @@ impl Server {
         let address = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .and_then(|listener| listener.local_addr())
             .map_err(|error| format!("无法分配 NexusDesk ADB 端口：{error}"))?;
-        let socket = format!("tcp:{address}");
-        let child = hidden_command(resolve_adb())
-            .args(["-P", &address.port().to_string(), "nodaemon", "server"])
+        let mut command = hidden_command(resolve_adb());
+        command.args(["-P", &address.port().to_string(), "nodaemon", "server"]);
+        let server = Self::start_process(command, address, Duration::from_secs(3))
+            .inspect_err(|error| log::warn!(target: "android_mirror", "{error}"))?;
+        for endpoint in wifi_endpoints {
+            let mut connect = hidden_command(resolve_adb());
+            connect
+                .env("ADB_SERVER_SOCKET", &server.socket)
+                .args(["connect", endpoint]);
+            if let Err(error) = super::run_output_bytes(connect, Duration::from_secs(2)) {
+                log::warn!(target: "android_mirror", "ADB Wi-Fi reconnect failed: {error}");
+            }
+        }
+        Ok(server)
+    }
+
+    fn start_process(
+        mut command: Command,
+        address: SocketAddr,
+        startup_timeout: Duration,
+    ) -> Result<Self, String> {
+        let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| {
                 format!("无法启动 NexusDesk ADB 服务，请检查 Platform-Tools 安装：{error}")
             })?;
+        let mut stderr = child.stderr.take().unwrap();
         let mut server = Self {
             child: Some(child),
-            socket,
+            socket: format!("tcp:{address}"),
         };
-        let deadline = Instant::now() + Duration::from_secs(3);
-        loop {
+        let (send, receive) = mpsc::channel();
+        thread::Builder::new()
+            .name("adb-stderr".into())
+            .spawn(move || {
+                // 仅保留有限的启动错误输出，继续排空管道以免阻塞服务。
+                let mut output = Vec::new();
+                let _ = stderr.by_ref().take(4096).read_to_end(&mut output);
+                let _ = send.send(output);
+                let _ = std::io::copy(&mut stderr, &mut sink());
+            })
+            .map_err(|error| format!("无法读取 NexusDesk ADB 服务的错误输出：{error}"))?;
+        let deadline = Instant::now() + startup_timeout;
+        let error = loop {
+            let socket = &server.socket;
             let child = server.child.as_mut().unwrap();
             if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-                return Err(format!("NexusDesk ADB 服务启动后退出：{status}"));
+                break format!("NexusDesk ADB 服务启动后退出（{socket}）：{status}");
             }
             if accepts_adb(address) {
                 log::info!(target: "android_mirror", "ADB service started socket={} pid={}", server.socket, child.id());
-                for endpoint in wifi_endpoints {
-                    let mut connect = hidden_command(resolve_adb());
-                    connect
-                        .env("ADB_SERVER_SOCKET", &server.socket)
-                        .args(["connect", endpoint]);
-                    if let Err(error) = super::run_output_bytes(connect, Duration::from_secs(2)) {
-                        log::warn!(target: "android_mirror", "ADB Wi-Fi reconnect failed: {error}");
-                    }
-                }
                 return Ok(server);
             }
             if Instant::now() >= deadline {
-                return Err("等待 NexusDesk ADB 服务启动超时。".into());
+                let mut error = format!("等待 NexusDesk ADB 服务启动超时（{socket}）");
+                if let Some(status) = server.stop_child() {
+                    error.push_str(&format!("，子进程退出状态：{status}"));
+                }
+                break error;
             }
             thread::sleep(Duration::from_millis(25));
+        };
+        if let Ok(output) = receive.recv_timeout(Duration::from_millis(100)) {
+            let output = String::from_utf8_lossy(&output);
+            if !output.trim().is_empty() {
+                return Err(format!("{error}；标准错误：{}", output.trim()));
+            }
+        }
+        Err(error)
+    }
+
+    fn stop_child(&mut self) -> Option<ExitStatus> {
+        let mut child = self.child.take()?;
+        let _ = child.kill();
+        match child.wait() {
+            Ok(status) => {
+                log::info!(target: "android_mirror", "ADB service stopped socket={} status={status}", self.socket);
+                Some(status)
+            }
+            Err(error) => {
+                log::warn!(target: "android_mirror", "ADB service exit socket={} error={error}", self.socket);
+                None
+            }
         }
     }
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        let _ = child.kill();
-        if let Err(error) = child.wait() {
-            log::warn!(target: "android_mirror", "ADB service exit socket={} error={error}", self.socket);
-        } else {
-            log::info!(target: "android_mirror", "ADB service stopped socket={}", self.socket);
-        }
+        self.stop_child();
     }
 }
 

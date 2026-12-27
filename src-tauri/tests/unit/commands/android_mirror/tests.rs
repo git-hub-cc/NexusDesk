@@ -167,7 +167,7 @@ fn binary_command_output_preserves_non_utf8_and_whitespace() {
         "[Console]::OpenStandardOutput().Write([byte[]](32,0,255,128,13,10,32),0,7)",
     ]);
     assert_eq!(
-        output_bytes_with_timeout(command, Duration::from_secs(15)).unwrap(),
+        run_output_bytes(command, Duration::from_secs(15)).unwrap(),
         vec![32, 0, 255, 128, 13, 10, 32]
     );
 }
