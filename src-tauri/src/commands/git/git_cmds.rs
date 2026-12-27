@@ -520,14 +520,6 @@ pub async fn redo_git_revert(repo_path: String, redo: git::RevertRedo) -> Result
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub async fn recover_incomplete_git_revert(
-    repo_path: String,
-) -> Result<git::RevertRecovery, String> {
-    tauri::async_runtime::spawn_blocking(move || git::recover_incomplete_revert(&repo_path))
-        .await
-        .map_err(|e| e.to_string())?
-}
-#[tauri::command]
 pub async fn ignore_git_file(repo_path: String, path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || git::ignore_file(&repo_path, &path))
         .await

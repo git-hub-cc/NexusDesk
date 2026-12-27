@@ -368,16 +368,6 @@ fn open_clean(repo_path: &str) -> Result<Repository, String> {
     Ok(repo)
 }
 
-fn progress_path(record: &Path, index: usize) -> PathBuf {
-    record.with_extension(format!("{index}.state"))
-}
-
-#[derive(Serialize, Deserialize)]
-enum RevertProgress {
-    Started,
-    Applied(RevertedState),
-}
-
 fn record_paths(directory: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
@@ -405,8 +395,7 @@ fn remove_record(record: &Path, snapshots: &[Snapshot]) -> Result<(), String> {
     fs::remove_file(record).map_err(|e| e.to_string())?;
     let _ = remove_if_present(&record.with_extension("undo"));
     if let Some(directory) = record.parent() {
-        for (index, snapshot) in snapshots.iter().enumerate() {
-            let _ = remove_if_present(&progress_path(record, index));
+        for snapshot in snapshots {
             for name in [
                 snapshot.content_file.as_ref(),
                 snapshot.staged_file.as_ref(),
@@ -497,7 +486,7 @@ fn revert_files_inner(
     }
     write_record(&record, &snapshots)?;
     let mut apply = || -> Result<(), String> {
-        for (index, (snapshot, original)) in snapshots.iter_mut().zip(&originals).enumerate() {
+        for (snapshot, original) in snapshots.iter_mut().zip(&originals) {
             let repo = open_clean(repo_path)?;
             if head_state(&repo)? != head || capture(&repo, &snapshot.path)?.state() != *original {
                 return Err(format!(
@@ -505,20 +494,14 @@ fn revert_files_inner(
                     snapshot.path
                 ));
             }
-            let progress = progress_path(&record, index);
-            write_record(&progress, &RevertProgress::Started)?;
             revert_file(repo_path, &snapshot.path)?;
             let repo = open_clean(repo_path)?;
-            let after = capture(&repo, &snapshot.path)?.state();
-            write_record(&progress, &RevertProgress::Applied(after.clone()))?;
-            snapshot.reverted = Some(after);
+            snapshot.reverted = Some(capture(&repo, &snapshot.path)?.state());
         }
         write_record(&record, &snapshots)
     };
-    apply().map_err(|e| format!("{e}。可在 Git 面板选择‘恢复未完成回退’检查备份。"))?;
-    for index in 0..snapshots.len() {
-        let _ = remove_if_present(&progress_path(&record, index));
-    }
+    apply()
+        .map_err(|error| format!("{error}\n请检查文件状态后，对仍需回退的文件重新执行回退。"))?;
     Ok(record_id)
 }
 
@@ -563,7 +546,7 @@ fn undo_revert_record_inner(
         };
         if is_incomplete(&snapshots) {
             if record_id.is_some() {
-                return Err("回退尚未完成，请在 Git 面板选择‘恢复未完成回退’".into());
+                return Err("回退尚未完成，无法撤销此记录".into());
             }
             continue;
         }
@@ -629,66 +612,4 @@ fn undo_revert_record_inner(
         return Err("撤销 Git 回退失败，找不到对应的回退记录".into());
     }
     Ok((Vec::new(), None))
-}
-
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RevertRecovery {
-    restored: Vec<String>,
-    unresolved: Vec<String>,
-    backup: Option<String>,
-}
-
-pub fn recover_incomplete_revert(repo_path: &str) -> Result<RevertRecovery, String> {
-    let _lock = LOCK.lock().map_err(|e| e.to_string())?;
-    let repo = open_clean(repo_path)?;
-    let directory = repo.path().join("nexusdesk-revert-history");
-    for record in record_paths(&directory)? {
-        let Some(mut snapshots) = read_record::<Vec<Snapshot>>(&record)? else {
-            continue;
-        };
-        if !is_incomplete(&snapshots) {
-            continue;
-        }
-        let mut result = RevertRecovery::default();
-        let tracks_progress = snapshots
-            .first()
-            .is_some_and(|snapshot| snapshot.head.is_some());
-        let mut plan = Vec::new();
-        for (index, snapshot) in snapshots.iter_mut().enumerate() {
-            let progress = read_record::<RevertProgress>(&progress_path(&record, index))?;
-            if progress.is_none() && tracks_progress && snapshot.reverted.is_none() {
-                continue;
-            }
-            let original = snapshot.backup_state(&directory)?;
-            let Ok(current) = capture(&repo, &snapshot.path).map(|s| s.state()) else {
-                result.unresolved.push(snapshot.path.clone());
-                continue;
-            };
-            if current == original {
-                continue;
-            }
-            if let Some(RevertProgress::Applied(expected)) = progress {
-                snapshot.reverted = Some(expected);
-            }
-            match snapshot.reverted.as_ref().and_then(|expected| {
-                RestoreEntry::check(snapshot, expected, &current, original, true).ok()
-            }) {
-                Some(entry) => plan.push(entry),
-                None => result.unresolved.push(snapshot.path.clone()),
-            }
-        }
-        restore(&repo, &directory, &plan)?;
-        result.restored = plan
-            .into_iter()
-            .map(|entry| entry.snapshot.path.clone())
-            .collect();
-        if result.unresolved.is_empty() {
-            remove_record(&record, &snapshots)?;
-        } else {
-            result.backup = Some(record.to_string_lossy().into_owned());
-        }
-        return Ok(result);
-    }
-    Ok(RevertRecovery::default())
 }

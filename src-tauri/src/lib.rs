@@ -562,7 +562,6 @@ pub fn run() {
             commands::git::git_cmds::undo_git_revert,
             commands::git::git_cmds::undo_git_revert_record,
             commands::git::git_cmds::redo_git_revert,
-            commands::git::git_cmds::recover_incomplete_git_revert,
             commands::git::git_cmds::ignore_git_file,
             commands::git::git_cmds::stage_git_file,
             commands::git::git_cmds::stage_git_files,

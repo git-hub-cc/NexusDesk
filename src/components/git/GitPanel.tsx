@@ -411,18 +411,6 @@ function RepositoryPanel({ root }: { root: string }) {
             setNotice(`已撤销回退，恢复 ${paths.length} 个文件`);
         }, true, "正在撤销文件回退");
     }
-    async function recoverIncompleteRevert() {
-        await run(async () => {
-            const { restored, unresolved, backup } = await gitApi.recoverIncompleteRevert(root);
-            window.dispatchEvent(new Event("workspace-status-refresh"));
-            window.dispatchEvent(new Event("nexusdesk:files-moved"));
-            if (unresolved.length) {
-                setError(`以下文件需要人工确认：${unresolved.join("、")}。备份位于 ${backup}`);
-            }
-            if (restored.length) setNotice(`已恢复 ${restored.length} 个文件`);
-            else if (!unresolved.length) setNotice("没有需要恢复的文件");
-        }, true, "正在恢复未完成回退");
-    }
     const operationsPending = busy || pending.size > 0;
     const selectedStats = files.filter(file => file.staged).reduce((total, file) => ({
         count: total.count + 1,
@@ -501,13 +489,6 @@ function RepositoryPanel({ root }: { root: string }) {
                 <CloudSync size={14} aria-hidden="true" className={busy && stage === "正在刷新远程 Git 状态" ? "animate-pulse" : ""} />
                 <span>刷新远程 Git 状态</span>
             </button>
-            {!revision && isRepository && <button type="button" disabled={operationsPending}
-              className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed"
-              onClick={() => void recoverIncompleteRevert()}
-            >
-                <RotateCcw size={14} aria-hidden="true" />
-                <span>恢复未完成回退</span>
-            </button>}
             {revision && <span className="text-ide-text-secondary truncate">历史快照 {revision.id.slice(0, 8)}</span>}
         </div>
         {error && <p role="alert" tabIndex={-1} data-allow-text-selection className="text-ide-status-red px-2 whitespace-pre-wrap select-text">{error}</p>}

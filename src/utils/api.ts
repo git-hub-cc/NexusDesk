@@ -314,7 +314,6 @@ export const gitApi = {
     undoRevert: (repoPath: string): Promise<string[]> => mutateGit("undo_git_revert", { repoPath }),
     undoRevertRecord: (repoPath: string, recordId: string): Promise<GitRevertRedo> => mutateGit("undo_git_revert_record", { repoPath, recordId }),
     redoRevert: (repoPath: string, redo: GitRevertRedo): Promise<string> => mutateGit("redo_git_revert", { repoPath, redo }),
-    recoverIncompleteRevert: (repoPath: string): Promise<{ restored: string[]; unresolved: string[]; backup: string | null }> => mutateGit("recover_incomplete_git_revert", { repoPath }),
     ignore: (repoPath: string, path: string): Promise<void> => mutateGit("ignore_git_file", { repoPath, path }),
     revisionChanges: (repoPath: string, commitId: string): Promise<GitRevisionChange[]> => invoke("get_git_revision_changes", { repoPath, commitId }),
     revisionDiff: (repoPath: string, commitId: string, path: string): Promise<string> => invoke("get_git_revision_diff", { repoPath, commitId, path }),

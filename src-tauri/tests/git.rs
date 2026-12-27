@@ -609,7 +609,7 @@ mod tests {
     }
 
     #[test]
-    fn incomplete_revert_preserves_unknown_files_and_does_not_block_older_records() {
+    fn failed_revert_can_be_retried_and_does_not_block_older_records() {
         let f = Fixture::new();
         let second = f.0.join("second.md");
         let older = f.0.join("older.md");
@@ -643,20 +643,27 @@ mod tests {
             .unwrap();
         config.set_bool("filter.blocked.required", true).unwrap();
         let error = revert_files(f.path(), &["note.md".into(), "second.md".into()]).unwrap_err();
-        assert!(error.contains("恢复未完成回退"), "{error}");
+        assert!(error.contains("重新执行回退"), "{error}");
         assert_eq!(std::fs::read(f.0.join("note.md")).unwrap(), b"base");
         assert_eq!(undo_revert(f.path()).unwrap(), ["older.md"]);
-        std::fs::write(&second, "external edit").unwrap();
-        let recovered = serde_json::to_value(recover_incomplete_revert(f.path()).unwrap()).unwrap();
-        assert_eq!(recovered["restored"], serde_json::json!(["note.md"]));
-        assert_eq!(recovered["unresolved"], serde_json::json!(["second.md"]));
-        assert_eq!(std::fs::read(f.0.join("note.md")).unwrap(), b"working");
-        assert_eq!(std::fs::read(&second).unwrap(), b"external edit");
-        let backup = Path::new(recovered["backup"].as_str().unwrap());
-        assert!(backup.is_file());
-        std::fs::write(&second, "working").unwrap();
-        recover_incomplete_revert(f.path()).unwrap();
-        assert!(!backup.exists());
+        assert!(undo_revert(f.path()).unwrap().is_empty());
+        let directory = repo.path().join("nexusdesk-revert-history");
+        let backups = std::fs::read_dir(directory)
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(backups.len(), 1);
+        let failed_record = std::fs::read(backups[0].path()).unwrap();
+        let snapshots: serde_json::Value = serde_json::from_slice(&failed_record).unwrap();
+        assert_eq!(snapshots[1]["content"], serde_json::json!(b"working"));
+
+        config.remove("filter.blocked.required").unwrap();
+        config.remove("filter.blocked.smudge").unwrap();
+        let before_retry = std::fs::read(&second).ok();
+        let id = revert_files(f.path(), &["second.md".into()]).unwrap();
+        assert_eq!(std::fs::read(&second).unwrap(), b"base");
+        assert_eq!(undo_revert_record(f.path(), &id).unwrap(), ["second.md"]);
+        assert_eq!(std::fs::read(&second).ok(), before_retry);
     }
 
     #[cfg(unix)]

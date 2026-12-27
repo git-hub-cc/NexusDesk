@@ -8,8 +8,8 @@ use std::path::{Component, Path};
 pub mod diff_model;
 mod revert_history;
 pub use revert_history::{
-    RevertRecovery, RevertRedo, recover_incomplete_revert, redo_revert, revert_files, undo_revert,
-    undo_revert_record, undo_revert_record_with_redo,
+    RevertRedo, redo_revert, revert_files, undo_revert, undo_revert_record,
+    undo_revert_record_with_redo,
 };
 
 #[derive(Serialize)]
