@@ -324,6 +324,7 @@ pub fn run() {
             commands::android::android_tab_audio::android_tab_music_update,
             commands::android::android_tab_audio::android_tab_audio_stop,
             commands::android::android_mirror::mirror_connect_wifi,
+            commands::android::android_mirror::mirror_restore_wifi,
             commands::android::android_mirror::mirror_list_files,
             commands::android::android_mirror::mirror_push_file,
             commands::android::android_mirror::mirror_download_file,

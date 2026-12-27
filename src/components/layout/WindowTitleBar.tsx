@@ -19,7 +19,7 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef
     || (state.isSplitMode && state.rightTabs.some(supportsTabAudio)));
   const mirrorOpen = useWorkspaceStore(hasAndroidMirrorTab);
   const mirroring = useAndroidTabAudioStore(state => state.mirrorSessionCount > 0);
-  const hasConnectedDevice = useAndroidTabAudioStore(state => !state.deviceDiscoveryFailed
+  const hasConnectedDevice = useAndroidTabAudioStore(state => !state.deviceDiscoveryError
     && (state.devices?.some(device => device.status === "device") ?? false));
   const discoverDevices = hasAudioTabs && !isSnapshot && isTauri();
   const phoneConnected = discoverDevices && (mirroring || hasConnectedDevice);
@@ -28,14 +28,15 @@ export function WindowTitleBar({ fullscreen, onToggleFullscreen, editorTabBarRef
 
   useEffect(() => {
     if (!discoverDevices) return;
-    const refresh = () => {
-      if (!useAndroidTabAudioStore.getState().mirrorSessionCount) {
-        void refreshAndroidDevices().catch(() => {});
-      }
-    };
+    const refresh = () => document.hidden ? undefined : refreshAndroidDevices().catch(() => {});
     if (mirrorOpen) {
       refresh();
-      return watchAndroidDevices(refresh);
+      const unwatch = watchAndroidDevices(refresh);
+      document.addEventListener("visibilitychange", refresh);
+      return () => {
+        unwatch();
+        document.removeEventListener("visibilitychange", refresh);
+      };
     }
     // 普通音频标签按需更新设备状态，避免后台持续占用 ADB。
     if (useAndroidTabAudioStore.getState().devices === null) refresh();

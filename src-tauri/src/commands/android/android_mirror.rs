@@ -1563,7 +1563,6 @@ pub struct Device {
     status: String,
     model: String,
     physical_serial: Option<String>,
-    #[serde(skip)]
     transport_id: Option<u64>,
 }
 
@@ -1817,7 +1816,15 @@ pub async fn mirror_devices(
                     continue;
                 }
                 queries.push(scope.spawn(move || {
-                    device.status = match android_sdk(&device.serial) {
+                    let mut sdk = android_sdk(&device.serial);
+                    for delay in [250, 500] {
+                        if sdk.is_ok() {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(delay));
+                        sdk = android_sdk(&device.serial);
+                    }
+                    device.status = match sdk {
                         Ok(sdk) if sdk >= MIN_ANDROID_SDK => "device",
                         Ok(_) => "unsupported",
                         Err(_) => "version_unknown",
@@ -2028,7 +2035,11 @@ pub async fn mirror_connect_wifi(serial: String) -> Result<String, String> {
         let mut devices = adb();
         devices.args(["devices", "-l"]);
         if !parse_devices(&output(devices)?).iter().any(|device| {
-            device.serial == serial && device.status == "device" && !serial.contains(':')
+            device.serial == serial
+                && device.status == "device"
+                && !serial.contains(':')
+                && !serial.contains("._adb-tls-connect._tcp")
+                && !serial.starts_with("emulator-")
         }) {
             return Err("请先通过 USB 连接并授权手机，再切换 Wi-Fi 投屏。".into());
         }
@@ -2058,14 +2069,81 @@ pub async fn mirror_connect_wifi(serial: String) -> Result<String, String> {
         tcpip.args(["-s", &serial, "tcpip", "5555"]);
         output(tcpip)?;
         let endpoint = format!("{ip}:5555");
-        let mut connect = adb();
-        connect.args(["connect", &endpoint]);
-        let result = output(connect)?;
-        if result.contains("unable") || result.contains("failed") {
-            return Err(format!("无法连接到 {endpoint}：{result}"));
+        let deadline = Instant::now() + Duration::from_secs(6);
+        let mut connected = connect_wifi_endpoint(&endpoint, deadline);
+        for delay in DEVICE_DISCOVERY_BACKOFF_MS.map(Duration::from_millis) {
+            if connected.is_ok() || deadline.saturating_duration_since(Instant::now()) <= delay {
+                break;
+            }
+            thread::sleep(delay);
+            connected = connect_wifi_endpoint(&endpoint, deadline);
         }
+        connected?;
         adb_runtime::remember_wifi_endpoint(&endpoint);
         Ok(endpoint)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn connect_wifi_endpoint(endpoint: &str, deadline: Instant) -> Result<bool, String> {
+    let mut connect = adb();
+    connect.args(["connect", endpoint]);
+    let result = output_with_timeout(connect, deadline.saturating_duration_since(Instant::now()))?;
+    if result == format!("connected to {endpoint}") {
+        Ok(true)
+    } else if result == format!("already connected to {endpoint}") {
+        Ok(false)
+    } else {
+        Err(format!("无法连接到 {endpoint}：{result}"))
+    }
+}
+
+#[tauri::command]
+pub async fn mirror_restore_wifi(endpoint: String, physical_serial: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let endpoint = endpoint
+            .parse::<std::net::SocketAddrV4>()
+            .ok()
+            .filter(|address| address.port() == 5555)
+            .ok_or("Wi-Fi 手机地址无效。")?
+            .to_string();
+        if physical_serial.is_empty()
+            || physical_serial.len() > 256
+            || physical_serial.eq_ignore_ascii_case("unknown")
+            || physical_serial.chars().any(char::is_whitespace)
+        {
+            return Err("已记住的手机序列号无效。".into());
+        }
+        let _adb = adb_runtime::acquire()?;
+        let newly_connected =
+            connect_wifi_endpoint(&endpoint, Instant::now() + Duration::from_secs(6))?;
+        let verify = || {
+            let mut command = adb();
+            command.args(["-s", &endpoint, "shell", "getprop", "ro.serialno"]);
+            output_with_timeout(command, Duration::from_secs(2))
+        };
+        let mut actual = verify();
+        for delay in DEVICE_DISCOVERY_BACKOFF_MS {
+            if actual.as_ref().is_ok_and(|serial| !serial.is_empty()) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(delay));
+            actual = verify();
+        }
+        if actual.as_deref() == Ok(physical_serial.as_str()) {
+            adb_runtime::remember_wifi_endpoint(&endpoint);
+            return Ok(());
+        }
+        if newly_connected {
+            let mut disconnect = adb();
+            disconnect.args(["disconnect", &endpoint]);
+            let _ = output_with_timeout(disconnect, Duration::from_secs(2));
+        }
+        match actual {
+            Ok(serial) if !serial.is_empty() => Err("此 Wi-Fi 地址对应的手机已变更。".into()),
+            _ => Err("无法确认 Wi-Fi 手机的身份，请检查手机上的 ADB 授权。".into()),
+        }
     })
     .await
     .map_err(|error| error.to_string())?

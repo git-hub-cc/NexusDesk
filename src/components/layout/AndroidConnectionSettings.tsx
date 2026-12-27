@@ -17,6 +17,7 @@ export function AndroidConnectionSettings() {
   const mirrorOpen = useWorkspaceStore(hasAndroidMirrorTab);
   const serial = useAndroidTabAudioStore(state => state.deviceSerial);
   const discoveredDevices = useAndroidTabAudioStore(state => state.devices);
+  const deviceError = useAndroidTabAudioStore(state => state.deviceDiscoveryError);
   const [sessionId, setSessionId] = useState(rule?.sessionId ?? "");
   const [fromBottom, setFromBottom] = useState(String(rule?.fromBottom ?? 7));
   const [pattern, setPattern] = useState(
@@ -25,7 +26,6 @@ export function AndroidConnectionSettings() {
   const devices = discoveredDevices ?? [];
   const deviceRequest = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(false);
-  const [deviceError, setDeviceError] = useState("");
 
   function commitVolume() {
     const volume = volumeInput?.trim() ? normalizeAndroidAlertVolume(Number(volumeInput)) : alertVolume;
@@ -40,7 +40,6 @@ export function AndroidConnectionSettings() {
     const request = new AbortController();
     deviceRequest.current = request;
     setLoading(true);
-    setDeviceError("");
     try {
       const list = await refreshAndroidDevices({ recover });
       if (request.signal.aborted || hasAndroidMirrorTab(useWorkspaceStore.getState())) return;
@@ -51,10 +50,8 @@ export function AndroidConnectionSettings() {
           ?? (connected.length === 1 ? connected[0] : undefined);
         return { deviceSerial: deviceSerial || device?.serial || "" };
       });
-    } catch (error) {
-      if (!request.signal.aborted && !hasAndroidMirrorTab(useWorkspaceStore.getState())) {
-        setDeviceError(String(error));
-      }
+    } catch {
+      // 查询失败由设备状态统一显示。
     } finally {
       if (!request.signal.aborted) setLoading(false);
     }
@@ -62,10 +59,13 @@ export function AndroidConnectionSettings() {
 
   useEffect(() => {
     if (mirrorOpen) return;
-    void refreshDevices();
-    const unwatch = watchAndroidDevices(() => { void refreshDevices(); });
+    const refresh = () => document.hidden ? undefined : refreshDevices();
+    void refresh();
+    const unwatch = watchAndroidDevices(refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       unwatch();
+      document.removeEventListener("visibilitychange", refresh);
       deviceRequest.current?.abort();
     };
   }, [mirrorOpen, refreshDevices]);
@@ -81,7 +81,7 @@ export function AndroidConnectionSettings() {
   const line = Number(fromBottom);
   const validLine = Number.isInteger(line) && line >= 1;
   const selected = devices.find(device => device.serial === serial);
-  const connected = selected?.status === "device";
+  const connected = !deviceError && selected?.status === "device";
   const hasSession = sessions.some(session => session.id === sessionId);
   useEffect(() => {
     if (!hasSession || !validLine) return;
@@ -97,7 +97,7 @@ export function AndroidConnectionSettings() {
       <div className="space-y-2">
         <label className="block font-medium" htmlFor="android-alert-device">安卓设备</label>
         <div className="flex gap-2">
-          <select data-allow-native-focus id="android-alert-device" className={`${inputClass} disabled:opacity-60`} value={selected ? serial : ""} disabled={mirrorOpen} onChange={event => {
+          <select data-allow-native-focus id="android-alert-device" className={`${inputClass} disabled:opacity-60`} value={selected ? serial : ""} disabled={mirrorOpen || Boolean(deviceError)} onChange={event => {
             if (!hasAndroidMirrorTab(useWorkspaceStore.getState())) {
               useAndroidTabAudioStore.setState({ deviceSerial: event.target.value });
             }

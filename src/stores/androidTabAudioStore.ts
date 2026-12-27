@@ -8,6 +8,7 @@ import { MirrorAudio } from "@/components/editor/android/mirrorAudio";
 export interface AndroidDevice {
   serial: string;
   physical_serial?: string | null;
+  transport_id?: number | null;
   model: string;
   status: string;
 }
@@ -44,7 +45,7 @@ export interface MirrorAudioControl {
 export const useAndroidTabAudioStore = create<{
   deviceSerial: string;
   devices: AndroidDevice[] | null;
-  deviceDiscoveryFailed: boolean;
+  deviceDiscoveryError: string;
   mirrorSessionCount: number;
   labels: Record<string, string>;
   playback: Playback | null;
@@ -53,7 +54,7 @@ export const useAndroidTabAudioStore = create<{
 }>(() => ({
   deviceSerial: "",
   devices: null,
-  deviceDiscoveryFailed: false,
+  deviceDiscoveryError: "",
   mirrorSessionCount: 0,
   labels: {},
   playback: null,
@@ -196,23 +197,42 @@ export function supportsTabAudio(tab: Tab) {
 let deviceRequest: Promise<AndroidDevice[]> | undefined;
 let recoveryRequest: Promise<AndroidDevice[]> | undefined;
 let devicesReadAt = -Infinity;
-const deviceListeners = new Set<() => void>();
+const deviceListeners = new Set<() => void | Promise<unknown>>();
 let deviceTracker: (() => void) | undefined;
+let scheduleDiscoveryFallback: (() => void) | undefined;
 let trackingCommand = Promise.resolve();
 
 function trackAndroidDevices() {
   let stopped = false;
   let timer: number | undefined;
+  let fallback: number | undefined;
+  let restart: number | undefined;
+  let tracking = false;
   const changed = async () => {
     await (recoveryRequest ?? deviceRequest)?.catch(() => {});
-    if (!stopped) deviceListeners.forEach(listener => listener());
+    if (!stopped) await Promise.allSettled([...deviceListeners].map(listener => listener()));
+  };
+  const scheduleFallback = () => {
+    if (stopped || fallback !== undefined || (tracking && !store.getState().deviceDiscoveryError)) return;
+    fallback = window.setTimeout(async () => {
+      fallback = undefined;
+      await changed();
+      scheduleFallback();
+    }, 5000);
   };
   const events = new Channel<boolean>();
-  events.onmessage = () => {
-    if (stopped || timer !== undefined) return;
-    timer = window.setTimeout(() => {
+  events.onmessage = healthy => {
+    if (stopped) return;
+    tracking = healthy;
+    if (tracking && fallback !== undefined) {
+      window.clearTimeout(fallback);
+      fallback = undefined;
+    }
+    if (timer !== undefined) return;
+    timer = window.setTimeout(async () => {
       timer = undefined;
-      void changed();
+      await changed();
+      scheduleFallback();
     }, 100);
   };
   const start = () => {
@@ -223,24 +243,28 @@ function trackAndroidDevices() {
       } catch (error) {
         console.warn("Cannot track Android devices:", error);
         if (stopped) return;
-        timer = window.setTimeout(() => {
-          timer = undefined;
-          void changed();
+        restart = window.setTimeout(() => {
+          restart = undefined;
           start();
         }, 5000);
       }
     });
   };
   start();
+  scheduleDiscoveryFallback = scheduleFallback;
+  scheduleFallback();
   return () => {
     stopped = true;
+    scheduleDiscoveryFallback = undefined;
     if (timer !== undefined) window.clearTimeout(timer);
+    if (fallback !== undefined) window.clearTimeout(fallback);
+    if (restart !== undefined) window.clearTimeout(restart);
     trackingCommand = trackingCommand.then(() => invoke<void>("mirror_track_devices", { events: null }))
       .catch(error => console.warn("Cannot stop Android device tracking:", error));
   };
 }
 
-export function watchAndroidDevices(listener: () => void) {
+export function watchAndroidDevices(listener: () => void | Promise<unknown>) {
   deviceListeners.add(listener);
   deviceTracker ??= trackAndroidDevices();
   return () => {
@@ -255,8 +279,8 @@ export function watchAndroidDevices(listener: () => void) {
 export function refreshAndroidDevices({ recover = false, maxAgeMs = 0 } = {}): Promise<AndroidDevice[]> {
   if (recoveryRequest) return recoveryRequest;
   if (deviceRequest && !recover) return deviceRequest;
-  const { devices, deviceDiscoveryFailed } = store.getState();
-  if (!recover && devices && !deviceDiscoveryFailed && performance.now() - devicesReadAt < maxAgeMs) {
+  const { devices, deviceDiscoveryError } = store.getState();
+  if (!recover && devices && !deviceDiscoveryError && performance.now() - devicesReadAt < maxAgeMs) {
     return Promise.resolve(devices);
   }
   const load = async () => {
@@ -264,10 +288,11 @@ export function refreshAndroidDevices({ recover = false, maxAgeMs = 0 } = {}): P
       const startup = store.getState().devices === null;
       const devices = await invoke<AndroidDevice[]>("mirror_devices", { recover, startup });
       devicesReadAt = performance.now();
-      store.setState({ devices, deviceDiscoveryFailed: false });
+      store.setState({ devices, deviceDiscoveryError: "" });
       return devices;
     } catch (error) {
-      store.setState({ deviceDiscoveryFailed: true });
+      store.setState({ deviceDiscoveryError: String(error) || "ADB 设备查询失败。" });
+      scheduleDiscoveryFallback?.();
       throw error;
     }
   };
@@ -360,7 +385,7 @@ async function startTabPlayback(tab: Tab, restoreOnFailure = true, serial?: stri
     const devices = await listConnectedAndroidDevices();
     const preferred = serial ?? (store.getState().deviceSerial || useAndroidAlertStore.getState().rule?.serial);
     const device = devices.find(entry => entry.serial === preferred)
-      ?? (!serial && new Set(devices.map(entry => entry.physical_serial ?? entry.serial)).size === 1 ? devices[0] : undefined);
+      ?? (!preferred && new Set(devices.map(entry => entry.physical_serial ?? entry.serial)).size === 1 ? devices[0] : undefined);
     if (!device) throw new Error("请在「设置 → 安卓连接」选择已连接的安卓设备。");
     if (store.getState().labels[tab.id] !== source) return;
     const deviceKey = device.physical_serial ?? device.serial;

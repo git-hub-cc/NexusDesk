@@ -55,7 +55,7 @@ class MirrorElement {
   constructor(closest = () => null) { this.closest = closest; }
 }
 
-function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke, hasSecondary = () => false, runGesture = () => "completed" } = {}) {
+function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke, hasSecondary = () => false, runGesture = () => "completed", rememberedWifi } = {}) {
   const states = [], refs = [], effects = [], calls = [], decoders = [];
   const audioEvents = [];
   const timers = new Set();
@@ -203,7 +203,7 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
     ${compile("../src/components/editor/android/mirrorInitialPage.ts")}
     return createMirrorInitialPageTracker;
   `)(document, bindings.setTimeout ?? setTimeout, bindings.clearTimeout ?? clearTimeout);
-  bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
+  bindings.useGlobalPreference = (key, normalize) => bindings.useState(normalize(key === "nexusdesk.android.rememberedWifi" ? rememberedWifi : undefined));
   for (const name of ["ArrowLeft", "Crosshair", "Move", "Plug", "Unplug", "Usb", "Wifi", "X", "House", "Square", "Power", "RefreshCw", "Maximize", "Minimize", "FolderOpen", "History", "Package", "Volume2", "VolumeX", "PanelErrorBoundary", "AndroidFileManager", "AndroidAppManager", "AndroidRecentApps"]) bindings[name] = name;
   bindings.DropdownMenu = Object.fromEntries(["Root", "Trigger", "Portal", "Content", "Item"].map(name => [name, `DropdownMenu.${name}`]));
   bindings.localStorage = { getItem: () => null };
@@ -261,7 +261,7 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
   };
   return { render, renderSettings, renderRecentApps, workspaceState, mirrorTab, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
     refreshDevices: bindings.refreshAndroidDevices,
-    deviceChange: () => deviceEvents?.onmessage(true),
+    deviceChange: (healthy = true) => deviceEvents?.onmessage(healthy),
     clipboardChange: text => { clipboardText = text; clipboardEvent?.(); },
     listConnectedDevices: bindings.listConnectedAndroidDevices,
     registerMirrorAudio: bindings.registerMirrorAudio,
@@ -550,12 +550,13 @@ test("Android settings follow the mirror device list and selection until the tab
   await tick();
   h.render(false, "right");
   assert.equal(settingsDevice().props.disabled, true);
-  assert.equal(settingsDevice().props.value, "other");
+  assert.equal(settingsDevice().props.value, "");
+  assert.equal(h.audioState.deviceSerial, "phone");
   assert.equal(flatten(settingsDevice()).find(node => node.props.value === "new").props.disabled, true);
 
   h.workspaceState.rightTabs = [];
   assert.equal(settingsDevice().props.disabled, false);
-  assert.equal(settingsDevice().props.value, "other");
+  assert.equal(settingsDevice().props.value, "");
   await tick();
   h.unmount();
 });
@@ -1128,6 +1129,36 @@ test("USB devices can switch to their discovered Wi-Fi address without manual in
   connect(tree);
   await tick();
   assert.equal(h.calls.find(call => call.command === "mirror_start").args.serial, usb.serial);
+  h.unmount();
+});
+
+test("Wi-Fi switching waits for the selected phone's Wi-Fi transport", async () => {
+  const usb = { serial: "phone", physical_serial: "phone", status: "device", model: "Phone" };
+  const wifi = { ...usb, serial: "192.168.1.20:5555" };
+  let devices = [usb];
+  const h = harness({ discover: () => devices });
+  h.render(); await tick();
+
+  const switching = h.render().find(node => node.props["aria-label"] === "切换到 Wi-Fi").props.onClick();
+  await tick();
+  assert.equal(h.audioState.deviceSerial, usb.serial);
+  assert.equal(h.render().find(node => node.props["aria-label"] === "Android 设备").props.disabled, true);
+  devices = [usb, wifi];
+  await h.runTimeouts(250);
+  await switching;
+  assert.equal(h.audioState.deviceSerial, wifi.serial);
+  assert.equal(h.calls.some(call => call.command === "mirror_start"), false);
+  h.unmount();
+});
+
+test("opening the Android page restores a remembered Wi-Fi phone without starting scrcpy", async () => {
+  const rememberedWifi = { endpoint: "192.168.1.20:5555", physicalSerial: "phone" };
+  const device = { serial: rememberedWifi.endpoint, physical_serial: rememberedWifi.physicalSerial, status: "device", model: "Phone" };
+  const h = harness({ rememberedWifi, discover: () => [device] });
+  h.render(); await tick();
+  assert.deepEqual(h.calls.filter(call => call.command === "mirror_restore_wifi").map(call => call.args), [rememberedWifi]);
+  assert.equal(h.audioState.deviceSerial, device.serial);
+  assert.equal(h.calls.some(call => call.command === "mirror_start"), false);
   h.unmount();
 });
 
@@ -1714,6 +1745,55 @@ test("a reopened tab discovers device changes and stops tracking while inactive"
   assert.equal(h.calls.filter(call => call.command === "mirror_devices").length, count);
   h.render(); await tick();
   assert.equal(h.calls.filter(call => call.command === "mirror_devices").length, count + 1);
+  h.unmount();
+});
+
+test("a failed tracker falls back to discovery until device events resume", async () => {
+  const phone = { serial: "phone", status: "device", model: "Phone" };
+  let devices = [phone];
+  let scanFails = false;
+  const h = harness({ discover: () => {
+    if (scanFails) throw new Error("ADB unavailable");
+    return devices;
+  } });
+  h.render(); await tick();
+  scanFails = true;
+  h.deviceChange(false);
+  await h.runTimeouts(100);
+  assert.equal(h.render().find(node => node.props["aria-label"] === "连接").props.disabled, true);
+
+  scanFails = false;
+  devices = [phone, { ...phone, serial: "another" }];
+  await h.runTimeouts(5000);
+  assert.equal(h.render().find(node => node.props["aria-label"] === "连接").props.disabled, false);
+  assert.deepEqual(h.audioState.devices, devices);
+
+  h.deviceChange();
+  await h.runTimeouts(100);
+  const calls = h.calls.length;
+  await h.runTimeouts(5000);
+  assert.equal(h.calls.length, calls);
+  h.unmount();
+});
+
+test("unplugging the mirrored phone refreshes the list and leaves another phone unselected", async () => {
+  const phone = { serial: "phone", status: "device", model: "Phone", transport_id: 1 };
+  let devices = [phone];
+  const h = harness({ discover: () => devices });
+  h.render(); await tick();
+  connect(h.render()); await tick();
+  h.render();
+
+  devices = [{ ...phone, serial: "another", transport_id: 2 }];
+  h.deviceChange();
+  await h.runTimeouts(100);
+  h.render(); await tick();
+  assert.deepEqual(h.audioState.devices, devices);
+  assert.ok(h.calls.some(call => call.command === "mirror_stop"));
+  const tree = h.render();
+  assert.equal(tree.find(node => node.props["aria-label"] === "Android 设备").props.value, "");
+  assert.equal(tree.find(node => node.props["aria-label"] === "连接").props.disabled, true);
+  assert.equal(h.audioState.deviceSerial, phone.serial);
   h.unmount();
 });
 
