@@ -35,11 +35,11 @@ function SessionTab({ id, pinned, children }: { id: string; pinned: boolean; chi
   </div>;
 }
 
-function CodexBrowserIcon({ showCodex = true, className }: { showCodex?: boolean; className: string }) {
+function CodexBrowserIcon({ className }: { className: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
       <CodexBrowserOutline width={24} height={24} />
-      {showCodex && <OpenAIIcon x={7} y={10} width={10.8} height={10.8} />}
+      <OpenAIIcon x={7} y={10} width={10.8} height={10.8} />
     </svg>
   );
 }
@@ -203,9 +203,8 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
     }
   };
   const openCodexWithBrowser = async () => {
-    let automation: boolean;
     try {
-      automation = await readCodexBrowserMcpEnabled();
+      if (!await readCodexBrowserMcpEnabled()) return;
     } catch (error) {
       useTerminalStore.setState({ launchError: `无法读取浏览器 MCP 设置：${String(error)}` });
       setBottomPanelTab("terminal");
@@ -213,19 +212,15 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
     }
     const workspace = useWorkspaceStore.getState();
     const id = `browser:${crypto.randomUUID()}`;
-    const url = automation ? `about:blank#codex-${crypto.randomUUID()}` : "about:blank";
+    const url = `about:blank#codex-${crypto.randomUUID()}`;
     try {
       await openBrowserAndWait(id, { focusOnCreate: false }, () => workspace.openTab({
         id, path: id, title: "Codex · 新网页",
-        browser: { root: workspace.rootPath ?? "", url, codexProfile: true, automation },
+        browser: { root: workspace.rootPath ?? "", url, automation: true },
       }, { pane: workspace.focusedPane }));
     } catch (error) {
       useTerminalStore.setState({ launchError: `无法打开 Codex 网页：${String(error)}` });
       setBottomPanelTab("terminal");
-      return;
-    }
-    if (!automation) {
-      await addSession(codexProfile);
       return;
     }
     let browserConfig: string[];
@@ -251,7 +246,7 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
     || profile.name.toLowerCase() === "codex")
     ?? { id: "codex", name: "Codex", command: "codex" };
   const launchProfiles = [terminalProfile, codexProfile, ...profiles.filter(profile => profile !== terminalProfile && profile !== codexProfile)];
-  const browserLaunchLabel = `打开 Codex 并打开新网页（浏览器 MCP ${browserMcpEnabled ? "已启用" : "已关闭"}）`;
+  const browserLaunchLabel = "打开 Codex 并打开新网页";
   if (isSnapshot) return <div className="flex flex-col h-full">
     <div className="flex items-center justify-between px-3 h-8 shrink-0 border-b border-ide-panel-border text-ui-sm/4"><span>历史快照 · 只读（终端已禁用）</span><PanelMinimizeButton panel="bottom" /></div>
     <div className="flex-1 min-h-0"><PanelErrorBoundary panelName="Git 面板"><GitPanel /></PanelErrorBoundary></div>
@@ -330,9 +325,9 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
             <ToolIcon icon={getTerminalIcon(profile)} />
           </button>;
         })}
-        <button type="button" title={browserLaunchLabel} aria-label={browserLaunchLabel} onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent">
-          <CodexBrowserIcon showCodex={browserMcpEnabled} className="h-3.5 w-3.5 shrink-0" />
-        </button>
+        {browserMcpEnabled && <button type="button" title={browserLaunchLabel} aria-label={browserLaunchLabel} onClick={() => void openCodexWithBrowser()} className="flex h-full shrink-0 items-center gap-1.5 px-2 text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent">
+          <CodexBrowserIcon className="h-3.5 w-3.5 shrink-0" />
+        </button>}
         {autoReviewEnabled && <button type="button" title="审核 Codex 变更" aria-label="审核 Codex 变更" disabled={reviewing} onClick={() => void runCodexReview()} className="flex h-full shrink-0 items-center gap-1.5 px-3 text-ide-text-secondary enabled:hover:bg-ide-tab-hover enabled:hover:text-ide-text-on-accent disabled:cursor-wait disabled:opacity-50">
           <ClipboardCheck size={14} />
         </button>}

@@ -81,41 +81,19 @@ for (const scenario of [
   });
 }
 
-test('launch uses the freshly read disabled setting and waits for the new WebView', async () => {
-  const steps = [];
-  const profile = { id: 'codex', command: 'codex' };
+test('launch stops when the saved setting is disabled even if the button was visible', async () => {
+  let settingReads = 0;
   await vm.runInNewContext(code, {
     browserMcpEnabled: true,
     readCodexBrowserMcpEnabled: async () => {
-      steps.push('read');
+      settingReads++;
       return false;
     },
-    readCodexBrowserMcpPrompt: async () => { steps.push('read prompt'); },
-    crypto: { randomUUID: () => 'new-page' },
-    useWorkspaceStore: { getState: () => ({
-      rootPath: 'project', focusedPane: 'left', rightTabs: [{ browser: { automation: true } }],
-      openTab: tab => {
-        steps.push('open');
-        assert.equal(tab.browser.url, 'about:blank');
-        assert.equal(tab.browser.automation, false);
-        assert.equal(tab.browser.codexProfile, true);
-      },
-    }) },
-    openBrowserAndWait: async (id, { focusOnCreate }, openTab) => {
-      assert.equal(id, 'browser:new-page');
-      assert.equal(focusOnCreate, false);
-      openTab();
-      await Promise.resolve();
-      steps.push('ready');
-    },
-    codexProfile: profile,
-    addSession: async value => {
-      assert.equal(value, profile);
-      steps.push('launch');
-    },
+    useWorkspaceStore: { getState: () => assert.fail('Workspace accessed after Browser MCP was disabled') },
     invoke: () => assert.fail('Browser MCP configured after it was disabled'),
+    createSession: () => assert.fail('Codex launched from the disabled browser entry'),
   });
-  assert.deepEqual(steps, ['read', 'open', 'ready', 'launch']);
+  assert.equal(settingReads, 1);
 });
 
 for (const failAt of ['settings', 'WebView']) {

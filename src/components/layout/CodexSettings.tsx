@@ -173,7 +173,7 @@ export function CodexSettings() {
       </div>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={browserMcpEnabled} disabled={savingBrowserMcp} onChange={event => void changeBrowserMcp(event.target.checked)} aria-describedby="codex-browser-mcp-help" />
-        <span><span className="block">网页会话启用浏览器 MCP</span><span id="codex-browser-mcp-help" className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">仅影响“打开 Codex 并打开新网页”入口。普通 Codex 会话不会启用浏览器 MCP。需要本机 Node.js 22 或更高版本。</span>
+        <span><span className="block">网页会话启用浏览器 MCP</span><span id="codex-browser-mcp-help" className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">勾选后显示“打开 Codex 并打开新网页”按钮。需要本机 Node.js 22 或更高版本。</span>
           {savingBrowserMcp && <span role="status" className="block text-ui-sm/4 text-ide-text-secondary">正在保存浏览器 MCP 设置…</span>}
           {browserMcpError && <span role="alert" className="block text-ui-sm/4 text-ide-status-red">{browserMcpError}</span>}
         </span>

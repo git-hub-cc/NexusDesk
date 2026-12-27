@@ -374,6 +374,7 @@ fn browser_environment_options(automation: bool) -> (&'static str, String) {
 pub enum BrowserProfile {
     #[default]
     Web,
+    #[serde(skip_deserializing)]
     Codex,
     #[cfg(windows)]
     GdMusic,
@@ -920,7 +921,6 @@ pub async fn create_browser(
     } else {
         profile.unwrap_or_default()
     };
-    let codex_profile = matches!(profile, BrowserProfile::Codex);
     let directory = browser_directory(window.app_handle(), profile)?;
     #[cfg(windows)]
     let probe_directory = directory.clone();
@@ -1133,12 +1133,11 @@ pub async fn create_browser(
         validate_browser_session(window.label(), &create_label)?;
         let builder = builder.background_color(browser_background(&window));
         #[cfg(windows)]
-        let view = trace_browser_result(&create_label, "add-child", super::browser_native::add_child(&window, &create_label, builder)).map_err(|error| {
-            if codex_profile && error.to_ascii_lowercase().contains("0x8007139f") {
-                return "Codex 网页配置仍在使用。请关闭切换浏览器 MCP 前已加载的 Codex 网页，稍后重试。".into();
-            }
-            error
-        })?;
+        let view = trace_browser_result(
+            &create_label,
+            "add-child",
+            super::browser_native::add_child(&window, &create_label, builder),
+        )?;
         #[cfg(not(windows))]
         let view = trace_browser_result(&create_label, "add-child", window.add_child(
             builder, tauri::PhysicalPosition::new(-32, -32), tauri::PhysicalSize::new(1, 1),

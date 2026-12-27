@@ -49,7 +49,6 @@ export interface Tab {
   browser?: {
     root: string;
     url: string;
-    codexProfile?: boolean;
     gdMusicProfile?: boolean;
     automation?: boolean;
     openedFromNavigationHome?: boolean;
