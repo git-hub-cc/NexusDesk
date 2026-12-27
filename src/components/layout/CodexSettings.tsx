@@ -2,7 +2,7 @@ import { isRecord } from "@/utils/jsonTypes";
 import { useEffect, useState } from "react";
 import { codexSettingsApi, type CodexApiProfile, type CodexNewlineShortcut, type CodexSettings } from "@/utils/api";
 import { settingsStorage } from "@/utils/globalSettings";
-import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/features/codex/utils/codexReview";
+import { AUTO_REVIEW_COMMIT_PLACEHOLDER, AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT, resolveAutoReviewPrompt } from "@/features/codex/utils/codexReview";
 import { DEFAULT_BROWSER_MCP_PROMPT, readCodexBrowserMcpEnabled, useCodexBrowserMcp, useCodexBrowserMcpPrompt } from "@/hooks/useCodexBrowserMcp";
 import { readSettingsDraft, useSettingsAutosave, waitForSettingsSave } from "@/utils/useSettingsAutosave";
 import { SettingsPage } from "./SettingsPage";
@@ -69,7 +69,7 @@ export function CodexSettings() {
   const [newlineShortcut, setNewlineShortcut] = useState<CodexNewlineShortcut | null>("shift-enter");
   const [checkForUpdateOnStartup, setCheckForUpdateOnStartup] = useState(true);
   const [autoReview, setAutoReview] = useState(settingsStorage.getItem("nexusdesk.codex.autoReview") === "true");
-  const [autoReviewPrompt, setAutoReviewPrompt] = useState(settingsStorage.getItem(AUTO_REVIEW_PROMPT_KEY) ?? DEFAULT_AUTO_REVIEW_PROMPT);
+  const [autoReviewPrompt, setAutoReviewPrompt] = useState(() => resolveAutoReviewPrompt(settingsStorage.getItem(AUTO_REVIEW_PROMPT_KEY)));
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const inputClass = "w-full min-w-0 rounded-sm ide-control px-2 py-1.5";
@@ -175,7 +175,7 @@ export function CodexSettings() {
         <span><span className="block">自动审核模式</span><span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">开启后，在底部面板点击审核按钮，提交未忽略的变更并填入审核提示词，按 Enter 发送。</span></span>
       </label>
       {autoReview && <label className="ml-6 grid gap-1 border-l border-ide-panel-border pl-3"><textarea aria-label="自动审核提示词" className={`${inputClass} min-h-20 resize-y`} value={autoReviewPrompt} onChange={event => setAutoReviewPrompt(event.target.value)} placeholder={DEFAULT_AUTO_REVIEW_PROMPT} spellCheck={false} />
-          <span className="text-ui-sm/4 text-ide-text-secondary">提交编号会自动附加在提示词前。</span>
+          <span className="text-ui-sm/4 text-ide-text-secondary">在提示词中用 <code>{AUTO_REVIEW_COMMIT_PLACEHOLDER}</code> 标记提交编号的位置。留空使用默认提示词。</span>
         </label>}
       <label className="grid gap-1">
         换行快捷键

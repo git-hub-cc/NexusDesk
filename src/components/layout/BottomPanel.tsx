@@ -21,7 +21,7 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { isRemotePath } from "@/features/workspace/utils/remote";
 import { settingsStorage } from "@/utils/globalSettings";
 import { openBrowserAndWait } from "@/features/browser/utils/browserPool";
-import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/features/codex/utils/codexReview";
+import { AUTO_REVIEW_COMMIT_PLACEHOLDER, AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT, resolveAutoReviewPrompt } from "@/features/codex/utils/codexReview";
 import { getTerminalIcon, useTerminalStore, type SessionInfo, type TerminalProfile } from "@/stores/terminalStore";
 import { GitPanel } from "@/components/git/GitPanel";
 import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
@@ -186,8 +186,8 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
         if (!latestCommit) throw new Error("仓库中没有可审核的提交");
         commitId = latestCommit.id;
       }
-      const prompt = settingsStorage.getItem(AUTO_REVIEW_PROMPT_KEY)?.trim() || DEFAULT_AUTO_REVIEW_PROMPT;
-      const reviewText = `${commitId}${prompt}`.replace(/\p{Cc}+/gu, " ");
+      const prompt = resolveAutoReviewPrompt(settingsStorage.getItem(AUTO_REVIEW_PROMPT_KEY)).trim() || DEFAULT_AUTO_REVIEW_PROMPT;
+      const reviewText = prompt.replaceAll(AUTO_REVIEW_COMMIT_PLACEHOLDER, commitId).replace(/\p{Cc}+/gu, " ");
       const reviewProfile = { id: "codex-auto-review", name: "Codex 自动审核", command: "codex --no-alt-screen" };
       if (await createSession(reviewProfile, root, reviewText)) {
         const id = useTerminalStore.getState().activeSessionId;
