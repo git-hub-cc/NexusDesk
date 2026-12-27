@@ -29,23 +29,24 @@ tauri-plugin-dialog = "2"
 tauri-plugin-window-state = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "multipart", "system-proxy"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "rustls", "stream", "multipart", "system-proxy"] }
 axum = "0.8"
 bytes = "1"
 blake3 = "1"
 tempfile = "3"
 flate2 = "1"
-zstd = "0.13"
+zstd = "0.14.6"
 futures-util = "0.3"
 toml = "0.8"
-rusqlite = { version = "0.31.0", features = ["bundled"] }
-git2 = "0.18.3"
-notify = "6.1.1"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+fallible-iterator = "0.3"
+git2 = { version = "0.22.0", features = ["cred"] }
+notify = "9.0.1"
 tokio = { version = "1.37.0", features = ["full"] }
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30.0"
 uuid = { version = "1", features = ["v4"] }
-dirs = "5.0.1"
-gray_matter = "0.2.6"
+dirs = "7.0.0"
+gray_matter = "0.3.2"
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1.10.4"
 unicode-width = "0.2"
@@ -55,10 +56,10 @@ libc = "0.2"
 ssh2 = "0.9"
 
 image = "0.25"
-imageproc = "0.25"
+imageproc = "0.27.0"
 screenshots = "0.8"
 arboard = "3"
-base64 = "0.22"
+base64 = "0.23.1"
 winit = "0.30"
 raw-window-handle = "0.6"
 softbuffer = "0.4"
@@ -66,20 +67,20 @@ ab_glyph = "0.2"
 tauri-plugin-global-shortcut = "2"
 sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["shared"] }
 roxmltree = "0.21"
-calamine = "0.31"
-pdf-extract = "0.10"
-cfb = "0.14"
+calamine = "0.41.0"
+pdf-extract = "0.12.1"
+cfb = "0.17.0"
 csv = "1"
 percent-encoding = "2"
 encoding_rs = "0.8"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [target.'cfg(not(windows))'.dependencies]
 ort = "=2.0.0-rc.10"
 
 [target.'cfg(windows)'.dependencies]
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries"] }
-winreg = "0.55"
+winreg = "0.56.0"
 windows = { version = "0.62", features = ["Win32_Graphics_Gdi", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"
 webview2-com = "0.39.1"

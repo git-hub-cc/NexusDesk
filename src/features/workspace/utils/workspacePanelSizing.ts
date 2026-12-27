@@ -8,8 +8,8 @@ export function workspacePanelMinSize(groupWidth: number, handleWidth: number, p
 
 export function sidebarPanelSizing(defaultSize: number, minSize: number) {
   return {
-    minSize,
-    maxSize: sidebarMaxSize,
-    defaultSize: Math.min(sidebarMaxSize, Math.max(minSize, defaultSize)),
+    minSize: `${minSize}%`,
+    maxSize: `${sidebarMaxSize}%`,
+    defaultSize: `${Math.min(sidebarMaxSize, Math.max(minSize, defaultSize))}%`,
   };
 }

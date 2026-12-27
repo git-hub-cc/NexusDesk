@@ -225,7 +225,7 @@ export function TreeGraphPreview({ content, path, pane, previewOnly, reverseTree
       const id = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const node = nodes.find(item => item.id === id);
       if (node) { event.preventDefault(); if (onOpenSource && node.data.filePath) onOpenSource(String(node.data.filePath), Number(node.data.line)); else locate(node); }
-      }} nodeTypes={nodeTypes} nodes={nodes} edges={displayEdges} onNodesChange={onNodesChange} fitView minZoom={0.05} maxZoom={3} nodesConnectable={false} colorMode={colorMode}>
+      }} nodeTypes={nodeTypes} nodes={nodes} edges={displayEdges} onNodesChange={onNodesChange} fitView minZoom={0.05} maxZoom={3} nodesConnectable={false} forceColorMode={colorMode}>
       <Background /><Controls /><MiniMap nodeColor={mindMapAccent} pannable zoomable />
     </ReactFlow></FileCardContext.Provider> : <p className="p-4 text-ui-title text-ide-text-muted">暂无节点，请在源码中使用缩进编写图谱。</p>}
   </div></ContextMenu.Trigger><ContextMenu.Portal><ContextMenu.Content className="ide-menu w-52 text-ui-sm/4" collisionPadding={8} aria-label="图谱节点操作">

@@ -1,3 +1,5 @@
+@reference "./base.css";
+
 .native-menu {
   box-sizing: border-box;
   width: 100%;
@@ -187,4 +189,5 @@ html body .native-menu:has(> .native-menu-scroll) {
 }
 
 /* 原生菜单在独立 WebView 中，通过 Tailwind 工具类复用前端样式。 */
-@tailwind utilities;
+@tailwind utilities source(none);
+@source "./";

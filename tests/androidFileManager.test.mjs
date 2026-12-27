@@ -20,7 +20,6 @@ const React = { createElement: (type, props, ...children) => ({ type, props: pro
 const flatten = node => Array.isArray(node) ? node.flatMap(flatten)
   : node && typeof node === "object" ? [node, ...flatten(node.children)] : [];
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const treeDndManager = {};
 
 function harness({ confirmed = true, failDelete = false, failMove = false, listFiles, listApps } = {}) {
   const states = [], refs = [], callbacks = [], effects = [], calls = [], tabs = [], confirmations = [];
@@ -39,7 +38,6 @@ function harness({ confirmed = true, failDelete = false, failMove = false, listF
     parseAndroidFiles,
     flushPendingWrites: async () => {},
     readFileDrag,
-    treeDndManager,
     uploadLocalFiles: async (serial, paths, remoteDir) => {
       calls.push({ command: "upload", args: { serial, paths, remoteDir } });
       return { count: paths.length, renamed: [] };
@@ -156,7 +154,8 @@ test("reopening app management blocks cached actions until a refresh succeeds", 
 test("Android images open with image data while SVG keeps editable source text", async () => {
   const h = harness();
   const tree = h.render().find(node => node.type === "tree");
-  assert.equal(tree.props.dndManager, treeDndManager);
+  assert.equal(tree.props.disableDrag, true);
+  assert.equal(tree.props.disableDrop, true);
   for (const name of ["中文.png", "icon.svg"]) {
     tree.props.onActivate({ data: { name, path: `/sdcard/${name}`, is_dir: false } });
     await tick();

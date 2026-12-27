@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { posix as path } from 'node:path';
 import ts from 'typescript';
 
 const sizingSource = readFileSync(new URL('../src/features/workspace/utils/workspacePanelSizing.ts', import.meta.url), 'utf8');
@@ -13,25 +14,41 @@ const { workspacePanelMinSize, sidebarMaxSize, fileTreeMinWidth, sidebarPanelSiz
 );
 
 // 使用当前约束，验证已安装分隔器实际重新分配空间的行为。
-const splitterSource = readFileSync(new URL('../node_modules/react-resizable-panels/dist/react-resizable-panels.browser.development.esm.js', import.meta.url), 'utf8');
-const splitterAlgorithm = splitterSource.slice(splitterSource.indexOf('function assert('), splitterSource.indexOf('function calculateAriaValues('));
-const adjustLayoutByDelta = vm.runInNewContext(
-  `(() => { const PRECISION = 10; ${splitterAlgorithm}; return adjustLayoutByDelta; })()`,
-);
+const splitterMap = JSON.parse(readFileSync(new URL('../node_modules/react-resizable-panels/dist/react-resizable-panels.js.map', import.meta.url), 'utf8'));
+const splitterModules = new Map(splitterMap.sources.map((file, index) => [file, splitterMap.sourcesContent[index]]));
+
+function loadSplitterModule(file) {
+  const source = splitterModules.get(file);
+  assert.ok(source, file);
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  const exports = {};
+  vm.runInNewContext(outputText, {
+    exports,
+    require: specifier => loadSplitterModule(path.join(path.dirname(file), specifier + '.ts')),
+  });
+  return exports;
+}
+
+const { adjustLayoutByDelta } = loadSplitterModule('../lib/global/utils/adjustLayoutByDelta.ts');
 
 function drag(initialLayout, delta, pivotIndices) {
   const minSize = workspacePanelMinSize(1208, 8, 3);
   const treeMin = workspacePanelMinSize(1208, 8, 3, fileTreeMinWidth);
-  return Array.from(adjustLayoutByDelta({
-    initialLayout, prevLayout: initialLayout, delta, pivotIndices, trigger: 'mouse-or-touch',
-    panelConstraints: [
-      { minSize: treeMin, maxSize: sidebarMaxSize }, { minSize }, { minSize, maxSize: sidebarMaxSize },
+  const ids = ['file-tree', 'editor-area', 'relations-sidebar'];
+  const layout = Object.fromEntries(ids.map((id, index) => [id, initialLayout[index]]));
+  const result = adjustLayoutByDelta({
+    initialLayout: layout, prevLayout: layout, delta, pivotIndices, trigger: 'mouse-or-touch',
+    itemConstraints: [
+      { itemId: ids[0], minSize: treeMin, maxSize: sidebarMaxSize },
+      { itemId: ids[1], minSize, maxSize: 100 },
+      { itemId: ids[2], minSize, maxSize: sidebarMaxSize },
     ],
-  }));
+  });
+  return ids.map(id => result[id]);
 }
 
-function near(actual, expected) {
-  assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
+function near(actual, expected, tolerance = 1e-8) {
+  assert.ok(Math.abs(actual - expected) < tolerance, `${actual} != ${expected}`);
 }
 
 // 使用最小化窗口边界运行工作区的实际测量回调。
@@ -80,7 +97,7 @@ for (const rightSidebarVisible of [false, true]) {
     near(h.values.at(-1), workspacePanelMinSize(600, handleWidth, rightSidebarVisible ? 3 : 2));
     const treeMinimum = h.treeValues.at(-1);
     near(treeMinimum / 100 * (600 - handleWidth), 180);
-    near(sidebarPanelSizing(20, treeMinimum).defaultSize, treeMinimum);
+    assert.equal(sidebarPanelSizing(20, treeMinimum).defaultSize, `${treeMinimum}%`);
   });
 }
 
@@ -95,25 +112,25 @@ test('growing file tree pushes the editor at minimum into spare right sidebar sp
   const min = workspacePanelMinSize(1208, 8, 3);
   const treeMin = workspacePanelMinSize(1208, 8, 3, fileTreeMinWidth);
   const layout = drag([treeMin, min, 100 - treeMin - min], 10, [0, 1]);
-  near(layout[0], treeMin + 10);
-  near(layout[1], min);
-  near(layout[2], 90 - treeMin - min);
+  near(layout[0], treeMin + 10, 0.001);
+  near(layout[1], min, 0.001);
+  near(layout[2], 90 - treeMin - min, 0.001);
 });
 
 test('growing right sidebar pushes the editor at minimum into spare file tree space', () => {
   const min = workspacePanelMinSize(1208, 8, 3);
   const treeMin = workspacePanelMinSize(1208, 8, 3, fileTreeMinWidth);
   const layout = drag([100 - 2 * min, min, min], -60, [1, 2]);
-  near(layout[0], treeMin);
-  near(layout[1], min);
-  near(layout[2], 100 - treeMin - min);
+  near(layout[0], treeMin, 0.001);
+  near(layout[1], min, 0.001);
+  near(layout[2], 100 - treeMin - min, 0.001);
 });
 
 test('dragging stops when both shrinking panels have reached minimum', () => {
   const min = workspacePanelMinSize(1208, 8, 3);
   const treeMin = workspacePanelMinSize(1208, 8, 3, fileTreeMinWidth);
   const layout = drag([treeMin, min, 100 - treeMin - min], 60, [0, 1]);
-  near(layout[0], 100 - 2 * min);
-  near(layout[1], min);
-  near(layout[2], min);
+  near(layout[0], 100 - 2 * min, 0.001);
+  near(layout[1], min, 0.001);
+  near(layout[2], min, 0.001);
 });

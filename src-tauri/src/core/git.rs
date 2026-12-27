@@ -131,7 +131,7 @@ pub fn get_settings(repo_path: &str) -> Result<GitSettings, String> {
     let remote = repo
         .find_remote("origin")
         .ok()
-        .and_then(|remote| remote.url().map(str::to_owned))
+        .and_then(|remote| remote.url().ok().map(str::to_owned))
         .unwrap_or_default();
     let (_, token) = load_credentials(&repo)?;
     Ok(GitSettings { remote, token })
@@ -198,7 +198,7 @@ pub fn status_snapshot(repo_path: &str) -> Result<StatusSnapshot, String> {
     let statuses = repo.statuses(Some(&mut opts)).map_err(|e| e.to_string())?;
     let mut snapshot = StatusSnapshot::default();
     for entry in statuses.iter() {
-        let Some(path) = entry.path() else {
+        let Ok(path) = entry.path() else {
             continue;
         };
         let s = entry.status();
@@ -419,7 +419,7 @@ pub fn behind_count(repo_path: &str) -> Result<usize, String> {
         Ok(head) if head.is_branch() => head,
         _ => return Ok(0),
     };
-    let branch = head.shorthand().ok_or("无法读取当前分支")?;
+    let branch = head.shorthand().map_err(|_| "无法读取当前分支")?;
     let config = repo.config().map_err(|e| e.to_string())?;
     let remote = config
         .get_string(&format!("branch.{branch}.remote"))
@@ -442,7 +442,7 @@ pub fn behind_count(repo_path: &str) -> Result<usize, String> {
 pub fn fetch(repo_path: &str) -> Result<(), String> {
     let repo = open(repo_path)?;
     let head = repo.head().map_err(|e| e.to_string())?;
-    let branch = head.shorthand().ok_or("无法读取当前分支")?;
+    let branch = head.shorthand().map_err(|_| "无法读取当前分支")?;
     let config = repo.config().map_err(|e| e.to_string())?;
     let remote_name = config
         .get_string(&format!("branch.{branch}.remote"))
@@ -477,7 +477,7 @@ pub fn pull(repo_path: &str) -> Result<usize, String> {
         return Err("拉取前请先提交或暂存工作区更改".into());
     }
     let head = repo.head().map_err(|e| e.to_string())?;
-    let branch = head.shorthand().ok_or("当前 HEAD 不是本地分支")?;
+    let branch = head.shorthand().map_err(|_| "当前 HEAD 不是本地分支")?;
     let config = repo.config().map_err(|e| e.to_string())?;
     let remote_name = config
         .get_string(&format!("branch.{branch}.remote"))
@@ -525,7 +525,7 @@ pub fn pull(repo_path: &str) -> Result<usize, String> {
         .map_err(|e| e.to_string())?;
     if analysis.0.is_fast_forward() {
         let mut reference = repo
-            .find_reference(head.name().ok_or("无法读取分支引用")?)
+            .find_reference(head.name().map_err(|_| "无法读取分支引用")?)
             .map_err(|e| e.to_string())?;
         reference
             .set_target(remote_oid, "pull fast-forward")
@@ -680,8 +680,8 @@ fn push_ref(repo_path: &str, force: bool) -> Result<(), String> {
     if !head.is_branch() {
         return Err("当前 HEAD 不是本地分支，请先切换到要推送的分支".into());
     }
-    let branch = head.shorthand().ok_or("当前 HEAD 不是本地分支")?;
-    let local_ref = head.name().ok_or("无法读取当前分支名称")?.to_string();
+    let branch = head.shorthand().map_err(|_| "当前 HEAD 不是本地分支")?;
+    let local_ref = head.name().map_err(|_| "无法读取当前分支名称")?.to_string();
     let config = repo.config().map_err(|e| e.to_string())?;
     let remote_name = config
         .get_string(&format!("branch.{branch}.remote"))
@@ -849,7 +849,7 @@ pub fn undo_commit(repo_path: &str, commit_id: &str) -> Result<(), String> {
         }
     }
     let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
-    let branch = head.name().ok_or("无法读取当前分支名称")?.to_string();
+    let branch = head.name().map_err(|_| "无法读取当前分支名称")?.to_string();
     if let Ok(parent) = commit.parent(0) {
         repo.reset(parent.as_object(), git2::ResetType::Soft, None)
             .map_err(|e| e.to_string())?;
@@ -885,7 +885,7 @@ pub fn undo_pushed_commit(repo_path: &str, commit_id: &str) -> Result<(), String
         return Err("根提交或合并提交不能使用此操作".into());
     }
     let parent = commit.parent(0).map_err(|e| e.to_string())?;
-    let branch = head.shorthand().ok_or("无法读取当前分支")?;
+    let branch = head.shorthand().map_err(|_| "无法读取当前分支")?;
     let config = repo.config().map_err(|e| e.to_string())?;
     let remote_name = config
         .get_string(&format!("branch.{branch}.remote"))
@@ -1185,8 +1185,8 @@ pub fn diff(repo_path: &str, path: &str, mode: DiffMode) -> Result<String, Strin
     valid_path(path)?;
     let repo = open(repo_path)?;
     let mut opts = DiffOptions::new();
-    opts.pathspec(path)
-        .disable_pathspec_match(true)
+    opts.pathspec(path).map_err(|e| e.to_string())?;
+    opts.disable_pathspec_match(true)
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .show_untracked_content(true)
@@ -1227,7 +1227,7 @@ pub fn revision_files(repo_path: &str, commit_id: &str) -> Result<Vec<RevisionFi
     let mut files = Vec::new();
     tree.walk(git2::TreeWalkMode::PreOrder, |dir, entry| {
         if entry.kind() == Some(git2::ObjectType::Blob)
-            && let Some(name) = entry.name()
+            && let Ok(name) = entry.name()
         {
             files.push(RevisionFile {
                 path: format!("{}{}", dir, name),
@@ -1372,9 +1372,8 @@ pub fn revision_diff(repo_path: &str, commit_id: &str, path: &str) -> Result<Str
     let tree = commit.tree().map_err(|e| e.to_string())?;
     let parent = parent_tree(&commit)?;
     let mut opts = DiffOptions::new();
-    opts.pathspec(path)
-        .disable_pathspec_match(true)
-        .context_lines(3);
+    opts.pathspec(path).map_err(|e| e.to_string())?;
+    opts.disable_pathspec_match(true).context_lines(3);
     opts.ignore_whitespace_eol(true);
     opts.ignore_whitespace_change(true);
     let diff = repo

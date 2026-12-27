@@ -79,7 +79,8 @@ async function click(socket, selector, label = '', button = 'left', clickCount =
     for (const element of globalThis.document.querySelectorAll(selector)) {
       if (element.disabled || (label && element.textContent.trim() !== label)) continue;
       const { x, y, width, height } = element.getBoundingClientRect();
-      if (width && height) return { x: x + width / 2, y: y + height / 2 };
+      const point = { x: x + width / 2, y: y + height / 2 };
+      if (width && height && element.contains(globalThis.document.elementFromPoint(point.x, point.y))) return point;
     }
   }, selector, label), label || selector);
   await clickPoint(socket, point, button, clickCount);
@@ -248,9 +249,11 @@ try {
       '删除后同步磁盘与标签');
     await waitFor(async () => !(await evaluate(main, selector => Boolean(globalThis.document.querySelector(selector)),
       renamedSelector)), '删除后移除文件树条目');
-    await evaluate(main, selector => {
-      globalThis.document.querySelector(selector).closest('.explorer-tree').focus();
-    }, fixtureSelector);
+    await waitFor(() => evaluate(main, selector => {
+      const tree = globalThis.document.querySelector(selector)?.closest('.explorer-tree');
+      tree?.focus();
+      return tree && tree === globalThis.document.activeElement;
+    }, fixtureSelector), '文件树恢复键盘焦点');
     await shortcut(main, 'Z');
     await waitFor(() => fileExists(renamedFile), '撤销删除后恢复文件');
     await treeFile(main, renamedFile);
@@ -270,7 +273,7 @@ try {
       rightTabs + ' ' + fixtureTab), '夹具标签已拆分到右侧');
     await selectTab(main, leftTabs + ' [data-tab-id]:has(' + tabCloseButton(renamedName) + ')');
     await waitFor(() => editorShows(saved), '切换到左侧的已恢复文件');
-    const rightEditor = '[data-panel-id=right-editor] ';
+    const rightEditor = '#right-editor[data-panel] ';
     await click(main, rightEditor + editor, fixtureText);
     await shortcut(main, 'F');
     await click(main, rightEditor + '.cm-search input[name=search]');

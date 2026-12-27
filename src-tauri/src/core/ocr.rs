@@ -182,7 +182,9 @@ impl Ocr {
         boxes.sort_by_key(|b| ((b[0].1 as u32) / 12, b[0].0 as u32));
         let mut lines = Vec::new();
         for points in boxes {
-            use imageproc::geometric_transformations::{Interpolation, Projection, warp_into};
+            use imageproc::geometric_transformations::{
+                Border, Interpolation, Projection, warp_into,
+            };
             let distance =
                 |a: (f32, f32), b: (f32, f32)| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
             let w = distance(points[0], points[1]).max(1.).round() as u32;
@@ -201,9 +203,9 @@ impl Ocr {
             let mut crop = RgbImage::new(w, h);
             warp_into(
                 image,
-                &projection,
+                projection,
                 Interpolation::Bilinear,
-                image::Rgb([255, 255, 255]),
+                Border::Constant(image::Rgb([255, 255, 255])),
                 &mut crop,
             );
             if h as f32 / w as f32 >= 1.5 {

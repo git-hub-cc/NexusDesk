@@ -46,6 +46,7 @@ test("workspace preserves media and browser component identity when opening and 
     React: { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) },
     DialogShell: "DialogShell", TerminalSettings: "TerminalSettings", FileFormatStatusBar: "FileFormatStatusBar",
     useEffect() {}, useLayoutEffect() {}, useRef: () => ({ current: null }), useState: () => [null, () => {}],
+    useIsResizing: () => false, usePanelRef: () => ({ current: null }),
     ...panelSizing,
     useDroppable: () => ({}), useSensor() {}, useSensors() {},
     useLayoutStore: () => ({}), useWorkspaceStore: selector => selector ? selector(state) : state,
@@ -57,7 +58,7 @@ test("workspace preserves media and browser component identity when opening and 
     isNonLocalFilePath: paths.isNonLocalFilePath,
     Dialog: Object.fromEntries(["Root", "Portal", "Overlay", "Content", "Title", "Close", "Description"].map(name => [name, `Dialog.${name}`])),
   };
-  for (const name of ["Bot", "Cloud", "Mic", "Package", "Terminal", "Panel", "PanelGroup", "PanelResizeHandle", "DndContext", "PointerSensor", "closestCenter", "DragOverlay", "Sidebar", "BottomPanel", "EditorTabs", "TabUI", "MarkdownEditor", "RelationalView", "VideoTabPreview", "BrowserEditor", "WindowTitleBar", "ActivityBar", "GitSettings", "CodexSettings", "SpeechRecognitionSettings", "SoftwareSettings", "GitBranch", "X", "Settings2"]) bindings[name] = name;
+  for (const name of ["Bot", "Cloud", "Mic", "Package", "Terminal", "Panel", "Group", "Separator", "DndContext", "PointerSensor", "closestCenter", "DragOverlay", "Sidebar", "BottomPanel", "EditorTabs", "TabUI", "MarkdownEditor", "RelationalView", "VideoTabPreview", "BrowserEditor", "WindowTitleBar", "ActivityBar", "GitSettings", "CodexSettings", "SpeechRecognitionSettings", "SoftwareSettings", "GitBranch", "X", "Settings2"]) bindings[name] = name;
   globalThis.__workspaceVideoTest = bindings;
   const load = async path => {
     const source = readFileSync(new URL(path, import.meta.url), "utf8").replace(/^import .*;\r?$/gm, "");

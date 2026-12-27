@@ -211,6 +211,16 @@ pub fn index_move_paths(conn: &Connection, table: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn indexed_file_paths_in_scope_sql() -> String {
+    let path = indexed_path_expression("path");
+    // 目录自身与子路径范围互不重叠，分别查询可保留表达式索引查找。
+    format!(
+        "SELECT path FROM file_meta WHERE {path}=?1
+         UNION ALL
+         SELECT path FROM file_meta WHERE {path}>=?2 AND {path}<?3"
+    )
+}
+
 pub fn without_logical_reference(path: &str) -> String {
     let reference = indexed_path_expression("logical_refs.path");
     let path = indexed_path_expression(path);

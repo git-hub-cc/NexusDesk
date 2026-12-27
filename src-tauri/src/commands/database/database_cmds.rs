@@ -1,6 +1,7 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
+use fallible_iterator::FallibleIterator;
 use rusqlite::{
-    Connection, DatabaseName, ErrorCode, OpenFlags, TransactionBehavior, params, params_from_iter,
+    Connection, ErrorCode, MAIN_DB, OpenFlags, TransactionBehavior, params, params_from_iter,
     types::{Value, ValueRef},
 };
 use serde::{Deserialize, Serialize};
@@ -212,9 +213,7 @@ fn open_session(path: &Path, read_only: bool) -> DbResult<(Session, Vec<String>)
             "PRAGMA trusted_schema = OFF; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;",
         )
         .map_err(sql_error)?;
-    let writable = !connection
-        .is_readonly(DatabaseName::Main)
-        .map_err(sql_error)?;
+    let writable = !connection.is_readonly(MAIN_DB).map_err(sql_error)?;
     Ok((
         Session {
             connection,
@@ -709,8 +708,7 @@ fn query_sql(session: &mut Session, sql: &str) -> DbResult<QueryResult> {
     }
     let columns = statement
         .column_names()
-        .iter()
-        .map(|name| (*name).to_owned())
+        .map(str::to_owned)
         .collect::<Vec<_>>();
     let mut rows = Vec::new();
     let mut truncated = false;

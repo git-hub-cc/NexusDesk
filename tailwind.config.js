@@ -1,17 +1,9 @@
-const translucentColor = (name) => ({ opacityValue }) => opacityValue === undefined
-  ? `var(${name})`
-  : `color-mix(in srgb, var(${name}) calc(${opacityValue} * 100%), transparent)`;
-
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: [
-    "./index.html",
-    "./src/**/*.{js,ts,jsx,tsx}",
-  ],
   theme: {
     extend: {
       colors: {
-        'ide-bg': translucentColor('--ide-bg'),
+        'ide-bg': 'var(--ide-bg)',
         'ide-fg': 'var(--ide-fg)',
         'ide-text-primary': 'var(--ide-text-primary)',
         'ide-text-secondary': 'var(--ide-text-secondary)',
@@ -30,25 +22,25 @@ export default {
         'ide-control-placeholder': 'var(--ide-control-placeholder)',
         'ide-panel-bg': 'var(--ide-panel-bg)',
         'ide-panel-border': 'var(--ide-panel-border)',
-        'ide-selection': translucentColor('--ide-selection'),
+        'ide-selection': 'var(--ide-selection)',
         'ide-selection-inactive': 'var(--ide-selection-inactive)',
         'ide-tab-bg': 'var(--ide-tab-bg)',
         'ide-tab-active-bg': 'var(--ide-tab-active-bg)',
         'ide-tab-hover': 'var(--ide-tab-hover)',
-        'ide-accent': translucentColor('--ide-accent'),
+        'ide-accent': 'var(--ide-accent)',
         'ide-accent-hover': 'var(--ide-accent-hover)',
         'ide-link': 'var(--ide-link)',
         'ide-hover': 'var(--ide-hover)',
         'ide-selection-subtle': 'var(--ide-selection-subtle)',
         'ide-success': 'var(--ide-success)',
-        'ide-warning': translucentColor('--ide-warning'),
-        'ide-danger': translucentColor('--ide-danger'),
+        'ide-warning': 'var(--ide-warning)',
+        'ide-danger': 'var(--ide-danger)',
         'ide-info': 'var(--ide-info)',
         'ide-preview-paper': 'var(--ide-preview-paper)',
-        'ide-video-bg': translucentColor('--ide-video-bg'),
+        'ide-video-bg': 'var(--ide-video-bg)',
         'ide-overlay': 'var(--ide-overlay)',
         'ide-tree-hover': 'var(--ide-tree-hover)',
-        'ide-graph-category-selected': translucentColor('--ide-graph-category-selected'),
+        'ide-graph-category-selected': 'var(--ide-graph-category-selected)',
         'ide-graph-category-hover': 'var(--ide-graph-category-hover)',
         'ide-status-red': 'var(--ide-danger)',
         'ide-status-green': 'var(--ide-success)',
@@ -59,7 +51,7 @@ export default {
         'nav-border': 'var(--ide-border-subtle)',
         'nav-fg': 'var(--ide-text-primary)',
         'nav-muted': 'var(--ide-fg)',
-        'nav-accent': translucentColor('--ide-link'),
+        'nav-accent': 'var(--ide-link)',
       },
       borderRadius: {
         xs: 'var(--ide-radius-xs)',

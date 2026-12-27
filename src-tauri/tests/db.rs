@@ -37,9 +37,9 @@ mod tests {
                 "{details:?}"
             );
         }
-        let normalized = super::indexed_path_expression("path");
         let query = format!(
-            "EXPLAIN QUERY PLAN SELECT path FROM file_meta WHERE {normalized}=?1 OR ({normalized}>=?2 AND {normalized}<?3)"
+            "EXPLAIN QUERY PLAN {}",
+            super::indexed_file_paths_in_scope_sql()
         );
         let mut statement = conn.prepare(&query).unwrap();
         let details = statement

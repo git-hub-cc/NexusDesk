@@ -710,10 +710,7 @@ fn try_sync_project_index(
         let Some(conn) = guard.as_ref() else {
             return Ok(Some(false));
         };
-        let normalized = db::indexed_path_expression("path");
-        let sql = format!(
-            "SELECT path FROM file_meta WHERE {normalized}=?1 OR ({normalized}>=?2 AND {normalized}<?3)"
-        );
+        let sql = db::indexed_file_paths_in_scope_sql();
         let mut statement = conn.prepare(&sql).map_err(|e| e.to_string())?;
         let mut paths = Vec::new();
         for scope in scopes {

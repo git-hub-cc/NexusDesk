@@ -11,7 +11,7 @@ const panelSizing = await import(moduleUrl("features/workspace/utils/workspacePa
 test("settings overlay preserves the workspace tree and browser component positions", () => {
   let settingsOpen = false;
   const component = name => Object.assign(() => null, { displayName: name });
-  const names = ["Bot", "Cloud", "Globe", "Smartphone", "Terminal", "GitBranch", "Mic", "Package", "X", "Panel", "PanelGroup", "PanelResizeHandle", "DndContext", "PointerSensor", "DragOverlay", "WindowTitleBar", "ActivityBar", "Sidebar", "BottomPanel", "TabUI", "EditorGroupPanel", "FileFormatStatusBar", "RelationalView", "GitSettings", "CodexSettings", "SpeechRecognitionSettings", "SoftwareSettings", "Settings2", "BasicSettings"];
+  const names = ["Bot", "Cloud", "Globe", "Smartphone", "Terminal", "GitBranch", "Mic", "Package", "X", "Panel", "Group", "Separator", "DndContext", "PointerSensor", "DragOverlay", "WindowTitleBar", "ActivityBar", "Sidebar", "BottomPanel", "TabUI", "EditorGroupPanel", "FileFormatStatusBar", "RelationalView", "GitSettings", "CodexSettings", "SpeechRecognitionSettings", "SoftwareSettings", "Settings2", "BasicSettings"];
   const components = Object.fromEntries(names.map(name => [name, component(name)]));
   const context = {
     ...components, React, forwardRef: React.forwardRef, AndroidMirrorWorkspace: component("AndroidMirrorWorkspace"),
@@ -19,6 +19,7 @@ test("settings overlay preserves the workspace tree and browser component positi
     Dialog: Object.fromEntries(["Root", "Portal", "Overlay", "Content", "Title", "Close", "Description"].map(name => [name, component(`Dialog.${name}`)])),
     useState: initial => [typeof initial === "boolean" ? settingsOpen : initial, () => {}],
     useEffect: () => {}, useLayoutEffect: () => {}, useRef: () => ({ current: null }),
+    useIsResizing: () => false, usePanelRef: () => ({ current: null }),
     ...panelSizing,
     useSensors: () => [], useSensor: () => {}, closestCenter: () => {},
     useLayoutStore: () => ({ leftSidebarVisible: true, rightSidebarVisible: true, bottomPanelVisible: true }),
@@ -48,7 +49,7 @@ test("settings overlay preserves the workspace tree and browser component positi
   const opened = context.render(props);
   settingsOpen = false;
   const fullscreen = context.render({ ...props, fullscreen: true });
-  for (const name of ["PanelGroup", "EditorGroupPanel", "BottomPanel", "Sidebar", "RelationalView"]) {
+  for (const name of ["Group", "EditorGroupPanel", "BottomPanel", "Sidebar", "RelationalView"]) {
     const before = positions(closed, components[name]);
     assert.ok(before.length, `${name} is mounted`);
     assert.deepEqual(positions(opened, components[name]), before, `${name} retains its position when settings opens`);

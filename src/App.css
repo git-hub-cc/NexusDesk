@@ -1,7 +1,8 @@
 @import "./base.css";
 
-@tailwind components;
-@tailwind utilities;
+@tailwind utilities source(none);
+@source "../index.html";
+@source "./";
 
 @layer components {
   ::-webkit-scrollbar { width: var(--ide-scrollbar-size); height: var(--ide-scrollbar-size); }
@@ -78,7 +79,7 @@
 .window-control-close:hover { background: color-mix(in srgb, var(--ide-danger) 65%, var(--ide-surface-active)); color: var(--ide-text-on-accent); }
 .workspace { --workspace-activity-bar-width: 44px; --editor-tabs-left: var(--workspace-activity-bar-width); --editor-tabs-left-width: 50%; }
 .workspace[data-left-sidebar-visible] { --editor-tabs-left: calc(var(--workspace-activity-bar-width) + max(var(--file-tree-min-width), (100vw - var(--workspace-activity-bar-width)) * var(--left-sidebar-ratio))); }
-.workspace[data-editor-fullscreen] .workspace-body > aside, .workspace[data-editor-fullscreen] .workspace-sidebar, .workspace[data-editor-fullscreen] .ide-resize-handle-editor-start, .workspace[data-editor-fullscreen] .ide-resize-handle-editor-end { display: none; }
+.workspace[data-editor-fullscreen] .workspace-body > aside, .workspace[data-editor-fullscreen] #workspace-panels > :is(#file-tree, #relations-sidebar), .workspace[data-editor-fullscreen] .ide-resize-handle-editor-start, .workspace[data-editor-fullscreen] .ide-resize-handle-editor-end { display: none; }
 .workbench-tab-width { min-width: 120px; max-width: 200px; }
 .android-mirror-fullscreen { z-index: var(--ide-z-floating); -webkit-app-region: no-drag; }
 .android-mirror-sidebar { @apply w-96 max-w-[60%] shrink-0; }

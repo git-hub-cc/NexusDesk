@@ -1253,7 +1253,8 @@ fn collect_directory_metadata_in(
 
 pub fn markdown_type(content: &str) -> Option<String> {
     Matter::<YAML>::new()
-        .parse(content)
+        .parse::<gray_matter::Pod>(content)
+        .ok()?
         .data
         .and_then(|parsed| {
             parsed

@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Cloud, Globe, GitBranch, Mic, Package, Smartphone, Terminal, X, Settings2 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DialogShell } from "@/components/DialogShell";
-import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
+import { Group, Panel, Separator, useIsResizing, usePanelRef } from "react-resizable-panels";
 import { DndContext, PointerSensor, useSensor, useSensors, DragEndEvent, DragStartEvent, closestCenter, DragOverlay, type Modifier } from "@dnd-kit/core";
 import { setLayoutResizing, useLayoutStore } from "@/stores/layoutStore";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
@@ -70,8 +70,14 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
     workspaceContainer.current?.removeAttribute("data-panel-dragging");
     tabLayoutUpdater.current?.();
   };
+  const resizingWorkspace = useIsResizing("workspace-panels");
+  const resizingEditor = useIsResizing("editor-panels");
+  const resizingHorizontalPanels = resizingWorkspace || resizingEditor;
   const finishPanelDrag = useRef(onPanelDragging);
   finishPanelDrag.current = onPanelDragging;
+  useLayoutEffect(() => {
+    finishPanelDrag.current(resizingHorizontalPanels);
+  }, [resizingHorizontalPanels]);
   useEffect(() => () => finishPanelDrag.current(false), []);
   const horizontalContainer = useRef<HTMLDivElement>(null);
   const panelContainer = useRef<HTMLDivElement>(null);
@@ -143,7 +149,7 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
     if (fullscreen || !(group instanceof HTMLElement)) return;
     const updateMinimum = () => {
       const handleWidth = Array.from(group.children)
-        .filter(child => child.hasAttribute("data-panel-resize-handle-id"))
+        .filter(child => child.hasAttribute("data-separator"))
         .reduce((width, child) => width + child.getBoundingClientRect().width, 0);
       // 最小化或隐藏窗口可能报告空边界，保留最后有效的
       // 约束，避免分隔器重新分配并持久化错误宽度。
@@ -157,11 +163,11 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
     observer.observe(group);
     return () => observer.disconnect();
   }, [fullscreen, leftSidebarVisible, rightSidebarVisible]);
-  const horizontalPanelMinimum = { minSize: horizontalMinSize };
-  const leftEditorPanel = useRef<ImperativePanelHandle>(null);
+  const horizontalPanelMinimum = { minSize: `${horizontalMinSize}%` };
+  const leftEditorPanel = usePanelRef();
   useLayoutEffect(() => {
-    if (isSplitMode) leftEditorPanel.current?.resize(editorSplitRatio);
-  }, [isSplitMode, editorSplitRatio]);
+    if (isSplitMode) leftEditorPanel.current?.resize(`${editorSplitRatio}%`);
+  }, [isSplitMode, editorSplitRatio, leftEditorPanel]);
   const activeLeftTabId = useWorkspaceStore(state => state.activeLeftTabId);
   const activeRightTabId = useWorkspaceStore(state => state.activeRightTabId);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -271,46 +277,45 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
           <ActivityBar settingsOpen={settingsOpen} onLeaveSettings={() => setSettingsOpen(false)} />
           <div ref={panelContainer} className="relative min-w-0 flex-1 overflow-hidden">
               <div ref={horizontalContainer} className="h-full min-w-0" style={{ paddingBottom: bottomPanelVisible && !bottomPanelAtSidebar ? "var(--bottom-panel-height)" : 0 }}>
-                <PanelGroup direction="horizontal" className="h-full w-full">
+                <Group id="workspace-panels" orientation="horizontal" className="h-full w-full">
                   {leftSidebarVisible && (
                     <>
                       <Panel
                         id="file-tree"
-                        order={1}
                         {...sidebarPanelSizing(leftSidebarWidth || 20, fileTreeMinSize)}
-                        onResize={size => updatePanelSize("leftSidebarWidth", size, setLeftSidebarWidth)}
-                        className="workspace-sidebar bg-ide-panel-bg"
+                        onResize={size => updatePanelSize("leftSidebarWidth", size.asPercentage, setLeftSidebarWidth)}
+                        className="bg-ide-panel-bg"
                       >
                         <div ref={sidebarContainer} className="h-full min-w-0" style={{ paddingBottom: bottomPanelVisible && bottomPanelAtSidebar ? "var(--bottom-panel-height)" : 0 }}><Sidebar /></div>
                       </Panel>
-                      <PanelResizeHandle onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace ide-resize-handle-editor-start" />
+                      <Separator className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace ide-resize-handle-editor-start" />
                     </>
                   )}
 
-                  <Panel id="editor-area" order={2} {...horizontalPanelMinimum} className="flex flex-col bg-ide-bg">
-                    <PanelGroup direction="horizontal" className="min-h-0 flex-1">
+                  <Panel id="editor-area" {...horizontalPanelMinimum} className="flex flex-col bg-ide-bg">
+                    <Group id="editor-panels" orientation="horizontal" className="min-h-0 flex-1">
                         {/* 打开或关闭分屏时，保持左侧编辑器组挂载。 */}
                         {/* 左侧编辑器组 */}
-                        <Panel key="left" ref={leftEditorPanel} id="left-editor" order={1} defaultSize={isSplitMode ? editorSplitRatio : 100} onResize={size => { if (isSplitMode) updatePanelSize("editorSplitRatio", size, setEditorSplitRatio); }} minSize={20} className="flex flex-col relative">
+                        <Panel key="left" panelRef={leftEditorPanel} id="left-editor" defaultSize={`${isSplitMode ? editorSplitRatio : 100}%`} onResize={size => { if (isSplitMode) updatePanelSize("editorSplitRatio", size.asPercentage, setEditorSplitRatio); }} minSize="20%" className="flex flex-col relative">
                           <div ref={leftEditorContainer} className="h-full min-w-0"><EditorGroupPanel groupId="left" /></div>
                         </Panel>
 
-                        {isSplitMode && <PanelResizeHandle key="split-handle" onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace z-10" />}
+                        {isSplitMode && <Separator key="split-handle" className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace z-10" />}
 
                         {/* 右侧编辑器组 */}
-                        {isSplitMode && <Panel key="right" id="right-editor" order={2} defaultSize={100 - editorSplitRatio} minSize={20} className="flex flex-col relative">
+                        {isSplitMode && <Panel key="right" id="right-editor" defaultSize={`${100 - editorSplitRatio}%`} minSize="20%" className="flex flex-col relative">
                           <div ref={rightEditorContainer} className="h-full min-w-0"><EditorGroupPanel groupId="right" /></div>
                         </Panel>}
-                    </PanelGroup>
+                    </Group>
                     <FileFormatStatusBar />
                   </Panel>
                   {rightSidebarVisible && (
                     <>
-                      <PanelResizeHandle onDragging={onPanelDragging} className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace ide-resize-handle-editor-end" />
-                      <Panel id="relations-sidebar" order={3} {...sidebarPanelSizing(rightSidebarWidth, horizontalMinSize)} onResize={size => updatePanelSize("rightSidebarWidth", size, setRightSidebarWidth)} className="workspace-sidebar bg-ide-panel-bg"><RelationalView /></Panel>
+                      <Separator className="ide-resize-handle ide-resize-handle-x ide-resize-handle-workspace ide-resize-handle-editor-end" />
+                      <Panel id="relations-sidebar" {...sidebarPanelSizing(rightSidebarWidth, horizontalMinSize)} onResize={size => updatePanelSize("rightSidebarWidth", size.asPercentage, setRightSidebarWidth)} className="bg-ide-panel-bg"><RelationalView /></Panel>
                     </>
                   )}
-                </PanelGroup>
+                </Group>
 
               </div>
             <div ref={bottomContainer} className="absolute bottom-0 left-0 z-20 flex flex-col bg-ide-panel-bg" style={{ display: bottomPanelVisible ? "flex" : "none", height: `${bottomPanelHeight}%`, width: bottomPanelAtSidebar ? "var(--bottom-panel-width)" : "100%" }}>

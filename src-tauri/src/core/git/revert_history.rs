@@ -66,7 +66,10 @@ fn head_state(repo: &Repository) -> Result<HeadState, String> {
         Err(e) => return Err(e.to_string()),
     };
     Ok(HeadState {
-        reference: head.symbolic_target().map(str::to_owned),
+        reference: head
+            .symbolic_target()
+            .map_err(|e| e.to_string())?
+            .map(str::to_owned),
         commit,
     })
 }
