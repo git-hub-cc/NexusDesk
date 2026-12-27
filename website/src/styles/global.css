@@ -217,6 +217,16 @@ p {
   color: var(--text);
   background: var(--surface-raised);
 }
+.theme-select {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
 kbd {
   font-family: inherit;
   font-size: 10px;

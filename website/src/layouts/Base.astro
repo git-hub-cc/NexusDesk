@@ -28,11 +28,46 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <link rel="icon" type="image/svg+xml" href={`${base}logo.svg`} />
     <title>{title}</title>
     <script is:inline>
-      try {
-        const saved = localStorage.getItem('nexusdesk-theme');
-        if (saved === 'light' || saved === 'dark')
-          document.documentElement.dataset.theme = saved;
-      } catch {}
+      {
+        const themeKey = 'nexusdesk-theme';
+        const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+        const themeColor = document.querySelector('meta[name="theme-color"]');
+        let themePreference = 'auto';
+
+        try {
+          const saved = localStorage.getItem(themeKey);
+          if (saved === 'light' || saved === 'dark') themePreference = saved;
+        } catch {}
+
+        function applyTheme() {
+          const systemColor = systemTheme.matches ? 'dark' : 'light';
+          const theme =
+            themePreference === 'auto' ? systemColor : themePreference;
+          document.documentElement.dataset.theme = theme;
+          themeColor?.setAttribute(
+            'content',
+            theme === 'dark' ? '#2b2d30' : '#f5f6f7',
+          );
+        }
+
+        applyTheme();
+        systemTheme.addEventListener('change', () => {
+          if (themePreference === 'auto') applyTheme();
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+          const themeSelect = document.querySelector('.theme-select');
+          themeSelect.value = themePreference;
+          themeSelect.addEventListener('change', () => {
+            themePreference = themeSelect.value;
+            applyTheme();
+            try {
+              if (themePreference === 'auto') localStorage.removeItem(themeKey);
+              else localStorage.setItem(themeKey, themePreference);
+            } catch {}
+          });
+        });
+      }
     </script>
   </head>
   <body class:list={[{ 'document-page': document }]}>
@@ -69,13 +104,11 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
             <Icon name="search" size={19} />
             <kbd>Ctrl K</kbd>
           </button>
-          <button
-            class="icon-button theme-toggle"
-            aria-label="切换深浅色主题"
-            title="切换主题"
-          >
-            <Icon name="sun" size={19} />
-          </button>
+          <select class="theme-select" aria-label="页面主题">
+            <option value="auto">跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
           <a
             class="button button-small header-download"
             href={docUrl('guide/installation')}
@@ -118,14 +151,6 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     </footer>
     <SearchDialog />
     <script>
-      document.querySelector('.theme-toggle')?.addEventListener('click', () => {
-        const theme =
-          document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-        document.documentElement.dataset.theme = theme;
-        try {
-          localStorage.setItem('nexusdesk-theme', theme);
-        } catch {}
-      });
       const menuButton =
         document.querySelector<HTMLButtonElement>('.menu-toggle');
       menuButton?.addEventListener('click', () => {
