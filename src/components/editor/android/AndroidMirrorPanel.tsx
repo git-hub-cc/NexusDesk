@@ -3,7 +3,8 @@ import { EXIT_MIRROR_FULLSCREEN, type ExitMirrorFullscreenEvent } from "@/hooks/
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeft, House, Square, Power, RefreshCw, Smartphone, Maximize, FolderOpen, History, Package } from "lucide-react";
+import * as DropdownMenu from "@/utils/nativeDropdownMenu";
+import { ArrowLeft, Crosshair, House, Square, Power, RefreshCw, Usb, Maximize, FolderOpen, History, Package, Wifi, Plug, Unplug, Move, X } from "lucide-react";
 import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
 import { refreshAndroidDevices, refreshMirrorAudioRoute, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
@@ -14,6 +15,16 @@ import { AndroidAppManager } from "./AndroidAppManager";
 import { AndroidRecentApps } from "./AndroidRecentApps";
 
 type Device = AndroidDevice;
+const connectionMethods = {
+  usb: { label: "USB", Icon: Usb },
+  wifi: { label: "Wi-Fi", Icon: Wifi },
+} as const;
+type ConnectionMethod = keyof typeof connectionMethods;
+
+function getConnectionMethod(serial: string): ConnectionMethod {
+  return serial.includes(":") || serial.includes("._adb-tls-connect._tcp") ? "wifi" : "usb";
+}
+
 type PointerDiagnostics = {
   moves: number;
   queuedMoves: number;
@@ -141,7 +152,29 @@ function emptyReceiveStats() {
   return { packets: 0, bytes: 0, config: 0, key: 0, delta: 0, waitingDrop: 0, forwarded: 0, audioPackets: 0 };
 }
 type GestureAction = "up" | "down" | "left" | "right" | "tap";
-type Gesture = { id: number; connection: Connection; action: GestureAction; cancelled: boolean; pendingTaps: number; pendingSwipe?: GestureAction };
+type GestureRunOutcome = "completed" | "cancelled" | "noMovement";
+type SwipeCenter = { x: number; y: number };
+type Gesture = { id: number; connection: Connection; action: GestureAction; cancelled: boolean; pendingTaps: number; pendingSwipe?: { action: GestureAction; center?: SwipeCenter } };
+
+const gestureShortcuts = new Map<string, { action: GestureAction; androidKeyCode: number }>([
+  ["ArrowUp", { action: "up", androidKeyCode: 19 }],
+  ["ArrowDown", { action: "down", androidKeyCode: 20 }],
+  ["ArrowLeft", { action: "left", androidKeyCode: 21 }],
+  ["ArrowRight", { action: "right", androidKeyCode: 22 }],
+  [" ", { action: "tap", androidKeyCode: 62 }],
+]);
+const gestureShortcutExcludedTargets = '.explorer-tree, input, textarea, select, button, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"]';
+
+function pointerSwipeCenter(event: PointerEvent<HTMLCanvasElement>, rect: DOMRect): SwipeCenter {
+  return {
+    x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+    y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+  };
+}
+
+function swipeThreshold(rect: DOMRect) {
+  return Math.max(12, Math.min(40, Math.min(rect.width, rect.height) * 0.04));
+}
 
 function touchMessage(x: number, y: number, width: number, height: number, action: number): Uint8Array {
   const bytes = new Uint8Array(32); bytes[0] = 2; bytes[1] = action;
@@ -195,14 +228,20 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const [audioStatus, setAudioStatus] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [wifiBusy, setWifiBusy] = useState(false);
+  const [preferredMethod, setPreferredMethod] = useState<ConnectionMethod | null>(null);
+  const preferredMethodRef = useRef<ConnectionMethod | null>(null);
+  const method = serial ? getConnectionMethod(serial) : preferredMethod ?? "usb";
+  const { label: methodLabel, Icon: MethodIcon } = connectionMethods[method];
+  const methodDevices = devices.filter(device => getConnectionMethod(device.serial) === method);
   const [secondaryBackState, setSecondaryBackState] = useState<"ready" | "checking" | "blocked">("blocked");
   const [atInitialPage, setAtInitialPage] = useState(false);
   const [nativePageChanged, setNativePageChanged] = useState(false);
   const secondaryInputRevision = useRef(0);
-  const isUsbDevice = Boolean(serial) && !serial.includes(":");
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenHint, setFullscreenHint] = useState(false);
   const [swipeMode, setSwipeMode] = useState(false);
+  const [swipeCenter, setSwipeCenter] = useState<SwipeCenter>();
+  const [pickingSwipeCenter, setPickingSwipeCenter] = useState(false);
   const gesture = useRef<Gesture | null>(null);
   const nextGestureId = useRef(0);
   // 首次打开时才挂载，最小化时保留面板内的状态。
@@ -227,7 +266,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const mounted = useRef(false);
   const tabOpenRef = useRef(tabOpen);
   const visible = useRef(active && !document.hidden);
-  const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean; swipeMode: boolean } | null>(null);
+  const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean; swipeMode: boolean; rightCenter?: SwipeCenter } | null>(null);
   const pointerDiagnostics = useRef<PointerDiagnostics | null>(null);
   const pendingMove = useRef<number | null>(null);
   const lastMove = useRef<Uint8Array | null>(null);
@@ -368,11 +407,17 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     try {
       const list = await refreshAndroidDevices({ recover });
       if (!mounted.current || refreshRequest.current !== request || useAndroidTabAudioStore.getState().mirrorSessionCount > 0) return;
+      const connected = list.filter(device => device.status === "device");
+      const target = connected.find(device => device.serial === preferredSerial);
+      if (target) {
+        const next = getConnectionMethod(target.serial);
+        preferredMethodRef.current = next;
+        setPreferredMethod(next);
+      }
+      const preferred = preferredMethodRef.current;
+      const candidates = preferred ? connected.filter(device => getConnectionMethod(device.serial) === preferred) : connected;
       useAndroidTabAudioStore.setState(({ deviceSerial }) => {
-        const connected = list.filter(device => device.status === "device");
-        const selected = connected.find(device => device.serial === (preferredSerial ?? deviceSerial))
-          ?? connected.find(device => device.serial === deviceSerial)
-          ?? connected[0];
+        const selected = target ?? candidates.find(device => device.serial === deviceSerial) ?? candidates[0];
         return { deviceSerial: selected?.serial ?? "" };
       });
     } catch (reason) { if (mounted.current && refreshRequest.current === request) setDeviceError(String(reason)); }
@@ -396,6 +441,8 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     }
     pointer.current = null;
     setSwipeMode(false);
+    setPickingSwipeCenter(false);
+    setSwipeCenter(undefined);
     imeComposingRef.current = false;
     imeCommittedRef.current = "";
     imeTextRef.current = "";
@@ -1096,6 +1143,23 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     if (secondary) void connectRef.current();
   }, [secondary]);
 
+  const selectDevice = (deviceSerial: string, next?: ConnectionMethod) => {
+    if (next) {
+      preferredMethodRef.current = next;
+      setPreferredMethod(next);
+    }
+    useAndroidTabAudioStore.setState({ deviceSerial });
+  };
+
+  const selectConnectionMethod = (next: ConnectionMethod) => {
+    const current = devices.find(device => device.serial === serial);
+    const candidates = devices.filter(device => device.status === "device" && getConnectionMethod(device.serial) === next);
+    const selected = candidates.find(device => device.serial === serial)
+      ?? candidates.find(device => current?.physical_serial && device.physical_serial === current.physical_serial)
+      ?? candidates[0];
+    selectDevice(selected?.serial ?? "", next);
+  };
+
   const connectWifi = async () => {
     if (!serial || wifiBusy) return;
     setWifiBusy(true); setError("");
@@ -1243,16 +1307,16 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     current.cancelled = true;
     void invoke("mirror_cancel_gesture", { id: current.connection.id, gestureId: current.id }).catch(() => {});
   };
-  const startGesture = async (action: GestureAction) => {
+  const startGesture = async (action: GestureAction, center?: SwipeCenter) => {
     const session = connection.current;
     const target = canvas.current;
     if (!session || session.ended || !target || !dimensions.width || !dimensions.height
-      || pointer.current !== null || !visible.current) return;
+      || pointer.current !== null || !visible.current || pickingSwipeCenter) return;
     const running = gesture.current;
     if (running?.connection === session) {
       if (running.cancelled) return;
       if (action === "tap" && running.action === "tap") running.pendingTaps++;
-      else if (action !== "tap") running.pendingSwipe = action;
+      else if (action !== "tap") running.pendingSwipe = { action, center };
       return;
     }
     const { width, height } = target;
@@ -1263,8 +1327,10 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       while (!current.cancelled && connection.current === session && !session.ended && visible.current
         && target.width === width && target.height === height) {
         noteSecondaryInput(session);
-        await invoke("mirror_run_gesture", { id: session.id, gestureId: current.id, gesture: action, width, height });
-        if (current.cancelled || connection.current !== session || session.ended) break;
+        const outcome = await invoke<GestureRunOutcome>("mirror_run_gesture", {
+          id: session.id, gestureId: current.id, gesture: action, width, height, center,
+        });
+        if (outcome !== "completed" || current.cancelled || connection.current !== session || session.ended) break;
         checkKeyboardAfterInput.current?.();
         if (!current.pendingTaps) break;
         current.pendingTaps--;
@@ -1280,10 +1346,24 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       if (gesture.current === current) {
         gesture.current = null;
         if (!current.cancelled && current.pendingSwipe && connection.current === session && !session.ended) {
-          void startGesture(current.pendingSwipe);
+          void startGesture(current.pendingSwipe.action, current.pendingSwipe.center);
         }
       }
     }
+  };
+  const startConfiguredGesture = (action: GestureAction) =>
+    startGesture(action, action === "tap" ? undefined : swipeCenter);
+  const handleGestureShortcut = (event: KeyboardEvent | React.KeyboardEvent) => {
+    const shortcut = gestureShortcuts.get(event.key);
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (!shortcut || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
+      || nativeEvent.isComposing || nativeEvent.keyCode === 229 || imeComposingRef.current
+      || imeTextRef.current || imeText || imeInput.current?.value) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (pickingSwipeCenter) return;
+    if (keyboardVisible) key(shortcut.androidKeyCode);
+    else if (!event.repeat) void startConfiguredGesture(shortcut.action);
   };
   const clearImeInput = (input: HTMLInputElement) => {
     input.value = "";
@@ -1302,21 +1382,22 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       input.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
     }, 0);
   };
-  const keyRef = useRef(key);
   const sendAndroidBackRef = useRef(sendAndroidBack);
   const setMirrorFullscreenRef = useRef(setMirrorFullscreen);
-  const startGestureRef = useRef(startGesture);
+  const startConfiguredGestureRef = useRef(startConfiguredGesture);
+  const handleGestureShortcutRef = useRef(handleGestureShortcut);
   const wheelGestureQueue = useRef(Promise.resolve());
   const wheelDelta = useRef(0);
   const wheelGeneration = useRef(0);
   const wheelStopTimer = useRef<number | null>(null);
-  keyRef.current = key;
   sendAndroidBackRef.current = sendAndroidBack;
   setMirrorFullscreenRef.current = setMirrorFullscreen;
-  startGestureRef.current = startGesture;
+  startConfiguredGestureRef.current = startConfiguredGesture;
+  handleGestureShortcutRef.current = handleGestureShortcut;
   const handleWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
     if (!connected || !visible.current || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
+    if (pickingSwipeCenter) return;
     const session = connection.current;
     if (!session || session.ended) return;
     if (wheelStopTimer.current !== null) window.clearTimeout(wheelStopTimer.current);
@@ -1340,7 +1421,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         }
         if (wheelGeneration.current !== generation || !visible.current
           || connection.current !== session || session.ended) return;
-        await startGestureRef.current(action);
+        await startConfiguredGestureRef.current(action);
       }
     }).catch(reason => {
       console.warn("[android-mirror] wheel gesture failed", reason);
@@ -1353,7 +1434,14 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     const onWindowKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !active || !connected || document.hidden || !document.hasFocus()) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
-      if (target?.closest('.explorer-tree, input, textarea, select, button, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
+      if (pickingSwipeCenter && event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setPickingSwipeCenter(false);
+        canvas.current?.focus();
+        return;
+      }
+      if (target?.closest(gestureShortcutExcludedTargets)) return;
       if (event.key === "Escape" && fullscreenRequested.current
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
         event.preventDefault();
@@ -1370,23 +1458,17 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         if (!event.repeat) sendAndroidBackRef.current();
         return;
       }
-      if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(event.key)
-        || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
-        || event.isComposing || event.keyCode === 229 || imeComposingRef.current || imeTextRef.current || imeText
-        || imeInput.current?.value) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (keyboardVisible) {
-        const codes: Record<string, number> = { " ": 62, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22 };
-        keyRef.current(codes[event.key]);
-        return;
-      }
-      if (!event.repeat) void startGestureRef.current(event.key === " " ? "tap" : event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : event.key === "ArrowLeft" ? "left" : "right");
+      handleGestureShortcutRef.current(event);
     };
     window.addEventListener("keydown", onWindowKeyDown, true);
     return () => window.removeEventListener("keydown", onWindowKeyDown, true);
-  }, [active, connected, imeText, keyboardVisible]);
+  }, [active, connected, pickingSwipeCenter]);
   effectActions.current = { disconnect, cancelGesture, releasePointer, setMirrorFullscreen, send };
+  const wifiButtonLabel = wifiBusy ? "正在切换…" : "切换到 Wi-Fi";
+  const connectionButtonLabel = status === "stopping" ? "正在断开…"
+    : status === "connecting" ? "取消连接" : connected ? "断开" : "连接";
+  const ConnectionIcon = status === "stopping" ? RefreshCw
+    : status === "connecting" ? X : connected ? Plug : Unplug;
   const content = <div ref={panel} data-mirror-fullscreen={fullscreen ? "true" : undefined}
     className={`android-connection-panel ${fullscreen ? "fixed android-mirror-fullscreen no-drag-region bg-ide-video-bg" : "absolute bg-ide-bg"} inset-0 flex flex-col ${active ? "" : "hidden"}`}
     style={fullscreen ? { inset: 0 } : undefined}
@@ -1418,43 +1500,62 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         if (!e.repeat) sendAndroidBack();
         return;
       }
-      if (!active || !connected || document.hidden || !document.hasFocus()
-        || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey
-        || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || imeComposingRef.current
-        || imeTextRef.current || imeText || imeInput.current?.value) return;
-      const target = e.target as HTMLElement;
+      if (!active || !connected || document.hidden || !document.hasFocus()) return;
+      const target = e.target instanceof Element ? e.target : null;
       if (target !== canvas.current && target !== imeInput.current
-        && target.closest('.explorer-tree, input, textarea, select, button, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"]')) return;
-      e.preventDefault(); e.stopPropagation();
-      if (keyboardVisible) {
-        const codes: Record<string, number> = { " ": 62, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22 };
-        key(codes[e.key]);
-        return;
-      }
-      if (e.repeat) return;
-      void startGesture(e.key === " " ? "tap" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right");
+        && target?.closest(gestureShortcutExcludedTargets)) return;
+      handleGestureShortcut(e);
     }}>
     <div className="workspace-toolbar android-connection-toolbar flex border-b border-ide-panel-border pr-2" style={{ display: fullscreen ? "none" : undefined }} role="toolbar" aria-label="安卓连接控制">
       <div className="workspace-toolbar-scroll markdown-toolbar workspace-toolbar-start min-w-0 flex-1 items-center !border-0">
         {!secondary && <>
-          <Smartphone size={14} />
-          <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => useAndroidTabAudioStore.setState({ deviceSerial: e.target.value })}>
-            <option value="">{refreshing ? (discoveredDevices === null ? "正在连接 ADB…" : "正在查找设备…") : !deviceError && discoveredDevices && !devices.length ? "未发现设备" : "选择设备"}</option>
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger data-allow-keyboard-focus aria-label={`连接方式：${methodLabel}`} title={`连接方式：${methodLabel}`} disabled={status !== "idle" || wifiBusy}>
+              <MethodIcon size={14} aria-hidden="true" />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content className="ide-menu" align="start" aria-label="连接方式">
+                {(["usb", "wifi"] as const).map(value =>
+                  <DropdownMenu.Item key={value} checked={value === method} onSelect={() => selectConnectionMethod(value)}>
+                    {`${connectionMethods[value].label} 连接`}
+                  </DropdownMenu.Item>)}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+          <select aria-label="Android 设备" className="min-w-0 max-w-48 rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={serial} disabled={status !== "idle" || wifiBusy} onChange={e => {
+            const deviceSerial = e.target.value;
+            selectDevice(deviceSerial, deviceSerial ? getConnectionMethod(deviceSerial) : undefined);
+          }}>
+            <option value="">{refreshing ? (discoveredDevices === null ? "正在连接 ADB…" : "正在查找设备…") : !deviceError && discoveredDevices && !methodDevices.length ? `未发现 ${methodLabel} 设备` : "选择设备"}</option>
             {devices.map(device => <option key={device.serial} value={device.serial} disabled={device.status !== "device"}>
-              {device.model} · {device.serial}{device.status === "unauthorized" ? "（请在手机授权）" : device.status === "unsupported" ? "（需要 Android 13 或更高版本）" : device.status === "version_unknown" ? "（无法读取 Android 版本，请刷新设备）" : device.status !== "device" ? `（${device.status}）` : ""}
+              {`${connectionMethods[getConnectionMethod(device.serial)].label} · ${device.model} · ${device.serial}`}{device.status === "unauthorized" ? "（请在手机授权）" : device.status === "unsupported" ? "（需要 Android 13 或更高版本）" : device.status === "version_unknown" ? "（无法读取 Android 版本，请刷新设备）" : device.status !== "device" ? `（${device.status}）` : ""}
             </option>)}
           </select>
-          {isUsbDevice && <button type="button" disabled={status !== "idle" || wifiBusy || !deviceReady} onClick={() => void connectWifi()}>{wifiBusy ? "正在切换…" : "切换到 Wi-Fi"}</button>}
+          {serial && method === "usb" && <button type="button" aria-label={wifiButtonLabel} title={wifiButtonLabel}
+            disabled={status !== "idle" || wifiBusy || !deviceReady} onClick={() => void connectWifi()}>
+            {wifiBusy ? <RefreshCw size={14} className="motion-safe:animate-spin" aria-hidden="true" /> : <Wifi size={14} aria-hidden="true" />}
+          </button>}
           <select aria-label="投屏最长边像素" title="最长边像素，断开后可调整" className="rounded-sm bg-ide-bg p-1 text-ui-sm/4" value={maxSize} disabled={status !== "idle"} onChange={e => setMaxSize(Number(e.target.value))}>
             {[720, 1080, 1440].map(size => <option key={size} value={size}>{size}px</option>)}
           </select>
-          <button disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
-            {status === "stopping" ? "正在断开…" : status === "connecting" ? "取消连接" : connected ? "断开" : "连接"}
+          <button type="button" aria-label={connectionButtonLabel} title={connectionButtonLabel}
+            disabled={status === "stopping" || (status === "idle" && (!deviceReady || wifiBusy))} onClick={() => status === "idle" ? void connect() : disconnect()}>
+            <ConnectionIcon size={14} className={status === "stopping" ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
           </button>
         </>}
         <button type="button" aria-label="滑动模式" aria-pressed={swipeMode} title="开启后，拖动画面会转换为方向键滑动" disabled={!connected}
           onClick={() => setSwipeMode(enabled => !enabled)}>
-          滑动
+          <Move size={14} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="滑动位置" aria-pressed={pickingSwipeCenter} title="在投屏画面上选择滑动中心"
+          disabled={!connected || !dimensions.width} onClick={() => {
+            cancelGesture();
+            wheelGeneration.current++;
+            wheelDelta.current = 0;
+            setPickingSwipeCenter(picking => !picking);
+            canvas.current?.focus();
+          }}>
+          <Crosshair size={14} aria-hidden="true" />
         </button>
         <button type="button" aria-label="返回" aria-keyshortcuts="Escape" title="返回（Esc）" disabled={backDisabled} onClick={() => void sendAndroidBack()}><ArrowLeft size={14} /></button>
         {!secondary && ([["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
@@ -1471,7 +1572,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         </>}
       </div>
       {!secondary && status === "idle" && <div className="android-toolbar-actions">
-        <button type="button" aria-label="刷新设备" title="刷新设备并尝试恢复离线连接" data-allow-keyboard-focus tabIndex={0} disabled={refreshing} onClick={() => void refresh(true)}>
+        <button type="button" aria-label="刷新设备" title="刷新设备并尝试恢复离线连接" data-allow-keyboard-focus tabIndex={0} disabled={refreshing || wifiBusy} onClick={() => void refresh(true)}>
           <RefreshCw size={14} className={refreshing ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
         </button>
       </div>}
@@ -1495,8 +1596,9 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           <button type="button" className="ide-control pointer-events-auto grid size-6 place-items-center rounded-sm"
             aria-label="重新获取画面" title="重新获取画面" onClick={refreshVideo}><RefreshCw size={14} aria-hidden="true" /></button>}
       </div>}
-      <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制"
-        className={`${dimensions.width ? "block" : "hidden"} shrink-0 touch-none bg-ide-video-bg outline-none focus-visible:outline-none`}
+      <div className="relative shrink-0">
+      <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label={pickingSwipeCenter ? "点击设置滑动中心，Esc 取消" : "Android 画面，点击后可使用键盘控制"}
+        className={`${dimensions.width ? "block" : "hidden"} ${pickingSwipeCenter ? "cursor-crosshair" : ""} touch-none bg-ide-video-bg outline-none focus-visible:outline-none`}
         // 将画布自身尺寸设为可用区域，使触摸坐标
         // 在旋转或面板调整尺寸后仍与图像使用相同边界。
         style={{
@@ -1507,11 +1609,18 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         onContextMenu={e => e.preventDefault()}
         onWheel={handleWheel}
         onPointerDown={e => {
-          if (!connected || pointer.current !== null || gesture.current) return;
+          if (!connected || pointer.current !== null || (e.button !== 0 && e.button !== 2)) return;
           e.preventDefault(); e.currentTarget.focus();
-          if (e.button === 2) { sendAndroidBack(); return; }
-          if (e.button !== 0) return;
-          pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false, swipeMode };
+          if (pickingSwipeCenter) {
+            if (e.button === 0) {
+              setSwipeCenter(pointerSwipeCenter(e, e.currentTarget.getBoundingClientRect()));
+              setPickingSwipeCenter(false);
+            }
+            return;
+          }
+          if (gesture.current) return;
+          const rightCenter = e.button === 2 ? pointerSwipeCenter(e, e.currentTarget.getBoundingClientRect()) : undefined;
+          pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false, swipeMode: swipeMode || Boolean(rightCenter), rightCenter };
           if (localStorage.getItem(pointerDiagnosticsKey) === "true") {
             pointerDiagnostics.current = { moves: 0, queuedMoves: 0, maxDistance: 0, startedAt: performance.now(), queueWaitMs: 0 };
           }
@@ -1523,7 +1632,9 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           const current = pointer.current;
           if (current?.id !== e.pointerId) return;
           const distance = Math.hypot(e.clientX - current.x, e.clientY - current.y);
-          current.dragged ||= distance > 8;
+          current.dragged ||= current.rightCenter
+            ? distance >= swipeThreshold(e.currentTarget.getBoundingClientRect())
+            : distance > 8;
           if (pointerDiagnostics.current) {
             pointerDiagnostics.current.moves++;
             pointerDiagnostics.current.maxDistance = Math.max(pointerDiagnostics.current.maxDistance, distance);
@@ -1542,13 +1653,17 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
             const deltaY = e.clientY - current.y;
             const distance = Math.hypot(deltaX, deltaY);
             if (current.swipeMode) {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const threshold = Math.max(12, Math.min(40, Math.min(rect.width, rect.height) * 0.04));
+              const threshold = swipeThreshold(e.currentTarget.getBoundingClientRect());
               if (distance >= threshold) {
                 releasePointer();
                 void startGesture(Math.abs(deltaX) > Math.abs(deltaY)
                   ? deltaX < 0 ? "left" : "right"
-                  : deltaY < 0 ? "up" : "down");
+                  : deltaY < 0 ? "up" : "down", current.rightCenter);
+                return;
+              }
+              if (current.rightCenter) {
+                releasePointer();
+                if (!current.dragged) void sendAndroidBack();
                 return;
               }
               send(touch(e, 0));
@@ -1577,6 +1692,10 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         onKeyDown={e => {
           if (!connected || e.nativeEvent.isComposing) return;
           e.stopPropagation();
+          if (pickingSwipeCenter) {
+            if (e.key !== "Tab") e.preventDefault();
+            return;
+          }
           const keys: Record<string, number> = { Enter: 66, Backspace: 67, Delete: 112, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Home: 3 };
           if (keys[e.key]) { e.preventDefault(); key(keys[e.key]); }
           else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
@@ -1584,6 +1703,11 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
             insertImeText(e.key);
           }
         }} />
+        {(swipeCenter || pickingSwipeCenter) && dimensions.width > 0 && <Crosshair aria-hidden="true"
+          className="pointer-events-none absolute z-10 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ide-video-bg/60 text-ide-text-on-accent"
+          style={{ left: `${(swipeCenter?.x ?? 0.5) * 100}%`, top: `${(swipeCenter?.y ?? 0.5) * 100}%` }} />}
+      </div>
+      {pickingSwipeCenter && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-sm bg-ide-video-bg/60 px-3 py-2 text-ui-sm/4 text-ide-text-on-accent">点击设置滑动中心 · Esc 取消</div>}
       {connected && imeOpen && <div
           className={`absolute z-20 flex -translate-x-1/2 items-center rounded-sm border border-ide-panel-border bg-ide-bg p-1 text-ui-sm/4 text-ide-text-on-accent shadow-popover ${imeText.length ? "" : "pointer-events-none opacity-0"}`}
           style={{
@@ -1679,9 +1803,9 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       {!dimensions.width && <div role="status" className="max-w-sm p-4 text-center text-ui-sm/4 leading-6 text-ide-text-secondary">
         {status === "stopping" ? "正在断开连接…" : status === "connecting" ? "正在连接设备…" : connected ? "等待手机画面…" : null}
         {!secondary && status === "idle" && !refreshing && !deviceError && discoveredDevices && !devices.length && <p className="text-ide-status-yellow">ADB 未发现设备</p>}
-        {status === "idle" && devices.some(device => device.status === "unauthorized") && <p className="text-ide-status-yellow">请在手机上允许 USB 调试</p>}
-        {status === "idle" && devices.some(device => device.status === "offline") && <p className="text-ide-status-yellow">设备离线，请刷新设备</p>}
-        {status === "idle" && devices.some(device => device.status === "version_unknown") && <p className="text-ide-status-yellow">无法读取 Android 版本，请刷新设备</p>}
+        {status === "idle" && methodDevices.some(device => device.status === "unauthorized") && <p className="text-ide-status-yellow">{method === "usb" ? "请在手机上允许 USB 调试" : "请在手机上授权无线调试"}</p>}
+        {status === "idle" && methodDevices.some(device => device.status === "offline") && <p className="text-ide-status-yellow">设备离线，请刷新设备</p>}
+        {status === "idle" && methodDevices.some(device => device.status === "version_unknown") && <p className="text-ide-status-yellow">无法读取 Android 版本，请刷新设备</p>}
       </div>}
     </div>
     {tabOpen && filesOpen !== null && serial && <div className={filesOpen && !fullscreen ? "contents" : "hidden"}>

@@ -3033,7 +3033,19 @@ fn secondary_keyboard_visible(dump: &str, display: u32) -> bool {
             })
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GestureRunOutcome {
+    Completed,
+    Cancelled,
+    NoMovement,
+}
+
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "保留原有投屏手势命令参数，中心点可选"
+)]
 pub async fn mirror_run_gesture(
     window: tauri::Window,
     state: tauri::State<'_, MirrorState>,
@@ -3042,7 +3054,8 @@ pub async fn mirror_run_gesture(
     gesture: mirror_gesture::Gesture,
     width: u16,
     height: u16,
-) -> Result<(), String> {
+    center: Option<mirror_gesture::SwipeCenter>,
+) -> Result<GestureRunOutcome, String> {
     if width == 0 || height == 0 || gesture_id == 0 {
         return Err("无效的投屏手势尺寸".into());
     }
@@ -3054,14 +3067,19 @@ pub async fn mirror_run_gesture(
         let mut pressed = None;
         let mut moves = 0;
         log::debug!(target: "android_mirror", "gesture accepted id={id} gesture_id={gesture_id} direction={gesture:?}");
-        for step in planner.plan(gesture, width.into(), height.into()) {
+        let steps = planner.plan(gesture, width.into(), height.into(), center);
+        if steps.is_empty() {
+            log::debug!(target: "android_mirror", "gesture skipped id={id} gesture_id={gesture_id} width={width} height={height}: no movement");
+            return Ok(GestureRunOutcome::NoMovement);
+        }
+        for step in steps {
             thread::sleep(deadline.saturating_duration_since(Instant::now()));
             if session.cancelled_gesture.load(Ordering::Acquire) >= gesture_id {
                 if let Some((x, y)) = pressed {
                     session.write_control(&gesture_touch_message(x, y, width, height, 1))?;
                 }
                 log::debug!(target: "android_mirror", "gesture cancelled id={id} gesture_id={gesture_id} moves={moves} elapsed_ms={}", started.elapsed().as_millis());
-                return Ok(());
+                return Ok(GestureRunOutcome::Cancelled);
             }
             let action = match step.phase {
                 mirror_gesture::Phase::Press => 0,
@@ -3080,7 +3098,7 @@ pub async fn mirror_run_gesture(
             moves += u32::from(action == 2);
             deadline += Duration::from_millis(step.delay_ms);
         }
-        Ok(())
+        Ok(GestureRunOutcome::Completed)
     })
     .await
     .map_err(|e| e.to_string())?

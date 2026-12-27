@@ -51,7 +51,11 @@ test("moving the mirror tab across panes preserves its React key and inactive ta
   assert.equal(panel(), undefined);
 });
 
-function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke, hasSecondary = () => false, runGesture = () => {} } = {}) {
+class MirrorElement {
+  constructor(closest = () => null) { this.closest = closest; }
+}
+
+function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke, hasSecondary = () => false, runGesture = () => "completed" } = {}) {
   const states = [], refs = [], effects = [], calls = [], decoders = [];
   const audioEvents = [];
   const timers = new Set();
@@ -101,9 +105,13 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
   };
   const panel = { async requestFullscreen() { throw new Error("DOM fullscreen must not be used by the mirror"); } };
   const drawnFrames = [];
-  const canvas = { width: 300, height: 150, tone: 0, focus() {}, getContext: () => ({
-    drawImage: frame => { canvas.tone = frame.tone ?? 0; canvas.detail = frame.detail; drawnFrames.push(frame); }, clearRect() {},
-  }) };
+  const canvas = Object.assign(new MirrorElement(), {
+    width: 300, height: 150, tone: 0, focus() {}, setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 540, height: 960 }),
+    getContext: () => ({
+      drawImage: frame => { canvas.tone = frame.tone ?? 0; canvas.detail = frame.detail; drawnFrames.push(frame); }, clearRect() {},
+    }),
+  });
   let si = 0, ri = 0, ei = 0, currentChannel, deviceEvents, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, now = 0;
   let clipboardEvent, clipboardText = "";
   const start = delayedStart ? new Promise(resolve => { releaseStart = resolve; }) : Promise.resolve();
@@ -122,7 +130,8 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
       setState: patch => Object.assign(audioState, typeof patch === "function" ? patch(audioState) : patch),
     }),
     ...metrics, EXIT_MIRROR_FULLSCREEN,
-    React, TextEncoder, crypto, document, performance: { now: () => now }, getCurrentWindow: () => host,
+    React, TextEncoder, crypto, document, Element: MirrorElement, HTMLElement: MirrorElement,
+    performance: { now: () => now }, getCurrentWindow: () => host,
     MirrorAudio: class { async resume() {} reset() { audioEvents.push("reset"); } play() { audioEvents.push("play"); } close() { audioEvents.push("close"); return audioClose; } },
     setInterval: callback => { timers.add(callback); return callback; },
     clearInterval: callback => timers.delete(callback),
@@ -195,7 +204,8 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
     return createMirrorInitialPageTracker;
   `)(document, bindings.setTimeout ?? setTimeout, bindings.clearTimeout ?? clearTimeout);
   bindings.useGlobalPreference = (_key, normalize) => bindings.useState(normalize(undefined));
-  for (const name of ["ArrowLeft", "House", "Square", "Power", "RefreshCw", "Smartphone", "Maximize", "Minimize", "FolderOpen", "History", "Package", "Volume2", "VolumeX", "PanelErrorBoundary", "AndroidFileManager", "AndroidAppManager", "AndroidRecentApps"]) bindings[name] = name;
+  for (const name of ["ArrowLeft", "Crosshair", "Move", "Plug", "Unplug", "Usb", "Wifi", "X", "House", "Square", "Power", "RefreshCw", "Maximize", "Minimize", "FolderOpen", "History", "Package", "Volume2", "VolumeX", "PanelErrorBoundary", "AndroidFileManager", "AndroidAppManager", "AndroidRecentApps"]) bindings[name] = name;
+  bindings.DropdownMenu = Object.fromEntries(["Root", "Trigger", "Portal", "Content", "Item"].map(name => [name, `DropdownMenu.${name}`]));
   bindings.localStorage = { getItem: () => null };
   const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/android/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));
   const alertStore = Object.assign(() => ({}), { getState: () => ({}) });
@@ -272,7 +282,7 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
     visibility: hidden => { document.hidden = hidden; listeners.get("visibilitychange")?.forEach(callback => callback()); }, advance: ms => { now += ms; }, poll: () => timers.forEach(callback => callback()), unmount: () => effects.forEach(effect => effect.cleanup?.()) };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const connect = tree => tree.find(node => node.type === "button" && node.children.includes("连接")).props.onClick();
+const connect = tree => tree.find(node => node.type === "button" && node.props["aria-label"] === "连接").props.onClick();
 const screenPowerButton = tree => tree.find(node => node.type === "button" && node.props["aria-label"] === "手机屏幕电源");
 
 test("closing the Android tab keeps its audio until the last secondary session ends", async () => {
@@ -555,9 +565,9 @@ async function swipeHarness(fullscreen = true, secondary) {
   const h = harness({ controlledTimeouts: true, runGesture: () => new Promise(resolve => pending.push(resolve)) });
   h.gestures = () => h.calls.filter(call => call.command === "mirror_run_gesture").map(call => call.args);
   h.cancellations = () => h.calls.filter(call => call.command === "mirror_cancel_gesture").map(call => call.args);
-  h.finishGesture = async () => {
+  h.finishGesture = async (outcome = "completed") => {
     assert.equal(pending.length, 1);
-    pending.shift()();
+    pending.shift()(outcome);
     await tick();
   };
   const render = h.render;
@@ -723,7 +733,7 @@ test("global Tab navigation leaves mirror focus intact so fullscreen shortcuts k
 for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "windowed"} shortcuts preserve button keyboard activation`, async () => {
   const h = await swipeHarness(fullscreen);
   try {
-    const target = { closest: selector => selector.includes("button") ? {} : null };
+    const target = new MirrorElement(selector => selector.includes("button") ? {} : null);
     assert.equal(h.press(" ", { target }).prevented, undefined);
     await tick();
     assert.equal(h.touches().length, 0);
@@ -742,7 +752,7 @@ for (const fullscreen of [false, true]) test((fullscreen ? "fullscreen" : "windo
     assert.equal(h.press("ArrowUp").stopped, true);
     await tick();
     const [{ id, gestureId }] = h.gestures();
-    assert.deepEqual(h.gestures(), [{ id, gestureId, gesture: "up", width: 1080, height: 1920 }]);
+    assert.deepEqual(h.gestures(), [{ id, gestureId, gesture: "up", width: 1080, height: 1920, center: undefined }]);
     assert.equal(id, h.calls.find(call => call.command === "mirror_start").args.id);
     assert.ok(gestureId > 0);
 
@@ -767,6 +777,54 @@ for (const fullscreen of [false, true]) test((fullscreen ? "fullscreen" : "windo
     assert.equal(h.calls.some(call => call.command === "mirror_control" && call.args.data[0] === 0), false);
     await h.runTimeouts(3000);
     assert.equal(h.render().some(node => node.children.includes("方向键滑动 · 空格单击，连按两次双击 · Esc 退出")), false);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("a swipe without movement keeps the mirror connected and allows the queued gesture", async () => {
+  const h = await swipeHarness(false);
+  try {
+    h.press("ArrowRight");
+    await tick();
+    h.press("ArrowDown");
+    await h.finishGesture("noMovement");
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["right", "down"]);
+    await h.finishGesture();
+    assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("a short right click sends Android Back once on release", async () => {
+  const h = await swipeHarness(false);
+  try {
+    const { props } = h.render().find(node => node.type === "canvas");
+    const pointer = { pointerId: 1, button: 2, clientX: 145, clientY: 260, currentTarget: h.canvas, preventDefault() {} };
+    const keyPackets = () => h.calls.filter(call => call.command === "mirror_control" && call.args.data[0] === 0);
+    props.onPointerDown(pointer);
+    await tick();
+    assert.equal(keyPackets().length, 0);
+    props.onPointerUp(pointer);
+    await tick();
+    assert.deepEqual(keyPackets().map(({ args: { data } }) => [data[1], new DataView(Uint8Array.from(data).buffer).getUint32(2)]), [[0, 4], [1, 4]]);
+    assert.deepEqual(h.gestures(), []);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("a right drag dispatches a swipe centered on the pointer down position", async () => {
+  const h = await swipeHarness(false);
+  try {
+    const { props } = h.render().find(node => node.type === "canvas");
+    const pointer = { pointerId: 1, button: 2, clientX: 145, clientY: 260, currentTarget: h.canvas, preventDefault() {} };
+    props.onPointerDown(pointer);
+    props.onPointerMove({ ...pointer, clientX: 190 });
+    await tick();
+    assert.deepEqual(h.gestures(), []);
+    props.onPointerUp({ ...pointer, clientX: 205 });
+    await tick();
+    assert.deepEqual(h.gestures().map(({ gesture, center }) => ({ gesture, center })), [
+      { gesture: "right", center: { x: 0.25, y: 0.25 } },
+    ]);
+    assert.equal(h.calls.some(call => call.command === "mirror_control" && call.args.data[0] === 0), false);
+    await h.finishGesture();
   } finally { h.unmount(); await tick(); }
 });
 
@@ -876,12 +934,12 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
     canvas.props.onPointerUp(pointer); await h.runTimeouts(0);
     assert.deepEqual(h.gestures(), []);
     const inputNode = h.render().find(node => node.type === "input");
-    const input = { value: "", closest: () => ({}) };
+    const input = Object.assign(new MirrorElement(() => ({})), { value: "" });
     inputNode.props.ref.current = input;
     for (const extra of [{ nativeEvent: { isComposing: true } }, { nativeEvent: { keyCode: 229 } }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { metaKey: true }]) {
       assert.equal(h.press("ArrowUp", extra).prevented, undefined);
     }
-    assert.equal(h.press("ArrowUp", { target: { closest: () => ({}) } }).prevented, undefined);
+    assert.equal(h.press("ArrowUp", { target: new MirrorElement(() => ({})) }).prevented, undefined);
     inputNode.props.onCompositionStart({ currentTarget: input });
     assert.equal(h.press("ArrowUp", { target: input }).prevented, undefined);
     inputNode.props.onCompositionEnd({ currentTarget: input, data: "" });
@@ -913,7 +971,7 @@ for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "win
       h.decoders[0].options.output({ displayWidth: 1920, displayHeight: 1080, close() {} });
       h.render();
     }
-    if (reason === "disconnect") h.render().find(node => node.children.includes("断开")).props.onClick();
+    if (reason === "disconnect") h.render().find(node => node.props["aria-label"] === "断开").props.onClick();
     if (reason === "unmount") h.unmount();
     await tick();
     assert.deepEqual(h.cancellations(), [{ id, gestureId }], reason);
@@ -944,7 +1002,7 @@ for (const fullscreen of [false, true]) test((fullscreen ? "fullscreen" : "windo
     const pointer = { pointerId: 1, button: 0, clientX: 540, clientY: 960, currentTarget: target, preventDefault() {} };
     canvas.props.onPointerDown(pointer); canvas.props.onPointerUp(pointer); await tick();
     h.calls.length = 0;
-    const input = { value: "", focus() {}, closest: () => ({}) };
+    const input = Object.assign(new MirrorElement(() => ({})), { value: "", focus() {} });
     h.render().find(node => node.type === "input").props.ref.current = input;
     assert.equal(h.press(" ", { target: input }).prevented, true);
     h.press(" ");
@@ -995,7 +1053,7 @@ test("visible Android keyboard receives space and arrow keys instead of mirror g
 test("space preserves text input, works after exiting fullscreen, and cancellation between queued taps sends no extra touch", async () => {
   const h = await swipeHarness();
   try {
-    for (const extra of [{ nativeEvent: { isComposing: true } }, { ctrlKey: true }, { shiftKey: true }, { target: { closest: () => ({}) } }]) {
+    for (const extra of [{ nativeEvent: { isComposing: true } }, { ctrlKey: true }, { shiftKey: true }, { target: new MirrorElement(() => ({})) }]) {
       assert.equal(h.press(" ", extra).prevented, undefined);
     }
     h.press(" "); h.press(" "); await tick();
@@ -1048,14 +1106,59 @@ test("USB devices can switch to their discovered Wi-Fi address without manual in
   const wifi = { ...usb, serial: "192.168.1.20:5555" };
   const h = harness({ discover: () => h.calls.some(call => call.command === "mirror_connect_wifi") ? [usb, wifi] : [usb] });
   h.render(); await tick();
-  const button = h.render().find(node => node.type === "button" && node.children.includes("切换到 Wi-Fi"));
+  const button = h.render().find(node => node.type === "button" && node.props["aria-label"] === "切换到 Wi-Fi");
   assert.ok(button);
   await button.props.onClick(); await tick();
   assert.deepEqual(h.calls.find(call => call.command === "mirror_connect_wifi").args, { serial: "phone" });
   const deviceSelect = h.render().find(node => node.props["aria-label"] === "Android 设备");
   assert.equal(deviceSelect.props.value, wifi.serial);
+  const options = flatten(deviceSelect.children);
+  assert.equal(options.find(option => option.props.value === usb.serial).children[0], `USB · Phone · ${usb.serial}`);
+  assert.equal(options.find(option => option.props.value === wifi.serial).children[0], `Wi-Fi · Phone · ${wifi.serial}`);
+  assert.equal(h.render().find(node => node.type === "DropdownMenu.Trigger").children[0].type, "Wifi");
   const settingsDevice = h.renderSettings().find(node => node.props.id === "android-alert-device");
   assert.equal(settingsDevice.props.value, wifi.serial);
+
+  deviceSelect.props.onChange({ target: { value: usb.serial } });
+  h.render().find(node => node.props["aria-label"] === "刷新设备").props.onClick();
+  await tick();
+  const tree = h.render();
+  assert.equal(tree.find(node => node.type === "DropdownMenu.Trigger").children[0].type, "Usb");
+  assert.equal(tree.find(node => node.props["aria-label"] === "Android 设备").props.value, usb.serial);
+  connect(tree);
+  await tick();
+  assert.equal(h.calls.find(call => call.command === "mirror_start").args.serial, usb.serial);
+  h.unmount();
+});
+
+test("the connection method chooses a matching device without hiding other transports", async () => {
+  const usb = { serial: "phone", status: "device", model: "Phone", physical_serial: "phone" };
+  const wifi = { ...usb, serial: "adb-phone-test._adb-tls-connect._tcp" };
+  let devices = [usb, { ...wifi, serial: "192.168.1.21:5555", physical_serial: "other" }, wifi];
+  const h = harness({ discover: () => devices });
+  const trigger = () => h.render().find(node => node.type === "DropdownMenu.Trigger");
+  const select = () => h.render().find(node => node.props["aria-label"] === "Android 设备");
+  const choose = label => h.render().find(node => node.type === "DropdownMenu.Item" && node.children.includes(label)).props.onSelect();
+  h.render(); await tick();
+  assert.equal(trigger().children[0].type, "Usb");
+  assert.deepEqual(flatten(select().children).map(option => option.props.value), ["", usb.serial, devices[1].serial, wifi.serial]);
+
+  choose("Wi-Fi 连接");
+  assert.equal(trigger().children[0].type, "Wifi");
+  assert.equal(select().props.value, wifi.serial);
+  assert.deepEqual(flatten(select().children).map(option => option.props.value), ["", usb.serial, devices[1].serial, wifi.serial]);
+
+  devices = [usb];
+  h.render().find(node => node.props["aria-label"] === "刷新设备").props.onClick();
+  await tick();
+  assert.equal(trigger().children[0].type, "Wifi");
+  assert.equal(select().props.value, "");
+  assert.equal(flatten(select().children).find(option => option.props.value === usb.serial).props.disabled, false);
+  assert.equal(h.render().find(node => node.props["aria-label"] === "连接").props.disabled, true);
+
+  choose("USB 连接");
+  assert.equal(select().props.value, usb.serial);
+  h.unmount();
 });
 
 test("file management works before mirroring and toggling it preserves the video session", async () => {
@@ -1089,7 +1192,7 @@ test("FPS measures drawn frames over elapsed time and resets on stalls, hiding a
   h.render();
   draw(); h.advance(1000); h.poll();
   assert.equal(fps(), 1);
-  h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+  h.render().find(node => node.type === "button" && node.props["aria-label"] === "断开").props.onClick();
   assert.equal(fps(), undefined);
   await tick();
   connect(h.render()); await tick();
@@ -1147,7 +1250,7 @@ test("reconnecting at the same resolution shows the first frame and ignores fram
     assert.ok(canvas.props.className.startsWith("block"));
     assert.equal(canvas.props.style.aspectRatio, "1080/1920");
     assert.equal(h.drawnFrames.length, attempt + 1);
-    h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+    h.render().find(node => node.type === "button" && node.props["aria-label"] === "断开").props.onClick();
     assert.ok(h.render().find(node => node.type === "canvas").props.className.startsWith("hidden"));
     output(decoder, 720, 1280);
     assert.equal(h.drawnFrames.length, attempt + 1);
@@ -1180,7 +1283,7 @@ test("screen power button sends one toggle per click and stays disabled while pe
   screenPowerButton(h.render()).props.onClick();
   await tick();
   assert.deepEqual(toggles(), [id, id]);
-  h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+  h.render().find(node => node.type === "button" && node.props["aria-label"] === "断开").props.onClick();
   assert.equal(screenPowerButton(h.render()).props.disabled, true);
   h.unmount();
 });
@@ -1226,7 +1329,7 @@ test("phone speaker restarts audio only and preserves video and screen state", a
     assert.equal(h.calls.filter(call => call.command === "mirror_control").length, screenCommands);
     h.audioState.mirrorAudioByPane.left.toggle();
     await tick(); await tick();
-    h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+    h.render().find(node => node.type === "button" && node.props["aria-label"] === "断开").props.onClick();
     await tick(); await tick();
     connect(h.render()); await tick();
     assert.equal((h.render(), h.audioState.mirrorAudioByPane.left).enabled, false);
@@ -1256,7 +1359,7 @@ test("tab audio on Wi-Fi hands off exclusively to USB mirroring of the same phon
   h.audioState.deviceSerial = "192.168.1.20:5555";
   h.render(); await tick();
   await h.startTabAudio(tab);
-  h.render().find(node => node.props["aria-label"] === "Android 设备").props.onChange({ target: { value: "phone" } });
+  h.render().find(node => node.type === "DropdownMenu.Item" && node.children.includes("USB 连接")).props.onSelect();
   connect(h.render()); await tick();
   try {
     assert.equal(h.audioState.playback.tabId, tab.id);
@@ -1380,7 +1483,7 @@ test("pending audio switch rejects duplicate clicks and cannot reconnect after d
     button.toggle(); button.toggle();
     await tick();
     assert.equal(h.calls.filter(call => call.command === "mirror_audio_start").length, 2);
-    h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+    h.render().find(node => node.type === "button" && node.props["aria-label"] === "断开").props.onClick();
     release(); await tick(); await tick();
     assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 1);
     assert.equal((h.render(), h.audioState.mirrorAudioByPane.left).busy, true);
@@ -1389,7 +1492,7 @@ test("pending audio switch rejects duplicate clicks and cannot reconnect after d
 
 test("disconnect delegates screen restoration to backend stop", async () => {
   const h = harness(); h.render(); await tick(); connect(h.render()); await tick();
-  h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+  h.render().find(node => node.type === "button" && node.props["aria-label"] === "断开").props.onClick();
   await tick(); await tick();
   const commands = h.calls.filter(call => ["mirror_control", "mirror_stop"].includes(call.command)).map(call => call.command);
   assert.deepEqual(commands, ["mirror_control", "mirror_stop", "mirror_stop"]);
@@ -1419,7 +1522,7 @@ for (const toggleAgain of [false, true]) {
       screenPowerButton(h.render()).props.onClick();
       await tick();
     }
-    h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+    h.render().find(node => node.type === "button" && node.props["aria-label"] === "断开").props.onClick();
     await tick(); await tick();
     const commands = h.calls.filter(call => ["mirror_control", "mirror_toggle_screen_power", "mirror_stop"].includes(call.command));
     assert.deepEqual(commands.map(call => call.command), [
@@ -1441,7 +1544,7 @@ for (const unmount of [false, true]) {
     screenPowerButton(h.render()).props.onClick();
     await tick();
     if (unmount) h.unmount();
-    else h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+    else h.render().find(node => node.type === "button" && node.props["aria-label"] === "断开").props.onClick();
     h.releaseKey(); await tick(); await tick();
     assert.equal(h.calls.some(call => call.command === "mirror_toggle_screen_power"), false);
     assert.deepEqual(h.calls.filter(call => call.command === "mirror_stop" || (call.command === "mirror_control" && call.args.data[0] === 10))
@@ -1461,7 +1564,7 @@ for (const unmount of [false, true]) {
     h.render(); await tick(); connect(h.render()); await tick();
     assert.deepEqual(h.calls.filter(call => call.command === "mirror_control").map(call => call.args.data), [[10, 0]]);
     if (unmount) h.unmount();
-    else h.render().find(node => node.type === "button" && node.children.includes("取消连接")).props.onClick();
+    else h.render().find(node => node.type === "button" && node.props["aria-label"] === "取消连接").props.onClick();
     await tick();
     assert.equal(h.calls.some(call => call.command === "mirror_stop"), false);
     h.releaseScreenOff(); await tick(); await tick();
@@ -1578,7 +1681,7 @@ test("leaving the mirror or disconnecting exits fullscreen and preserves a previ
     assert.equal(h.document.fullscreenElement, null);
     assert.equal(h.host.fullscreen, initiallyFullscreen);
     h.render().find(node => node.props["aria-label"] === "投屏全屏").props.onClick(); await tick();
-    h.render().find(node => node.type === "button" && node.children.includes("断开")).props.onClick();
+    h.render().find(node => node.type === "button" && node.props["aria-label"] === "断开").props.onClick();
     h.render(); await tick();
     assert.equal(h.document.fullscreenElement, null);
     assert.equal(h.host.fullscreen, initiallyFullscreen);
@@ -1594,7 +1697,7 @@ test("a reopened tab discovers device changes and stops tracking while inactive"
   let devices = [];
   const h = harness({ discover: () => devices });
   h.render(); await tick();
-  assert.ok(h.render().some(node => node.type === "option" && node.children.includes("未发现设备")));
+  assert.ok(h.render().some(node => node.type === "option" && node.children.includes("未发现 USB 设备")));
   devices = [{ serial: "phone", status: "unauthorized", model: "Phone" }];
   h.deviceChange();
   await h.runTimeouts(100);
@@ -1673,14 +1776,17 @@ test("a connected mirror reads clipboard notifications and filters duplicate and
 test("cancelling startup closes the decoder and cleans up a session that finishes starting late", async () => {
   const h = harness({ delayedStart: true });
   h.render(); await tick();
-  connect(h.render());
+  const button = label => h.render().find(node => node.type === "button" && node.props["aria-label"] === label);
+  assert.deepEqual(button("连接").children.map(child => child.type), ["Unplug"]);
+  button("连接").props.onClick();
   await tick();
   assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 1);
-  h.render().find(node => node.type === "button" && node.children.includes("取消连接")).props.onClick();
+  assert.deepEqual(button("取消连接").children.map(child => child.type), ["X"]);
+  button("取消连接").props.onClick();
   assert.equal(h.decoders[0].state, "closed");
-  assert.equal(h.render().find(node => node.children.includes("正在断开…")).props.disabled, true);
+  assert.equal(button("正在断开…").props.disabled, true);
   await tick();
-  assert.equal(h.render().some(node => node.children.includes("连接")), false);
+  assert.equal(h.render().some(node => node.props["aria-label"] === "连接"), false);
   h.releaseStart(); await tick();
   assert.equal(h.calls.filter(call => call.command === "mirror_stop").length, 2);
   h.unmount();
@@ -1689,14 +1795,14 @@ test("cancelling startup closes the decoder and cleans up a session that finishe
 test("reconnect waits for both backend stop and audio context closure, including stale click handlers", async () => {
   const h = harness({ delayedStop: true, delayedAudioClose: true });
   h.render(); await tick();
-  const staleConnect = h.render().find(node => node.children.includes("连接")).props.onClick;
+  const staleConnect = h.render().find(node => node.props["aria-label"] === "连接").props.onClick;
   staleConnect(); await tick();
-  h.render().find(node => node.children.includes("断开")).props.onClick();
+  h.render().find(node => node.props["aria-label"] === "断开").props.onClick();
   staleConnect(); await tick();
   assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 1);
-  assert.equal(h.render().find(node => node.children.includes("正在断开…")).props.disabled, true);
+  assert.equal(h.render().find(node => node.props["aria-label"] === "正在断开…").props.disabled, true);
   h.releaseStop(); await tick();
-  assert.equal(h.render().some(node => node.children.includes("连接")), false);
+  assert.equal(h.render().some(node => node.props["aria-label"] === "连接"), false);
   h.releaseAudioClose(); await tick();
   connect(h.render()); await tick();
   assert.equal(h.calls.filter(call => call.command === "mirror_start").length, 2);
@@ -1736,9 +1842,6 @@ test("H.264 config, keyframe recovery, background skipping and pointer coordinat
   assert.equal(down.getUint32(10), 540); assert.equal(down.getUint32(14), 960);
   assert.equal(down.getUint16(18), 1080); assert.equal(down.getUint16(20), 1920);
   assert.equal(controls[1].args.data[1], 1);
-  canvas.props.onPointerDown({ ...event, button: 2 }); await tick();
-  assert.deepEqual(h.calls.filter(call => call.command === "mirror_control" && call.args.data[0] === 0)
-    .map(call => [call.args.data[1], new DataView(Uint8Array.from(call.args.data).buffer).getUint32(2)]), [[0, 4], [1, 4]]);
   h.unmount();
 });
 
