@@ -98,8 +98,13 @@ for (const entry of mappings) {
 const args = process.argv.slice(2);
 if (!args.includes('--generate-only')) {
   const env = { ...rustEnvironment(), NEXUSDESK_RUST_TEST_HOST: '1' };
+  const config = [];
+  if (process.platform === 'win32') {
+    const runner = path.join(root, 'scripts', 'run-windows-rust-binary.mjs');
+    config.push('--config', `target.'cfg(windows)'.runner=${JSON.stringify([process.execPath, runner])}`);
+  }
   const result = spawnSync('cargo', [
-    'test', '--manifest-path', path.join(host, 'Cargo.toml'), ...args,
+    'test', '--manifest-path', path.join(host, 'Cargo.toml'), ...config, ...args,
   ], { cwd: host, env, stdio: 'inherit', windowsHide: true });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;

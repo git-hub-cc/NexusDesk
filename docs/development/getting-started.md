@@ -35,13 +35,13 @@ npm run lint:rust
 
 ESLint 检查前端 TypeScript、React Hooks 和 JavaScript 脚本，忽略构建产物、测试夹具与 Rust 测试宿主。`npm run lint:fix` 可自动修复部分问题，会修改源文件。现有代码中的问题也会报告；错误会使命令返回非零退出码，Hooks 依赖提示作为警告显示。
 
-Clippy 检查 Rust 工作区的所有目标和特性，包括测试目标。开发、Clippy、Rust 测试和打包脚本读取 `rust-toolchain.toml`，通过 rustup 定位工具链，并将对应的 Cargo、rustc 和 Clippy 放到子进程 PATH 首位。编译缓存统一放在 `src-tauri/target/rust-1.95.0`，与系统其他版本的缓存隔离；打包脚本也从该目录读取安装程序。项目工具链已声明 `clippy` 组件；已有 Rust 环境缺少组件时运行 `rustup component add clippy --toolchain 1.95.0`。首次检查需要编译依赖，并需要 Tauri 的系统依赖。Clippy 默认报告警告，若需将警告作为失败处理，可运行 `npm run lint:rust -- -- -D warnings`。
+Clippy 检查 Rust 工作区的所有目标和特性，包括测试目标。`npm run cargo`、开发、Clippy、Rust 测试和打包脚本都读取 `rust-toolchain.toml`，通过 rustup 定位工具链，并将其 `bin` 目录放在子进程 PATH 首位。用 `npm run cargo -- --version` 可核对项目使用的 Cargo 版本。编译缓存统一放在 `src-tauri/target/rust-1.100.1`，与系统其他版本的缓存隔离；打包脚本也从该目录读取安装程序。项目工具链已声明 `clippy` 组件；已有 Rust 环境缺少组件时运行 `rustup component add clippy --toolchain 1.100.1`。首次检查需要编译依赖，并需要 Tauri 的系统依赖。Clippy 默认报告警告，若需将警告作为失败处理，可运行 `npm run lint:rust -- -- -D warnings`。
 
 类型、构建、格式和回归测试分别运行：
 
 ```powershell
 npm run build
-cargo fmt --manifest-path src-tauri/Cargo.toml --check
+npm run cargo -- fmt --manifest-path src-tauri/Cargo.toml --check
 npm test
 npm run test:rust
 ```

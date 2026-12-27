@@ -1,6 +1,6 @@
 [package]
 name = "nexusdesk"
-version = "0.2.3"
+version = "0.2.4"
 description = "A Tauri App"
 authors = ["git-hub-cc"]
 edition = "2024"
@@ -40,7 +40,7 @@ futures-util = "0.3"
 toml = "0.8"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 fallible-iterator = "0.3"
-git2 = { version = "0.22.0", features = ["cred"] }
+git2 = { version = "0.22.0", features = ["https", "ssh"] }
 notify = "9.0.1"
 tokio = { version = "1.37.0", features = ["full"] }
 tokio-tungstenite = "0.30.0"
@@ -94,7 +94,7 @@ debug = 1
 
 [profile.release]
 opt-level = 3
-# 避免 Windows Rust 1.95.0 在发布构建的 LTO 阶段发生访问冲突。
+# Windows 发布构建曾在 LTO 阶段发生访问冲突。
 lto = "off"
 codegen-units = 6
 panic = "abort"

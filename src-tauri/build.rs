@@ -1,5 +1,9 @@
 use std::path::{Path, PathBuf};
 
+// 先运行 sherpa-onnx-sys 的构建脚本，准备下方复制所需的 Windows DLL。
+#[cfg(windows)]
+use sherpa_onnx_sys as _;
+
 fn main() {
     // 图标变化时重新嵌入应用资源。
     println!("cargo:rerun-if-changed=icons");

@@ -1,7 +1,7 @@
 {
   "name": "nexusdesk",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -12,6 +12,7 @@
     "build": "node scripts/build.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "cargo": "node scripts/cargo.mjs",
     "lint:rust": "node scripts/lint-rust.mjs",
     "test": "node --test",
     "test:desktop": "node scripts/check-desktop.mjs",

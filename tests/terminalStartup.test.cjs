@@ -484,9 +484,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.deepEqual({ ...terminal.options.windowsPty }, { backend: 'conpty' }, 'the normal-screen resize restores the reflow option');
   firstChannel.onmessage(Uint8Array.of(0xe4, 0xb8).buffer);
   firstChannel.onmessage(Uint8Array.of(0xad).buffer);
-  assert.equal(output.length, 2, 'output batches are scheduled together');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(output.slice(2), [[0xe4, 0xb8, 0xad]], 'a slow resize cannot hold back output indefinitely or reorder bytes');
+  assert.deepEqual(output.slice(2), [[0xe4, 0xb8], [0xad]], 'a slow resize forwards Rust batches directly in byte order');
   assert.deepEqual(acknowledgements, [1]);
   for (const height of [500, 700, 800]) {
     element.clientHeight = height;
@@ -503,7 +501,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.equal(sizes.length, 5, 'queued layout changes collapse to the latest size');
   assert.equal(sizes[4].rows, 40);
   assert.equal(terminal.rows, 40);
-  assert.equal(acknowledgements.length, beforeAck + 1, 'merged packets share one cumulative acknowledgement');
+  assert.equal(acknowledgements.length, beforeAck + 1, 'packets parsed together share one cumulative acknowledgement');
   assert.equal(acknowledgements.at(-1), 3, 'the cumulative acknowledgement counts every parsed packet');
 
   const parseAlertOutput = async (text, row) => {

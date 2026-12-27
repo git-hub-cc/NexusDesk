@@ -155,7 +155,7 @@ pub(super) fn capture(
 ) -> bool {
     let bytes = record.body_bytes();
     if QUEUED_CAPTURE_BYTES
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
             current
                 .checked_add(bytes)
                 .filter(|total| *total <= MAX_QUEUED_CAPTURE_BYTES)

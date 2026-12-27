@@ -7,6 +7,13 @@ mod tests {
     use nexusdesk_lib::core::text_file::TextEncoding;
 
     #[test]
+    fn libgit2_supports_https_and_ssh_remotes() {
+        let version = git2::Version::get();
+        assert!(version.https(), "libgit2 未启用 HTTPS 支持");
+        assert!(version.ssh(), "libgit2 未启用 SSH 支持");
+    }
+
+    #[test]
     fn revision_text_reads_the_selected_commit() {
         let f = Fixture::new();
         f.write("历史文本  \n无结尾换行");

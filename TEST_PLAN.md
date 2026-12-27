@@ -2,8 +2,8 @@
 ## 环境与准备
 
 1. 在仓库根目录执行 `git status --short`，记录已有改动。测试后再次检查，识别测试产生的文件。
-2. 读取 `package.json`、`rust-toolchain.toml` 和本次改动涉及的源码，确认当前命令与工具链。本文按 Node.js 26.x、Rust 1.95.0 编写，后续以仓库声明为准。
-3. 检查 `node --version`、`npm --version`。涉及 Rust 时检查 `rustup show`，并具备 Windows C++ 构建工具、Windows SDK 和 Tauri 所需的 WebView2 环境。
+2. 读取 `package.json`、`rust-toolchain.toml` 和本次改动涉及的源码，确认当前命令与工具链。本文按 Node.js 26.x、Rust 1.100.1 编写，后续以仓库声明为准。
+3. 检查 `node --version`、`npm --version`。涉及 Rust 时，通过 `npm run cargo -- --version` 核对项目实际使用的 Cargo 版本，并具备 Windows C++ 构建工具、Windows SDK 和 Tauri 所需的 WebView2 环境。
 4. 根目录依赖缺失时执行 `npm ci`。官网依赖按 `docs/development/website.md` 准备。依赖下载失败时记录错误和网络条件。
 5. 桌面验收使用独立临时项目，准备中文及含空格路径、文本、Markdown 和当前模块需要的样例文件。Git 操作使用临时仓库，数据库使用样例副本。
 
@@ -75,8 +75,7 @@ $testResults = @()
 $testResults += Invoke-TestStep -Name 'eslint' -Command 'npm.cmd' -CommandArgs @('run', 'lint')
 $testResults += Invoke-TestStep -Name 'build' -Command 'npm.cmd' -CommandArgs @('run', 'build')
 $testResults += Invoke-TestStep -Name 'node-tests' -Command 'npm.cmd' -CommandArgs @('test')
-$testToolchain = ((rustup show active-toolchain) -split '\s+')[0]
-$testResults += Invoke-TestStep -Name 'rust-format' -Command 'rustup' -CommandArgs @('run', $testToolchain, 'cargo', 'fmt', '--manifest-path', 'src-tauri/Cargo.toml', '--check')
+$testResults += Invoke-TestStep -Name 'rust-format' -Command 'npm.cmd' -CommandArgs @('run', 'cargo', '--', 'fmt', '--manifest-path', 'src-tauri/Cargo.toml', '--check')
 $testResults += Invoke-TestStep -Name 'clippy' -Command 'npm.cmd' -CommandArgs @('run', 'lint:rust')
 $testResults += Invoke-TestStep -Name 'rust-tests' -Command 'npm.cmd' -CommandArgs @('run', 'test:rust')
 $testSummary = $testResults | ConvertTo-Json -Depth 3
@@ -135,7 +134,7 @@ npm run test:rust -- --lib hardware_transcription -- --ignored
 | --- | --- | --- |
 | 工作区、保存、文件树 | workspace、saveShortcut、fileOperationHistory、fileTree、localHistory、tree、logicalTree、linkDirectory、paths、recentProjects | 保存队列、外部变更冲突、撤销恢复、中文路径、切换项目 |
 | 编辑器与预览 | editor、expandSelection、formatCode、qmlHighlight、markdown、wikiLink、document、pdfPreview、imagePreview、spreadsheetPreview | 分屏、光标定位、格式化、链接跳转、预览错误反馈 |
-| Git | git、cloneProject、codexCommitMessage | 暂存、差异、冲突、提交、撤销、工作区与索引一致性 |
+| Git | git、cloneProject、codexCommitMessage | 暂存、差异、冲突、提交、撤销、工作区与索引一致性、HTTPS 远程刷新（UI-13） |
 | 浏览器 | browser、codex-bound-browser、codexBrowserLaunch | 导航、标签生命周期、布局、下载、链接与会话恢复 |
 | 聊天、Codex | chat、codex | 输入发送、Markdown、滚动、配置、导出与启动 |
 | 终端、远程 | terminal、remoteWorkspace | 工作目录、输入焦点、历史记录、链接、断线与重连 |
@@ -197,8 +196,18 @@ $LASTEXITCODE
 | UI-10 | 修改设置并重启，切换项目，再打开相应模块 | 设置按其作用范围生效并持久化 |
 | UI-11 | 在样例数据库执行查询、编辑并保存，关闭重开，再尝试无效 SQL | 成功操作可查询确认，错误有反馈，连接可继续使用 |
 | UI-12 | 按改动涉及的功能连接 Android、远程服务、语音模型或 AI 服务，完成一次操作并断开重连 | 成功路径、失败反馈、取消和资源释放均符合界面操作结果 |
+| UI-13 | 在跟踪 HTTPS 远程分支的临时仓库中，依次验证远程分支与本地同步、远程分支领先一个提交时的「刷新远程 Git 状态」 | 分别显示「远程分支已是最新」和「发现远程更新（落后 1 个提交）」。远程跟踪引用已更新，本地 HEAD、暂存区和工作区保持原状，无 TLS 错误 |
 
 标准回归执行 UI-01 至 UI-05，并执行改动涉及的其他项目。外部服务、账号、设备、模型和 GUI 自动化能力缺失时记录 BLOCKED。发布验收补充目标安装包的首次安装、覆盖升级、启动、旧数据读取、卸载结果，并记录安装包版本和测试系统版本。
+
+### HTTPS 远程 Git 刷新回归（UI-13）
+
+1. 使用当前构建的 Windows 桌面应用打开最新的临时克隆。确认 `origin` 使用 HTTPS，当前分支跟踪对应测试分支。在临时克隆中执行 `git ls-remote --exit-code origin HEAD`，确认命令行能够访问远程。记录本地 `git rev-parse HEAD`、`git status --porcelain` 和 `git diff --cached` 的输出。
+2. 在 Git 面板点击「刷新远程 Git 状态」，核对同步提示。通过另一份克隆向同一测试分支推送一个提交，推送完成后直接回到待测应用，再点击同一按钮。
+3. 在待测克隆中执行 `git rev-parse '@{upstream}'` 和 `git rev-list --count 'HEAD..@{upstream}'`。确认远程跟踪引用指向新提交、落后数为 `1`，并对照步骤 1 核对本地状态。
+4. 如果命令行可访问远程，但应用提示 `there is no TLS stream available; class=Ssl (16)`，记录为失败，并保存应用版本及原始报错。如果命令行也无法访问测试远程，记录为 `BLOCKED` 并附上命令行错误。
+
+配套离线回归执行 `npm run test:rust -- --test git libgit2_supports_https_and_ssh_remotes`，确认应用链接的 libgit2 启用了 HTTPS 和 SSH。
 
 ### 自动执行桌面文件回归
 
@@ -235,7 +244,7 @@ try {
 
 1. 用升级前的版本运行相关用例，保存样例副本和预期结果。旧版生成的 Zstandard 请求或响应、用户配置、面板布局和 SQLite 数据库应保留原始副本，供新版复测。Office、PDF 和 ZIP 优先复用已有样本，记录文件来源、格式和预期内容。样本或环境缺失时，按下文记录为 `BLOCKED`。
 2. 按下列阶段和提交粒度执行模块回归。Rust 批次运行格式检查、Clippy 和 Rust 测试，前端批次运行 ESLint、构建及相关 Node 测试。按用例补真实桌面验收，官网改动同时执行官网构建。每阶段收尾执行标准回归，涉及 Windows 原生绑定或 ONNX Runtime 时增加发布验收。
-3. 核对对应依赖清单及锁文件中的实际解析版本和功能开关。Rust 在 `src-tauri` 中用 `cargo tree` 检查依赖链，必要时用 `cargo tree -e features -i <包名>@<版本>` 检查启用的功能。前端在根目录及受影响的 `website` 中用 `npm ls` 检查实际版本和依赖关系。
+3. 核对对应依赖清单及锁文件中的实际解析版本和功能开关。在根目录用 `npm run cargo -- tree --manifest-path src-tauri/Cargo.toml --locked` 检查 Rust 依赖链，必要时追加 `-e features -i <包名>@<版本>` 检查启用的功能。前端在根目录及受影响的 `website` 中用 `npm ls` 检查实际版本和依赖关系。
 4. 逐用例记录提交、解析版本、样例、预期与实际结果。保留自动化日志和桌面证据，安装包用例另记包型、版本及 Windows 版本。该批次所需用例全部 `PASS` 后方可合入。
 
 ### 阶段 1 · 小跨度 Rust 更新
@@ -281,7 +290,7 @@ try {
 | --- | --- | --- |
 | DEP-16 | `dirs → 7.0.0`，先单独验证 | 用同一 Windows 测试用户执行覆盖升级，比较配置、工作区、浏览器配置文件、媒体库、语音模型及数据库的实际解析路径，确认原数据可读取，写入落在预期路径且重启后可见。 |
 | DEP-17 | `notify → 9.0.1`，单独升级 | 在临时项目中从外部创建、连续写入、重命名和删除文件，验证树和编辑区刷新以及 UI-03 的冲突保护。切换项目后确认旧项目的变化不会误刷新当前项目。跑 `tests/workspaceWatcher.test.mjs` 和 Rust 工作区监听测试。 |
-| DEP-18 | `git2 → 0.22.0`，单独升级 | 在已有临时仓库和含空格的路径中执行 UI-06，并验证克隆、冲突、撤销和工作区刷新。需要远端时使用测试仓库，核对暂存区、提交及分支状态与命令行 Git 一致。 |
+| DEP-18 | `git2 → 0.22.0`，单独升级 | 执行 UI-06 和 UI-13，运行 UI-13 的配套离线回归。在已有临时仓库和含空格的路径中验证克隆、冲突、撤销和工作区刷新，核对暂存区、提交及分支状态与命令行 Git 一致。 |
 | DEP-19 | `windows`、`windows-core`、`windows-sys → 0.101.0`，联合验证 | 核对应用直接依赖的绑定版本与 Win32 功能，允许 Cargo 为 `winreg` 保留 `windows-sys 0.61` 系列。用目标 Windows 安装包验证首次安装、覆盖升级及卸载，实测剪贴板和原生拖放、截图和全局快捷键、窗口交互与终端启动及关闭。 |
 | DEP-20 | `rusqlite → 0.44.0`，单独提交 | 核对 `bundled` 功能。用升级前的数据库副本跑 Rust 数据库测试和 UI-11，核对已有表结构、记录和 BLOB，验证增删改、关闭重开、无效 SQL 后继续查询及数据一致性。 |
 

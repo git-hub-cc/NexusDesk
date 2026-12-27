@@ -187,9 +187,12 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
   const clearScrollbackAfterCommand = useRef(false);
   const fillHistory = useRef<(command: string, execute?: boolean) => void>(() => {});
   const historyClickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const matches = dismissedHistoryQuery === query ? [] : matchTerminalHistory(history, query);
+  const matches = !active || dismissedHistoryQuery === query ? [] : matchTerminalHistory(history, query);
   const matchesRef = useRef(matches);
   matchesRef.current = matches;
+  const isActive = useRef(active);
+  isActive.current = active;
+  const updateVisibility = useRef<() => void>(() => {});
   const autoFitRef = useRef<() => void>(() => {});
   const shouldAutoResize = useRef(false);
   shouldAutoResize.current = active && autoResize;
@@ -243,7 +246,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
     const terminal = new Terminal({
       allowProposedApi: true,
       altClickMovesCursor: false,
-      cursorBlink: true,
+      cursorBlink: isActive.current,
       fontSize: Math.max(14, Number.parseFloat(style.getPropertyValue("--ide-font-ui-base"))),
       fontFamily: style.getPropertyValue("--ide-font-terminal").trim(),
       fontWeight: "500",
@@ -373,6 +376,13 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       pendingPaste = undefined;
       terminal.paste(text);
     };
+    const updateHistoryQuery = () => {
+      if (isActive.current) setQuery(historyReady && !exited ? readCommand() ?? '' : '');
+    };
+    updateVisibility.current = () => {
+      terminal.options.cursorBlink = isActive.current;
+      updateHistoryQuery();
+    };
     const parsedOutput = terminal.onWriteParsed(() => {
       updateAlertPreview();
       if (disposed || exited) return;
@@ -384,7 +394,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
         // xterm 没有公开清理滚动缓冲的方法，使用标准的 CSI 3 J 擦除滚动缓冲。
         terminal.write("\x1b[3J");
       }
-      setQuery(historyReady ? readCommand() ?? '' : '');
+      updateHistoryQuery();
     });
     const cwdReport = session.remoteId ? undefined : terminal.parser.registerOscHandler(7, value => {
       const cwd = terminalCwdFromOsc7(value, navigator.userAgent.includes("Windows"));
@@ -644,9 +654,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
     let writeScheduled = false;
     let nextInputBatch = 0;
     let pendingInputBatch: number | undefined;
-    // 合并连续输出，减少 xterm 解析和布局次数。
-    const outputQueue: Uint8Array[] = [];
-    let outputFlushTimer: ReturnType<typeof setTimeout> | undefined;
+    // Rust 已合批。仅在调整终端网格时暂存收到的数据。
+    const pausedOutput: Uint8Array[] = [];
     const queueInput = (data: string) => {
       pendingWrite += data;
       if (data.includes('\x03')) console.info(`Terminal interrupt queued id=${id} pending_chars=${pendingWrite.length}`);
@@ -715,14 +724,10 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
           resizeAlert.bufferType === buffer.type && resizeAlert.text === line.text) return;
       void playAndroidAlert(rule.serial);
     };
-    const writeOutputBatch = () => {
-      const chunks = outputQueue.splice(0, 8);
-      const merged = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0));
-      let offset = 0;
-      for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
-      terminal.write(merged, () => {
+    const writeOutput = (data: Uint8Array) => {
+      terminal.write(data, () => {
         if (disposed) return;
-        parsedBatches += chunks.length;
+        parsedBatches++;
         if (!acknowledgementScheduled) {
           acknowledgementScheduled = true;
           void Promise.resolve().then(() => { acknowledgementScheduled = false; return acknowledgeOutput(); });
@@ -730,24 +735,18 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
         checkAndroidAlert();
       });
     };
-    const scheduleOutput = () => {
-      if (disposed || outputPaused || outputFlushTimer !== undefined || !outputQueue.length) return;
-      outputFlushTimer = setTimeout(() => {
-        outputFlushTimer = undefined;
-        if (disposed || outputPaused || !outputQueue.length) return;
-        writeOutputBatch();
-        scheduleOutput();
-      }, 0);
+    const drainPausedOutput = () => {
+      for (const data of pausedOutput) writeOutput(data);
+      pausedOutput.length = 0;
     };
     const waitForParsedOutput = () => new Promise<void>(resolve => {
-      while (outputQueue.length) writeOutputBatch();
       // 空写入的回调排在本轮已送入 xterm 的所有输出之后。
       finishOutputBarrier = resolve;
       terminal.write("", resolve);
     }).finally(() => { finishOutputBarrier = undefined; });
     const resumeOutput = () => {
       outputPaused = false;
-      scheduleOutput();
+      drainPausedOutput();
     };
     const visibleLayout = () => {
       const { clientWidth, clientHeight } = element;
@@ -896,8 +895,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
         receivedBatches++;
         const data = new Uint8Array(packet);
         if (receivedBatches % 32 === 1) console.debug(`[terminal] output received id=${id} received=${receivedBatches} parsed=${parsedBatches} bytes=${data.byteLength}`);
-        outputQueue.push(data);
-        scheduleOutput();
+        if (outputPaused) pausedOutput.push(data);
+        else writeOutput(data);
       } else {
         exited = true;
         void releaseProxy();
@@ -1001,9 +1000,9 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       cancelAnimationFrame(layoutFrame);
       cancelAnimationFrame(resizeFrame);
       clearTimeout(historyClickTimer.current);
-      clearTimeout(outputFlushTimer);
       finishOutputBarrier?.();
-      outputQueue.length = 0;
+      pausedOutput.length = 0;
+      updateVisibility.current = () => {};
       fillHistory.current = () => {};
       parsedOutput.dispose();
       cwdReport?.dispose();
@@ -1044,6 +1043,10 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- cwd 会随 shell 报告动态更新，不应销毁 PTY。
   }, [session.id, session.name, session.command, session.remoteId, session.initialPaste]);
+
+  useEffect(() => {
+    updateVisibility.current();
+  }, [active]);
 
   useEffect(() => {
     if (!focusRequest) return;

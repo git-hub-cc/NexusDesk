@@ -79,7 +79,7 @@ test('recovers local ConPTY bundle paths when a repaint loses soft wrap flags', 
 test('recovers exact Codex installer link ranges without including padding, size or punctuation', async () => {
   const { Terminal } = require('@xterm/xterm');
   const head = String.raw`C:\Users\user\Desktop\NexusDesk\src-tauri\target\rust-`;
-  const tail = String.raw`1.95.0\release\bundle\nsis\NexusDesk_0.1.48_x64-setup.exe`;
+  const tail = String.raw`1.100.1\release\bundle\nsis\NexusDesk_0.1.48_x64-setup.exe`;
   for (const suffix of [' (43.58 MiB)', ';', '；', ',', '.', '; (43.58 MiB)', ' (43.58 MiB);', '']) {
     const terminal = new Terminal({ cols: 90, rows: 8, allowProposedApi: true });
     try {

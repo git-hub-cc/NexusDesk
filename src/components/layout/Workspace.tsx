@@ -339,7 +339,7 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
                 if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
                 onPanelDragging(false);
               }} onPointerCancel={() => onPanelDragging(false)} onLostPointerCapture={() => onPanelDragging(false)} />
-              <div className="min-h-0 flex-1 overflow-hidden"><BottomPanel onOpenTerminalSettings={() => { setSettingsSection("terminal"); setSettingsOpen(true); }} /></div>
+              <div className="min-h-0 flex-1 overflow-hidden"><BottomPanel visible={bottomPanelVisible} onOpenTerminalSettings={() => { setSettingsSection("terminal"); setSettingsOpen(true); }} /></div>
             </div>
           </div>
         </div>

@@ -85,8 +85,8 @@ const sessionSortingStrategy: SortingStrategy = args => {
 
 const codexBrowserProfile = { id: "codex-browser", name: "Codex · 网页", command: "codex", icon: "codex-browser" };
 
-export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings: () => void }) {
-  const { bottomPanelTab: activeTab, bottomPanelVisible, setBottomPanelTab } = useLayoutStore();
+export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: boolean; onOpenTerminalSettings: () => void }) {
+  const { bottomPanelTab: activeTab, setBottomPanelTab } = useLayoutStore();
   const { profiles, sessions, activeSessionId, focusRequest, createSession, removeSession, setActiveSessionId, reorderSessions, toggleSessionPin, launchError, clearLaunchError, autoResizeTerminal, setAutoResizeTerminal } = useTerminalStore();
   const [gitInstalled, setGitInstalled] = useState<boolean | null>(null);
   const [exitedSessions, setExitedSessions] = useState<Record<string, boolean>>({});
@@ -354,9 +354,9 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     <div className="flex-1 min-h-0 overflow-hidden">
       {gitInstalled && activeTab === "git" && <PanelErrorBoundary panelName="Git 面板"><GitPanel /></PanelErrorBoundary>}
       {sessions.map(session => {
-        const active = activeTab === "terminal" && activeSessionId === session.id;
+        const active = visible && activeTab === "terminal" && activeSessionId === session.id;
         return <TerminalSession key={session.id} session={session} active={active}
-          focusRequest={bottomPanelVisible && active && focusRequest?.sessionId === session.id ? focusRequest : undefined}
+          focusRequest={active && focusRequest?.sessionId === session.id ? focusRequest : undefined}
           autoResize={autoResizeTerminal} onExit={handleExit} />;
       })}
     </div>

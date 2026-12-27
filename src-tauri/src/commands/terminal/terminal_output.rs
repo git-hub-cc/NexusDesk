@@ -14,7 +14,7 @@ use tokio::{
 
 pub(in crate::commands) const READ_SIZE: usize = 8 * 1024;
 const QUEUE_CHUNKS: usize = 16;
-const BATCH_TARGET_BYTES: usize = 16 * 1024;
+const BATCH_TARGET_BYTES: usize = 64 * 1024;
 const BATCH_DELAY: Duration = Duration::from_millis(8);
 const IN_FLIGHT_BATCHES: u64 = 4;
 
@@ -96,6 +96,7 @@ async fn forward_output(
         let Some(mut batch) = reader.recv().await else {
             break;
         };
+        // 输出密集时在 Rust 端合批，低流量时仍按固定时限发送。
         let deadline = Instant::now() + BATCH_DELAY;
         while batch.len() < BATCH_TARGET_BYTES {
             match timeout_at(deadline, reader.recv()).await {

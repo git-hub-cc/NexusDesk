@@ -16,6 +16,7 @@ function harness(installed) {
   let index = 0;
   let effects = [];
   const GitPanel = () => {};
+  const TerminalSession = () => {};
   const mocks = {
     react: {
       useState(initial) {
@@ -35,6 +36,7 @@ function harness(installed) {
     '@/stores/terminalStore': { getTerminalIcon: profile => profile.icon ?? 'terminal', useTerminalStore: Object.assign(() => terminal, { getState: () => terminal, setState: () => {} }) },
     '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: 'C:/workspace' }) } },
     '@/components/git/GitPanel': { GitPanel },
+    './TerminalSession': { TerminalSession },
     '@/components/AppErrorBoundary': { PanelErrorBoundary: 'PanelErrorBoundary' },
     '@dnd-kit/core': { DndContext: 'DndContext', PointerSensor: 'PointerSensor', closestCenter: () => {}, useSensor: () => ({}), useSensors: () => [] },
     '@dnd-kit/sortable': { SortableContext: 'SortableContext', horizontalListSortingStrategy: () => {}, useSortable: () => ({}) },
@@ -46,15 +48,31 @@ function harness(installed) {
     require: name => mocks[name] ?? {},
   };
   vm.runInNewContext(compiled, context);
-  function render() {
+  function render(visible = true) {
     index = 0;
     effects = [];
-    const tree = context.exports.BottomPanel({ onOpenTerminalSettings() {} });
+    const tree = context.exports.BottomPanel({ visible, onOpenTerminalSettings() {} });
     effects.forEach(effect => effect());
     return tree;
   }
-  return { layout, terminal, render, GitPanel };
+  return { layout, terminal, render, GitPanel, TerminalSession };
 }
+
+test('hiding the panel keeps the selected terminal mounted with its view inactive', () => {
+  const f = harness(false);
+  f.terminal.sessions = [{ id: 'shell', name: 'Shell', command: '' }];
+  f.terminal.activeSessionId = 'shell';
+  const findSession = node => {
+    if (Array.isArray(node)) return node.map(findSession).find(Boolean);
+    if (node?.type === f.TerminalSession) return node.props;
+    return node?.props && findSession(node.props.children);
+  };
+
+  assert.equal(findSession(f.render(true)).active, true);
+  const hidden = findSession(f.render(false));
+  assert.equal(hidden.active, false);
+  assert.equal(hidden.session, f.terminal.sessions[0]);
+});
 
 function contains(tree, type) {
   if (Array.isArray(tree)) return tree.some(child => contains(child, type));
