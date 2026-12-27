@@ -22,6 +22,14 @@ export default defineConfig(({ command }) => ({
         nativeMenu: path.resolve(import.meta.dirname, "src/native-menu.html"),
       },
       onLog(level, log, defaultHandler) {
+        if (
+          level === "warn" &&
+          log.code === "MODULE_LEVEL_DIRECTIVE" &&
+          log.id?.replaceAll("\\", "/").endsWith("/node_modules/react-compiler-runtime/dist/index.js") &&
+          log.message.includes('directive "use no memo"')
+        ) {
+          return;
+        }
         if (level === "warn" && log.code === "PLUGIN_TIMINGS") {
           // Rolldown 在诊断文本中报告构建总耗时。
           const duration = log.message.match(/\bof this (\d+(?:\.\d+)?)(ms|s) build\b/);
