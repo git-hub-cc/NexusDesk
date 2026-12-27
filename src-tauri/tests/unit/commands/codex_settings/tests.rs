@@ -187,3 +187,35 @@ name = ""
         Some("custom")
     );
 }
+
+#[test]
+fn copied_profile_keeps_its_own_saved_api_key() {
+    let mut previous = ApiRouting {
+        profiles: vec![ApiProfile {
+            id: "source".into(),
+            api_key: Some("source-key".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut routing = ApiRouting {
+        active_profile_id: "copy".into(),
+        profiles: vec![ApiProfile {
+            id: "copy".into(),
+            api_key_source_ids: vec!["unsaved-copy".into(), "source".into()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let draft = routing.clone();
+
+    merge_routing(&mut routing, &previous).unwrap();
+    assert_eq!(routing.profiles[0].api_key.as_deref(), Some("source-key"));
+    assert!(routing.profiles[0].api_key_configured);
+
+    previous.profiles[0].api_key = Some("updated-source-key".into());
+    previous.profiles.extend(routing.profiles);
+    let mut routing = draft;
+    merge_routing(&mut routing, &previous).unwrap();
+    assert_eq!(routing.profiles[0].api_key.as_deref(), Some("source-key"));
+}

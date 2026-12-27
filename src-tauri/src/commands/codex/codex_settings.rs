@@ -113,6 +113,8 @@ pub(super) struct ApiProfile {
     pub api_key: Option<String>,
     #[serde(default)]
     pub api_key_configured: bool,
+    #[serde(default, skip_serializing)]
+    pub(super) api_key_source_ids: Vec<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -207,11 +209,15 @@ fn merge_routing(routing: &mut ApiRouting, previous: &ApiRouting) -> Result<(), 
             .as_deref()
             .is_none_or(|key| key.trim().is_empty())
         {
-            profile.api_key = previous
-                .profiles
-                .iter()
-                .find(|old| old.id == profile.id)
-                .and_then(|old| old.api_key.clone());
+            profile.api_key = std::iter::once(&profile.id)
+                .chain(&profile.api_key_source_ids)
+                .find_map(|id| {
+                    previous
+                        .profiles
+                        .iter()
+                        .find(|old| old.id == *id)
+                        .and_then(|old| old.api_key.clone())
+                });
         }
         profile.api_key_configured = profile.api_key.is_some();
     }
