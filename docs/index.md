@@ -9,7 +9,7 @@ secondaryLabel: 探索使用指南
 featuresTitle: 工具各有所长，工作自在一处。
 featuresDescription: 从项目文件到参考资料，从网页任务到语音记录，为每一步找到顺手的工具。
 downloadTitle: 下一段心流，从这里开始。
-downloadDescription: 轻量版按需下载语音模型，内置模型版可直接离线识别，完整版包含更多功能依赖。
+downloadDescription: 基础版按需下载模型，模型版内置识别模型，联机安装版通过 WinGet 获取常用工具，完整版随包提供工具。
 highlights:
   - label: 逻辑分区
     text: 文件散落各处，资料归于一处。

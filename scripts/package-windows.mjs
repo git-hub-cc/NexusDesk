@@ -11,8 +11,18 @@ const require = createRequire(import.meta.url);
 const tauriCli = require.resolve("@tauri-apps/cli/tauri.js");
 const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 const rustEnv = rustEnvironment();
-const noSttModel = process.argv.includes("--no-stt-model");
-const full = process.argv.includes("--full");
+const editions = process.argv.slice(2);
+const requested = editions.length ? editions : ["base", "models", "online"];
+const modelConfigs = [
+  "src-tauri/tauri.ocr.conf.json",
+  "src-tauri/tauri.model.conf.json",
+];
+const configs = new Map([
+  ["base", ["src-tauri/tauri.base.conf.json"]],
+  ["models", modelConfigs],
+  ["online", [...modelConfigs, "src-tauri/tauri.online.conf.json"]],
+  ["full", [...modelConfigs, "src-tauri/tauri.full.conf.json"]],
+]);
 const softwareDirectory = join(root, "src-tauri", "resources", "software");
 const softwareFiles = [
   "adb/adb.exe", "adb/AdbWinApi.dll", "adb/AdbWinUsbApi.dll",
@@ -85,25 +95,21 @@ function copyInstaller(label) {
 }
 
 try {
-  if (full && noSttModel) throw new Error("--full 不能与 --no-stt-model 同时使用");
-  if (full) validateSoftware();
-  if (full) {
+  if (requested.some(edition => !configs.has(edition))) {
+    throw new Error("安装包类型必须为 base、models、online 或 full");
+  }
+  if (requested.includes("full")) {
+    validateSoftware();
     await new Promise((resolve, reject) => {
       const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(root, "scripts", "prepare-full-software.ps1")], { cwd: root, stdio: "inherit", windowsHide: true });
       child.on("error", reject);
       child.on("exit", code => code === 0 ? resolve() : reject(new Error(`准备完整版本软件包失败：${code}`)));
     });
-    await ensureModel();
-    await runTauri(["build", "--config", "src-tauri/tauri.model.conf.json", "--config", "src-tauri/tauri.full.conf.json"]);
-    copyInstaller("full");
-  } else {
-    await runTauri(["build"]);
-    copyInstaller("no-stt");
-    if (!noSttModel) {
-      await ensureModel();
-      await runTauri(["build", "--config", "src-tauri/tauri.model.conf.json"]);
-      copyInstaller("stt");
-    }
+  }
+  for (const edition of new Set(requested)) {
+    if (edition !== "base") await ensureModel();
+    await runTauri(["build", ...configs.get(edition).flatMap(config => ["--config", config])]);
+    copyInstaller(edition);
   }
 } catch (error) {
   console.error(error.message);

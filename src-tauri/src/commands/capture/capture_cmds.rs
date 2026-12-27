@@ -1,4 +1,5 @@
 use image::RgbaImage;
+use std::path::{Path, PathBuf};
 use std::sync::{
     Mutex, OnceLock,
     atomic::{AtomicBool, Ordering},
@@ -9,26 +10,29 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 #[derive(Default)]
 pub struct CaptureState {
     ocr: Mutex<Option<crate::core::ocr::Ocr>>,
+    ocr_models: tokio::sync::OnceCell<PathBuf>,
     pub shortcut_error: Mutex<Option<String>>,
     pub(crate) active: AtomicBool,
     pub(crate) proxy: OnceLock<winit::event_loop::EventLoopProxy<super::native_capture::Message>>,
 }
 
 impl CaptureState {
+    async fn prepare_ocr(&self, app: &tauri::AppHandle) -> Result<&Path, String> {
+        self.ocr_models
+            .get_or_try_init(|| super::ocr_models::prepare(app))
+            .await
+            .map(PathBuf::as_path)
+    }
+
     fn recognize(
         &self,
-        app: &tauri::AppHandle,
+        models: &Path,
         image: &image::RgbImage,
         document: bool,
     ) -> Result<String, String> {
         let mut engine = self.ocr.lock().map_err(|e| e.to_string())?;
         if engine.is_none() {
-            *engine = Some(crate::core::ocr::Ocr::load(
-                &app.path()
-                    .resource_dir()
-                    .map_err(|e| e.to_string())?
-                    .join("resources/ocr"),
-            )?);
+            *engine = Some(crate::core::ocr::Ocr::load(models)?);
         }
         let engine = engine.as_mut().ok_or("OCR 初始化失败")?;
         if document {
@@ -47,6 +51,11 @@ impl CaptureState {
 
 #[tauri::command]
 pub async fn document_ocr(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<String, String> {
+    let models = app
+        .state::<CaptureState>()
+        .prepare_ocr(&app)
+        .await?
+        .to_owned();
     tauri::async_runtime::spawn_blocking(move || {
         let image = image::load_from_memory(&bytes)
             .map_err(|e| e.to_string())?
@@ -54,7 +63,7 @@ pub async fn document_ocr(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<Strin
         if image.width() > 1920 || image.height() > 1200 {
             return Err("OCR 图像分块尺寸过大".into());
         }
-        app.state::<CaptureState>().recognize(&app, &image, true)
+        app.state::<CaptureState>().recognize(&models, &image, true)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -166,8 +175,9 @@ pub(crate) fn complete(
             match action {
                 "ocr" => {
                     let state = app.state::<CaptureState>();
+                    let models = tauri::async_runtime::block_on(state.prepare_ocr(&app))?;
                     let text = state.recognize(
-                        &app,
+                        models,
                         &image::DynamicImage::ImageRgba8(image).to_rgb8(),
                         false,
                     )?;

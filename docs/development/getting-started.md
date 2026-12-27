@@ -48,25 +48,18 @@ npm run test:rust
 
 ### Windows 打包
 
-生成标准安装包和内置语音识别模型的安装包，输出到 `release` 目录：
+运行 `npm run package:windows` 会生成基础版、模型版和联机安装版，输出到 `release` 目录。也可以单独构建各版。
 
-```powershell
-npm run package:windows
-```
+| 版本 | 单独构建命令 | 安装包后缀 |
+| --- | --- | --- |
+| 基础版 | `npm run package:windows-base` | `-base.exe` |
+| 模型版 | `npm run package:windows-models` | `-models.exe` |
+| 联机安装版 | `npm run package:windows-online` | `-online.exe` |
+| 完整版 | `npm run package:windows-full` | `-full.exe` |
 
-仅生成不含内置语音识别模型的轻量安装包：
+基础版首次使用语音或文字识别时下载模型。其他三个包内置 OCR 和 STT 模型，打包时缺少 STT 模型会从 Hugging Face 下载。联机安装版在安装主程序后通过 WinGet 安装 ADB、scrcpy、FFmpeg、yt-dlp、Git、LibreOffice 和 Codex CLI。失败项可在软件管理页重试，日志位于 `%TEMP%/NexusDesk-online-software.log`。
 
-```powershell
-npm run package:windows-no-stt-model
-```
-
-轻量版可在首次使用语音识别时下载模型；内置模型版的打包过程需要访问 Hugging Face 下载模型。
-
-完整版本包含 STT 模型以及 ADB、scrcpy、FFmpeg、yt-dlp、Git、LibreOffice、Codex CLI，运行以下命令输出 `release/NexusDesk-x.x.x-full.exe`：
-
-```powershell
-npm run package:windows-full
-```
+#### 完整版软件准备
 
 打包前，将 Windows x64 的完整可移动发行目录放入 `src-tauri/resources/software/`，保持以下布局（DLL、支持文件和许可证也必须保留，不能仅复制 exe）：
 
@@ -82,17 +75,17 @@ npm run package:windows-full
 
 `libreoffice/` 还必须包含且仅包含一个官方 x64 `.msi` 安装包。脚本检查入口文件，将 LibreOffice MSI 和其他六个软件的 ZIP 包嵌入安装程序。生成的中间文件位于 `src-tauri/resources/full-installers/`。本地打包默认使用已准备的软件，请保留许可证。也可在安装了 7-Zip 且 `7z` 可通过 PATH 调用的 Windows 环境中，先运行 `node scripts/download-full-software.mjs --resolve`，再运行 `node scripts/download-full-software.mjs` 自动准备软件。
 
-安装 full 版时需要可正常运行的 winget（Microsoft 应用安装程序）。除 Codex 外，安装器先检查已有随包软件入口，再用 `winget list --id ... --exact` 查询，已安装则跳过；缺失时从随包 MSI 静默安装 LibreOffice，其他软件部署到应用的 `software/` 目录。LibreOffice 安装后再次验证 winget 识别结果。便携软件由 NexusDesk 管理，不注册成 winget 软件；软件管理页会识别这些入口并显示“随包软件”，安装前也会复查，避免再次通过 winget 安装。卸载随包软件仅移除对应目录，权限不足时请求管理员权限。应用启动时将这些目录加入自身及子进程的 PATH。winget 查询错误或安装失败会中止安装，日志保存在 `%TEMP%/NexusDesk-full-software.log`；LibreOffice 安装日志在同目录 `NexusDesk-LibreOffice.log`。winget 查询可能需要访问软件源，因此不保证完全离线安装。系统安装的 LibreOffice 在卸载 NexusDesk 时保留。Rust、Python 和 Node.js 仍按需安装。
+完整版通过文件和系统路径检查已有工具，从随包 MSI 静默安装缺失的 LibreOffice，并将其他缺失工具部署到应用的 `software/` 目录。软件管理页将其中的工具显示为“随包软件”，应用启动时将这些目录加入自身及子进程的 PATH。安装失败会中止安装，日志保存在 `%TEMP%/NexusDesk-full-software.log`，LibreOffice 安装日志为同目录的 `NexusDesk-LibreOffice.log`。系统安装的 LibreOffice 在卸载 NexusDesk 时保留。Rust、Python 和 Node.js 仍按需安装。
 
 Full 版安装和升级时校验并部署完整 Codex 包，保留系统安装的 Codex 和用户登录配置。NexusDesk 的普通终端可以运行 `codex`。应用内 Codex 默认使用随包版本，可在软件管理页查看版本或切换为系统版本，也可在终端配置中指定自定义可执行文件路径。
 
-三种安装包统一使用 `NexusDesk` 应用名称与卸载注册信息，包文件名仍区分 `no-stt`、`stt`、`full`。检测到旧版 `NexusDesk-full` 或 `NexusDesk-stt` 时，安装阶段会先卸载旧主程序；没有普通版安装目录时优先沿用旧目录，保留其中的随包软件。迁移失败会中止安装。
+四种安装包统一使用 `NexusDesk` 应用名称与卸载注册信息。基础版覆盖安装时移除安装目录内的随包模型。检测到旧版 `NexusDesk-full` 或 `NexusDesk-stt` 时，安装阶段会先卸载旧主程序；没有普通版安装目录时优先沿用旧目录，保留其中的随包软件。迁移失败会中止安装。
 
 ### GitHub 自动发布
 
-推送到 `master` 后，GitHub Actions 会比较本次推送前后 `package.json` 的版本号。版本未变化或对应 `v版本号` Release 已存在时跳过；版本变化时构建 Windows x64 轻量版（`no-stt`）、内置语音模型版（`stt`）和包含外部软件的完整版（`full`），三个安装包全部构建成功后创建 Release 并自动生成更新说明。
+推送到 `master` 后，GitHub Actions 会比较本次推送前后 `package.json` 的版本号。版本未变化或对应 `v版本号` Release 已存在时跳过；版本变化时构建四种 Windows x64 安装包，全部构建成功后创建 Release 并自动生成更新说明。
 
-新增版本先在 Windows runner 验证轻量版静默安装、覆盖安装和卸载。首次上架使用 `wingetcreate new` 加上对应 Release 的 `NexusDesk-版本号-no-stt.exe` 下载地址，核对包标识 `git-hub-cc.NexusDesk`、发布者 `git-hub-cc`、x64 架构、machine 安装范围和 nullsoft 安装类型，验证清单并提交微软仓库。首次清单合并后，在 GitHub Actions secrets 配置具有 `public_repo` 权限的 `WINGET_TOKEN`，并在 Actions variables 设置 `WINGET_ENABLED=true`。后续 Release 创建成功后，固定 commit 的 `winget-releaser` 自动提交轻量版更新 PR。未启用时跳过该任务；启用后缺少令牌或提交失败将使该任务失败，已创建的 Release 会保留。PR 仍需通过 WinGet 仓库验证和审核后才会同步给用户。
+新增版本先在 Windows runner 验证基础版静默安装、与模型版切换和卸载。首次上架使用 `wingetcreate new` 加上对应 Release 的 `NexusDesk-版本号-base.exe` 下载地址，核对包标识 `git-hub-cc.NexusDesk`、发布者 `git-hub-cc`、x64 架构、machine 安装范围和 nullsoft 安装类型，验证清单并提交微软仓库。首次清单合并后，在 GitHub Actions secrets 配置具有 `public_repo` 权限的 `WINGET_TOKEN`，并在 Actions variables 设置 `WINGET_ENABLED=true`。后续 Release 创建成功后，固定 commit 的 `winget-releaser` 自动提交基础版更新 PR。未启用时跳过该任务；启用后缺少令牌或提交失败将使该任务失败，已创建的 Release 会保留。PR 仍需通过 WinGet 仓库验证和审核后才会同步给用户。
 
 安装包发布者从 `user` 调整为 `git-hub-cc`，安装位置和语言设置仍使用旧的 `Software\user` 注册表路径，以兼容既有普通版及早期模型版、完整版的安装目录。卸载信息中的 Publisher 使用新的发布者。
 
@@ -100,7 +93,7 @@ Full 版安装和升级时校验并部署完整 Codex 包，保留系统安装�
 
 每次解析生成 `release/software-lock.json`，记录实际版本、下载地址、SHA256、清单 commit 和来源，作为 Actions 的 `software-provenance` artifact 保存。该记录用于追溯构建内容，不提交到源码；手动补发时会重新解析当前软件版本。完整版仍受软件压缩包总量 1400 MiB 的限制。
 
-为已有 Release 补充附件时，在 Actions 的 `Release Windows application` 中选择 `Run workflow`，在 `tag` 中填写已有版本标签（如 `v0.1.11`）。流水线使用所选标签的应用源码和当前工作流版本的下载工具，构建三个版本，只上传 Release 中缺失的安装包，不覆盖已有附件。首次使用需先将新的工作流和下载工具推送到 GitHub，再从包含这些改动的分支运行。对应标签和 Release 必须已存在。
+为已有 Release 补充附件时，在 Actions 的 `Release Windows application` 中选择 `Run workflow`，在 `tag` 中填写已有版本标签（如 `v0.1.11`）。流水线使用所选标签的应用源码和当前工作流版本的下载工具，构建该标签支持的安装包，只上传缺失附件。对应标签和 Release 必须已存在。
 
 发布正式版本时，请同步更新 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock` 中的项目版本，再推送到 `master`。自动发布支持 `x.y.z` 格式；首次创建分支的推送没有旧版本可比较，会跳过发布。仅修改其他代码不会创建 Release。
 

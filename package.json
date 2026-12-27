@@ -22,8 +22,10 @@
     "icons": "tauri icon src/assets/nexusdesk.svg",
     "tauri:dev": "node scripts/tauri-dev.mjs",
     "package:windows": "node scripts/package-windows.mjs",
-    "package:windows-full": "node scripts/package-windows.mjs --full",
-    "package:windows-no-stt-model": "node scripts/package-windows.mjs --no-stt-model"
+    "package:windows-base": "node scripts/package-windows.mjs base",
+    "package:windows-models": "node scripts/package-windows.mjs models",
+    "package:windows-online": "node scripts/package-windows.mjs online",
+    "package:windows-full": "node scripts/package-windows.mjs full"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

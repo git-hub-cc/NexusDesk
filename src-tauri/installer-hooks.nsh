@@ -43,6 +43,12 @@
 
 ; 注册为 Windows 的浏览器候选，并让旧版 Windows 直接使用 HTTP/HTTPS 关联。
 !macro NSIS_HOOK_POSTINSTALL
+  !ifmacrodef NEXUSDESK_REMOVE_BUNDLED_MODELS
+    !insertmacro NEXUSDESK_REMOVE_BUNDLED_MODELS
+  !endif
+  !ifmacrodef NEXUSDESK_INSTALL_ONLINE_SOFTWARE
+    !insertmacro NEXUSDESK_INSTALL_ONLINE_SOFTWARE
+  !endif
   SetRegView 64
   WriteRegStr HKLM "Software\Clients\StartMenuInternet\${PRODUCTNAME}" "" "${PRODUCTNAME}"
   WriteRegStr HKLM "Software\Clients\StartMenuInternet\${PRODUCTNAME}" "LocalizedString" "${PRODUCTNAME}"

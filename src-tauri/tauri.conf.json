@@ -83,7 +83,6 @@
     "resources": {
       "../LICENSE": "licenses/NexusDesk-LICENSE.txt",
       "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
-      "resources/ocr/*": "resources/ocr/",
       "resources/runtime/DirectML.dll": "DirectML.dll",
       "resources/stt-runtime/*.dll": "",
       "resources/runtime/DirectML-LICENSE.txt": "DirectML-LICENSE.txt"

@@ -113,6 +113,11 @@ jobs:
             throw 'Windows PowerShell 5.1 is required.'
           }
           node --test tests/fullSoftwareInstaller.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path -LiteralPath 'tests/onlineSoftwareInstaller.test.mjs') {
+            node --test tests/onlineSoftwareInstaller.test.mjs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Install release tooling dependencies
         run: npm ci --ignore-scripts
         working-directory: .release-tools
@@ -149,7 +154,7 @@ jobs:
           name: ${{ needs.version.outputs.tag }}-windows
           path: release/*.exe
           if-no-files-found: error
-      - name: Test silent installation, reinstall and uninstall
+      - name: Test silent installation, edition switch and uninstall
         if: github.event_name == 'push'
         timeout-minutes: 10
         shell: pwsh
@@ -157,18 +162,24 @@ jobs:
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
-          $installer = (Resolve-Path -LiteralPath "release/NexusDesk-$version-no-stt.exe").Path
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusDesk'
           if (Test-Path -LiteralPath $key) { throw '测试环境已有 NexusDesk。' }
-          foreach ($operation in '安装', '重装') {
+          foreach ($edition in 'base', 'models', 'base') {
+            $installer = (Resolve-Path -LiteralPath "release/NexusDesk-$version-$edition.exe").Path
             $process = Start-Process -FilePath $installer -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
-            if ($process.ExitCode -ne 0) { throw "$operation 失败，退出码 $($process.ExitCode)" }
+            if ($process.ExitCode -ne 0) { throw "$edition 安装失败，退出码 $($process.ExitCode)" }
             $entry = Get-ItemProperty -LiteralPath $key
             if ($entry.DisplayVersion -ne $version -or $entry.Publisher -ne 'git-hub-cc' -or $entry.DisplayName -ne 'NexusDesk') {
-              throw "$operation 后卸载注册信息不匹配。"
+              throw "$edition 安装后卸载注册信息不匹配。"
             }
-            $binary = Join-Path $entry.InstallLocation.Trim('"') 'NexusDesk.exe'
+            $location = $entry.InstallLocation.Trim('"')
+            $binary = Join-Path $location 'NexusDesk.exe'
             if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw '缺少主程序。' }
+            $models = @(
+              Get-ChildItem -LiteralPath $location -Filter '*.onnx' -Recurse -File
+            )
+            if ($edition -eq 'base' -and $models.Count -ne 0) { throw '基础版安装目录含有模型。' }
+            if ($edition -eq 'models' -and $models.Count -ne 4) { throw '模型版未安装完整的 OCR 和语音模型。' }
           }
           $process = Start-Process -FilePath $entry.UninstallString.Trim('"') -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
           if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $binary)) {
@@ -181,8 +192,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
-          $version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
-          $installers = @('no-stt', 'stt', 'full') | ForEach-Object {
+          $package = Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json
+          $version = $package.version
+          # 手动为历史标签补发时，以该标签支持的安装包为准。
+          $editions = if ($package.scripts.'package:windows-base') { 'base', 'models', 'online', 'full' } else { 'no-stt', 'stt', 'full' }
+          $installers = $editions | ForEach-Object {
             $file = Join-Path 'release' "NexusDesk-$version-$_.exe"
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "缺少安装包：$file" }
             (Resolve-Path -LiteralPath $file).Path
@@ -213,5 +227,5 @@ jobs:
         with:
           identifier: git-hub-cc.NexusDesk
           release-tag: ${{ needs.version.outputs.tag }}
-          installers-regex: 'NexusDesk-[0-9]+\.[0-9]+\.[0-9]+-no-stt\.exe$'
+          installers-regex: 'NexusDesk-[0-9]+\.[0-9]+\.[0-9]+-base\.exe$'
           token: ${{ secrets.WINGET_TOKEN }}

@@ -35,7 +35,7 @@ export function SpeechRecognitionSettings() {
         <label className="grid gap-1">最短语音时长（秒）<input className={selectClass} type="number" min="0.1" max="5" step="0.1" value={preferences.minDurationSeconds} onChange={event => updateNumber("minDurationSeconds", event.currentTarget.valueAsNumber)} /><span className="text-ui-sm/4 text-ide-text-secondary">过短的录音片段不会识别。</span></label>
         <label className="grid gap-1">最少识别字符数<input className={selectClass} type="number" min="1" max="20" step="1" value={preferences.minTextLength} onChange={event => updateNumber("minTextLength", event.currentTarget.valueAsNumber)} /><span className="text-ui-sm/4 text-ide-text-secondary">识别结果不足此长度时会丢弃。</span></label>
       </div>
-      <p className="text-ui-sm/4 text-ide-text-secondary">内置模型版安装包可直接离线识别；轻量版首次使用时会下载模型。当前使用 CPU 推理。</p>
+      <p className="text-ui-sm/4 text-ide-text-secondary">基础版首次使用时下载模型，其他安装包已内置模型。当前使用 CPU 推理。</p>
       <label className="flex items-start gap-2"><input className="mt-1 accent-ide-accent" type="checkbox" checked={preferences.filterNoise} onChange={event => update({ ...preferences, filterNoise: event.target.checked })} /><span>过滤杂音标记<span className="mt-1 block text-ui-sm/4 text-ide-text-secondary">忽略音乐、掌声、静音等非语音标记。</span></span></label>
     </div>
   </SettingsPage>;
