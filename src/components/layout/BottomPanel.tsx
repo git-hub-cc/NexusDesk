@@ -1,5 +1,5 @@
 import { useHorizontalOverflow } from "@/hooks/useHorizontalOverflow";
-import { readCodexBrowserMcpEnabled, useCodexBrowserMcp } from "@/hooks/useCodexBrowserMcp";
+import { DEFAULT_BROWSER_MCP_PROMPT, readCodexBrowserMcpEnabled, readCodexBrowserMcpPrompt, useCodexBrowserMcp } from "@/hooks/useCodexBrowserMcp";
 // src/components/layout/BottomPanel.tsx
 import { PanelMinimizeButton } from "./PanelMinimizeButton";
 import { isSnapshot } from "@/features/workspace/utils/snapshot";
@@ -239,7 +239,8 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     }
     const configArgs = browserConfig.map(value => `-c '${value.replace(/'/g, "''")}'`).join(" ");
     const profile = { ...codexBrowserProfile, command: `codex ${configArgs} --no-alt-screen` };
-    if (await createSession(profile, workspace.rootPath)) {
+    const prompt = await readCodexBrowserMcpPrompt().catch(() => DEFAULT_BROWSER_MCP_PROMPT);
+    if (await createSession(profile, workspace.rootPath, prompt)) {
       const id = useTerminalStore.getState().activeSessionId;
       setExitedSessions(prev => { const next = { ...prev }; delete next[id]; return next; });
       setBottomPanelTab("terminal");

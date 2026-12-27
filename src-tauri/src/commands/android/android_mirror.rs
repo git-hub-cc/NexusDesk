@@ -2319,7 +2319,7 @@ fn start(
             "clipboard_autosync=true",
             if secondary.is_some() { "max_fps=30" } else { "max_fps=60" },
             "video_bit_rate=4000000",
-            "video_codec_options=i-frame-interval=1,repeat-previous-frame-after:long=2000000",
+            "video_codec_options=i-frame-interval=1",
             &format!("max_size={max_size}"),
         ]);
         let (display_sender, display_receiver) = std::sync::mpsc::sync_channel(1);

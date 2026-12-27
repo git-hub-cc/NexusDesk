@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { codexSettingsApi, type CodexApiProfile, type CodexNewlineShortcut, type CodexSettings } from "@/utils/api";
 import { settingsStorage } from "@/utils/globalSettings";
 import { AUTO_REVIEW_PROMPT_KEY, DEFAULT_AUTO_REVIEW_PROMPT } from "@/features/codex/utils/codexReview";
-import { readCodexBrowserMcpEnabled, useCodexBrowserMcp } from "@/hooks/useCodexBrowserMcp";
+import { DEFAULT_BROWSER_MCP_PROMPT, readCodexBrowserMcpEnabled, useCodexBrowserMcp, useCodexBrowserMcpPrompt } from "@/hooks/useCodexBrowserMcp";
 import { readSettingsDraft, useSettingsAutosave, waitForSettingsSave } from "@/utils/useSettingsAutosave";
 import { SettingsPage } from "./SettingsPage";
 
@@ -62,6 +62,7 @@ export function CodexSettings() {
   const [trustMode, setTrustMode] = useState(false);
   const [useWebscoutSearch, setUseWebscoutSearch] = useState(false);
   const [browserMcpEnabled, setBrowserMcpEnabled] = useCodexBrowserMcp();
+  const [browserMcpPrompt, setBrowserMcpPrompt] = useCodexBrowserMcpPrompt();
   const [savingBrowserMcp, setSavingBrowserMcp] = useState(false);
   const [browserMcpError, setBrowserMcpError] = useState("");
   const [showTooltips, setShowTooltips] = useState(true);
@@ -164,6 +165,11 @@ export function CodexSettings() {
           {browserMcpError && <span role="alert" className="block text-ui-sm/4 text-ide-status-red">{browserMcpError}</span>}
         </span>
       </label>
+      {browserMcpEnabled && <label className="ml-6 grid gap-1 border-l border-ide-panel-border pl-3">
+        网页会话提示词
+        <textarea className={`${inputClass} min-h-20 resize-y`} value={browserMcpPrompt} onChange={event => setBrowserMcpPrompt(event.target.value)} placeholder={DEFAULT_BROWSER_MCP_PROMPT} spellCheck={false} />
+        <span className="text-ui-sm/4 text-ide-text-secondary">打开 Codex 并打开新网页时自动填入，按 Enter 发送。留空使用默认提示词。</span>
+      </label>}
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-0.5 accent-ide-accent" checked={autoReview} onChange={event => setAutoReview(event.target.checked)} />
         <span><span className="block">自动审核模式</span><span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">开启后，在底部面板点击审核按钮，提交未忽略的变更并填入审核提示词，按 Enter 发送。</span></span>
