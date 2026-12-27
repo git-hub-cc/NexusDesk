@@ -40,13 +40,20 @@ function Invoke-TestStep {
     )
     $testLogPath = Join-Path $testLogDir ($Name + '.log')
     $testWriter = [System.IO.StreamWriter]::new($testLogPath, $false, $testEncoding)
+    $testWriter.AutoFlush = $true
     $testStart = Get-Date
     $testExitCode = 1
     try {
         $testWriter.WriteLine('Command: ' + $Command + ' ' + ($CommandArgs -join ' '))
-        & $Command @CommandArgs 2>&1 | Out-String -Stream | ForEach-Object {
-            $testWriter.WriteLine($_)
-            Write-Host $_
+        & $Command @CommandArgs 2>&1 | ForEach-Object {
+            $testLine = if ($_ -is [System.Management.Automation.ErrorRecord] -and
+                $_.FullyQualifiedErrorId -in @('NativeCommandError', 'NativeCommandErrorMessage')) {
+                $_.Exception.Message
+            } else {
+                $_.ToString()
+            }
+            $testWriter.WriteLine($testLine)
+            Write-Host $testLine
         }
         $testExitCode = $LASTEXITCODE
         if ($null -eq $testExitCode) { $testExitCode = 1 }
@@ -80,6 +87,8 @@ Write-Host ('Logs: ' + $testLogDir)
 
 快速回归保留前三项调用，并将 `node-tests` 的参数替换为选定文件，例如 `@('test', '--', 'tests/workspaceSave.test.mjs', 'tests/saveShortcut.test.mjs')`。在自动化进程中根据 `summary.json` 中全部退出码判定结果，失败项汇总后返回非零状态。
 
+PowerShell 5.1 会将部分原生命令的标准错误包装为 `NativeCommandError`。日志记录其中的消息正文。对于 Cargo，`Compiling` 和 `Finished` 等进度也会写入标准错误，仍按命令退出码判定结果，并另行记录实际的警告。
+
 ### 单项调用
 
 ```powershell
@@ -100,6 +109,23 @@ npm --prefix website run build
 `<测试名称关键字>` 是待替换占位符。Rust 测试入口会生成测试宿主并注入测试映射，执行时使用项目的 `test:rust` 脚本。Clippy 脚本负责项目工具链和缓存配置。默认 Clippy 警告单独记录，退出码按脚本原有行为判定。
 
 顺序执行 Rust 自动化、桌面验收和 LibreOffice 补测。关闭本次 `tauri:dev` 启动的窗口并等命令结束，再执行 LibreOffice 补测。需要记录结果时，在同一日志目录调用 `Invoke-TestStep -Name 'libreoffice' -Command 'npm.cmd' -CommandArgs @('run', 'test:libreoffice')`。
+
+### Sherpa-ONNX 模型补测
+
+升级 Sherpa-ONNX 或其运行库时，使用本地 SenseVoice 模型和一段有预期文字的语音样例。测试会验证两次识别以及取消检查。有桌面会话时，同时用 CLI 提交转写并等待同一任务 ID 完成，核对 `data.result.text`。
+
+将下列路径替换为实际文件。`NEXUSDESK_STT_MODEL` 指向同时含 `model.int8.onnx` 和 `tokens.txt` 的目录。样例转换需要本机 `ffmpeg`，输出格式为 16 kHz 单声道小端 float32。`NEXUSDESK_STT_EXPECT` 可设置要匹配的文字片段。
+
+```powershell
+$env:NEXUSDESK_STT_MODEL = 'C:/测试样例/SenseVoice 模型'
+$env:NEXUSDESK_STT_AUDIO = 'C:/测试样例/语音 回归.f32'
+$env:NEXUSDESK_STT_EXPECT = 'hello world'
+ffmpeg -nostdin -hide_banner -loglevel error -i 'C:/测试样例/语音 回归.wav' -ac 1 -ar 16000 -f f32le $env:NEXUSDESK_STT_AUDIO
+if ($LASTEXITCODE -ne 0) { throw '语音样例转换失败' }
+npm run test:rust -- --lib hardware_transcription -- --ignored
+```
+
+第一个 `--` 将参数传给 `test:rust`，第二个 `--` 将 `--ignored` 传给 Rust 测试程序。使用日志函数时传入 `@('run', 'test:rust', '--', '--lib', 'hardware_transcription', '--', '--ignored')`。报告记录匹配结果及测试退出码。模型或样例缺失时记录 `BLOCKED`。
 
 ## 模块选择
 
@@ -174,7 +200,7 @@ $LASTEXITCODE
 
 标准回归执行 UI-01 至 UI-05，并执行改动涉及的其他项目。外部服务、账号、设备、模型和 GUI 自动化能力缺失时记录 BLOCKED。发布验收补充目标安装包的首次安装、覆盖升级、启动、旧数据读取、卸载结果，并记录安装包版本和测试系统版本。
 
-### 自动执行 UI-03
+### 自动执行桌面文件回归
 
 在仓库根目录的 PowerShell 会话创建临时项目，再通过独立的本机 WebView2 调试端口启动桌面应用。示例端口为 19473，占用时为两条命令选用同一个可用端口。
 
@@ -193,11 +219,15 @@ try {
 }
 ```
 
-窗口打开后，在另一个仓库根目录的 PowerShell 会话执行 `npm run test:desktop -- '<上一步输出的临时项目路径>' 19473`。脚本通过项目按钮的无障碍名称定位展开标题和紧凑徽标，在原生菜单 WebView 中创建冲突测试文件，并校验编辑缓冲区与磁盘内容。临时项目保留新建文件供复核。完成后关闭测试窗口并等开发命令退出。
+窗口打开后，在另一个仓库根目录的 PowerShell 会话执行 `npm run test:desktop -- '<上一步输出的临时项目路径>' 19473 --workspace`。标准回归使用 `--workspace`，通过项目按钮的无障碍名称定位项目，检查保存后关闭及双击重开（UI-02）、外部修改冲突（UI-03）、原生标签菜单分屏及搜索（UI-04），以及新建、重命名、删除和撤销删除（UI-05）。省略 `--workspace` 时单独执行 UI-03。
+
+脚本会等待本次右键触发的原生菜单更新，撤销删除前将焦点移回物理文件树。临时项目保留测试文件供复核。另行执行 UI-01 的重启恢复和 UI-05 的 Windows 原生拖放。完成后关闭测试窗口并等开发命令退出。
 
 ### Windows 原生拖放验收
 
-发布验收时，在 UI-05 的临时项目中新建文本文件和目标文件夹。打开文本文件，在物理文件树按住鼠标左键把它拖入目标文件夹。展开目标文件夹，核对文件树、打开的标签、源路径和目标路径上的磁盘状态。将焦点移回文件树，按 `Ctrl+Z`，核对原路径及文件内容恢复。记录 Windows 版本及实际结果。仅向 WebView 派发投放事件时，记录 Windows 原生拖放为待验证。
+标准回归和发布验收均在 UI-05 的临时项目中新建文本文件和目标文件夹。打开文本文件，在物理文件树按住鼠标左键把它拖入目标文件夹。展开目标文件夹，确认文件树和打开标签指向目标，源路径已移除，目标文件内容与移动前一致。将焦点移回文件树，按 `Ctrl+Z`，确认源路径、文件内容及标签恢复，目标文件已移除。
+
+记录 Windows 版本、源路径、目标路径及移动前后和撤销后的状态。实际拖放结果偏离预期时记录 `FAIL`。当前环境无法执行原生鼠标拖放时，仅将这一步记为 `BLOCKED`。向 WebView 派发的合成投放事件单独记录为脚本结果。
 
 ## 结果判定与报告
 
