@@ -135,9 +135,11 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   class MockTerminal {
     options = {};
     oscHandlers = new Map();
+    pendingParsed = 0;
+    barriers = [];
     constructor(options) {
       terminal = this; this.options = options;
-      this.buffer = { active: { type: 'normal', baseY: 100, getLine: row => ({ translateToString: () => this.lines?.[row] ?? '' }) } };
+      this.buffer = { active: { type: 'normal', baseY: 100, viewportY: 100, getLine: row => ({ translateToString: () => this.lines?.[row] ?? '' }) } };
       this.cols = 80; this.rows = 24;
       this.parser = { registerOscHandler: (identifier, handler) => {
         this.oscHandlers.set(identifier, handler);
@@ -149,6 +151,14 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     onResize() { return { dispose() {} }; }
     attachCustomKeyEventHandler(handler) { this.keys = handler; }
     refresh(first, last) { this.refreshedRows = [first, last]; }
+    resize(cols, rows) {
+      this.reflowDisabledDuringResize = this.options.windowsPty?.disableReflow === true;
+      this.cols = cols;
+      this.rows = rows;
+    }
+    scrollToBottom() { this.buffer.active.viewportY = this.buffer.active.baseY; }
+    scrollToLine(line) { this.buffer.active.viewportY = line; }
+    registerMarker() { return { isDisposed: true, dispose() {} }; }
     scrollLines(lines) { this.scrolled = (this.scrolled ?? 0) + lines; }
     unicode = {};
     loadAddon(addon) { addon.activate?.(this); } open() {} focus() { focusCalls.push(this); } dispose() {}
@@ -156,10 +166,21 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     onData(handler) { this.data = handler; return { dispose() {} }; }
     input(data) { this.data(data); }
     write(bytes, callback) {
-      if (typeof bytes === 'string') { screenClears.push(bytes); return; }
+      if (typeof bytes === 'string') {
+        if (bytes) screenClears.push(bytes);
+        if (callback && this.pendingParsed) this.barriers.push(callback);
+        else callback?.();
+        return;
+      }
       output.push(Array.from(bytes));
       if (bytes[0] === 27) this.data('\x1b[1;1R');
-      if (callback) parsed.push(callback);
+      if (callback) {
+        this.pendingParsed++;
+        parsed.push(() => {
+          callback();
+          if (!--this.pendingParsed) this.barriers.splice(0).forEach(finish => finish());
+        });
+      }
     }
     writeln() {} hasSelection() { return false; }
   }
@@ -221,9 +242,10 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     '@xterm/xterm': { Terminal: MockTerminal },
     '@xterm/addon-fit': { FitAddon: class {
       activate(instance) { this.terminal = instance; }
+      proposeDimensions() { return { cols: Math.floor(element.clientWidth / 10), rows: Math.floor(element.clientHeight / 20) }; }
       fit() {
-        this.terminal.cols = Math.floor(element.clientWidth / 10);
-        this.terminal.rows = Math.floor(element.clientHeight / 20);
+        const { cols, rows } = this.proposeDimensions();
+        this.terminal.resize(cols, rows);
       }
     } },
     '@xterm/addon-unicode11': { Unicode11Addon: class {} },
@@ -280,7 +302,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText, context);
-  context.exports.TerminalSession({ session: { id: 'session', command: 'codex', cwd: '/work' }, active: true, autoResize: true, resizeRequest: { sessionId: 'session', version: 0 } });
+  context.exports.TerminalSession({ session: { id: 'session', command: 'codex', cwd: '/work' }, active: true, autoResize: true });
   const cleanupEffects = effects.map(effect => effect()).filter(dispose => typeof dispose === 'function');
   const cleanup = () => cleanupEffects.forEach(dispose => dispose());
   assert.equal(terminal.options.fontSize, 14);
@@ -303,7 +325,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   assert.equal(terminal.options.altClickMovesCursor, false, 'Alt-click cannot reposition the terminal cursor');
   assert.equal(terminal.keys({ type: 'keydown', key: 'Alt', altKey: true }), false, 'Alt does not activate xterm selection mode');
   assert.equal(terminal.keys({ type: 'keyup', key: 'Alt', altKey: false }), false, 'Alt release does not activate xterm selection mode');
-  assert.match(fs.readFileSync(`${__dirname}/../src/App.css`, 'utf8'), /\.terminal-host \.xterm\.column-select\.focus\s*\{\s*cursor:\s*text\s*!important;/, 'xterm column-select state keeps a text pointer under Alt+Ctrl');
+  assert.match(fs.readFileSync(`${__dirname}/../src/App.css`, 'utf8'), /\.terminal-host \.xterm\.column-select\.focus\s*\{\s*cursor:\s*var\(--ide-text-pointer\)\s*!important;/, 'xterm column-select state keeps a text pointer under Alt+Ctrl');
   let prevented = 0, stopped = 0;
   const wheel = { deltaY: -3, deltaMode: 1, preventDefault() { prevented++; }, stopPropagation() { stopped++; } };
   wheelHandlers[0](wheel);
@@ -341,7 +363,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const nextEffect = effects.length;
   terminalState.activeSessionId = 'second';
   terminalState.focusRequest = { sessionId: 'second' };
-  context.exports.TerminalSession({ session: { id: 'second', command: 'codex', cwd: '/work' }, active: true, focusRequest: terminalState.focusRequest, autoResize: true, resizeRequest: { sessionId: 'second', version: 0 } });
+  context.exports.TerminalSession({ session: { id: 'second', command: 'codex', cwd: '/work' }, active: true, focusRequest: terminalState.focusRequest, autoResize: true });
   const cleanupSecondEffects = effects.slice(nextEffect).map(effect => effect()).filter(dispose => typeof dispose === 'function');
   const secondTerminal = terminal;
   const cleanupSecond = () => cleanupSecondEffects.forEach(dispose => dispose());
@@ -456,12 +478,14 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   observers[0]();
   await flushLayout();
   assert.equal(sizes.length, 4);
-  assert.deepEqual(screenClears, ['\x1b[2J\x1b[3J'], 'Codex clears the display and scrollback when its normal-buffer dimensions change');
+  assert.deepEqual(screenClears, [], 'a resize preserves the display and scrollback');
+  assert.equal(terminal.reflowDisabledDuringResize, true, 'Codex redraws the normal screen without xterm reflow');
+  assert.equal(terminal.options.windowsPty.disableReflow, undefined, 'the normal-screen resize restores the reflow option');
   firstChannel.onmessage(Uint8Array.of(0xe4, 0xb8).buffer);
   firstChannel.onmessage(Uint8Array.of(0xad).buffer);
-  assert.equal(output.length, 2, 'output waits briefly for an ongoing PTY resize');
-  await new Promise(resolve => setTimeout(resolve, 60));
-  assert.deepEqual(output.slice(2), [[0xe4, 0xb8], [0xad]], 'a slow resize cannot hold back output indefinitely or reorder bytes');
+  assert.equal(output.length, 2, 'output batches are scheduled together');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(output.slice(2), [[0xe4, 0xb8, 0xad]], 'a slow resize cannot hold back output indefinitely or reorder bytes');
   assert.deepEqual(acknowledgements, [1]);
   for (const height of [500, 700, 800]) {
     element.clientHeight = height;
@@ -471,14 +495,14 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   }
   holdResize = false;
   finishResize();
+  const beforeAck = acknowledgements.length;
+  parsed.splice(0).forEach(callback => callback());
+  await flushLayout();
   await flushLayout();
   assert.equal(sizes.length, 5, 'queued layout changes collapse to the latest size');
   assert.equal(sizes[4].rows, 40);
   assert.equal(terminal.rows, 40);
-  const beforeAck = acknowledgements.length;
-  parsed.splice(0).forEach(callback => callback());
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(acknowledgements.length, beforeAck + 1, 'multiple parse callbacks share one cumulative acknowledgement');
+  assert.equal(acknowledgements.length, beforeAck + 1, 'merged packets share one cumulative acknowledgement');
   assert.equal(acknowledgements.at(-1), 3, 'the cumulative acknowledgement counts every parsed packet');
 
   const parseAlertOutput = async (text, row) => {
@@ -496,6 +520,51 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   now += 200;
   await parseAlertOutput('Build done again', 10);
   assert.deepEqual(androidAlerts, ['phone', 'phone'], 'a later identical line still triggers a new alert');
+
+  firstChannel.onmessage(Uint8Array.of(66).buffer);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const beforeWidthSwitch = sizes.length;
+  element.clientWidth = 180;
+  observers[0]();
+  await flushLayout();
+  assert.equal(sizes.length, beforeWidthSwitch, 'a mode switch waits for output already being parsed');
+  element.clientWidth = 960;
+  observers[0]();
+  parsed.shift()();
+  await flushLayout();
+  await flushLayout();
+  assert.deepEqual(sizes.slice(beforeWidthSwitch).map(size => size.cols), [96], 'a superseded mode is never applied after the output barrier');
+
+  const { Terminal } = require('@xterm/xterm');
+  const history = '0123456789ABCDEFGHIJ';
+  const realTerminal = new Terminal({ cols: 40, rows: 4, allowProposedApi: true, windowsPty: terminal.options.windowsPty });
+  const writeToRealTerminal = data => new Promise(resolve => realTerminal.write(data, resolve));
+  const mockBuffer = terminal.buffer;
+  const mockResize = terminal.resize;
+  try {
+    await writeToRealTerminal(`${history}\r\n${'output\r\n'.repeat(5)}\x1b[?1049h`);
+    assert.equal(realTerminal.buffer.active.type, 'alternate');
+    terminal.buffer = realTerminal.buffer;
+    terminal.resize = (cols, rows) => {
+      mockResize.call(terminal, cols, rows);
+      realTerminal.options.windowsPty = terminal.options.windowsPty;
+      realTerminal.resize(cols, rows);
+    };
+    element.clientWidth = 100;
+    element.clientHeight = 80;
+    observers[0]();
+    await flushLayout();
+    assert.equal(realTerminal.cols, 10);
+    await writeToRealTerminal('\x1b[?1049l');
+    const buffer = realTerminal.buffer.active;
+    assert.equal(buffer.type, 'normal');
+    assert.ok(buffer.getLine(1).isWrapped);
+    assert.equal(buffer.getLine(0).translateToString(true) + buffer.getLine(1).translateToString(true), history);
+  } finally {
+    terminal.buffer = mockBuffer;
+    terminal.resize = mockResize;
+    realTerminal.dispose();
+  }
 
   const beforeWrites = writes.length;
   terminal.data('a');

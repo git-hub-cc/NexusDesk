@@ -81,6 +81,25 @@ test("layout panels and all split ratios survive restart and stay isolated per p
   assert.equal(restarted.useLayoutStore.getState().markdownSplitRatio, 30);
 });
 
+test("bottom panel mode and visibility change in a single layout update", () => {
+  const { useLayoutStore } = harness();
+  useLayoutStore.getState().openBottomPanel("terminal");
+  const layouts = [];
+  const unsubscribe = useLayoutStore.subscribe(state => {
+    layouts.push([state.bottomPanelWidth, state.bottomPanelVisible, state.leftSidebarVisible, state.bottomPanelTab]);
+  });
+  const { toggleBottomPanelMode } = useLayoutStore.getState();
+  toggleBottomPanelMode("sidebar");
+  toggleBottomPanelMode("full");
+  toggleBottomPanelMode("full");
+  unsubscribe();
+  assert.deepEqual(layouts, [
+    ["sidebar", true, true, "terminal"],
+    ["full", true, true, "terminal"],
+    ["full", false, true, "terminal"],
+  ]);
+});
+
 test("snapshot viewers cannot overwrite UI state and corrupt records use defaults", () => {
   const env = harness(new Map(), true);
   env.writeUI("A", "layout", { leftSidebarVisible: true });

@@ -19,7 +19,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
   speechOpenRef.current = speechOpen;
   const {
     leftSidebarVisible, rightSidebarVisible, bottomPanelVisible, bottomPanelWidth,
-    toggleLeftSidebar, toggleRightSidebar, setBottomPanelWidth,
+    toggleLeftSidebar, toggleRightSidebar, toggleBottomPanelMode,
   } = useLayoutStore();
 
   useEffect(() => {
@@ -136,15 +136,7 @@ export function ActivityBar({ settingsOpen, onLeaveSettings }: { settingsOpen: b
           <button key={mode} type="button" disabled={isSnapshot} className={activityBarButtonClass}
             aria-label={label} title={label} aria-pressed={bottomPanelVisible && bottomPanelWidth === mode}
             onClick={() => {
-              const layout = useLayoutStore.getState();
-              if (layout.bottomPanelVisible && layout.bottomPanelWidth === mode) {
-                useLayoutStore.setState({ bottomPanelVisible: false });
-                onLeaveSettings();
-                return;
-              }
-              setBottomPanelWidth(mode);
-              if (mode === "sidebar" && !layout.leftSidebarVisible) layout.toggleLeftSidebar();
-              layout.openBottomPanel(layout.bottomPanelTab);
+              toggleBottomPanelMode(mode);
               onLeaveSettings();
             }}>
             <Icon aria-hidden="true" />

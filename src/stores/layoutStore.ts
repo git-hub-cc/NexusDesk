@@ -21,6 +21,7 @@ interface LayoutState {
 
   toggleLeftSidebar: () => void;
   openBottomPanel: (tab: "git" | "terminal") => void;
+  toggleBottomPanelMode: (width: "full" | "sidebar") => void;
   setBottomPanelTab: (tab: "git" | "terminal") => void;
   toggleRightSidebar: () => void;
   setLeftSidebarWidth: (width: number) => void;
@@ -47,6 +48,16 @@ export const useLayoutStore = create<LayoutState>((set) => ({
 
   toggleLeftSidebar: () => set((state) => ({ leftSidebarVisible: !state.leftSidebarVisible })),
   openBottomPanel: (tab) => set({ bottomPanelVisible: true, bottomPanelTab: tab }),
+  toggleBottomPanelMode: (width) => set(state => {
+    if (state.bottomPanelVisible && state.bottomPanelWidth === width) {
+      return { bottomPanelVisible: false };
+    }
+    return {
+      bottomPanelVisible: true,
+      bottomPanelWidth: width,
+      leftSidebarVisible: width === "sidebar" || state.leftSidebarVisible,
+    };
+  }),
   setBottomPanelTab: (tab) => set({ bottomPanelTab: tab }),
   toggleRightSidebar: () => set((state) => ({ rightSidebarVisible: !state.rightSidebarVisible })),
   setLeftSidebarWidth: (width) => set({ leftSidebarWidth: width }),

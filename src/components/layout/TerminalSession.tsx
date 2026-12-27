@@ -18,6 +18,7 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { resolveTerminalPath, terminalBufferFileLinks, terminalBufferUrlLinks } from "@/features/terminal/utils/terminalLinks";
 import { isRemotePath, remotePath, remoteUri } from "@/features/workspace/utils/remote";
 import { matchTerminalHistory, terminalPromptInput } from "@/features/terminal/utils/terminalHistory";
+import { resizeWindowsShellPrompt } from "@/features/terminal/utils/resizeWindowsShellPrompt";
 import { receiveCommitDraft } from "@/features/codex/utils/codexCommitMessage";
 import { terminalDropEvent, terminalDropText, type TerminalDropDetail } from "@/features/terminal/utils/terminalDrop";
 import { terminalCwdFromOsc7 } from "@/features/terminal/utils/terminalCwd";
@@ -162,12 +163,11 @@ function listenForTerminalDrop({
   };
 }
 
-export function TerminalSession({ session, active, focusRequest, autoResize, resizeRequest, onExit }: {
+export function TerminalSession({ session, active, focusRequest, autoResize, onExit }: {
   session: SessionInfo;
   active: boolean;
   focusRequest?: TerminalFocusRequest;
   autoResize: boolean;
-  resizeRequest: { sessionId: string; version: number };
   onExit?: (id: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -190,8 +190,9 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
   const matches = dismissedHistoryQuery === query ? [] : matchTerminalHistory(history, query);
   const matchesRef = useRef(matches);
   matchesRef.current = matches;
-  const fitRef = useRef<() => void>(() => {});
   const autoFitRef = useRef<() => void>(() => {});
+  const shouldAutoResize = useRef(false);
+  shouldAutoResize.current = active && autoResize;
   const onExitRef = useRef(onExit);
 
   useEffect(() => {
@@ -251,9 +252,6 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       scrollback: 2000,
       linkHandler: { activate: activateUrl },
     });
-    // ConPTY 负责屏幕重排，增加行数时不会恢复回滚内容。
-    // 否则 xterm 默认的 Unix 尺寸调整行为会与其重绘不一致。
-    // 远程 PTY 必须保留服务器正常的终端行为。
     if (usesConpty) {
       terminal.options.windowsPty = { backend: 'conpty' };
     }
@@ -416,6 +414,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
     let started = false;
     let startRequested = false;
     let exited = false;
+    let viewportChangedByUser = false;
     let traceInputUntil = 0;
     const pendingInput: string[] = [];
     const report = (error: unknown) => {
@@ -425,6 +424,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
     // 即使在普通缓冲区中，鼠标报告也可能消耗滚轮事件。
     // 在 xterm 将事件作为应用输入转发给 Codex 之前捕获它们。
     const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && event.deltaY) viewportChangedByUser = true;
       if (!/\bcodex\b/i.test(session.command) || terminal.buffer.active.type !== 'normal' || event.ctrlKey || !event.deltaY) return;
       event.preventDefault();
       event.stopPropagation();
@@ -434,6 +434,16 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       terminal.scrollLines(Math.sign(lines) * Math.max(1, Math.round(Math.abs(lines))));
     };
     element.addEventListener('wheel', wheel, { capture: true, passive: false });
+    const onScrollKey = (event: KeyboardEvent) => {
+      if (event.shiftKey && (event.key === 'PageUp' || event.key === 'PageDown')) viewportChangedByUser = true;
+    };
+    const onScrollbarPointer = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('.xterm-scrollable-element > .scrollbar')) {
+        viewportChangedByUser = true;
+      }
+    };
+    element.addEventListener('keydown', onScrollKey, true);
+    element.addEventListener('pointerdown', onScrollbarPointer, true);
     const canPaste = () => started && !exited && !disposed;
     const removeClipboardListener = listenForTerminalClipboard({
       element, terminal, id, remote: Boolean(remoteId), canPaste, focusTerminal, report,
@@ -618,12 +628,13 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       },
     });
     let lastSize = "";
-    let resizeQueue = Promise.resolve();
-    let resizePending = false;
-    let resizeOutputTimer: ReturnType<typeof setTimeout> | undefined;
+    let resizeFrame = 0;
+    let resizing = false;
+    let resizeAgain = false;
+    let outputPaused = false;
+    let finishOutputBarrier: (() => void) | undefined;
     let panelDragging = false;
     let resizeAfterDrag = false;
-    let deferredOutput: Uint8Array[] = [];
     let parsedBatches = 0;
     let receivedBatches = 0;
     let acknowledgingOutput = false;
@@ -634,8 +645,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
     let nextInputBatch = 0;
     let pendingInputBatch: number | undefined;
     // 合并连续输出，减少 xterm 解析和布局次数。
-    let outputQueue: Uint8Array[] = [];
-    let outputFlushScheduled = false;
+    const outputQueue: Uint8Array[] = [];
+    let outputFlushTimer: ReturnType<typeof setTimeout> | undefined;
     const queueInput = (data: string) => {
       pendingWrite += data;
       if (data.includes('\x03')) console.info(`Terminal interrupt queued id=${id} pending_chars=${pendingWrite.length}`);
@@ -704,33 +715,13 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
           resizeAlert.bufferType === buffer.type && resizeAlert.text === line.text) return;
       void playAndroidAlert(rule.serial);
     };
-    const writeOutput = (data: Uint8Array) => {
-      const receivedAt = performance.now();
-      terminal.write(data, () => {
-      parsedBatches++;
-      const parseMs = performance.now() - receivedAt;
-      if (parseMs >= 250 || parsedBatches % 32 === 0) {
-        console.info(`[terminal] output parsed id=${id} received=${receivedBatches} parsed=${parsedBatches} parse_ms=${parseMs.toFixed(1)} bytes=${data.byteLength}`);
-      }
-      if (!acknowledgementScheduled) {
-        acknowledgementScheduled = true;
-        // 累计确认允许合并同一轮解析完成事件，不增加流控窗口或丢弃输出。
-        void Promise.resolve().then(() => {
-          acknowledgementScheduled = false;
-          return acknowledgeOutput();
-        });
-      }
-      checkAndroidAlert();
-      });
-    };
-    const flushOutputQueue = () => {
-      outputFlushScheduled = false;
-      if (disposed || outputQueue.length === 0) return;
+    const writeOutputBatch = () => {
       const chunks = outputQueue.splice(0, 8);
       const merged = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0));
       let offset = 0;
       for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
       terminal.write(merged, () => {
+        if (disposed) return;
         parsedBatches += chunks.length;
         if (!acknowledgementScheduled) {
           acknowledgementScheduled = true;
@@ -738,70 +729,135 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
         }
         checkAndroidAlert();
       });
-      if (outputQueue.length && !outputFlushScheduled) { outputFlushScheduled = true; setTimeout(flushOutputQueue, 0); }
     };
-    const enqueueOutput = (data: Uint8Array) => {
-      outputQueue.push(data);
-      if (!outputFlushScheduled) { outputFlushScheduled = true; setTimeout(flushOutputQueue, 0); }
+    const scheduleOutput = () => {
+      if (disposed || outputPaused || outputFlushTimer !== undefined || !outputQueue.length) return;
+      outputFlushTimer = setTimeout(() => {
+        outputFlushTimer = undefined;
+        if (disposed || outputPaused || !outputQueue.length) return;
+        writeOutputBatch();
+        scheduleOutput();
+      }, 0);
     };
-    const flushDeferredOutput = () => {
-      clearTimeout(resizeOutputTimer);
-      resizeOutputTimer = undefined;
-      if (disposed) return;
-      const output = deferredOutput;
-      deferredOutput = [];
-      for (const data of output) writeOutput(data);
+    const waitForParsedOutput = () => new Promise<void>(resolve => {
+      while (outputQueue.length) writeOutputBatch();
+      // 空写入的回调排在本轮已送入 xterm 的所有输出之后。
+      finishOutputBarrier = resolve;
+      terminal.write("", resolve);
+    }).finally(() => { finishOutputBarrier = undefined; });
+    const resumeOutput = () => {
+      outputPaused = false;
+      scheduleOutput();
     };
-    const resize = () => {
-      if (disposed || exited || !fontsReady || !element.clientWidth || !element.clientHeight) return;
-      if (panelDragging) { resizeAfterDrag = true; return; }
-      // 上一次尺寸调整完成前，保持网格尺寸与 PTY 一致。
-      // 从队列中读取最新布局，不重放过期尺寸。
-      if (resizePending) return;
-      resizePending = true;
-      resizeQueue = resizeQueue.then(async () => {
-        resizePending = false;
-        if (disposed || exited || !element.clientWidth || !element.clientHeight) return;
-        // xterm 重排网格时可能把视口重置到第一行，这里保留 PTY 调整前的位置。
+    const visibleLayout = () => {
+      const { clientWidth, clientHeight } = element;
+      return clientWidth && clientHeight ? `${clientWidth}:${clientHeight}` : "";
+    };
+    const resizeGrid = ({ cols, rows }: { cols: number; rows: number }) => {
+      if (usesConpty && isCodex && terminal.buffer.active.type === "normal") {
+        // 普通屏幕由 Codex 重绘。备用屏幕活动时，允许普通缓冲区的历史记录重排。
+        const windowsPty = terminal.options.windowsPty;
+        try {
+          terminal.options.windowsPty = { ...windowsPty, disableReflow: true };
+          terminal.resize(cols, rows);
+        } finally {
+          terminal.options.windowsPty = windowsPty;
+        }
+        return;
+      }
+      if (!usesConpty || isCodex || !resizeWindowsShellPrompt(terminal, cols, rows)) terminal.resize(cols, rows);
+    };
+    const applyResize = async (layout: string) => {
+      const proposed = fit.proposeDimensions();
+      if (!proposed || !Number.isFinite(proposed.cols) || !Number.isFinite(proposed.rows) || sizeKey(proposed) === lastSize) return;
+      outputPaused = true;
+      try {
+        await waitForParsedOutput();
+        if (disposed || exited || !shouldAutoResize.current) return;
+        if (panelDragging) {
+          resizeAfterDrag = true;
+          return;
+        }
+        const candidate = fit.proposeDimensions();
+        if (visibleLayout() !== layout || (candidate && sizeKey(candidate) !== sizeKey(proposed))) {
+          resizeAgain = true;
+          return;
+        }
+        if (!candidate) return;
         const buffer = terminal.buffer.active;
         const normalBuffer = buffer.type === "normal";
-        const clearCodexScreen = normalBuffer && isCodex;
-        const viewportY = normalBuffer ? buffer.viewportY : 0;
-        const wasAtBottom = normalBuffer && viewportY >= buffer.baseY;
-        const restoreViewport = () => {
-          if (!normalBuffer || clearCodexScreen || disposed || terminal.buffer.active.type !== "normal") return;
-          if (wasAtBottom) terminal.scrollToBottom();
-          else terminal.scrollToLine(viewportY);
-        };
-        fit.fit();
-        updateAlertPreview();
-        restoreViewport();
-        const size = dimensions();
-        const key = sizeKey(size);
-        if (!started || key === lastSize) return;
+        const viewportY = buffer.viewportY;
+        const wasAtBottom = viewportY >= buffer.baseY;
+        const marker = normalBuffer && !wasAtBottom
+          ? terminal.registerMarker(viewportY - buffer.baseY - buffer.cursorY)
+          : undefined;
+        const previousSize = { cols: terminal.cols, rows: terminal.rows };
+        viewportChangedByUser = false;
         // 重排可能移动已提醒的行，PTY 也可能在调整完成后分批重绘同一段内容。
         resizeAlert = lastAlert ?? (performance.now() < resizeAlertUntil ? resizeAlert : undefined);
         resizeAlertUntil = Infinity;
-        if (lastAlert?.bufferType === terminal.buffer.active.type) {
-          const line = readAlertLine(terminal.buffer.active, lastAlert.rule.fromBottom);
-          if (line?.text === lastAlert.text) lastAlert.row = line.row;
-        }
-        if (clearCodexScreen) {
-          while (outputQueue.length) flushOutputQueue();
-          terminal.write("\x1b[2J\x1b[3J");
-        }
-        // PTY 调整尺寸可能要等输出管道腾出空间，因此这里只短暂延后解析。
-        resizeOutputTimer = setTimeout(flushDeferredOutput, 32);
         try {
-          await terminalInvoke("resize_terminal", size);
-          lastSize = key;
+          resizeGrid(candidate);
+          updateAlertPreview();
+          if (lastAlert?.bufferType === terminal.buffer.active.type) {
+            const line = readAlertLine(terminal.buffer.active, lastAlert.rule.fromBottom);
+            if (line?.text === lastAlert.text) lastAlert.row = line.row;
+          }
+          const size = dimensions();
+          try {
+            console.debug(`[terminal] resize begin id=${id} layout=${layout} grid=${lastSize}->${sizeKey(size)} received=${receivedBatches} parsed=${parsedBatches}`);
+            const pendingResize = terminalInvoke("resize_terminal", size);
+            // 网格已更新，继续解析并确认输出，避免 PTY 调整尺寸时等待输出管道腾出空间。
+            resumeOutput();
+            await pendingResize;
+            lastSize = sizeKey(size);
+            console.debug(`[terminal] resize acknowledged id=${id} grid=${lastSize} received=${receivedBatches} parsed=${parsedBatches}`);
+          } catch (error) {
+            if (!disposed) resizeGrid(previousSize);
+            report(error);
+          } finally {
+            resizeAlertUntil = performance.now() + RESIZE_REDRAW_GRACE_MS;
+            resumeOutput();
+          }
+          if (disposed) return;
+          await waitForParsedOutput();
+          if (disposed || exited || !visibleLayout() || viewportChangedByUser || !normalBuffer || terminal.buffer.active.type !== "normal") return;
+          if (wasAtBottom) terminal.scrollToBottom();
+          else terminal.scrollToLine(Math.min(terminal.buffer.active.baseY, marker && !marker.isDisposed ? marker.line : viewportY));
         } finally {
-          resizeAlertUntil = performance.now() + RESIZE_REDRAW_GRACE_MS;
-          flushDeferredOutput();
-          restoreViewport();
-          requestAnimationFrame(restoreViewport);
+          marker?.dispose();
         }
-      }).catch(report);
+      } finally {
+        resumeOutput();
+      }
+    };
+    const resize = () => {
+      if (disposed || exited || !started || !shouldAutoResize.current || !fontsReady || !visibleLayout()) return;
+      if (panelDragging) { resizeAfterDrag = true; return; }
+      if (resizing) { resizeAgain = true; return; }
+      if (resizeFrame) return;
+      let previousLayout = "";
+      const measure = () => {
+        resizeFrame = 0;
+        if (disposed || exited || !shouldAutoResize.current) return;
+        if (panelDragging) { resizeAfterDrag = true; return; }
+        const layout = visibleLayout();
+        if (!layout) return;
+        if (layout !== previousLayout) {
+          previousLayout = layout;
+          resizeFrame = requestAnimationFrame(measure);
+          return;
+        }
+        resizing = true;
+        void applyResize(layout).catch(report).finally(() => {
+          resizing = false;
+          if (resizeAgain) {
+            resizeAgain = false;
+            resize();
+          }
+        });
+      };
+      resizeFrame = requestAnimationFrame(measure);
     };
     const onPanelDrag = (event: Event) => {
       panelDragging = (event as CustomEvent<boolean>).detail === true;
@@ -812,7 +868,6 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
     };
     window.addEventListener("terminal-panel-drag", onPanelDrag);
     autoFitRef.current = resize;
-    fitRef.current = resize;
     // 等待字体就绪并取得三次相同且可见的布局采样后，再打开 PTY。
     let finishLayout: (() => void) | undefined;
     const layoutReady = new Promise<void>(resolve => { finishLayout = resolve; });
@@ -826,7 +881,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       if (stableFrames >= 2) {
         fit.fit();
         updateAlertPreview();
-        void resizeQueue.then(() => finishLayout?.());
+        finishLayout?.();
       }
       else layoutFrame = requestAnimationFrame(confirmLayout);
     };
@@ -840,8 +895,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
         receivedBatches++;
         const data = new Uint8Array(packet);
         if (receivedBatches % 32 === 1) console.debug(`[terminal] output received id=${id} received=${receivedBatches} parsed=${parsedBatches} bytes=${data.byteLength}`);
-        if (resizeOutputTimer !== undefined) deferredOutput.push(data);
-        else enqueueOutput(data);
+        outputQueue.push(data);
+        scheduleOutput();
       } else {
         exited = true;
         void releaseProxy();
@@ -860,17 +915,19 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
     const start = layoutReady.then(async () => {
       if (disposed) return;
       try {
-        const initialSize = dimensions();
-        lastSize = sizeKey(initialSize);
         const command = remoteId && /^\s*codex\s*$/i.test(session.command) ? 'codex --no-alt-screen' : session.command;
         await submissionListener;
         if (disposed) return;
+        if (visibleLayout()) fit.fit();
+        const initialSize = dimensions();
+        lastSize = sizeKey(initialSize);
         startRequested = true;
         await terminalInvoke("start_terminal", { ...launchSession, command, browserAutomation: session.icon === "codex-browser", workspaceRoot: captureWorkspaceRoot && !isRemotePath(captureWorkspaceRoot) ? captureWorkspaceRoot : null, ...initialSize, onEvent: channel });
         started = true;
         if (disposed) {
           await terminalInvoke("close_terminal", { id });
         } else {
+          resize();
           // TUI 程序可能在 start_terminal 完成前查询终端。
           // 在此期间保留 xterm 的回复，避免启动停滞。
           const initialInput = pendingInput.splice(0).join("");
@@ -941,16 +998,19 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
       void submissionListener.then(unlisten => unlisten());
       finishLayout?.();
       cancelAnimationFrame(layoutFrame);
+      cancelAnimationFrame(resizeFrame);
       clearTimeout(historyClickTimer.current);
-      clearTimeout(resizeOutputTimer);
-      deferredOutput = [];
-      outputQueue = [];
+      clearTimeout(outputFlushTimer);
+      finishOutputBarrier?.();
+      outputQueue.length = 0;
       fillHistory.current = () => {};
       parsedOutput.dispose();
       cwdReport?.dispose();
       colorQueries.forEach(query => query.dispose());
       unsubscribeAlertPreview();
       element.removeEventListener('wheel', wheel, true);
+      element.removeEventListener('keydown', onScrollKey, true);
+      element.removeEventListener('pointerdown', onScrollbarPointer, true);
       removeClipboardListener();
       removeDropListeners();
       window.clearTimeout(linkClickTimer);
@@ -1006,17 +1066,11 @@ export function TerminalSession({ session, active, focusRequest, autoResize, res
   }, [focusRequest, session.id]);
 
   useEffect(() => {
-    if (active && resizeRequest.sessionId === session.id && resizeRequest.version > 0) fitRef.current();
-  }, [resizeRequest, active, session.id]);
-
-  useEffect(() => {
     const element = host.current;
-    if (!autoResize || !element) return;
-    const observer = new ResizeObserver(() => {
-      if (active) autoFitRef.current();
-    });
+    if (!active || !autoResize || !element) return;
+    const observer = new ResizeObserver(() => autoFitRef.current());
     observer.observe(element);
-    if (active) autoFitRef.current();
+    autoFitRef.current();
     return () => observer.disconnect();
   }, [active, autoResize]);
 

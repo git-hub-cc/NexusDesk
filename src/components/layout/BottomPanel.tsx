@@ -101,7 +101,6 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
     tabsRef.current = node;
     setTabsElement(node);
   }, []);
-  const [resizeRequest, setResizeRequest] = useState({ sessionId: "", version: 0 });
   const [draggedSessionId, setDraggedSessionId] = useState<string | null>(null);
   const draggedSession = sessions.find(session => session.id === draggedSessionId);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
@@ -340,16 +339,8 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
         <div className="h-full min-w-0 flex-1" />
       </div>
       <div className="flex gap-1 shrink-0">
-        {activeTab === "terminal" && <label title="自动适应终端面板尺寸" onMouseEnter={() => {
-          if (activeSessionId && !exitedSessions[activeSessionId]) {
-            setResizeRequest(current => ({ sessionId: activeSessionId, version: current.version + 1 }));
-          }
-        }} className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent opacity-0 group-hover/panel:opacity-100 transition-opacity">
-          <input type="checkbox" aria-label="自动调整终端尺寸" checked={autoResizeTerminal} disabled={!activeSessionId || !!exitedSessions[activeSessionId]} onChange={event => {
-            const enabled = event.target.checked;
-            setAutoResizeTerminal(enabled);
-            if (enabled) setResizeRequest(current => ({ sessionId: activeSessionId, version: current.version + 1 }));
-          }} className="h-3 w-3 accent-ide-accent disabled:cursor-not-allowed" />
+        {activeTab === "terminal" && <label title="自动适应终端面板尺寸" className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-sm px-1 text-ide-text-secondary hover:bg-ide-hover hover:text-ide-text-on-accent opacity-0 group-hover/panel:opacity-100 transition-opacity">
+          <input type="checkbox" aria-label="自动调整终端尺寸" checked={autoResizeTerminal} disabled={!activeSessionId || !!exitedSessions[activeSessionId]} onChange={event => setAutoResizeTerminal(event.target.checked)} className="h-3 w-3 accent-ide-accent disabled:cursor-not-allowed" />
           <span>自动</span>
         </label>}
         <PanelMinimizeButton panel="bottom" />
@@ -366,7 +357,7 @@ export function BottomPanel({ onOpenTerminalSettings }: { onOpenTerminalSettings
         const active = activeTab === "terminal" && activeSessionId === session.id;
         return <TerminalSession key={session.id} session={session} active={active}
           focusRequest={bottomPanelVisible && active && focusRequest?.sessionId === session.id ? focusRequest : undefined}
-          autoResize={autoResizeTerminal} resizeRequest={resizeRequest} onExit={handleExit} />;
+          autoResize={autoResizeTerminal} onExit={handleExit} />;
       })}
     </div>
   </div>;
