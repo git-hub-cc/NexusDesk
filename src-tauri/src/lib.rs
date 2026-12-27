@@ -368,6 +368,7 @@ pub fn run() {
             commands::settings::settings_cmds::watch_global_settings,
             commands::settings::settings_cmds::write_global_setting,
             commands::capture::capture_cmds::capture_start,
+            commands::capture::capture_cmds::capture_retry_ocr,
             commands::capture::capture_cmds::document_ocr,
             stt_shortcut_register,
             toggle_page_devtools,

@@ -4,22 +4,49 @@ use std::sync::{
     Mutex, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 #[derive(Default)]
 pub struct CaptureState {
     ocr: Mutex<Option<crate::core::ocr::Ocr>>,
     ocr_models: tokio::sync::OnceCell<PathBuf>,
+    screenshot_ocr: Mutex<ScreenshotOcrState>,
     pub shortcut_error: Mutex<Option<String>>,
     pub(crate) active: AtomicBool,
     pub(crate) proxy: OnceLock<winit::event_loop::EventLoopProxy<super::native_capture::Message>>,
 }
 
+struct ScreenshotOcr {
+    target: Option<u64>,
+    image: RgbaImage,
+    #[cfg(windows)]
+    clipboard_sequence: u32,
+}
+
+#[derive(Default)]
+enum ScreenshotOcrState {
+    #[default]
+    Idle,
+    Running,
+    Retry(ScreenshotOcr),
+}
+
 impl CaptureState {
-    async fn prepare_ocr(&self, app: &tauri::AppHandle) -> Result<&Path, String> {
+    pub(crate) fn screenshot_ocr_running(&self) -> bool {
+        matches!(
+            *self.screenshot_ocr.lock().unwrap(),
+            ScreenshotOcrState::Running
+        )
+    }
+
+    async fn prepare_ocr(
+        &self,
+        app: &tauri::AppHandle,
+        progress: impl Fn(u8),
+    ) -> Result<&Path, String> {
         self.ocr_models
-            .get_or_try_init(|| super::ocr_models::prepare(app))
+            .get_or_try_init(|| super::ocr_models::prepare(app, progress))
             .await
             .map(PathBuf::as_path)
     }
@@ -51,18 +78,27 @@ impl CaptureState {
 
 #[tauri::command]
 pub async fn document_ocr(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<String, String> {
-    let models = app
-        .state::<CaptureState>()
-        .prepare_ocr(&app)
-        .await?
-        .to_owned();
-    tauri::async_runtime::spawn_blocking(move || {
+    let image = tauri::async_runtime::spawn_blocking(move || {
         let image = image::load_from_memory(&bytes)
             .map_err(|e| e.to_string())?
             .to_rgb8();
         if image.width() > 1920 || image.height() > 1200 {
             return Err("OCR 图像分块尺寸过大".into());
         }
+        Ok::<_, String>(image)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let models = app
+        .state::<CaptureState>()
+        .prepare_ocr(&app, |percent| {
+            let _ = app.emit("document-ocr-download", Some(percent));
+        })
+        .await
+        .map(Path::to_owned);
+    let _ = app.emit("document-ocr-download", None::<u8>);
+    let models = models?;
+    tauri::async_runtime::spawn_blocking(move || {
         app.state::<CaptureState>().recognize(&models, &image, true)
     })
     .await
@@ -145,6 +181,75 @@ pub(crate) fn save_screenshot(image: &RgbaImage, path: FilePath) -> Result<(), S
 pub async fn capture_start(app: tauri::AppHandle) -> Result<(), String> {
     crate::capture_service::request(&app, "start")
 }
+
+#[tauri::command]
+pub fn capture_retry_ocr(app: tauri::AppHandle) -> Result<(), String> {
+    crate::capture_service::request(&app, "ocr-retry")
+}
+
+pub(crate) fn retry_screenshot_ocr(app: &tauri::AppHandle, target: Option<u64>) {
+    let state = app.state::<CaptureState>();
+    let mut screenshot = state.screenshot_ocr.lock().unwrap();
+    if matches!(&*screenshot, ScreenshotOcrState::Retry(job) if job.target == target) {
+        if let ScreenshotOcrState::Retry(job) =
+            std::mem::replace(&mut *screenshot, ScreenshotOcrState::Running)
+        {
+            run_screenshot_ocr(app.clone(), job);
+        }
+    } else {
+        crate::capture_service::emit_to(
+            app,
+            target,
+            "capture-ocr",
+            serde_json::json!({"status": "error", "message": "截图已不可用，请重新截图。"}),
+        );
+    }
+}
+
+fn run_screenshot_ocr(app: tauri::AppHandle, job: ScreenshotOcr) {
+    let target = job.target;
+    let report = |payload| crate::capture_service::emit_to(&app, target, "capture-ocr", payload);
+    report(serde_json::json!({"status": "preparing"}));
+    std::thread::spawn(move || {
+        let state = app.state::<CaptureState>();
+        let report =
+            |payload| crate::capture_service::emit_to(&app, target, "capture-ocr", payload);
+        let models = tauri::async_runtime::block_on(state.prepare_ocr(&app, |percent| {
+            report(serde_json::json!({"status": "downloading", "percent": percent}));
+        }));
+        let outcome = models.and_then(|models| {
+            report(serde_json::json!({"status": "recognizing"}));
+            use image::buffer::ConvertBuffer;
+            let image = job.image.convert();
+            state.recognize(models, &image, false)
+        });
+        let mut screenshot = state.screenshot_ocr.lock().unwrap();
+        let payload = match outcome {
+            Ok(text) => {
+                *screenshot = ScreenshotOcrState::Idle;
+                #[cfg(windows)]
+                let copied = !text.is_empty()
+                    && crate::commands::clipboard::clipboard_windows::copy_ocr_text(
+                        &text,
+                        job.clipboard_sequence,
+                    )
+                    .unwrap_or(false);
+                #[cfg(not(windows))]
+                let copied = !text.is_empty()
+                    && arboard::Clipboard::new()
+                        .and_then(|mut clipboard| clipboard.set_text(text.clone()))
+                        .is_ok();
+                serde_json::json!({"status": "done", "text": text, "copied": copied})
+            }
+            Err(error) => {
+                log::error!("截图 OCR 失败：{error}");
+                *screenshot = ScreenshotOcrState::Retry(job);
+                serde_json::json!({"status": "error", "message": error, "retry": true})
+            }
+        };
+        report(payload);
+    });
+}
 pub(crate) fn capture_cancel(app: tauri::AppHandle) {
     if !crate::capture_service::is_service() {
         let _ = crate::capture_service::request(&app, "cancel");
@@ -161,6 +266,30 @@ pub(crate) fn complete(
     region: [i64; 4],
     monitor: [i64; 4],
 ) {
+    if action == "ocr" {
+        let job = ScreenshotOcr {
+            target: crate::capture_service::event_target(&app),
+            image,
+            #[cfg(windows)]
+            clipboard_sequence: crate::commands::clipboard::clipboard_windows::sequence_number(),
+        };
+        let state = app.state::<CaptureState>();
+        state.active.store(false, Ordering::SeqCst);
+        let mut screenshot = state.screenshot_ocr.lock().unwrap();
+        if matches!(*screenshot, ScreenshotOcrState::Running) {
+            crate::capture_service::emit_to(
+                &app,
+                job.target,
+                "capture-ocr-busy",
+                serde_json::json!("已有截图正在识别。"),
+            );
+            return;
+        }
+        *screenshot = ScreenshotOcrState::Running;
+        drop(screenshot);
+        run_screenshot_ocr(app, job);
+        return;
+    }
     crate::capture_service::emit(
         &app,
         "capture-progress",
@@ -173,19 +302,6 @@ pub(crate) fn complete(
         log::info!(target: "capture::clipboard", "start id={capture_id} action={action} size={}x{} hash={image_hash}", image.width(), image.height());
         let result = (|| -> Result<Option<String>, String> {
             match action {
-                "ocr" => {
-                    let state = app.state::<CaptureState>();
-                    let models = tauri::async_runtime::block_on(state.prepare_ocr(&app))?;
-                    let text = state.recognize(
-                        models,
-                        &image::DynamicImage::ImageRgba8(image).to_rgb8(),
-                        false,
-                    )?;
-                    arboard::Clipboard::new()
-                        .and_then(|mut clipboard| clipboard.set_text(text.clone()))
-                        .map_err(|e| e.to_string())?;
-                    Ok(Some(text))
-                }
                 "save" => {
                     if let Some(path) = screenshot_save_dialog(&app).blocking_save_file() {
                         save_screenshot(&image, path)?;

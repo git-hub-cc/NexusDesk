@@ -82,7 +82,7 @@ pub(super) fn write_formats(
     owner: HWND,
     formats: Vec<(u32, Vec<u8>)>,
     expected_sequence: Option<u32>,
-) -> Result<u32, String> {
+) -> Result<(u32, bool), String> {
     let mut formats = formats
         .into_iter()
         .map(|(format, bytes)| Ok((format, Memory::new(&bytes)?)))
@@ -130,7 +130,7 @@ pub(super) fn write_formats(
     let _guard = Guard;
     let sequence = unsafe { GetClipboardSequenceNumber() };
     if expected_sequence.is_some_and(|expected| expected != sequence) {
-        return Ok(sequence);
+        return Ok((sequence, false));
     }
     let mut previous_formats = Vec::new();
     let mut format = unsafe { EnumClipboardFormats(0) };
@@ -155,7 +155,21 @@ pub(super) fn write_formats(
     let updated = unsafe { GetClipboardSequenceNumber() };
     log::info!(target: "clipboard", "write sequence={sequence}->{updated} previous_formats={previous_formats:?} formats={:?} elapsed_ms={}",
         formats.iter().map(|(format, _)| *format).collect::<Vec<_>>(), started.elapsed().as_millis());
-    Ok(updated)
+    Ok((updated, true))
+}
+
+pub(in crate::commands) fn sequence_number() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+pub(in crate::commands) fn copy_ocr_text(text: &str, sequence: u32) -> Result<bool, String> {
+    let bytes = text
+        .encode_utf16()
+        .chain(Some(0))
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    write_formats(std::ptr::null_mut(), vec![(13, bytes)], Some(sequence))
+        .map(|(_, written)| written)
 }
 
 pub(in crate::commands) fn copy_capture(
@@ -188,6 +202,7 @@ pub(in crate::commands) fn copy_capture(
         ],
         None,
     )
+    .map(|(sequence, _)| sequence)
 }
 
 fn encode_dibv5(image: &image::RgbaImage) -> Result<Vec<u8>, String> {

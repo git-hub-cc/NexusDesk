@@ -27,7 +27,10 @@ const FILES: [(&str, usize, &str); 4] = [
     ),
 ];
 
-pub(super) async fn prepare(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(super) async fn prepare(
+    app: &tauri::AppHandle,
+    progress: impl Fn(u8),
+) -> Result<PathBuf, String> {
     let bundled = app
         .path()
         .resource_dir()
@@ -50,11 +53,9 @@ pub(super) async fn prepare(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     tokio::fs::create_dir_all(&directory)
         .await
         .map_err(|error| error.to_string())?;
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|error| error.to_string())?;
+    let total: usize = FILES.iter().map(|(_, size, _)| size).sum();
+    let mut prepared = 0;
+    let mut missing = Vec::new();
     for (name, size, checksum) in FILES {
         let path = directory.join(name);
         let valid = match tokio::fs::metadata(&path).await {
@@ -66,9 +67,23 @@ pub(super) async fn prepare(app: &tauri::AppHandle) -> Result<PathBuf, String> {
             _ => false,
         };
         if valid {
-            continue;
+            prepared += size;
+        } else {
+            missing.push((path, name, size, checksum));
         }
+    }
+    if missing.is_empty() {
+        return Ok(directory);
+    }
 
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let mut percent = (prepared * 100 / total) as u8;
+    progress(percent);
+    for (path, name, size, checksum) in missing {
         let download = async {
             let url = format!(
                 "https://raw.githubusercontent.com/git-hub-cc/NexusDesk/{REVISION}/src-tauri/resources/ocr/{name}"
@@ -85,10 +100,16 @@ pub(super) async fn prepare(app: &tauri::AppHandle) -> Result<PathBuf, String> {
                 }
                 hash.update(&chunk);
                 file.write_all(&chunk).await?;
+                let next = ((prepared + received) * 100 / total).min(99) as u8;
+                if next > percent {
+                    percent = next;
+                    progress(percent);
+                }
             }
             if received != size || format!("{:x}", hash.finalize()) != checksum {
                 return Err("文件校验失败".into());
             }
+            file.flush().await?;
             file.sync_all().await?;
             drop(file);
             temporary.persist(&path)?;
@@ -97,6 +118,8 @@ pub(super) async fn prepare(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         download.await.map_err(|error| {
             format!("下载 OCR 模型文件 {name} 失败：{error}。请检查网络后重试。")
         })?;
+        prepared += size;
     }
+    progress(100);
     Ok(directory)
 }

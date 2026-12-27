@@ -15,6 +15,7 @@ import { DialogShell } from "@/components/DialogShell";
 import React, { useState, useEffect, useRef } from "react";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Tree, type NodeRendererProps } from "react-arborist";
 import { ChevronRight, ChevronDown, AlertTriangle, Copy, X, Square } from "lucide-react";
@@ -75,6 +76,8 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const [converting, setConverting] = useState(false);
     const [convertingPath, setConvertingPath] = useState<string | null>(null);
     const [ocrProgress, setOcrProgress] = useState<string | null>(null);
+    const [ocrDownload, setOcrDownload] = useState<number | null>(null);
+    const [ocrRetry, setOcrRetry] = useState<string | null>(null);
     const ocrController = useRef<AbortController | null>(null);
     useEffect(() => () => ocrController.current?.abort(), []);
     const [historyPath, setHistoryPath] = useState<string | null>(null);
@@ -241,7 +244,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
 
     const runOperation = async (action: () => Promise<void>) => {
         if (busy.current) return;
-        busy.current = true; setError("");
+        busy.current = true; setError(""); setOcrRetry(null);
         fileOperationHistory.beginGroup();
         try { await action(); } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
@@ -259,12 +262,16 @@ export const PhysicalTree: React.FC = React.memo(() => {
             setOcrProgress("正在准备 OCR 识别...");
         }
         setConverting(true);
+        let stopDownload: (() => void) | undefined;
         try {
             const extension = documentExtension(sourcePath);
             const directory = parentPath(sourcePath);
             let path: string;
             let content: string;
             if (controller) {
+                stopDownload = await listen<number | null>("document-ocr-download", ({ payload }) => {
+                    if (!controller.signal.aborted) setOcrDownload(payload);
+                });
                 const bytes = await fsApi.readBinaryFile(sourcePath);
                 content = await (await import("@/features/documents/utils/documentOcr")).convertDocumentWithOcr(new Uint8Array(bytes), extension, {
                     signal: controller.signal,
@@ -281,11 +288,19 @@ export const PhysicalTree: React.FC = React.memo(() => {
             if (useWorkspaceStore.getState().rootPath !== project) return;
             treeRef.current?.get(pathKey(directory))?.open();
             openTab({ id: path, title: path.split(/[/\\]/).pop()!, path, content, isDirty: false });
+        } catch (error) {
+            if (controller?.signal.aborted) throw new Error("CANCELLED", { cause: error });
+            if (controller && String(error).includes("下载 OCR 模型文件") && useWorkspaceStore.getState().rootPath === project) {
+                setOcrRetry(sourcePath);
+            }
+            throw error;
         } finally {
+            stopDownload?.();
             setConverting(false);
             if (controller) {
                 ocrController.current = null;
                 setOcrProgress(null);
+                setOcrDownload(null);
             }
         }
     });
@@ -763,8 +778,13 @@ export const PhysicalTree: React.FC = React.memo(() => {
             )}
 
             {convertingPath && <div className="flex items-center gap-2 p-2 text-ui-sm/4 text-ide-text-secondary" role="status"><span className="flex-1 truncate">正在转换：{convertingPath.split(/[\\/]/).pop()}</span><button type="button" className="rounded-sm ide-compact-icon-button text-ide-text-primary hover:bg-ide-hover" title="取消转码" aria-label="取消转码" onClick={() => void cancelConvertMkvToMp4()}><Square size={14} fill="currentColor" /></button></div>}
-            {ocrProgress && <div className="flex items-center gap-2 p-2 text-ui-sm/4 text-ide-text-secondary" role="status"><span className="flex-1 truncate">{ocrProgress}</span><button type="button" className="rounded-sm ide-compact-icon-button text-ide-text-primary hover:bg-ide-hover" title="取消识别" aria-label="取消识别" onClick={() => { ocrController.current?.abort(); setOcrProgress("正在取消识别..."); }}><Square size={14} fill="currentColor" /></button></div>}
-            {error && <div role="alert" className="p-2 text-ui-sm/4 text-ide-status-red break-words">{error}</div>}
+            {ocrProgress && <div className="flex items-center gap-2 p-2 text-ui-sm/4 text-ide-text-secondary" role="status"><span className="flex-1 truncate">{ocrDownload === null ? ocrProgress : `正在下载 OCR 模型 ${ocrDownload}%`}</span><button type="button" className="rounded-sm ide-compact-icon-button text-ide-text-primary hover:bg-ide-hover" title="取消识别" aria-label="取消识别" onClick={() => { ocrController.current?.abort(); setOcrDownload(null); setOcrProgress("正在取消识别..."); }}><Square size={14} fill="currentColor" /></button></div>}
+            {error && (
+                <div className="p-2 text-ui-sm/4 break-words">
+                    <p role="alert" className="text-ide-status-red">{error}</p>
+                    {ocrRetry && <button className="mt-1 rounded-sm px-2 py-1 hover:bg-ide-hover" onClick={() => void handleConvertToMd(ocrRetry, true)}>重试 OCR</button>}
+                </div>
+            )}
             {locateNotice && <div className="flex items-start gap-2 border-b border-ide-panel-border p-2 text-ui-sm/4 text-ide-text-primary">
                 <div className="min-w-0 flex-1">
                     <div role="status" className="break-words">{locateNotice.message}</div>

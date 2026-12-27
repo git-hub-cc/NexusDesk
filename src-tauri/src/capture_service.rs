@@ -114,12 +114,26 @@ fn selected(peers: &Peers) -> Option<u64> {
         .map(|(id, _)| *id)
 }
 pub fn emit(app: &tauri::AppHandle, name: &str, payload: serde_json::Value) {
+    emit_to(app, event_target(app), name, payload);
+}
+
+pub(crate) fn event_target(app: &tauri::AppHandle) -> Option<u64> {
+    let host = app.try_state::<Host>()?;
+    let peers = host.0.lock().unwrap();
+    peers
+        .owner
+        .filter(|id| peers.clients.contains_key(id))
+        .or_else(|| selected(&peers))
+}
+
+pub(crate) fn emit_to(
+    app: &tauri::AppHandle,
+    target: Option<u64>,
+    name: &str,
+    payload: serde_json::Value,
+) {
     if let Some(host) = app.try_state::<Host>() {
         let mut peers = host.0.lock().unwrap();
-        let target = peers
-            .owner
-            .filter(|id| peers.clients.contains_key(id))
-            .or_else(|| selected(&peers));
         if let Some(peer) = target.and_then(|id| peers.clients.get_mut(&id)) {
             let _ = send(
                 &mut peer.stream,
@@ -364,6 +378,7 @@ fn serve(app: tauri::AppHandle, listener: TcpListener, token: String) {
                                     }
                                 }
                                 "start" => start(&app, Some(id)),
+                                "ocr-retry" => capture_cmds::retry_screenshot_ocr(&app, Some(id)),
                                 "cancel" if host.0.lock().unwrap().owner == Some(id) => {
                                     capture_cmds::capture_cancel(app.clone());
                                 }
@@ -381,11 +396,9 @@ fn serve(app: tauri::AppHandle, listener: TcpListener, token: String) {
                 }
             }
             let has_clients = !app.state::<Host>().0.lock().unwrap().clients.is_empty();
-            let capture_active = app
-                .state::<CaptureState>()
-                .active
-                .load(std::sync::atomic::Ordering::SeqCst);
-            if has_clients || capture_active {
+            let capture = app.state::<CaptureState>();
+            let capture_active = capture.active.load(std::sync::atomic::Ordering::SeqCst);
+            if has_clients || capture_active || capture.screenshot_ocr_running() {
                 idle = Instant::now();
             }
             if idle.elapsed() >= Duration::from_secs(1) {

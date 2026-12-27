@@ -15,6 +15,8 @@ $packages = [ordered]@{
     'TheDocumentFoundation.LibreOffice' = ''
     'OpenAI.Codex' = 'codex\bin\codex.exe'
 }
+# 提权后的 WinGet 会拒绝按用户范围安装便携包。
+$machinePortable = @('Google.PlatformTools', 'Genymobile.scrcpy', 'yt-dlp.FFmpeg', 'yt-dlp.yt-dlp', 'OpenAI.Codex')
 
 function Write-InstallLog([string]$message) {
     $line = "$(Get-Date -Format s) $message"
@@ -62,7 +64,11 @@ foreach ($id in $packages.Keys) {
         if ($code -eq 0) { continue }
         if ($code -ne 0x8A150014) { throw "WinGet 查询退出代码 $code" }
         Write-InstallLog "正在安装 $id..."
-        $code = Invoke-WinGet (@('install', '--silent', '--no-upgrade', '--accept-package-agreements') + $selection)
+        $installArguments = @('install', '--silent', '--no-upgrade', '--accept-package-agreements') + $selection
+        if ($id -in $machinePortable) {
+            $installArguments += @('--scope', 'machine')
+        }
+        $code = Invoke-WinGet $installArguments
         # WinGet 可能将安装器退出代码转换为自己的 HRESULT。
         if ($code -in @(3010, 1641, 0x8A150109, 0x8A15010B)) {
             $restart = $true

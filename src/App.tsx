@@ -19,6 +19,7 @@ import { useLayoutStore } from "@/stores/layoutStore";
 import { dispatchMusicCli } from "@/features/music/utils/musicCli";
 import { dispatchVideoCli } from "@/features/video/utils/videoCli";
 import { listenDesktopCli } from "@/utils/desktopCli";
+import { ScreenshotOcrStatus } from "@/components/layout/ScreenshotOcrStatus";
 
 function App() {
   useEffect(() => listenDesktopCli(new Map([["music", dispatchMusicCli], ["video", dispatchVideoCli]])), []);
@@ -188,6 +189,7 @@ function App() {
   return (
     <div className="flex flex-col h-screen w-screen min-w-[640px] overflow-hidden bg-ide-bg text-ide-fg">
       {recentOpen && <SearchEverywhere recent onClose={() => setRecentOpen(false)} />}
+      {!isSnapshot && <ScreenshotOcrStatus />}
       {searchOpen && <SearchEverywhere onClose={closeSearch} />}
       <div className="flex-1 min-h-0 overflow-hidden">
         {workspaceReady && <Workspace key={rootPath} fullscreen={fullscreen} onToggleFullscreen={toggle} />}

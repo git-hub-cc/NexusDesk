@@ -26,8 +26,10 @@ using System.IO;
 public class MockWinGet {
     public static int Main(string[] args) {
         string id = args[Array.IndexOf(args, "--id") + 1];
+        int scopeIndex = Array.IndexOf(args, "--scope");
+        string scope = scopeIndex < 0 ? "" : " " + args[scopeIndex + 1];
         File.AppendAllText(Environment.GetEnvironmentVariable("NEXUSDESK_TEST_WINGET_CALLS"),
-            args[0] + " " + id + Environment.NewLine);
+            args[0] + " " + id + scope + Environment.NewLine);
         if (args[0] == "list") {
             return id == "Git.Git" ? 0 : unchecked((int)0x8A150014);
         }
@@ -61,7 +63,11 @@ test("联机安装跳过已有工具，并报告失败项和重启状态", { ski
     assert.equal(readFileSync(join(fixture, "failed.txt"), "utf8"), "yt-dlp.yt-dlp");
     const calls = readFileSync(join(fixture, "calls.txt"), "utf8");
     assert.doesNotMatch(calls, /Google\.PlatformTools|install Git\.Git/);
-    assert.match(calls, /install OpenAI\.Codex/);
+    assert.match(calls, /^install Genymobile\.scrcpy machine$/m);
+    assert.match(calls, /^install yt-dlp\.FFmpeg machine$/m);
+    assert.match(calls, /^install yt-dlp\.yt-dlp machine$/m);
+    assert.match(calls, /^install OpenAI\.Codex machine$/m);
+    assert.match(calls, /^install TheDocumentFoundation\.LibreOffice$/m);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
