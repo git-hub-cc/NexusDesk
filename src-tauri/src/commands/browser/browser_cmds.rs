@@ -213,6 +213,21 @@ fn document_titles() -> &'static std::sync::Mutex<std::collections::HashMap<Stri
     TITLES.get_or_init(Default::default)
 }
 
+fn emit_browser_title(window: &tauri::Window, label: &str, url: &str, title: String) {
+    if let Ok(mut titles) = document_titles().lock() {
+        titles.insert(label.into(), title.clone());
+    }
+    let _ = trace_browser_result(
+        label,
+        "emit-title",
+        window.emit_to(
+            window.label(),
+            &format!("browser-title-{label}"),
+            serde_json::json!({ "url": url, "title": title }),
+        ),
+    );
+}
+
 fn emit_browser_load_result(window: &tauri::Window, label: &str, result: BrowserLoadResult) {
     if let Ok(mut results) = load_results().lock() {
         results.insert(label.into(), result.clone());
@@ -829,13 +844,20 @@ fn observe_browser_navigation(view: &tauri::Webview, window: tauri::Window) -> R
             let source_window = window.clone();
             let source_label = label.clone();
             core.add_SourceChanged(
-                &webview2_com::SourceChangedEventHandler::create(Box::new(move |sender, _| {
-                    if let Some(sender) = sender {
+                &webview2_com::SourceChangedEventHandler::create(Box::new(move |sender, args| {
+                    if let (Some(sender), Some(args)) = (sender, args) {
+                        let mut new_document = Default::default();
+                        args.IsNewDocument(&mut new_document)?;
+                        let new_document = new_document.as_bool();
                         let mut source = windows::core::PWSTR::null();
                         sender.Source(&mut source)?;
                         let url = webview2_com::take_pwstr(source);
+                        if new_document && let Ok(mut titles) = document_titles().lock() {
+                            titles.remove(&source_label);
+                        }
                         let _ = trace_browser_result(&source_label, "emit-source", source_window.emit_to(
-                            source_window.label(), &format!("browser-url-{source_label}"), url,
+                            source_window.label(), &format!("browser-url-{source_label}"),
+                            serde_json::json!({ "url": url, "newDocument": new_document }),
                         ));
                     }
                     Ok(())
@@ -843,7 +865,7 @@ fn observe_browser_navigation(view: &tauri::Webview, window: tauri::Window) -> R
                 &mut token,
             )?;
             core.add_NavigationCompleted(
-                &webview2_com::NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                &webview2_com::NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
                     if let Some(args) = args {
                         let mut success = Default::default();
                         args.IsSuccess(&mut success)?;
@@ -860,6 +882,20 @@ fn observe_browser_navigation(view: &tauri::Webview, window: tauri::Window) -> R
                         };
                         let success = success.as_bool();
                         let status = status.0;
+                        // 两个文档标题相同时，WebView2 可能不会发出标题变化事件。
+                        if success
+                            && latest_navigation.load(std::sync::atomic::Ordering::Relaxed) == navigation
+                            && let Some(sender) = sender
+                        {
+                            let mut source = windows::core::PWSTR::null();
+                            if sender.Source(&mut source).is_ok() {
+                                let url = webview2_com::take_pwstr(source);
+                                let mut title = windows::core::PWSTR::null();
+                                if sender.DocumentTitle(&mut title).is_ok() {
+                                    emit_browser_title(&window, &label, &url, webview2_com::take_pwstr(title));
+                                }
+                            }
+                        }
                         let label = label.clone(); let window = window.clone();
                         let latest = latest_navigation.clone();
                         // DownloadStarting 可能紧接着 NavigationCompleted 到达。
@@ -968,13 +1004,7 @@ pub async fn create_browser(
         .incognito(false)
         .on_document_title_changed(move |view, title| {
             if let Ok(url) = view.url() {
-                if let Ok(mut titles) = document_titles().lock() {
-                    titles.insert(title_label.clone(), title.clone());
-                }
-                let _ = trace_browser_result(&title_label, "emit-title", view.emit_to(
-                    view.window().label(), &format!("browser-title-{title_label}"),
-                    serde_json::json!({ "url": url.as_str(), "title": title }),
-                ));
+                emit_browser_title(&view.window(), &title_label, url.as_str(), title);
             }
         })
         .on_navigation(move |url| {

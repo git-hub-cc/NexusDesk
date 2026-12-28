@@ -27,6 +27,7 @@ export interface SessionInfo {
   cwd: string | null;
   isPinned?: boolean;
   initialPaste?: string;
+  browserTabId?: string;
 }
 
 export interface TerminalFocusRequest {
@@ -45,7 +46,7 @@ interface TerminalState {
   focusRequest: TerminalFocusRequest | null;
   launchError: string;
   clearLaunchError: () => void;
-  createSession: (profile: TerminalProfile, cwd: string | null, initialPaste?: string) => Promise<boolean>;
+  createSession: (profile: TerminalProfile, cwd: string | null, initialPaste?: string, browserTabId?: string) => Promise<boolean>;
   updateSessionCwd: (id: string, cwd: string) => void;
   removeSession: (id: string) => void;
   setActiveSessionId: (id: string) => void;
@@ -69,7 +70,7 @@ export const useTerminalStore = create<TerminalState>()(persist(
     focusRequest: null,
     launchError: "",
     clearLaunchError: () => set({ launchError: "" }),
-    createSession: async (profile, cwd, initialPaste) => {
+    createSession: async (profile, cwd, initialPaste, browserTabId) => {
       const sessionName = profile.name;
       const remote = isRemotePath(cwd) ? remotePath(cwd) : undefined;
       try {
@@ -78,7 +79,7 @@ export const useTerminalStore = create<TerminalState>()(persist(
         set({ launchError: `无法启动 ${sessionName}：${String(error)}` });
         return false;
       }
-      const session = { id: crypto.randomUUID(), name: remote ? `SSH · ${sessionName}` : sessionName, command: profile.command, icon: getTerminalIcon(profile), cwd, remoteId: remote?.id, initialPaste };
+      const session = { id: crypto.randomUUID(), name: remote ? `SSH · ${sessionName}` : sessionName, command: profile.command, icon: getTerminalIcon(profile), cwd, remoteId: remote?.id, initialPaste, browserTabId };
       set(state => ({
         launchError: "",
         sessions: [...state.sessions, session],

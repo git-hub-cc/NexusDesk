@@ -14,6 +14,7 @@ import OpenAIIcon from "@/assets/cli/openai.svg?react";
 import { DndContext, DragOverlay, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type Modifier } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, useSortable, type SortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useShallow } from "zustand/react/shallow";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
 import * as ContextMenu from "@/utils/nativeMenu";
 import { useLayoutStore } from "@/stores/layoutStore";
@@ -53,15 +54,16 @@ function ToolIcon({ icon }: { icon?: string }) {
   return <Terminal size={14} />;
 }
 
-function getSessionLabel(cwd: string | null, fallback: string) {
-  const directory = cwd?.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-  return directory || fallback;
+function getSessionLabel(session: SessionInfo, browserTitle?: string) {
+  if (session.browserTabId) return browserTitle || codexBrowserProfile.name;
+  const directory = session.cwd?.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  return directory || session.name;
 }
 
-function SessionTabLabel({ session, exited, active }: { session: SessionInfo; exited: boolean; active: boolean }) {
+function SessionTabLabel({ session, label, exited, active }: { session: SessionInfo; label: string; exited: boolean; active: boolean }) {
   return <>
     {exited ? <CircleDot size={14} className={active ? undefined : "text-ide-text-muted"} /> : session.name.includes("自动审核") ? <ClipboardCheck size={14} /> : <ToolIcon icon={getTerminalIcon(session)} />}
-    <span className="truncate">{getSessionLabel(session.cwd, session.name)}</span>
+    <span className="truncate">{label}</span>
     {session.isPinned && <Pin size={14} className="shrink-0 text-ide-text-secondary rotate-45" />}
   </>;
 }
@@ -88,6 +90,14 @@ const codexBrowserProfile = { id: "codex-browser", name: "Codex · 网页", comm
 export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: boolean; onOpenTerminalSettings: () => void }) {
   const { bottomPanelTab: activeTab, setBottomPanelTab } = useLayoutStore();
   const { profiles, sessions, activeSessionId, focusRequest, createSession, removeSession, setActiveSessionId, reorderSessions, toggleSessionPin, launchError, clearLaunchError, autoResizeTerminal, setAutoResizeTerminal } = useTerminalStore();
+  const sessionLabels = useWorkspaceStore(useShallow(state => Object.fromEntries(sessions.map(session => {
+    const tabId = session.browserTabId;
+    if (!tabId) return [session.id, getSessionLabel(session)];
+    const tab = state.leftTabs.find(tab => tab.id === tabId) ?? state.rightTabs.find(tab => tab.id === tabId);
+    const browser = tab?.browser;
+    const browserTitle = browser && !/^about:blank(?:[?#]|$)/i.test(browser.url) ? browser.documentTitle : undefined;
+    return [session.id, getSessionLabel(session, browserTitle)];
+  }))));
   const [gitInstalled, setGitInstalled] = useState<boolean | null>(null);
   const [exitedSessions, setExitedSessions] = useState<Record<string, boolean>>({});
   const [autoReviewEnabled, setAutoReviewEnabled] = useState(() => settingsStorage.getItem("nexusdesk.codex.autoReview") === "true");
@@ -211,11 +221,11 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
       return;
     }
     const workspace = useWorkspaceStore.getState();
-    const id = `browser:${crypto.randomUUID()}`;
+    const browserTabId = `browser:${crypto.randomUUID()}`;
     const url = `about:blank#codex-${crypto.randomUUID()}`;
     try {
-      await openBrowserAndWait(id, { focusOnCreate: false }, () => workspace.openTab({
-        id, path: id, title: "Codex · 新网页",
+      await openBrowserAndWait(browserTabId, { focusOnCreate: false }, () => workspace.openTab({
+        id: browserTabId, path: browserTabId, title: "Codex · 新网页",
         browser: { root: workspace.rootPath ?? "", url, automation: true },
       }, { pane: workspace.focusedPane }));
     } catch (error) {
@@ -234,7 +244,7 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
     const configArgs = browserConfig.map(value => `-c '${value.replace(/'/g, "''")}'`).join(" ");
     const profile = { ...codexBrowserProfile, command: `codex ${configArgs} --no-alt-screen` };
     const prompt = await readCodexBrowserMcpPrompt().catch(() => DEFAULT_BROWSER_MCP_PROMPT);
-    if (await createSession(profile, workspace.rootPath, prompt)) {
+    if (await createSession(profile, workspace.rootPath, prompt, browserTabId)) {
       const id = useTerminalStore.getState().activeSessionId;
       setExitedSessions(prev => { const next = { ...prev }; delete next[id]; return next; });
       setBottomPanelTab("terminal");
@@ -269,11 +279,11 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
           {sessions.map(session => {
           const isActive = activeTab === "terminal" && activeSessionId === session.id;
 
-          const sessionLabel = getSessionLabel(session.cwd, session.name);
+          const sessionLabel = sessionLabels[session.id];
           return <ContextMenu.Root key={session.id}><SessionTab id={session.id} pinned={!!session.isPinned}><ContextMenu.Trigger asChild>
-             <div data-session-id={session.id} title={session.cwd || session.name} className={`${sessionTabClass} workbench-tab-width ${isActive ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`}>
+             <div data-session-id={session.id} title={session.browserTabId ? sessionLabel : session.cwd || session.name} className={`${sessionTabClass} workbench-tab-width ${isActive ? "bg-ide-tab-active-bg text-ide-text-on-accent" : "text-ide-text-secondary hover:bg-ide-tab-hover hover:text-ide-text-on-accent"}`}>
              <button className={`${sessionTabLabelClass} ${session.isPinned ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`} onClick={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>
-               <SessionTabLabel session={session} exited={!!exitedSessions[session.id]} active={isActive} />
+               <SessionTabLabel session={session} label={sessionLabel} exited={!!exitedSessions[session.id]} active={isActive} />
             </button>
              <button aria-label={`关闭 ${sessionLabel} 会话`} title={`关闭 ${sessionLabel} 会话`} className={`${sessionTabCloseClass} hover:bg-ide-hover hover:text-ide-text-on-accent active:bg-ide-selection-inactive ${isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`} onClick={() => {
               removeSession(session.id);
@@ -285,7 +295,7 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
           <ContextMenu.Portal>
             <ContextMenu.Content aria-label="终端标签操作" className="ide-menu w-48 text-ui-title" onClick={event => event.stopPropagation()}>
               {session.icon === "codex-browser" && <ContextMenu.Item className="ide-menu-item" onSelect={() => void (async () => {
-                if (await createSession({ ...codexBrowserProfile, command: session.command }, session.cwd)) {
+                if (await createSession({ ...codexBrowserProfile, command: session.command }, session.cwd, undefined, session.browserTabId)) {
                   removeSession(session.id);
                   setBottomPanelTab("terminal");
                 }
@@ -303,7 +313,7 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
           </div>
           <DragOverlay dropAnimation={null} className="pointer-events-none" style={{ maxWidth: tabsElement?.clientWidth }}>
             {draggedSession && <div aria-hidden="true" className={`${sessionTabClass} w-full cursor-grabbing bg-ide-tab-active-bg text-ui-sm/4 text-ide-text-on-accent shadow-popover opacity-90`}>
-              <span className={sessionTabLabelClass}><SessionTabLabel session={draggedSession} exited={!!exitedSessions[draggedSession.id]} active /></span>
+              <span className={sessionTabLabelClass}><SessionTabLabel session={draggedSession} label={sessionLabels[draggedSession.id]} exited={!!exitedSessions[draggedSession.id]} active /></span>
               <span className={sessionTabCloseClass}><X size={14} /></span>
             </div>}
           </DragOverlay>
@@ -313,7 +323,7 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="end" sideOffset={4} className="ide-menu ide-menu-tab-list w-64">
               {gitInstalled && <DropdownMenu.Item className={`ide-menu-item ${activeTab === "git" ? "bg-ide-selection/30 text-ide-text-on-accent" : ""}`} onSelect={() => setBottomPanelTab("git")}>版本控制</DropdownMenu.Item>}
-              {sessions.map(session => <DropdownMenu.Item key={session.id} title={session.cwd || session.name} className={`ide-menu-item ${activeTab === "terminal" && activeSessionId === session.id ? "bg-ide-selection/30 text-ide-text-on-accent" : ""}`} onSelect={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>{getSessionLabel(session.cwd, session.name)}</DropdownMenu.Item>)}
+              {sessions.map(session => <DropdownMenu.Item key={session.id} title={session.browserTabId ? sessionLabels[session.id] : session.cwd || session.name} className={`ide-menu-item ${activeTab === "terminal" && activeSessionId === session.id ? "bg-ide-selection/30 text-ide-text-on-accent" : ""}`} onSelect={() => { setActiveSessionId(session.id); setBottomPanelTab("terminal"); }}>{sessionLabels[session.id]}</DropdownMenu.Item>)}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>}

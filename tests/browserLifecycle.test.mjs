@@ -388,6 +388,42 @@ test('the first successful load saves the current same-document route', async t 
   assert.equal(browser.address, current);
   assert.equal(browser.tab.browser.url, current);
   assert.equal(browser.tab.title, 'Inbox');
+  assert.equal(browser.tab.browser.documentTitle, 'Inbox');
+});
+
+test('Codex page titles survive URL events and refresh when the document changes', async t => {
+  const original = 'https://saved.example/';
+  const route = `${original}inbox#latest`;
+  const next = 'https://next.example/';
+  const browser = browserRestore(original);
+  t.after(browser.cleanup);
+  await browser.finishCreation();
+
+  browser.emit('url', { url: original, newDocument: true });
+  browser.emit('title', { url: original, title: 'Inbox' });
+  browser.emit('url', { url: route, newDocument: false });
+  browser.emit('load-result', { error: '', loadedUrl: route });
+  assert.equal(browser.tab.browser.documentTitle, 'Inbox');
+
+  browser.emit('url', { url: original, newDocument: false });
+  assert.equal(browser.tab.browser.documentTitle, 'Inbox');
+  browser.emit('url', route);
+  assert.equal(browser.tab.browser.documentTitle, 'Inbox');
+
+  browser.emit('url', next);
+  assert.equal(browser.tab.browser.documentTitle, 'Inbox');
+  browser.emit('url', { url: next, newDocument: true });
+  assert.equal(browser.tab.browser.documentTitle, undefined);
+  browser.emit('title', { url: next, title: 'Inbox' });
+  assert.equal(browser.tab.browser.documentTitle, 'Inbox');
+
+  browser.emit('url', { url: next, newDocument: true });
+  assert.equal(browser.tab.browser.documentTitle, undefined);
+  browser.emit('title', { url: next, title: 'Updated' });
+  browser.emit('load-result', { error: '', loadedUrl: next });
+  assert.equal(browser.tab.browser.documentTitle, 'Updated');
+  browser.emit('title', { url: next, title: 'Live title' });
+  assert.equal(browser.tab.browser.documentTitle, 'Live title');
 });
 
 test('refresh remains available to recreate a blank view after creation fails', async t => {

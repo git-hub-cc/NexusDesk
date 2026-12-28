@@ -19,6 +19,7 @@ export const BROWSER_HOME = "nexusdesk:nav";
 type BrowserPage = {
   url: string;
   title: string;
+  documentTitle?: string;
   reloadQueued?: boolean;
   initialNavigation?: { title?: { url: string; value: string } };
 };
@@ -64,7 +65,7 @@ function browserDiagnosticUrl(value: string): string {
   } catch { return "invalid-url"; }
 }
 
-function updateBrowserTabs(tabs: Tab[], id: string, url: string, title?: string): Tab[] {
+function updateBrowserTabs(tabs: Tab[], id: string, url: string, title?: string, newDocument = false): Tab[] {
   const fallback = new URL(url).hostname || "网页";
   return tabs.map(item => {
     if (item.id !== id || !item.browser) return item;
@@ -84,10 +85,15 @@ function updateBrowserTabs(tabs: Tab[], id: string, url: string, title?: string)
       browser: {
         ...item.browser,
         url,
+        documentTitle: resolveDocumentTitle(item.browser.documentTitle, title, newDocument),
         homeHistory: item.browser.homeHistory?.url === url ? item.browser.homeHistory : undefined,
       },
     };
   });
+}
+
+function resolveDocumentTitle(previous: string | undefined, title: string | undefined, newDocument: boolean) {
+  return title?.trim() ?? (newDocument ? undefined : previous);
 }
 
 export function BrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "right"; active: boolean }) {
@@ -314,6 +320,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
       }
       viewPages.current.set(label, {
         url: urlToLoad, title: isHome ? tab.browser!.homeHistory!.title : tab.title,
+        documentTitle: isHome ? undefined : tab.browser!.documentTitle,
         initialNavigation: !loaded && urlToLoad !== "about:blank" ? {} : undefined,
       });
     }
@@ -329,7 +336,9 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         }).catch(() => {});
       };
       refreshNativeHistory.current = updateNativeHistory;
-      const updatePage = (url: string, title?: string, loaded = false) => {
+      const updatePage = (url: string, title?: string, { loaded = false, newDocument = false }: {
+        loaded?: boolean; newDocument?: boolean;
+      } = {}) => {
         if (disposed) return;
         const page = viewPages.current.get(label);
         if (page?.initialNavigation) {
@@ -342,16 +351,30 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
           if (pendingTitle?.url === url) title = pendingTitle.value;
         }
         const previousTitle = page?.title ?? tab.title;
-        viewPages.current.set(label, { url, title: title ?? previousTitle, reloadQueued: page?.reloadQueued });
+        const replaceDocument = newDocument || Boolean(page?.initialNavigation);
+        const documentTitle = resolveDocumentTitle(page?.documentTitle, title, replaceDocument);
+        viewPages.current.set(label, { url, title: title ?? previousTitle, documentTitle, reloadQueued: page?.reloadQueued });
         currentUrl.current = url;
         if (!editingRef.current) setAddress(url === "about:blank" ? "" : url);
         updateNativeHistory();
         useWorkspaceStore.setState(state => ({
-          leftTabs: updateBrowserTabs(state.leftTabs, tab.id, url, title),
-          rightTabs: updateBrowserTabs(state.rightTabs, tab.id, url, title),
+          leftTabs: updateBrowserTabs(state.leftTabs, tab.id, url, title, replaceDocument),
+          rightTabs: updateBrowserTabs(state.rightTabs, tab.id, url, title, replaceDocument),
         }));
       };
-      unlisten = await getCurrentWindow().listen<string>(`browser-url-${label}`, event => updatePage(event.payload));
+      unlisten = await getCurrentWindow().listen<string | { url: string; newDocument: boolean }>(`browser-url-${label}`, event => {
+        const { payload } = event;
+        if (typeof payload === "string") {
+          updatePage(payload);
+          return;
+        }
+        const initialNavigation = viewPages.current.get(label)?.initialNavigation;
+        if (initialNavigation) {
+          if (payload.newDocument) initialNavigation.title = undefined;
+          else if (initialNavigation.title) initialNavigation.title.url = payload.url;
+        }
+        updatePage(payload.url, undefined, { newDocument: payload.newDocument });
+      });
       if (disposed) { unlisten(); return; }
       unlistenTitle = await getCurrentWindow().listen<{ url: string; title: string }>(`browser-title-${label}`, event => {
         updatePage(event.payload.url, event.payload.title);
@@ -379,7 +402,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
         if (disposed) return;
         setError(event.payload.error);
         if (event.payload.loadedUrl && viewPages.current.get(label)?.initialNavigation) {
-          updatePage(event.payload.loadedUrl, undefined, true);
+          updatePage(event.payload.loadedUrl, undefined, { loaded: true });
         }
       });
       if (disposed) { unlistenLoad(); return; }
@@ -530,9 +553,9 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 此处仅在视图身份变化时创建原生资源；URL、标题和下载初始值不能触发重建，导航由独立操作处理。
   }, [tab.id, browserRoot, viewGeneration, pane]);
 
-  const setTabPage = (url: string, title: string, homeHistory?: NonNullable<Tab["browser"]>["homeHistory"]) => {
+  const setTabPage = (url: string, title: string, homeHistory?: NonNullable<Tab["browser"]>["homeHistory"], documentTitle?: string) => {
     const update = (tabs: Tab[]) => tabs.map(item => item.id === tab.id && item.browser
-      ? { ...item, title, browser: { ...item.browser, url, homeHistory } }
+      ? { ...item, title, browser: { ...item.browser, url, homeHistory, documentTitle } }
       : item);
     useWorkspaceStore.setState(state => ({ leftTabs: update(state.leftTabs), rightTabs: update(state.rightTabs) }));
   };
@@ -588,7 +611,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
     if (label !== labelRef.current) activate({ label, warm: true, loaded: true, url: page.url });
     currentUrl.current = page.url;
     setAddress(page.url === "about:blank" ? "" : page.url);
-    setTabPage(page.url, page.title);
+    setTabPage(page.url, page.title, undefined, page.documentTitle);
   };
 
   const action = async (name: string, url?: string) => {
@@ -667,7 +690,7 @@ function NativeBrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "
           page.initialNavigation = {};
           currentUrl.current = url;
         }
-        setTabPage(currentUrl.current, tab.title);
+        setTabPage(currentUrl.current, tab.title, undefined, page?.documentTitle);
       }
       // 重定向失败时，原生视图可能仍停留在此前的文档。
       let retryUrl: string | undefined;

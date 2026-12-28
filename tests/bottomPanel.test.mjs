@@ -12,6 +12,7 @@ const compiled = ts.transpileModule(source, {
 function harness(installed) {
   const layout = { bottomPanelTab: 'terminal', setBottomPanelTab: tab => { layout.bottomPanelTab = tab; } };
   const terminal = { profiles: [], sessions: [], activeSessionId: '', createSession: async () => true };
+  const workspace = { rootPath: 'C:/workspace', leftTabs: [], rightTabs: [] };
   const states = [];
   let index = 0;
   let effects = [];
@@ -34,7 +35,8 @@ function harness(installed) {
     '@/utils/api': { gitApi: { isInstalled: async () => installed } },
     '@/stores/layoutStore': { useLayoutStore: () => layout },
     '@/stores/terminalStore': { getTerminalIcon: profile => profile.icon ?? 'terminal', useTerminalStore: Object.assign(() => terminal, { getState: () => terminal, setState: () => {} }) },
-    '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: 'C:/workspace' }) } },
+    '@/stores/workspaceStore': { useWorkspaceStore: Object.assign(selector => selector(workspace), { getState: () => workspace }) },
+    'zustand/react/shallow': { useShallow: selector => selector },
     '@/components/git/GitPanel': { GitPanel },
     './TerminalSession': { TerminalSession },
     '@/components/AppErrorBoundary': { PanelErrorBoundary: 'PanelErrorBoundary' },
@@ -55,7 +57,7 @@ function harness(installed) {
     effects.forEach(effect => effect());
     return tree;
   }
-  return { layout, terminal, render, GitPanel, TerminalSession };
+  return { layout, terminal, workspace, render, GitPanel, TerminalSession };
 }
 
 test('hiding the panel keeps the selected terminal mounted with its view inactive', () => {
@@ -78,6 +80,26 @@ function contains(tree, type) {
   if (Array.isArray(tree)) return tree.some(child => contains(child, type));
   return !!tree && typeof tree === 'object' && (tree.type === type || contains(tree.props?.children, type));
 }
+
+test('only the browser-bound terminal label follows the document title', () => {
+  const f = harness(false);
+  const tab = { id: 'browser:one', browser: { url: 'https://example.com/', documentTitle: 'Article' } };
+  f.workspace.leftTabs = [tab];
+  f.terminal.sessions = [
+    { id: 'browser', name: 'Codex · 网页', icon: 'codex-browser', cwd: 'C:/workspace', browserTabId: tab.id },
+    { id: 'codex', name: 'Codex', icon: 'codex', cwd: 'C:/workspace' },
+  ];
+  function labelTooltip(node, id) {
+    if (Array.isArray(node)) return node.map(child => labelTooltip(child, id)).find(Boolean);
+    if (node?.props?.['data-session-id'] === id) return node.props.title;
+    return node?.props && labelTooltip(node.props.children, id);
+  }
+  assert.equal(labelTooltip(f.render(), 'browser'), 'Article');
+  tab.browser.documentTitle = 'Updated';
+  const updated = f.render();
+  assert.equal(labelTooltip(updated, 'browser'), 'Updated');
+  assert.equal(labelTooltip(updated, 'codex'), 'C:/workspace');
+});
 
 test('new browser conversation reuses the binding and only closes the old session after creation', async () => {
   for (const succeeds of [true, false]) {
