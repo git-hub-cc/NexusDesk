@@ -245,13 +245,19 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const runOperation = async (action: () => Promise<void>) => {
         if (busy.current) return;
         busy.current = true; setError(""); setOcrRetry(null);
+        const tree = treeContainerRef.current;
+        tree?.setAttribute("aria-busy", "true");
         fileOperationHistory.beginGroup();
         try { await action(); } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             if (message.startsWith("无法删除目录：")) showDeletionBlocked(message);
             else if (message !== "CANCELLED") setError(String(error));
         }
-        finally { fileOperationHistory.endGroup(); busy.current = false; }
+        finally {
+            fileOperationHistory.endGroup();
+            busy.current = false;
+            tree?.removeAttribute("aria-busy");
+        }
     };
 
     const handleConvertToMd = (sourcePath: string, ocr = false) => runOperation(async () => {

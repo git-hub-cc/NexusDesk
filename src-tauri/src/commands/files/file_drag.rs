@@ -236,7 +236,8 @@ mod native {
         };
         let mut pixels = preview.into_raw();
         // Shell 接收未经预乘的 BGRA，并自行处理透明度。
-        for pixel in pixels.chunks_exact_mut(4) {
+        let (rgba_pixels, _) = pixels.as_chunks_mut::<4>();
+        for pixel in rgba_pixels {
             pixel.swap(0, 2);
         }
         unsafe {

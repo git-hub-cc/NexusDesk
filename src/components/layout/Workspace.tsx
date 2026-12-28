@@ -46,9 +46,10 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
   const panelDraggingRef = useRef(false);
   const tabLayoutUpdater = useRef<(() => void) | null>(null);
   const updatePanelSize = (key: "leftSidebarWidth" | "rightSidebarWidth" | "editorSplitRatio" | "bottomPanelHeight", value: number, update: (value: number) => void) => {
-    workspaceContainer.current?.style.setProperty(`--${key}`, `${value}%`);
+    const style = workspaceContainer.current?.style;
+    if (style?.getPropertyValue(`--${key}`) !== `${value}%`) style?.setProperty(`--${key}`, `${value}%`);
     if (panelDraggingRef.current) pendingPanelSizes.current[key] = value;
-    else update(value);
+    else if (useLayoutStore.getState()[key] !== value) update(value);
   };
   const onPanelDragging = (dragging: boolean) => {
     if (panelDraggingRef.current === dragging) return;
@@ -87,20 +88,35 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
     const container = panelContainer.current;
     const sidebar = sidebarContainer.current;
     const bottom = bottomContainer.current;
-    if (!container) return;
+    if (!container || !bottom || !bottomPanelVisible) return;
     // 使用实际像素同步占位和宽度，让文件树拖动时底部面板保持对齐。
+    let frame: number | null = null;
     const update = () => {
-      const height = bottom?.getBoundingClientRect().height ?? 0;
-      container.style.setProperty("--bottom-panel-height", `${height}px`);
-      container.style.setProperty("--bottom-panel-width", `${sidebar?.getBoundingClientRect().width ?? container.clientWidth * leftSidebarWidth / 100}px`);
+      const height = `${bottom.getBoundingClientRect().height}px`;
+      const width = bottomPanelAtSidebar && sidebar ? `${sidebar.getBoundingClientRect().width}px` : "";
+      if (container.style.getPropertyValue("--bottom-panel-height") !== height) {
+        container.style.setProperty("--bottom-panel-height", height);
+      }
+      if (container.style.getPropertyValue("--bottom-panel-width") !== width) {
+        container.style.setProperty("--bottom-panel-width", width);
+      }
     };
-    const observer = new ResizeObserver(update);
-    observer.observe(container);
-    if (sidebar) observer.observe(sidebar);
-    if (bottom) observer.observe(bottom);
+    // 占位样式会改变面板尺寸，将观察回调触发的写入移到下一帧。
+    const observer = new ResizeObserver(() => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        update();
+      });
+    });
+    if (bottomPanelAtSidebar && sidebar) observer.observe(sidebar);
+    observer.observe(bottom);
     update();
-    return () => observer.disconnect();
-  }, [leftSidebarVisible, bottomPanelVisible, leftSidebarWidth]);
+    return () => {
+      observer.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [bottomPanelAtSidebar, bottomPanelVisible]);
   const workspaceContainer = useRef<HTMLDivElement>(null);
   const leftEditorContainer = useRef<HTMLDivElement>(null);
   const rightEditorContainer = useRef<HTMLDivElement>(null);
@@ -118,7 +134,6 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
       const splitEdge = rightEditorContainer.current?.getBoundingClientRect().left;
       const split = splitEdge === undefined ? 0 : splitEdge - origin;
       const width = split - leftEdge;
-      // 直接同步顶部样式，避免额外等待动画帧或 React 提交。
       if (previousLeft !== leftEdge) {
         workspace.style.setProperty("--editor-tabs-left", `${leftEdge}px`);
         previousLeft = leftEdge;
@@ -130,13 +145,22 @@ export const Workspace: React.FC<{ fullscreen: boolean; onToggleFullscreen: () =
     };
     tabLayoutUpdater.current = updateTabLayout;
     updateTabLayout();
-    const observer = new ResizeObserver(updateTabLayout);
+    let frame: number | null = null;
+    // 标题栏宽度会影响标签溢出，等面板观察结果稳定后再更新。
+    const observer = new ResizeObserver(() => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        updateTabLayout();
+      });
+    });
     observer.observe(workspace);
     observer.observe(left);
     // 同时观察外层面板，因为调整侧栏尺寸也会移动编辑器。
     Array.from(group.children).forEach(child => observer.observe(child));
     return () => {
       observer.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
       if (tabLayoutUpdater.current === updateTabLayout) tabLayoutUpdater.current = null;
       workspace.style.removeProperty("--editor-tabs-left");
       workspace.style.removeProperty("--editor-tabs-left-width");

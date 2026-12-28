@@ -16,6 +16,7 @@
     "clean:rust": "node scripts/clean-rust.mjs",
     "lint:rust": "node scripts/lint-rust.mjs",
     "test": "node --test",
+    "test:cli": "node scripts/check-cli.mjs",
     "test:desktop": "node scripts/check-desktop.mjs",
     "test:rust": "node scripts/run-rust-tests.mjs",
     "test:libreoffice": "npm run test:rust -- --lib libreoffice_converts_legacy_documents_through_modern_formats -- --ignored",

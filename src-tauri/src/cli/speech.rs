@@ -169,9 +169,11 @@ async fn transcribe_media(
                 .map_err(|error| Error::new(3, "MODEL_UNAVAILABLE", error))?;
         }
 
-        let mut samples = bytes[..pending]
-            .chunks_exact(SAMPLE_BYTES)
-            .map(|sample| f32::from_le_bytes(sample.try_into().unwrap()))
+        let (sample_bytes, _) = bytes[..pending].as_chunks::<SAMPLE_BYTES>();
+        let mut samples = sample_bytes
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
             .collect::<Vec<_>>();
         let end = if count == 0 {
             samples.len()

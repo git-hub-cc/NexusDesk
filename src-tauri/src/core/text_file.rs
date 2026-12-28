@@ -118,11 +118,11 @@ pub(crate) fn decode(
     } else {
         (bytes.as_slice(), no_bom)
     };
-    let pairs = bytes.chunks_exact(2);
-    if !pairs.remainder().is_empty() {
+    let (pairs, remainder) = bytes.as_chunks::<2>();
+    if !remainder.is_empty() {
         return Err(INVALID_ENCODING.into());
     }
-    char::decode_utf16(pairs.map(|pair| decode_unit([pair[0], pair[1]])))
+    char::decode_utf16(pairs.iter().copied().map(decode_unit))
         .collect::<Result<String, _>>()
         .map(|content| (content, encoding))
         .map_err(|_| INVALID_ENCODING.into())
