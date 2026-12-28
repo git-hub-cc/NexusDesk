@@ -14,6 +14,7 @@ import { CreateProjectDialog } from "./CreateProjectDialog";
 import { CloneProjectDialog } from "./CloneProjectDialog";
 import { SftpConnectDialog } from "./SftpConnectDialog";
 import { confirmAction, showError } from "@/utils/dialogs";
+import { pathName, samePath } from "@/utils/paths";
 
 export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } = {}) => {
   const appWindow = getCurrentWindow();
@@ -79,7 +80,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
       if (await confirmAction(`项目目录不存在或已被移动：\n${path}\n\n是否从最近打开的项目中移除？`, {
         title: "项目不存在", confirmLabel: "移除记录", cancelLabel: "保留记录",
       })) {
-        useWorkspaceStore.setState(state => ({ recentProjects: state.recentProjects.filter(item => item !== path) }));
+        useWorkspaceStore.setState(state => ({ recentProjects: state.recentProjects.filter(item => !samePath(item, path)) }));
       }
     } catch (error) { showError(`无法检查项目目录：${String(error)}`); }
     return false;
@@ -101,12 +102,12 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
       title: "移除最近项目记录", confirmLabel: "移除记录", cancelLabel: "取消",
     })) return;
 
-    useWorkspaceStore.setState(state => ({ recentProjects: state.recentProjects.filter(item => item !== path) }));
+    useWorkspaceStore.setState(state => ({ recentProjects: state.recentProjects.filter(item => !samePath(item, path)) }));
   };
 
   const handleRecentSelect = async (path: string) => {
     if (!await checkRecentProject(path)) return;
-    if (path === rootPath) return;
+    if (rootPath && samePath(path, rootPath)) return;
     if (!rootPath) {
       try { await openProject(path); }
       catch (error) { showError(`打开项目失败：${String(error)}`); }
@@ -172,7 +173,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
                 <section className="native-menu-scroll" aria-label="最近打开的项目">
                 {recentProjects.length === 0 && <div className="px-2 py-1 text-ui-sm/4 text-ide-text-secondary">暂无记录</div>}
                 {recentProjects.map(path => {
-                  const isCurrent = path === rootPath;
+                  const isCurrent = !!rootPath && samePath(path, rootPath);
                   return (
                     <div key={path} className="recent-project-row group flex min-w-0 items-stretch">
                       <DropdownMenu.Item
@@ -183,7 +184,7 @@ export const TitleBar: React.FC<{ expanded?: boolean }> = ({ expanded = false } 
                         title={missingProjects[path] ? `目录不存在：${path}` : path}
                       >
                         <div className="flex min-w-0 w-full items-center justify-between gap-2">
-                          <span className="min-w-0 flex-1 truncate">{path.startsWith("sftp://") ? `SFTP ${settingsStorage.getItem(`sftp-label:${new URL(path).hostname}`) || new URL(path).hostname}` : path.split(/[/\\]/).pop()}</span>
+                          <span className="min-w-0 flex-1 truncate">{path.startsWith("sftp://") ? `SFTP ${settingsStorage.getItem(`sftp-label:${new URL(path).hostname}`) || new URL(path).hostname}` : pathName(path)}</span>
                           {missingProjects[path] && <X size={14} className="shrink-0 text-ide-status-red" aria-label="目录不存在" />}
                           {isCurrent && <Check size={14} className="text-ide-link shrink-0" />}
                         </div>

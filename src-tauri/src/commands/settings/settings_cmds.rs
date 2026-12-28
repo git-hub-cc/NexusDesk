@@ -1,7 +1,7 @@
 use crate::core::db::with_global_db;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use tauri::{Emitter, Manager};
 
 #[derive(Default)]
@@ -98,8 +98,71 @@ fn identity(value: &Value) -> Option<String> {
     })
 }
 
+const RECENT_PROJECTS_POINTER: &str = "/state/recentProjects";
+
+fn has_drive_letter(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic())
+}
+
+fn normalize_recent_path(path: &str) -> String {
+    if path.starts_with("sftp://") {
+        return path.trim_end_matches('/').to_owned();
+    }
+    let path = path.replace('\\', "/");
+    let path = if path
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("//?/UNC/"))
+    {
+        format!("//{}", &path[8..])
+    } else if let Some(drive) = path.strip_prefix("//?/")
+        && has_drive_letter(drive)
+        && drive.as_bytes().get(2) == Some(&b'/')
+    {
+        drive.to_owned()
+    } else {
+        path
+    };
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() && path.starts_with('/') {
+        "/".to_owned()
+    } else if trimmed.len() == 2 && has_drive_letter(trimmed) && path.ends_with('/') {
+        format!("{trimmed}/")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn recent_path_key(path: &str) -> String {
+    if has_drive_letter(path) || path.starts_with("//") {
+        path.to_lowercase()
+    } else {
+        path.to_owned()
+    }
+}
+
+fn normalize_recent_projects(settings: &mut Value) {
+    let Some(projects) = settings
+        .pointer_mut(RECENT_PROJECTS_POINTER)
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    let mut seen = HashSet::new();
+    projects.retain_mut(|entry| {
+        let Some(path) = entry.as_str() else {
+            return false;
+        };
+        let path = normalize_recent_path(path);
+        if path.is_empty() || !seen.insert(recent_path_key(&path)) {
+            return false;
+        }
+        *entry = Value::String(path);
+        true
+    });
+}
+
 // 三方合并保留其他项目在读取后所做的无关编辑。
-fn merge(current: &Value, before: &Value, after: &Value) -> Value {
+fn merge(current: &Value, before: &Value, after: &Value, recent_path: Option<&[&str]>) -> Value {
     if before == after {
         return current.clone();
     }
@@ -121,6 +184,10 @@ fn merge(current: &Value, before: &Value, after: &Value) -> Value {
                         current.get(key).unwrap_or(&Value::Null),
                         before.get(key).unwrap_or(&Value::Null),
                         value,
+                        recent_path
+                            .and_then(|path| path.split_first())
+                            .filter(|(first, _)| *first == key)
+                            .map(|(_, rest)| rest),
                     ),
                 );
             } else {
@@ -129,6 +196,14 @@ fn merge(current: &Value, before: &Value, after: &Value) -> Value {
         }
         return Value::Object(result);
     }
+    let recent_projects = recent_path.is_some_and(|path| path.is_empty());
+    let identity = |entry: &Value| {
+        if recent_projects {
+            entry.as_str().map(recent_path_key)
+        } else {
+            identity(entry)
+        }
+    };
     if let (Some(current), Some(before), Some(after)) =
         (current.as_array(), before.as_array(), after.as_array())
         && current
@@ -142,6 +217,10 @@ fn merge(current: &Value, before: &Value, after: &Value) -> Value {
             let id = identity(entry);
             let old = before.iter().find(|item| identity(item) == id);
             let remote = current.iter().find(|item| identity(item) == id);
+            if recent_projects && old.is_some() {
+                result.extend(remote.cloned());
+                continue;
+            }
             // 本地未更改的条目不能恢复远端已删除的条目。
             if old == Some(entry) && remote.is_none() {
                 continue;
@@ -150,6 +229,7 @@ fn merge(current: &Value, before: &Value, after: &Value) -> Value {
                 remote.unwrap_or(&Value::Null),
                 old.unwrap_or(&Value::Null),
                 entry,
+                None,
             ));
         }
         for entry in current {
@@ -165,12 +245,25 @@ fn merge(current: &Value, before: &Value, after: &Value) -> Value {
 
 fn update(current: Option<&str>, key: &str, previous: Option<&str>, value: &str) -> String {
     let decode = |text: &str| serde_json::from_str(text).unwrap_or(Value::String(text.into()));
+    let workspace = key == "nexusdesk-workspace-storage";
+    let decode = |text| {
+        let mut value = decode(text);
+        if workspace {
+            normalize_recent_projects(&mut value);
+        }
+        value
+    };
     let before = previous.map(decode).unwrap_or(Value::Object(Map::new()));
     let current = current.map(decode).unwrap_or_else(|| before.clone());
-    let mut merged = merge(&current, &before, &decode(value));
-    if key == "nexusdesk-workspace-storage"
+    let mut merged = merge(
+        &current,
+        &before,
+        &decode(value),
+        workspace.then_some(&["state", "recentProjects"]),
+    );
+    if workspace
         && let Some(entries) = merged
-            .pointer_mut("/state/recentProjects")
+            .pointer_mut(RECENT_PROJECTS_POINTER)
             .and_then(Value::as_array_mut)
     {
         entries.truncate(10);

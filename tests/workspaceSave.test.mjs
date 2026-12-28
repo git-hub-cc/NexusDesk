@@ -17,6 +17,7 @@ let indexContent = "initial";
 let indexVersion = "index:initial";
 const indexWrites = [];
 const gitApi = {
+  treeStatus: async () => [],
   indexText: async () => [indexContent, indexVersion],
   saveWorktreeAndIndex: async (root, path, content, expectedVersion, expectedIndex) => {
     assert.equal(expectedIndex, indexVersion);
@@ -68,6 +69,22 @@ const { useWorkspaceStore: store, flushPendingWrites, retryFileSave, queueEditor
 const edit = content => store.getState().updateTabContent("a", content, "left");
 const current = () => store.getState().leftTabs[0];
 store.setState({ leftTabs: [{ id: "a", path: "a.md", title: "a", content: "initial" }], rightTabs: [{ id: "a", path: "a.md", title: "a", content: "initial" }] });
+
+test("recent projects normalize Windows paths on load and when opened", async () => {
+  const previous = store.getState();
+  const { merge } = globalThis.__saveTest.persistOptions;
+  try {
+    const sftp = String.raw`sftp://host/Dir\Name`;
+    store.setState(merge({
+      recentProjects: [String.raw`C:\Work\Notes`, "c:/work/notes", String.raw`C:\Other`, sftp],
+    }, previous));
+    assert.deepEqual(store.getState().recentProjects, ["C:/Work/Notes", "C:/Other", sftp]);
+    assert.equal(await store.getState().setProject(String.raw`C:\Other`), true);
+    assert.deepEqual(store.getState().recentProjects, ["C:/Other", "C:/Work/Notes", sftp]);
+  } finally {
+    store.setState(previous, true);
+  }
+});
 
 test("format conversion saves against the current disk version and updates both panes", async () => {
   const previous = store.getState();

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
+import { paths } from './helpers/loadSource.mjs';
 
 function titleBar({ rootPath = null, exists = async () => true, confirmed = false, launchError = null, cloneRepository = async () => {}, launchProject = async () => true } = {}) {
   const states = [];
@@ -14,7 +15,7 @@ function titleBar({ rootPath = null, exists = async () => true, confirmed = fals
   const source = readFileSync(new URL('../src/components/layout/TitleBar.tsx', import.meta.url), 'utf8').replace(/^import .*;\r?$/gm, '');
   const exports = {};
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS } }).outputText, {
-    exports, React, snapshotCommit: null, gitApi: { cloneRepository },
+    exports, React, ...paths, snapshotCommit: null, gitApi: { cloneRepository },
     useEffect() {},
     settingsStorage: { getItem: () => null },
     openProject: async (path, options) => {
@@ -145,6 +146,14 @@ test('click checks a current project deleted after opening the menu', async () =
   await bar.select('C:/existing');
   assert.equal(bar.prompts.length, 1);
   assert.deepEqual(bar.opened, []);
+});
+
+test('recent projects recognize the current project with Windows separators', async () => {
+  const bar = titleBar({ rootPath: String.raw`C:\existing` });
+  assert.match(bar.item('C:/existing').props.className, /bg-ide-selection/);
+  await bar.select('C:/existing');
+  assert.deepEqual(bar.checked, ['C:/existing']);
+  assert.deepEqual(bar.launched, []);
 });
 
 test('existing project opens and directory check errors do not offer removal', async () => {

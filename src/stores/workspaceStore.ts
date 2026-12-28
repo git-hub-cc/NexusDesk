@@ -162,6 +162,17 @@ const pendingFormats = new Map<string, Promise<void>>();
 
 const savedPathKey = pathKey;
 
+function normalizeRecentProjects(projects: readonly string[]): string[] {
+  const unique = new Map<string, string>();
+  for (const path of projects) {
+    const normalized = normalizePath(path);
+    const key = pathKey(normalized);
+    if (key && !unique.has(key)) unique.set(key, normalized);
+    if (unique.size === 10) break;
+  }
+  return [...unique.values()];
+}
+
 type SaveEntry = { path: string; title: string; pane: PaneType; content: string; saved: string | undefined; version?: string; encoding?: TextEncoding; staged?: { root: string; path: string; version: string }; error?: string; schedule: ReturnType<typeof debounce> };
 const saves = new Map<string, SaveEntry>();
 
@@ -1046,7 +1057,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           }
 
           set(state => {
-            const newRecent = isSnapshot ? state.recentProjects : [path, ...state.recentProjects.filter(p => p !== path)].slice(0, 10);
+            const newRecent = isSnapshot ? state.recentProjects : normalizeRecentProjects([path, ...state.recentProjects]);
             const switching = state.rootPath !== path;
             const projectPinnedTabs = pinnedTabsByProject(state);
             const projectSessions = sessionsByProject(state);
@@ -1501,6 +1512,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       merge: (persisted, current) => {
         const saved = persisted as Partial<WorkspaceState> | undefined;
         return { ...current, ...saved,
+          recentProjects: normalizeRecentProjects(saved?.recentProjects ?? current.recentProjects),
           projectTreeOpenState: migrateTreeOpenState(saved?.projectTreeOpenState ?? current.projectTreeOpenState) };
       },
       partialize: (state) => ({

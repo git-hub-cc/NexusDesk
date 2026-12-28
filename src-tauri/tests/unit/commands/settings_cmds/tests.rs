@@ -6,21 +6,40 @@ fn concurrent_history_and_recent_updates_preserve_additions_and_deletions() {
     let before = json!({ "state": { "recentProjects": ["A", "B"] }, "version": 0 });
     let first = json!({ "state": { "recentProjects": ["C", "A", "B"] }, "version": 0 });
     let second = json!({ "state": { "recentProjects": ["D", "A"] }, "version": 0 });
-    let merged = merge(&first, &before, &second);
+    let merged = merge(&first, &before, &second, None);
     assert_eq!(merged["state"]["recentProjects"], json!(["D", "A", "C"]));
     let before = json!([{ "url": "a", "title": "old", "visitedAt": 1 }]);
     let first = json!([{ "url": "a", "title": "new", "visitedAt": 2 }, { "url": "b" }]);
-    assert_eq!(merge(&first, &before, &json!([])), json!([{ "url": "b" }]));
-    assert_eq!(merge(&json!([]), &before, &before), json!([]));
+    assert_eq!(merge(&first, &before, &json!([]), None), json!([{ "url": "b" }]));
+    assert_eq!(merge(&json!([]), &before, &before, None), json!([]));
+}
+
+#[test]
+fn recent_projects_use_forward_slashes_when_windows_write_concurrently() {
+    let settings = |paths: &[&str]| json!({ "state": { "recentProjects": paths } }).to_string();
+    let before = settings(&[r"C:\Old", "C:/OLD"]);
+    let current = settings(&[r"C:\Work", "C:/other"]);
+    let after = settings(&["c:/work", "C:/Old", r"sftp://host/Dir\Name"]);
+    let updated = update(
+        Some(&current),
+        "nexusdesk-workspace-storage",
+        Some(&before),
+        &after,
+    );
+    let updated: Value = serde_json::from_str(&updated).unwrap();
+    assert_eq!(
+        updated.pointer(RECENT_PROJECTS_POINTER),
+        Some(&json!(["c:/work", r"sftp://host/Dir\Name", "C:/other"]))
+    );
 }
 
 #[test]
 fn changing_runtime_sessions_does_not_overwrite_newer_terminal_configuration() {
     let before = json!({ "state": { "profiles": [{ "id": "shell", "command": "" }], "defaultProfileId": "shell" } });
     let remote = json!({ "state": { "profiles": [{ "id": "shell", "command": "pwsh" }], "defaultProfileId": "shell" } });
-    assert_eq!(merge(&remote, &before, &before), remote);
+    assert_eq!(merge(&remote, &before, &before, None), remote);
     let local = json!({ "state": { "profiles": [{ "id": "shell", "command": "" }, { "id": "codex", "command": "codex" }], "defaultProfileId": "codex" } });
-    let merged = merge(&remote, &before, &local);
+    let merged = merge(&remote, &before, &local, None);
     assert_eq!(merged["state"]["profiles"][0]["command"], "pwsh");
     assert_eq!(merged["state"]["defaultProfileId"], "codex");
 }
