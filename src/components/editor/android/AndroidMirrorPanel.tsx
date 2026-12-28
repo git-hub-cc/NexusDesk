@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
-import { ArrowLeft, Crosshair, House, Square, Power, RefreshCw, Usb, Maximize, FolderOpen, History, Package, Wifi, Plug, Unplug, Move, X } from "lucide-react";
+import { ArrowLeft, House, Square, Power, RefreshCw, Usb, Maximize, FolderOpen, History, Package, Wifi, Plug, Unplug, Move, X } from "lucide-react";
 import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
 import { refreshAndroidDevices, refreshMirrorAudioRoute, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
@@ -160,8 +160,9 @@ function emptyReceiveStats() {
 }
 type GestureAction = "up" | "down" | "left" | "right" | "tap";
 type GestureRunOutcome = "completed" | "cancelled" | "noMovement";
-type SwipeCenter = { x: number; y: number };
-type Gesture = { id: number; connection: Connection; action: GestureAction; cancelled: boolean; pendingTaps: number; pendingSwipe?: { action: GestureAction; center?: SwipeCenter } };
+type SwipePoint = { x: number; y: number };
+type SwipePlacement = { center?: SwipePoint; start?: SwipePoint };
+type Gesture = { id: number; connection: Connection; action: GestureAction; cancelled: boolean; pendingTaps: number; pendingSwipe?: { action: GestureAction; placement: SwipePlacement } };
 
 const gestureShortcuts = new Map<string, { action: GestureAction; androidKeyCode: number }>([
   ["ArrowUp", { action: "up", androidKeyCode: 19 }],
@@ -172,10 +173,20 @@ const gestureShortcuts = new Map<string, { action: GestureAction; androidKeyCode
 ]);
 const gestureShortcutExcludedTargets = '.explorer-tree, input, textarea, select, button, [role="button"], [contenteditable]:not([contenteditable="false"]), [role="dialog"]';
 
-function pointerSwipeCenter(event: PointerEvent<HTMLCanvasElement>, rect: DOMRect): SwipeCenter {
+function pointerSwipeCenter(
+  target: HTMLCanvasElement | null,
+  position: { clientX: number; clientY: number } | null,
+): SwipePoint | undefined {
+  if (!target || !position) return;
+  const { clientX, clientY } = position;
+  if (document.elementFromPoint(clientX, clientY) !== target) return;
+  return normalizedSwipePoint(target.getBoundingClientRect(), clientX, clientY);
+}
+
+function normalizedSwipePoint(rect: DOMRect, clientX: number, clientY: number): SwipePoint {
   return {
-    x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-    y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+    x: (clientX - rect.left) / rect.width,
+    y: (clientY - rect.top) / rect.height,
   };
 }
 
@@ -251,8 +262,6 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenHint, setFullscreenHint] = useState(false);
   const [swipeMode, setSwipeMode] = useState(false);
-  const [swipeCenter, setSwipeCenter] = useState<SwipeCenter>();
-  const [pickingSwipeCenter, setPickingSwipeCenter] = useState(false);
   const gesture = useRef<Gesture | null>(null);
   const nextGestureId = useRef(0);
   // 首次打开时才挂载，最小化时保留面板内的状态。
@@ -270,6 +279,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const refreshRequest = useRef(0);
   const refreshPending = useRef(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const mousePosition = useRef<{ clientX: number; clientY: number } | null>(null);
   const canvasTransferred = useRef(false);
   const connection = useRef<Connection | null>(null);
   const stopping = useRef<Promise<void> | null>(null);
@@ -277,7 +287,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const mounted = useRef(false);
   const tabOpenRef = useRef(tabOpen);
   const visible = useRef(active && !document.hidden);
-  const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean; swipeMode: boolean; rightCenter?: SwipeCenter } | null>(null);
+  const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean; swipeStart?: SwipePoint; rightButton: boolean } | null>(null);
   const pointerDiagnostics = useRef<PointerDiagnostics | null>(null);
   const pendingMove = useRef<number | null>(null);
   const lastMove = useRef<Uint8Array | null>(null);
@@ -443,8 +453,6 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     }
     pointer.current = null;
     setSwipeMode(false);
-    setPickingSwipeCenter(false);
-    setSwipeCenter(undefined);
     imeComposingRef.current = false;
     imeCommittedRef.current = "";
     imeTextRef.current = "";
@@ -1372,16 +1380,16 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     current.cancelled = true;
     void invoke("mirror_cancel_gesture", { id: current.connection.id, gestureId: current.id }).catch(() => {});
   };
-  const startGesture = async (action: GestureAction, center?: SwipeCenter) => {
+  const startGesture = async (action: GestureAction, placement: SwipePlacement) => {
     const session = connection.current;
     const target = canvas.current;
     if (!session || session.ended || !target || !dimensions.width || !dimensions.height
-      || pointer.current !== null || !visible.current || pickingSwipeCenter) return;
+      || pointer.current !== null || !visible.current) return;
     const running = gesture.current;
     if (running?.connection === session) {
       if (running.cancelled) return;
       if (action === "tap" && running.action === "tap") running.pendingTaps++;
-      else if (action !== "tap") running.pendingSwipe = { action, center };
+      else if (action !== "tap") running.pendingSwipe = { action, placement };
       return;
     }
     const { width, height } = target;
@@ -1393,7 +1401,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         && target.width === width && target.height === height) {
         noteSecondaryInput(session);
         const outcome = await invoke<GestureRunOutcome>("mirror_run_gesture", {
-          id: session.id, gestureId: current.id, gesture: action, width, height, center,
+          id: session.id, gestureId: current.id, gesture: action, width, height, ...placement,
         });
         if (outcome !== "completed" || current.cancelled || connection.current !== session || session.ended) break;
         checkKeyboardAfterInput.current?.();
@@ -1411,13 +1419,13 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       if (gesture.current === current) {
         gesture.current = null;
         if (!current.cancelled && current.pendingSwipe && connection.current === session && !session.ended) {
-          void startGesture(current.pendingSwipe.action, current.pendingSwipe.center);
+          void startGesture(current.pendingSwipe.action, current.pendingSwipe.placement);
         }
       }
     }
   };
-  const startConfiguredGesture = (action: GestureAction) =>
-    startGesture(action, action === "tap" ? undefined : swipeCenter);
+  const startPointerGesture = (action: GestureAction) =>
+    startGesture(action, { center: action === "tap" ? undefined : pointerSwipeCenter(canvas.current, mousePosition.current) });
   const handleGestureShortcut = (event: KeyboardEvent | React.KeyboardEvent) => {
     const shortcut = gestureShortcuts.get(event.key);
     const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
@@ -1426,9 +1434,8 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       || imeTextRef.current || imeText || imeInput.current?.value) return;
     event.preventDefault();
     event.stopPropagation();
-    if (pickingSwipeCenter) return;
     if (keyboardVisible) key(shortcut.androidKeyCode);
-    else if (!event.repeat) void startConfiguredGesture(shortcut.action);
+    else if (!event.repeat) void startPointerGesture(shortcut.action);
   };
   const clearImeInput = (input: HTMLInputElement) => {
     input.value = "";
@@ -1449,7 +1456,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   };
   const sendAndroidBackRef = useRef(sendAndroidBack);
   const setMirrorFullscreenRef = useRef(setMirrorFullscreen);
-  const startConfiguredGestureRef = useRef(startConfiguredGesture);
+  const startPointerGestureRef = useRef(startPointerGesture);
   const handleGestureShortcutRef = useRef(handleGestureShortcut);
   const wheelGestureQueue = useRef(Promise.resolve());
   const wheelDelta = useRef(0);
@@ -1457,12 +1464,12 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const wheelStopTimer = useRef<number | null>(null);
   sendAndroidBackRef.current = sendAndroidBack;
   setMirrorFullscreenRef.current = setMirrorFullscreen;
-  startConfiguredGestureRef.current = startConfiguredGesture;
+  startPointerGestureRef.current = startPointerGesture;
   handleGestureShortcutRef.current = handleGestureShortcut;
   const handleWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
     if (!connected || !visible.current || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    if (pickingSwipeCenter) return;
+    mousePosition.current = { clientX: event.clientX, clientY: event.clientY };
     const session = connection.current;
     if (!session || session.ended) return;
     if (wheelStopTimer.current !== null) window.clearTimeout(wheelStopTimer.current);
@@ -1486,7 +1493,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         }
         if (wheelGeneration.current !== generation || !visible.current
           || connection.current !== session || session.ended) return;
-        await startConfiguredGestureRef.current(action);
+        await startPointerGestureRef.current(action);
       }
     }).catch(reason => {
       console.warn("[android-mirror] wheel gesture failed", reason);
@@ -1496,16 +1503,34 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     if (wheelStopTimer.current !== null) window.clearTimeout(wheelStopTimer.current);
   }, []);
   useEffect(() => {
+    if (!active) return;
+    const updateMousePosition = (event: globalThis.PointerEvent) => {
+      if (event.pointerType === "mouse") {
+        mousePosition.current = { clientX: event.clientX, clientY: event.clientY };
+      }
+    };
+    const clearMousePosition = () => { mousePosition.current = null; };
+    const onPointerOut = (event: globalThis.PointerEvent) => {
+      if (event.pointerType === "mouse" && !event.relatedTarget) clearMousePosition();
+    };
+    window.addEventListener("pointermove", updateMousePosition, true);
+    window.addEventListener("pointerdown", updateMousePosition, true);
+    window.addEventListener("pointerup", updateMousePosition, true);
+    window.addEventListener("pointerout", onPointerOut, true);
+    window.addEventListener("blur", clearMousePosition);
+    return () => {
+      window.removeEventListener("pointermove", updateMousePosition, true);
+      window.removeEventListener("pointerdown", updateMousePosition, true);
+      window.removeEventListener("pointerup", updateMousePosition, true);
+      window.removeEventListener("pointerout", onPointerOut, true);
+      window.removeEventListener("blur", clearMousePosition);
+      clearMousePosition();
+    };
+  }, [active]);
+  useEffect(() => {
     const onWindowKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !active || !connected || document.hidden || !document.hasFocus()) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
-      if (pickingSwipeCenter && event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setPickingSwipeCenter(false);
-        canvas.current?.focus();
-        return;
-      }
       if (target?.closest(gestureShortcutExcludedTargets)) return;
       if (event.key === "Escape" && fullscreenRequested.current
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
@@ -1527,7 +1552,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     };
     window.addEventListener("keydown", onWindowKeyDown, true);
     return () => window.removeEventListener("keydown", onWindowKeyDown, true);
-  }, [active, connected, pickingSwipeCenter]);
+  }, [active, connected]);
   effectActions.current = { disconnect, cancelGesture, releasePointer, setMirrorFullscreen, send, refresh, connectWifi };
   const wifiButtonLabel = wifiBusy ? "正在切换…" : "切换到 Wi-Fi";
   const connectionButtonLabel = status === "stopping" ? "正在断开…"
@@ -1618,16 +1643,6 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           onClick={() => setSwipeMode(enabled => !enabled)}>
           <Move size={14} aria-hidden="true" />
         </button>
-        <button type="button" aria-label="滑动位置" aria-pressed={pickingSwipeCenter} title="在投屏画面上选择滑动中心"
-          disabled={!connected || !dimensions.width} onClick={() => {
-            cancelGesture();
-            wheelGeneration.current++;
-            wheelDelta.current = 0;
-            setPickingSwipeCenter(picking => !picking);
-            canvas.current?.focus();
-          }}>
-          <Crosshair size={14} aria-hidden="true" />
-        </button>
         <button type="button" aria-label="返回" aria-keyshortcuts="Escape" title="返回（Esc）" disabled={backDisabled} onClick={() => void sendAndroidBack()}><ArrowLeft size={14} /></button>
         {!secondary && ([["主页", House, () => key(3)], ["最近任务", Square, () => key(187)]] as const).map(([label, Icon, action]) =>
           <button key={label} aria-label={label} title={label} disabled={!connected} onClick={action}><Icon size={14} /></button>)}
@@ -1667,9 +1682,8 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           <button type="button" className="ide-control pointer-events-auto grid size-6 place-items-center rounded-sm"
             aria-label="重新获取画面" title="重新获取画面" onClick={refreshVideo}><RefreshCw size={14} aria-hidden="true" /></button>}
       </div>}
-      <div className="relative shrink-0">
-      <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label={pickingSwipeCenter ? "点击设置滑动中心，Esc 取消" : "Android 画面，点击后可使用键盘控制"}
-        className={`${dimensions.width ? "block" : "hidden"} ${pickingSwipeCenter ? "cursor-crosshair" : ""} touch-none bg-ide-video-bg outline-none focus-visible:outline-none`}
+      <canvas ref={canvas} data-android-mirror-input="true" tabIndex={connected ? 0 : -1} aria-label="Android 画面，点击后可使用键盘控制"
+        className={`${dimensions.width ? "block" : "hidden"} shrink-0 touch-none bg-ide-video-bg outline-none focus-visible:outline-none`}
         // 将画布自身尺寸设为可用区域，使触摸坐标
         // 在旋转或面板调整尺寸后仍与图像使用相同边界。
         style={{
@@ -1682,35 +1696,31 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         onPointerDown={e => {
           if (!connected || pointer.current !== null || (e.button !== 0 && e.button !== 2)) return;
           e.preventDefault(); e.currentTarget.focus();
-          if (pickingSwipeCenter) {
-            if (e.button === 0) {
-              setSwipeCenter(pointerSwipeCenter(e, e.currentTarget.getBoundingClientRect()));
-              setPickingSwipeCenter(false);
-            }
-            return;
-          }
           if (gesture.current) return;
-          const rightCenter = e.button === 2 ? pointerSwipeCenter(e, e.currentTarget.getBoundingClientRect()) : undefined;
-          pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false, swipeMode: swipeMode || Boolean(rightCenter), rightCenter };
+          const rightButton = e.button === 2;
+          const swipeStart = swipeMode || rightButton
+            ? normalizedSwipePoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY)
+            : undefined;
+          pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragged: false, swipeStart, rightButton };
           if (localStorage.getItem(pointerDiagnosticsKey) === "true") {
             pointerDiagnostics.current = { moves: 0, queuedMoves: 0, maxDistance: 0, startedAt: performance.now(), queueWaitMs: 0 };
           }
           e.currentTarget.setPointerCapture(e.pointerId);
-          if (pointer.current.swipeMode) lastTouch.current = null;
+          if (swipeStart) lastTouch.current = null;
           else send(touch(e, 0));
         }}
         onPointerMove={e => {
           const current = pointer.current;
           if (current?.id !== e.pointerId) return;
           const distance = Math.hypot(e.clientX - current.x, e.clientY - current.y);
-          current.dragged ||= current.rightCenter
+          current.dragged ||= current.rightButton
             ? distance >= swipeThreshold(e.currentTarget.getBoundingClientRect())
             : distance > 8;
           if (pointerDiagnostics.current) {
             pointerDiagnostics.current.moves++;
             pointerDiagnostics.current.maxDistance = Math.max(pointerDiagnostics.current.maxDistance, distance);
           }
-          if (!current.swipeMode) {
+          if (!current.swipeStart) {
             lastMove.current = touch(e, 2);
             if (pendingMove.current === null) pendingMove.current = requestAnimationFrame(() => {
               pendingMove.current = null; if (lastMove.current) send(lastMove.current); lastMove.current = null;
@@ -1723,16 +1733,17 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
             const deltaX = e.clientX - current.x;
             const deltaY = e.clientY - current.y;
             const distance = Math.hypot(deltaX, deltaY);
-            if (current.swipeMode) {
+            if (current.swipeStart) {
               const threshold = swipeThreshold(e.currentTarget.getBoundingClientRect());
               if (distance >= threshold) {
                 releasePointer();
-                void startGesture(Math.abs(deltaX) > Math.abs(deltaY)
+                const action = Math.abs(deltaX) > Math.abs(deltaY)
                   ? deltaX < 0 ? "left" : "right"
-                  : deltaY < 0 ? "up" : "down", current.rightCenter);
+                  : deltaY < 0 ? "up" : "down";
+                void startGesture(action, { start: current.swipeStart });
                 return;
               }
-              if (current.rightCenter) {
+              if (current.rightButton) {
                 releasePointer();
                 if (!current.dragged) void sendAndroidBack();
                 return;
@@ -1763,10 +1774,6 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         onKeyDown={e => {
           if (!connected || e.nativeEvent.isComposing) return;
           e.stopPropagation();
-          if (pickingSwipeCenter) {
-            if (e.key !== "Tab") e.preventDefault();
-            return;
-          }
           const keys: Record<string, number> = { Enter: 66, Backspace: 67, Delete: 112, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Home: 3 };
           if (keys[e.key]) { e.preventDefault(); key(keys[e.key]); }
           else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
@@ -1774,11 +1781,6 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
             insertImeText(e.key);
           }
         }} />
-        {(swipeCenter || pickingSwipeCenter) && dimensions.width > 0 && <Crosshair aria-hidden="true"
-          className="pointer-events-none absolute z-10 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ide-video-bg/60 text-ide-text-on-accent"
-          style={{ left: `${(swipeCenter?.x ?? 0.5) * 100}%`, top: `${(swipeCenter?.y ?? 0.5) * 100}%` }} />}
-      </div>
-      {pickingSwipeCenter && <div role="status" className="pointer-events-none absolute bottom-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-sm bg-ide-video-bg/60 px-3 py-2 text-ui-sm/4 text-ide-text-on-accent">点击设置滑动中心 · Esc 取消</div>}
       {connected && imeOpen && <div
           className={`absolute z-20 flex -translate-x-1/2 items-center rounded-sm border border-ide-panel-border bg-ide-bg p-1 text-ui-sm/4 text-ide-text-on-accent shadow-popover ${imeText.length ? "" : "pointer-events-none opacity-0"}`}
           style={{

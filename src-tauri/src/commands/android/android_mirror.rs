@@ -3122,7 +3122,7 @@ pub enum GestureRunOutcome {
 #[tauri::command]
 #[expect(
     clippy::too_many_arguments,
-    reason = "保留原有投屏手势命令参数，中心点可选"
+    reason = "投屏手势分别支持指定中心点和起点"
 )]
 pub async fn mirror_run_gesture(
     window: tauri::Window,
@@ -3132,7 +3132,8 @@ pub async fn mirror_run_gesture(
     gesture: mirror_gesture::Gesture,
     width: u16,
     height: u16,
-    center: Option<mirror_gesture::SwipeCenter>,
+    center: Option<mirror_gesture::SwipePoint>,
+    start: Option<mirror_gesture::SwipePoint>,
 ) -> Result<GestureRunOutcome, String> {
     if width == 0 || height == 0 || gesture_id == 0 {
         return Err("无效的投屏手势尺寸".into());
@@ -3145,7 +3146,7 @@ pub async fn mirror_run_gesture(
         let mut pressed = None;
         let mut moves = 0;
         log::debug!(target: "android_mirror", "gesture accepted id={id} gesture_id={gesture_id} direction={gesture:?}");
-        let steps = planner.plan(gesture, width.into(), height.into(), center);
+        let steps = planner.plan(gesture, width.into(), height.into(), center, start);
         if steps.is_empty() {
             log::debug!(target: "android_mirror", "gesture skipped id={id} gesture_id={gesture_id} width={width} height={height}: no movement");
             return Ok(GestureRunOutcome::NoMovement);

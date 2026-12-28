@@ -15,7 +15,7 @@ pub enum Gesture {
 }
 
 #[derive(Clone, Copy, serde::Deserialize)]
-pub struct SwipeCenter {
+pub struct SwipePoint {
     x: f64,
     y: f64,
 }
@@ -62,7 +62,8 @@ impl GesturePlanner {
         gesture: Gesture,
         width: u32,
         height: u32,
-        center: Option<SwipeCenter>,
+        center: Option<SwipePoint>,
+        start: Option<SwipePoint>,
     ) -> Vec<Step> {
         let width_px = f64::from(width);
         let height_px = f64::from(height);
@@ -108,14 +109,15 @@ impl GesturePlanner {
 
         self.recent_tap = None;
         let sample = RandomState::new().hash_one(0_u8).to_le_bytes();
-        Self::plan_swipe(gesture, width_px, height_px, center, sample)
+        Self::plan_swipe(gesture, width_px, height_px, center, start, sample)
     }
 
     fn plan_swipe(
         gesture: Gesture,
         width_px: f64,
         height_px: f64,
-        center: Option<SwipeCenter>,
+        center: Option<SwipePoint>,
+        start: Option<SwipePoint>,
         sample: [u8; 8],
     ) -> Vec<Step> {
         let horizontal = matches!(gesture, Gesture::Left | Gesture::Right);
@@ -128,13 +130,6 @@ impl GesturePlanner {
             return Vec::new();
         }
         let reverse = matches!(gesture, Gesture::Left | Gesture::Up);
-        let center = center.unwrap_or(SwipeCenter { x: 0.5, y: 0.5 });
-        let (jitter_x, jitter_y) = swipe_center_jitter(sample[0], sample[1]);
-        let (axis, cross, axis_jitter, cross_jitter) = if horizontal {
-            (center.x, center.y, jitter_x, jitter_y)
-        } else {
-            (center.y, center.x, jitter_y, jitter_x)
-        };
         const MOVE_COUNT: u32 = 16;
         let requested_half_length = if horizontal {
             40.0
@@ -142,29 +137,59 @@ impl GesturePlanner {
             f64::from(75 + 16 * u32::from(sample[4]) / 256)
         };
         let axis_last = axis_size - 1.0;
-        let half_length = requested_half_length.min(axis_last / 2.0);
-        let axis_min = half_length;
-        let axis_max = axis_last - half_length;
-        // 将整条轨迹移入画面，并在可用范围内保留中心偏移。
-        let axis_center = (axis * axis_size).round().clamp(axis_min, axis_max);
-        let axis_center = (axis_center + axis_jitter).clamp(axis_min, axis_max);
         let cross_last = cross_axis_size - 1.0;
-        let cross_center = (cross * cross_axis_size).round().clamp(0.0, cross_last);
-        let cross_center = (cross_center + cross_jitter).clamp(0.0, cross_last);
+        let (axis, cross) = start.or(center).map_or((0.5, 0.5), |point| {
+            if horizontal {
+                (point.x, point.y)
+            } else {
+                (point.y, point.x)
+            }
+        });
+        let axis = (axis * axis_size).round();
+        let cross = (cross * cross_axis_size).round().clamp(0.0, cross_last);
+        let (axis_min, axis_max, cross_base, offset_base) = if start.is_some() {
+            let axis_start = axis.clamp(0.0, axis_last);
+            let length = 2.0 * requested_half_length;
+            if reverse {
+                ((axis_start - length).max(0.0), axis_start, cross, 1.0)
+            } else {
+                (axis_start, (axis_start + length).min(axis_last), cross, 0.0)
+            }
+        } else {
+            let (jitter_x, jitter_y) = swipe_center_jitter(sample[0], sample[1]);
+            let (axis_jitter, cross_jitter) = if horizontal {
+                (jitter_x, jitter_y)
+            } else {
+                (jitter_y, jitter_x)
+            };
+            let half_length = requested_half_length.min(axis_last / 2.0);
+            // 将整条轨迹移入画面，并在可用范围内保留中心偏移。
+            let center = axis.clamp(half_length, axis_last - half_length);
+            let center = (center + axis_jitter).clamp(half_length, axis_last - half_length);
+            (
+                center - half_length,
+                center + half_length,
+                (cross + cross_jitter).clamp(0.0, cross_last),
+                0.275,
+            )
+        };
+        let length = axis_max - axis_min;
+        if length == 0.0 {
+            return Vec::new();
+        }
         let duration_ms = 60 + 21 * u32::from(sample[3]) / 256;
-        let drift = (2.0 * half_length * (0.06 + 0.01 * f64::from(sample[2]) / 255.0))
+        let drift = (length * (0.06 + 0.01 * f64::from(sample[2]) / 255.0))
             .min(cross_axis_size * 0.05)
-            .min(cross_center)
-            .min(cross_axis_size - 1.0 - cross_center);
+            .min(cross_base)
+            .min(cross_last - cross_base);
         let mut steps = Vec::with_capacity(MOVE_COUNT as usize + 2);
         for index in 0..=MOVE_COUNT {
             let time = f64::from(index) / f64::from(MOVE_COUNT);
             let progress = 0.6 * time + 0.4 * time * time * (3.0 - 2.0 * time);
             let position = if reverse { 1.0 - progress } else { progress };
-            // 保留原有侧移曲线，并让曲线在进度 0.5 时通过滑动中心。
-            let offset = drift * (position * (0.1 + 0.9 * position) - 0.275);
-            let along = axis_center + (2.0 * position - 1.0) * half_length;
-            let across = cross_center + if horizontal { -offset } else { offset };
+            let offset = drift * (position * (0.1 + 0.9 * position) - offset_base);
+            let along = axis_min + position * length;
+            let across = cross_base + if horizontal { -offset } else { offset };
             let (x, y) = if horizontal {
                 (along, across)
             } else {
@@ -199,7 +224,7 @@ impl GesturePlanner {
 
 #[cfg(test)]
 mod tests {
-    use super::{Gesture, GesturePlanner, Phase, SwipeCenter, swipe_center_jitter};
+    use super::{Gesture, GesturePlanner, Phase, SwipePoint, swipe_center_jitter};
 
     #[test]
     fn swipe_center_jitter_stays_within_eight_pixels() {
@@ -224,7 +249,7 @@ mod tests {
             (Gesture::Up, true),
             (Gesture::Down, false),
         ] {
-            let steps = planner.plan(gesture, 800, 1200, None);
+            let steps = planner.plan(gesture, 800, 1200, None, None);
             assert_eq!(steps.len(), 18);
             assert_eq!(steps[0].phase, Phase::Press);
             let midpoint = &steps[8];
@@ -258,17 +283,17 @@ mod tests {
     #[test]
     fn custom_swipes_keep_their_length_at_all_four_edges() {
         for (gesture, center, horizontal, edge) in [
-            (Gesture::Left, SwipeCenter { x: 0.0, y: 0.8 }, true, 0),
-            (Gesture::Right, SwipeCenter { x: 1.0, y: 0.2 }, true, 799),
-            (Gesture::Up, SwipeCenter { x: 0.8, y: 0.0 }, false, 0),
-            (Gesture::Down, SwipeCenter { x: 0.2, y: 1.0 }, false, 1199),
+            (Gesture::Left, SwipePoint { x: 0.0, y: 0.8 }, true, 0),
+            (Gesture::Right, SwipePoint { x: 1.0, y: 0.2 }, true, 799),
+            (Gesture::Up, SwipePoint { x: 0.8, y: 0.0 }, false, 0),
+            (Gesture::Down, SwipePoint { x: 0.2, y: 1.0 }, false, 1199),
         ] {
             let offsets = if edge == 0 { [0, 0, 8] } else { [-8, 0, 0] };
             for (sample_axis, offset) in [0, 128, 255].into_iter().zip(offsets) {
                 let mut sample = [128; 8];
                 sample[usize::from(!horizontal)] = sample_axis;
                 let steps =
-                    GesturePlanner::plan_swipe(gesture, 800.0, 1200.0, Some(center), sample);
+                    GesturePlanner::plan_swipe(gesture, 800.0, 1200.0, Some(center), None, sample);
                 assert_eq!(steps.len(), 18);
                 assert!(
                     steps
@@ -291,21 +316,69 @@ mod tests {
     }
 
     #[test]
+    fn drag_swipes_press_at_the_start_and_stop_at_the_frame_edge() {
+        for (gesture, start, press, release_axis, horizontal) in [
+            (
+                Gesture::Left,
+                SwipePoint { x: 0.01, y: 0.5 },
+                (8, 600),
+                0,
+                true,
+            ),
+            (
+                Gesture::Right,
+                SwipePoint { x: 0.99, y: 0.5 },
+                (792, 600),
+                799,
+                true,
+            ),
+            (
+                Gesture::Up,
+                SwipePoint { x: 0.5, y: 0.01 },
+                (400, 12),
+                0,
+                false,
+            ),
+            (
+                Gesture::Down,
+                SwipePoint { x: 0.5, y: 0.99 },
+                (400, 1188),
+                1199,
+                false,
+            ),
+        ] {
+            let steps =
+                GesturePlanner::plan_swipe(gesture, 800.0, 1200.0, None, Some(start), [255; 8]);
+            assert_eq!(steps[0].phase, Phase::Press);
+            assert_eq!((steps[0].x, steps[0].y), press);
+            let release = steps.last().unwrap();
+            assert_eq!(release.phase, Phase::Release);
+            assert_eq!(if horizontal { release.x } else { release.y }, release_axis);
+        }
+        let start = SwipePoint { x: 1.0, y: 0.5 };
+        assert!(
+            GesturePlanner::default()
+                .plan(Gesture::Right, 800, 1200, None, Some(start))
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn swipes_fit_small_frames_and_skip_an_axis_with_one_pixel() {
         let mut planner = GesturePlanner::default();
-        let center = Some(SwipeCenter { x: 0.0, y: 0.0 });
-        let steps = planner.plan(Gesture::Right, 2, 1, center);
+        let center = Some(SwipePoint { x: 0.0, y: 0.0 });
+        let steps = planner.plan(Gesture::Right, 2, 1, center, None);
         assert_eq!((steps[0].x, steps[0].y), (0, 0));
         assert_eq!((steps[17].x, steps[17].y), (1, 0));
-        assert!(planner.plan(Gesture::Right, 1, 2, center).is_empty());
-        assert!(planner.plan(Gesture::Down, 2, 1, center).is_empty());
+        assert!(planner.plan(Gesture::Right, 1, 2, center, None).is_empty());
+        assert!(planner.plan(Gesture::Down, 2, 1, center, None).is_empty());
     }
 
     #[test]
     fn consecutive_taps_share_a_point_in_the_center_region() {
         let mut planner = GesturePlanner::default();
-        let first = planner.plan(Gesture::Tap, 800, 1200, None);
-        let second = planner.plan(Gesture::Tap, 800, 1200, None);
+        let first = planner.plan(Gesture::Tap, 800, 1200, None, None);
+        let second = planner.plan(Gesture::Tap, 800, 1200, None, None);
         let (x, y) = (first[0].x, first[0].y);
         assert!((320..=480).contains(&x));
         assert!((480..=720).contains(&y));

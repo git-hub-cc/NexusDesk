@@ -810,19 +810,20 @@ test("a short right click sends Android Back once on release", async () => {
   } finally { h.unmount(); await tick(); }
 });
 
-test("a right drag dispatches a swipe centered on the pointer down position", async () => {
+for (const button of [0, 2]) test(`a ${button === 0 ? "swipe-mode" : "right-button"} drag dispatches a swipe from the pointer down position`, async () => {
   const h = await swipeHarness(false);
   try {
+    if (button === 2) h.render().find(node => node.props["aria-label"] === "滑动模式").props.onClick();
     const { props } = h.render().find(node => node.type === "canvas");
-    const pointer = { pointerId: 1, button: 2, clientX: 145, clientY: 260, currentTarget: h.canvas, preventDefault() {} };
+    const pointer = { pointerId: 1, button, clientX: 145, clientY: 260, currentTarget: h.canvas, preventDefault() {} };
     props.onPointerDown(pointer);
     props.onPointerMove({ ...pointer, clientX: 190 });
     await tick();
     assert.deepEqual(h.gestures(), []);
     props.onPointerUp({ ...pointer, clientX: 205 });
     await tick();
-    assert.deepEqual(h.gestures().map(({ gesture, center }) => ({ gesture, center })), [
-      { gesture: "right", center: { x: 0.25, y: 0.25 } },
+    assert.deepEqual(h.gestures().map(({ gesture, center, start }) => ({ gesture, center, start })), [
+      { gesture: "right", center: undefined, start: { x: 0.25, y: 0.25 } },
     ]);
     assert.equal(h.calls.some(call => call.command === "mirror_control" && call.args.data[0] === 0), false);
     await h.finishGesture();
