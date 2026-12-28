@@ -31,7 +31,7 @@ import { openContextMenuFromKeyboard } from "@/utils/contextMenu";
 
 import { FileIcon } from "./FileIcon";
 import { currentFileDrag, fileDragKind, fileDropHighlight, readFileDrag, startFileDrag, useFileDropTarget } from "./fileDrag";
-import { selectTreeNode, activateTreeFile } from "./treeInteraction";
+import { selectTreeNode, selectVisibleTreeNode, activateTreeFile } from "./treeInteraction";
 import { useTreeSpeedSearch } from "./useTreeSpeedSearch";
 import { useTreeOpenState } from "./useTreeOpenState";
 import { registerLinkDirectoryTarget } from "@/features/files/utils/linkDirectoryTarget";
@@ -822,7 +822,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                                         if (element && !node.isLeaf && !node.data.missing) registerLinkDirectoryTarget(element, () => node.open());
                                     }}
                                     onKeyDown={openContextMenuFromKeyboard}
-                                    onContextMenu={() => { if (!node.isSelected) node.select(); }}
+                                    onContextMenu={() => { if (!node.isSelected) selectVisibleTreeNode(node); }}
                                     onClick={event => {
                                         selectTreeNode(event, node);
                                         setSelectedPath(node.data.id);

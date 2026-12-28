@@ -4,7 +4,7 @@ import { displayPath, isWithinPath, pathKey } from "@/utils/paths";
 import { openTreeFile } from "@/features/workspace/utils/workspaceFile";
 import { FileIcon } from "./FileIcon";
 import { currentFileDrag, fileDragKind, fileDropHighlight, graphDragEntries, readFileDrag, startFileDrag, useFileDropTarget } from "./fileDrag";
-import { selectTreeNode, activateTreeFile } from "./treeInteraction";
+import { selectTreeNode, selectVisibleTreeNode, activateTreeFile } from "./treeInteraction";
 import { useTreeSpeedSearch } from "./useTreeSpeedSearch";
 import { useTreeOpenState } from "./useTreeOpenState";
 import { registerLinkDirectoryTarget } from "@/features/files/utils/linkDirectoryTarget";
@@ -407,7 +407,7 @@ export const LogicalTree = React.memo(function LogicalTree() {
                 title={isCategory ? undefined : title}
                 tabIndex={-1}
                 onKeyDown={openContextMenuFromKeyboard}
-                onContextMenu={() => { if (!node.isSelected) node.select(); }}
+                onContextMenu={() => { if (!node.isSelected) selectVisibleTreeNode(node); }}
                 className={`flex h-full items-center gap-1 px-1 text-ui-title cursor-default rounded-sm ${node.data.missing ? "text-ide-text-muted opacity-60" : ""} ${fileDrop.target === (isCategory ? node.data.name : node.id) ? fileDropHighlight : node.isSelected ? "bg-ide-selection" : "hover:bg-ide-tree-hover"}`}
                 onClick={event => selectTreeNode(event, node)}
                 onDoubleClick={event => activateTreeFile(event, node, () => void handleNodeClick(node, true))}
