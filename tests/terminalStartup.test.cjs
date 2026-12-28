@@ -9,6 +9,11 @@ const cwdSource = fs.readFileSync(`${__dirname}/../src/features/terminal/utils/t
 vm.runInNewContext(ts.transpileModule(cwdSource, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
 } }).outputText, cwdContext);
+const replayContext = { exports: {} };
+const replaySource = fs.readFileSync(`${__dirname}/../src/features/terminal/utils/codexReplayViewport.ts`, 'utf8');
+vm.runInNewContext(ts.transpileModule(replaySource, { compilerOptions: {
+  module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
+} }).outputText, replayContext);
 
 test('closing the selected terminal cancels its focus request and selects the remaining session', async () => {
   let nextId = 0;
@@ -100,6 +105,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const parsed = [];
   const output = [];
   const screenClears = [];
+  const viewportDiagnostics = [];
   let terminal, channel, finishStart;
   const focusCalls = [];
   const cwdReports = [];
@@ -135,16 +141,23 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   class MockTerminal {
     options = {};
     oscHandlers = new Map();
+    csiHandlers = new Map();
     pendingParsed = 0;
     barriers = [];
     constructor(options) {
       terminal = this; this.options = options;
-      this.buffer = { active: { type: 'normal', baseY: 100, viewportY: 100, getLine: row => ({ translateToString: () => this.lines?.[row] ?? '' }) } };
+      this.buffer = { active: { type: 'normal', baseY: 100, viewportY: 100, cursorY: 0, length: 124, getLine: row => ({ translateToString: () => this.lines?.[row] ?? '' }) } };
       this.cols = 80; this.rows = 24;
-      this.parser = { registerOscHandler: (identifier, handler) => {
-        this.oscHandlers.set(identifier, handler);
-        return { dispose: () => this.oscHandlers.delete(identifier) };
-      } };
+      this.parser = {
+        registerOscHandler: (identifier, handler) => {
+          this.oscHandlers.set(identifier, handler);
+          return { dispose: () => this.oscHandlers.delete(identifier) };
+        },
+        registerCsiHandler: ({ final }, handler) => {
+          this.csiHandlers.set(final, handler);
+          return { dispose: () => this.csiHandlers.delete(final) };
+        },
+      };
     }
     onWriteParsed(handler) { this.parsed = handler; return { dispose() {} }; }
     onScroll() { return { dispose() {} }; }
@@ -158,7 +171,11 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     }
     scrollToBottom() { this.buffer.active.viewportY = this.buffer.active.baseY; }
     scrollToLine(line) { this.buffer.active.viewportY = line; }
-    registerMarker() { return { isDisposed: true, dispose() {} }; }
+    registerMarker(offset) {
+      const { baseY, cursorY } = this.buffer.active;
+      this.marker = { line: baseY + cursorY + offset, isDisposed: false, dispose() { this.isDisposed = true; this.line = -1; } };
+      return this.marker;
+    }
     scrollLines(lines) { this.scrolled = (this.scrolled ?? 0) + lines; }
     unicode = {};
     loadAddon(addon) { addon.activate?.(this); } open() {} focus() { focusCalls.push(this); } dispose() {}
@@ -186,6 +203,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   }
   const mocks = {
     '@/stores/workspaceStore': { useWorkspaceStore: { getState: () => ({ rootPath: '/work' }) } },
+    '@/features/terminal/utils/codexReplayViewport': replayContext.exports,
     '@/features/workspace/utils/remote': { isRemotePath: () => false },
     '@tauri-apps/api/event': { listen: async () => () => {} },
     '@/stores/layoutStore': { useLayoutStore: { getState: () => ({ bottomPanelVisible: true, bottomPanelTab: 'terminal' }) } },
@@ -252,6 +270,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   };
   const context = {
     performance: { now: () => now },
+    console: { info() {}, warn() {}, error() {}, debug: (...args) => viewportDiagnostics.push(args) },
     navigator: { userAgent: 'Windows' },
     getComputedStyle(host) {
       assert.equal(host, element);
@@ -363,7 +382,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   const nextEffect = effects.length;
   terminalState.activeSessionId = 'second';
   terminalState.focusRequest = { sessionId: 'second' };
-  context.exports.TerminalSession({ session: { id: 'second', command: 'codex', cwd: '/work' }, active: true, focusRequest: terminalState.focusRequest, autoResize: true });
+  context.exports.TerminalSession({ session: { id: 'second', command: 'codex', cwd: '/work' }, active: true, focusRequest: terminalState.focusRequest, autoResize: false });
   const cleanupSecondEffects = effects.slice(nextEffect).map(effect => effect()).filter(dispose => typeof dispose === 'function');
   const secondTerminal = terminal;
   const cleanupSecond = () => cleanupSecondEffects.forEach(dispose => dispose());
@@ -430,6 +449,18 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal(sizes.length, before, 'output never triggers artificial PTY resizes');
   assert.equal(sizes.length, 0, 'startup dimensions need no redundant resize');
+  const fixedSizeBuffer = secondTerminal.buffer.active;
+  const fixedSizeHistory = Array.from({ length: fixedSizeBuffer.length }, (_, index) => 'History block ' + index + ' with unique text');
+  secondTerminal.lines = fixedSizeHistory;
+  fixedSizeBuffer.viewportY = 30;
+  secondTerminal.csiHandlers.get('h')([2026]);
+  secondTerminal.csiHandlers.get('J')([3]);
+  fixedSizeBuffer.viewportY = 0;
+  secondTerminal.lines = ['New header', ...fixedSizeHistory];
+  fixedSizeBuffer.length++;
+  secondTerminal.csiHandlers.get('l')([2026]);
+  assert.equal(fixedSizeBuffer.getLine(fixedSizeBuffer.viewportY).translateToString(), fixedSizeHistory[30],
+    'a streaming replay preserves the visible history with auto resize disabled');
   cleanupSecond();
   assert.equal(themeObservers.size, 1);
   for (let width = 700; width <= 900; width += 20) {
@@ -564,6 +595,57 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     terminal.resize = mockResize;
     realTerminal.dispose();
   }
+
+  const buffer = terminal.buffer.active;
+  buffer.type = 'normal';
+  buffer.viewportY = 40;
+  holdResize = true;
+  element.clientWidth += 10;
+  observers[0]();
+  await flushLayout();
+  assert.equal(terminal.marker.line, 40, 'resize anchors the first visible history line');
+  buffer.viewportY = 0;
+  terminal.marker.line = 35;
+  await parseAlertOutput(undefined, 0);
+  assert.equal(buffer.viewportY, 35, 'an output batch can restore the anchor before the PTY acknowledges');
+  holdResize = false;
+  finishResize();
+  await flushLayout();
+  buffer.viewportY = 0;
+  terminal.marker.line = 32;
+  await parseAlertOutput(undefined, 0);
+  assert.equal(buffer.viewportY, 32, 'a late redraw can restore the shifted anchor');
+  assert.ok(viewportDiagnostics.some(([message]) => message.includes('viewport changed')));
+  terminal.marker.dispose();
+  await parseAlertOutput(undefined, 0);
+  assert.equal(buffer.viewportY, 0, 'a trimmed anchor leaves the first surviving line visible');
+  wheelHandlers[0](wheel);
+  buffer.viewportY = 12;
+  await parseAlertOutput(undefined, 0);
+  assert.equal(buffer.viewportY, 12, 'manual scrolling cancels resize recovery');
+  assert.equal(terminal.csiHandlers.get('J')([3]), false, 'diagnostics let xterm erase its own scrollback');
+  assert.ok(viewportDiagnostics.some(([message]) => message.includes('CSI 3 J')));
+
+  buffer.viewportY = buffer.baseY;
+  element.clientWidth += 10;
+  observers[0]();
+  await flushLayout();
+  buffer.viewportY = 0;
+  buffer.baseY += 10;
+  await parseAlertOutput(undefined, 0);
+  assert.equal(buffer.viewportY, buffer.baseY, 'a late redraw follows the latest output if the session was at the bottom');
+
+  const beforeWindowDrag = sizes.length;
+  for (const width of [750, 790, 870, 920]) {
+    element.clientWidth = width;
+    windowHandlers.get('resize').forEach(handler => handler());
+    observers[0]();
+    await flushLayout();
+    assert.equal(sizes.length, beforeWindowDrag, 'native window dragging does not send intermediate sizes');
+  }
+  await new Promise(resolve => setTimeout(resolve, 150));
+  await flushLayout();
+  assert.deepEqual(sizes.slice(beforeWindowDrag).map(size => size.cols), [92], 'native window settles on the final grid');
 
   const beforeWrites = writes.length;
   terminal.data('a');
