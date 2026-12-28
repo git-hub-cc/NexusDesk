@@ -73,6 +73,15 @@ export function trackCodexReplayViewport(terminal: Terminal, beforeErase: () => 
   ];
   return {
     cancel,
+    followAfterInput() {
+      const buffer = terminal.buffer.active;
+      // 清空历史后，xterm 会把视口和历史底部都设为 0，此时输入不会恢复跟随。
+      if (pending && buffer.type === "normal" && buffer.baseY === 0 && terminal.options.scrollOnUserInput) {
+        pending = { following: true, anchors: [] };
+      } else {
+        cancel();
+      }
+    },
     dispose() {
       cancel();
       handlers.forEach(handler => handler.dispose());

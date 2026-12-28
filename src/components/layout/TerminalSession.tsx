@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import type { ILink, IMarker, ITheme } from "@xterm/xterm";
+import type { IBuffer, ILink, IMarker, ITheme } from "@xterm/xterm";
 import { Terminal } from "@xterm/xterm";
 import { Trash2 } from "lucide-react";
 import { FitAddon } from "@xterm/addon-fit";
@@ -57,13 +57,14 @@ function getTerminalTheme(theme: CSSStyleDeclaration, usesConpty: boolean): IThe
 }
 
 function listenForTerminalClipboard({
-  element, terminal, id, remote, canPaste, focusTerminal, report, traceInput,
+  element, terminal, id, remote, canPaste, pasteInput, focusTerminal, report, traceInput,
 }: {
   element: HTMLElement;
   terminal: Terminal;
   id: string;
   remote: boolean;
   canPaste: () => boolean;
+  pasteInput: (text: string) => void;
   focusTerminal: () => void;
   report: (error: unknown) => void;
   traceInput: () => void;
@@ -82,7 +83,7 @@ function listenForTerminalClipboard({
         }
         if (ready) {
           traceInput();
-          terminal.paste(text);
+          pasteInput(text);
           focusTerminal();
         }
       }).catch(error => {
@@ -96,13 +97,13 @@ function listenForTerminalClipboard({
 }
 
 function listenForTerminalDrop({
-  element, terminal, session, getCwd, canPaste, focusTerminal, report, setDraggingFiles,
+  element, session, getCwd, canPaste, pasteInput, focusTerminal, report, setDraggingFiles,
 }: {
   element: HTMLElement;
-  terminal: Terminal;
   session: SessionInfo;
   getCwd: () => string | null;
   canPaste: () => boolean;
+  pasteInput: (text: string) => void;
   focusTerminal: () => void;
   report: (error: unknown) => void;
   setDraggingFiles: (dragging: boolean) => void;
@@ -111,7 +112,7 @@ function listenForTerminalDrop({
   const pastePaths = (paths: unknown) => {
     if (!canPaste()) throw new Error("终端尚未就绪或已退出");
     const text = terminalDropText(paths, { ...session, cwd: getCwd() }, navigator.userAgent.includes('Windows'));
-    if (text) terminal.paste(text);
+    if (text) pasteInput(text);
     focusTerminal();
   };
   const externalDrop = (event: Event) => {
@@ -286,11 +287,16 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       }
     };
 
+    const pasteInput = (text: string) => {
+      onTerminalUserInput();
+      terminal.paste(text);
+    };
     terminal.attachCustomKeyEventHandler((e) => {
       if (e.key === 'Alt') return false;
       if (isCodex && !session.remoteId && e.type === 'keydown' && e.key === 'Enter'
         && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !composing && !e.isComposing) {
         e.preventDefault();
+        onTerminalUserInput();
         // xterm 会将 Shift+Enter 发送为普通回车，需显式传递 Shift 修饰键。
         terminal.input(usesConpty ? '\x1b[13;28;13;1;16;1_' : '\x1b[13;2u', true);
         return false;
@@ -303,6 +309,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       if (terminal.buffer.active.type === 'normal' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
         if (e.type === 'keydown') {
           e.preventDefault();
+          onTerminalUserInput();
           // PSReadLine 的 SelectAll 让选中和替换操作留在 shell 内部。
           terminal.input('\x01', true);
         }
@@ -348,9 +355,22 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       if (composing) { focusAfterComposition = true; return; }
       terminal.focus();
     };
-    const compositionStart = () => { composing = true; };
+    let compositionOffset: number | undefined;
+    const compositionStart = () => {
+      composing = true;
+      compositionOffset = terminal.textarea?.value.length;
+    };
     const compositionEnd = () => {
       composing = false;
+      const offset = compositionOffset;
+      compositionOffset = undefined;
+      if (offset !== undefined) {
+        // 与 xterm 一样，等浏览器更新 textarea 后再读取组字结果。
+        setTimeout(() => {
+          const text = terminal.textarea?.value.slice(offset, compositionOffset);
+          if (!disposed && text) onTerminalUserInput();
+        }, 0);
+      }
       if (focusAfterComposition) {
         focusAfterComposition = false;
         requestAnimationFrame(() => { if (!disposed) terminal.focus(); });
@@ -376,7 +396,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       if (!/^\s*› +$/.test(line?.translateToString(false, 0, buffer.cursorX) ?? '')) return;
       const text = pendingPaste;
       pendingPaste = undefined;
-      terminal.paste(text);
+      pasteInput(text);
     };
     const updateHistoryQuery = () => {
       if (isActive.current) setQuery(historyReady && !exited ? readCommand() ?? '' : '');
@@ -463,13 +483,13 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
     element.addEventListener('pointerdown', onScrollbarPointer, true);
     const canPaste = () => started && !exited && !disposed;
     const removeClipboardListener = listenForTerminalClipboard({
-      element, terminal, id, remote: Boolean(remoteId), canPaste, focusTerminal, report,
+      element, terminal, id, remote: Boolean(remoteId), canPaste, pasteInput, focusTerminal, report,
       traceInput: () => {
         if (!remoteId) traceInputUntil = performance.now() + INPUT_TRACE_DURATION_MS;
       },
     });
     const removeDropListeners = listenForTerminalDrop({
-      element, terminal, session, getCwd: () => sessionCwd.current, canPaste, focusTerminal, report, setDraggingFiles,
+      element, session, getCwd: () => sessionCwd.current, canPaste, pasteInput, focusTerminal, report, setDraggingFiles,
     });
     let hoveredLink: ILink | undefined;
     let hoveredRowRanges: ILink['range'][] | undefined;
@@ -760,20 +780,27 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       const { clientWidth, clientHeight } = element;
       return clientWidth && clientHeight ? `${clientWidth}:${clientHeight}:${window.devicePixelRatio || 1}` : "";
     };
-    let resizeViewport: { following: boolean; marker?: IMarker; viewportY: number } | undefined;
+    let resizeViewport: { following: boolean; marker?: IMarker; wrapStart?: IMarker; viewportY: number } | undefined;
     let resizeViewportTimer: ReturnType<typeof setTimeout> | undefined;
     const releaseResizeViewport = () => {
       clearTimeout(resizeViewportTimer);
       resizeViewportTimer = undefined;
       resizeViewport?.marker?.dispose();
+      resizeViewport?.wrapStart?.dispose();
       resizeViewport = undefined;
+    };
+    const resizeViewportLine = (buffer: IBuffer) => {
+      if (!resizeViewport) return buffer.viewportY;
+      const { following, marker, wrapStart, viewportY } = resizeViewport;
+      if (following) return buffer.baseY;
+      if (marker && !marker.isDisposed) return marker.line;
+      if (wrapStart && !wrapStart.isDisposed) return wrapStart.line;
+      return marker ? 0 : viewportY;
     };
     const restoreResizeViewport = () => {
       const buffer = terminal.buffer.active;
       if (!resizeViewport || disposed || exited || !shouldAutoResize.current || !visibleLayout() || buffer.type !== "normal") return;
-      const { following, marker, viewportY } = resizeViewport;
-      const anchorLine = marker?.isDisposed ? 0 : marker?.line ?? viewportY;
-      const target = following ? buffer.baseY : Math.min(buffer.baseY, anchorLine);
+      const target = Math.min(buffer.baseY, resizeViewportLine(buffer));
       if (buffer.viewportY !== target) terminal.scrollToLine(target);
     };
     const viewportSnapshot = () => {
@@ -793,8 +820,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
     };
     const replayViewport = isCodex ? trackCodexReplayViewport(terminal, () => {
       const buffer = terminal.buffer.active;
-      const marker = resizeViewport?.marker;
-      const viewportY = resizeViewport?.following ? buffer.baseY : marker && !marker.isDisposed ? marker.line : buffer.viewportY;
+      const viewportY = resizeViewportLine(buffer);
       console.debug(`[terminal] erase scrollback id=${id} CSI 3 J`, viewportSnapshot());
       releaseResizeViewport();
       if (!explicitScrollbackErasePending && !clearScrollbackAfterCommand.current &&
@@ -806,6 +832,17 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       releaseResizeViewport();
       replayViewport?.cancel();
     };
+    const onTerminalUserInput = () => {
+      releaseResizeViewport();
+      replayViewport?.followAfterInput();
+    };
+    // onData 也会收到 xterm 自动发送的协议应答。
+    const userKey = terminal.onKey(onTerminalUserInput);
+    const onTextInput = (event: InputEvent) => {
+      if (event.data && event.inputType === 'insertText') onTerminalUserInput();
+    };
+    element.addEventListener('input', onTextInput, true);
+    element.addEventListener('paste', onTerminalUserInput, true);
     const resizeGrid = ({ cols, rows }: { cols: number; rows: number }) => {
       if (usesConpty && isCodex && terminal.buffer.active.type === "normal") {
         // 普通屏幕由 Codex 重绘。备用屏幕活动时，允许普通缓冲区的历史记录重排。
@@ -842,10 +879,20 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
         const viewportY = buffer.viewportY;
         const following = viewportY >= buffer.baseY;
         releaseResizeViewport();
-        const viewport = buffer.type === "normal" ? {
-          following, viewportY,
-          marker: following ? undefined : terminal.registerMarker(viewportY - buffer.baseY - buffer.cursorY),
-        } : undefined;
+        let viewport: typeof resizeViewport;
+        if (buffer.type === "normal") {
+          viewport = { following, viewportY };
+          if (!following) {
+            const cursorLine = buffer.baseY + buffer.cursorY;
+            viewport.marker = terminal.registerMarker(viewportY - cursorLine);
+            if (candidate.cols > terminal.cols) {
+              // 拉宽可能合并续行，保留同一逻辑行的首行作为备用锚点。
+              let wrapStart = viewportY;
+              while (wrapStart > 0 && buffer.getLine(wrapStart)?.isWrapped) wrapStart--;
+              if (wrapStart !== viewportY) viewport.wrapStart = terminal.registerMarker(wrapStart - cursorLine);
+            }
+          }
+        }
         resizeViewport = viewport;
         const previousSize = { cols: terminal.cols, rows: terminal.rows };
         // 重排可能移动已提醒的行，PTY 也可能在调整完成后分批重绘同一段内容。
@@ -1047,6 +1094,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       const current = readCommand();
       if (current === undefined || current !== queryRef.current) return;
       const powershell = !remoteId && !/bash|zsh|fish|\bwsl\b/i.test(session.command) && navigator.userAgent.includes('Windows');
+      onTerminalUserInput();
       terminal.input(powershell ? '\x01' : '\x05\x15', true);
       terminal.paste(command);
       if (execute) {
@@ -1092,6 +1140,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       element.removeEventListener('mousemove', updateLinkModifier);
       element.removeEventListener('compositionstart', compositionStart, true);
       element.removeEventListener('compositionend', compositionEnd, true);
+      element.removeEventListener('input', onTextInput, true);
+      element.removeEventListener('paste', onTerminalUserInput, true);
       element.removeEventListener("mousedown", onTerminalMouseDown, true);
       window.removeEventListener("keydown", onAltKey);
       window.removeEventListener("keyup", onAltKey);
@@ -1104,6 +1154,7 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
       clearWrappedLinkOnResize.dispose();
       wrappedLinkUnderline.remove();
       input.dispose();
+      userKey.dispose();
       themeObserver.disconnect();
       terminal.dispose();
       focusWhenReady.current = null;

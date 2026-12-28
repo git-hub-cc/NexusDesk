@@ -63,6 +63,7 @@ test('shared TerminalSession starts separate remote shells, preserves early repl
     unicode = {};
     loadAddon() {} open() {} focus() {} dispose() { this.disposed = true; }
     attachCustomKeyEventHandler() {}
+    onKey() { return { dispose() {} }; }
     onWriteParsed() { return { dispose() {} }; }
     onScroll() { return { dispose() {} }; }
     onResize() { return { dispose() {} }; }

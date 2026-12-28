@@ -137,7 +137,15 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     await new Promise(resolve => setImmediate(resolve));
   };
   const wheelHandlers = [];
-  const element = { clientWidth: 800, clientHeight: 400, toggleAttribute() {}, querySelector: () => null, addEventListener(type, handler) { if (type === 'wheel') wheelHandlers.push(handler); }, removeEventListener() {} };
+  const inputHandlers = { compositionstart: [], compositionend: [], paste: [] };
+  const element = {
+    clientWidth: 800, clientHeight: 400, toggleAttribute() {}, querySelector: () => null,
+    addEventListener(type, handler) {
+      if (type === 'wheel') wheelHandlers.push(handler);
+      inputHandlers[type]?.push(handler);
+    },
+    removeEventListener() {},
+  };
   class MockTerminal {
     options = {};
     oscHandlers = new Map();
@@ -145,7 +153,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
     pendingParsed = 0;
     barriers = [];
     constructor(options) {
-      terminal = this; this.options = options;
+      terminal = this; this.options = { scrollOnUserInput: true, ...options };
       this.buffer = { active: { type: 'normal', baseY: 100, viewportY: 100, cursorY: 0, length: 124, getLine: row => ({ translateToString: () => this.lines?.[row] ?? '' }) } };
       this.cols = 80; this.rows = 24;
       this.parser = {
@@ -160,6 +168,7 @@ test('terminal preserves startup and releases proxy when closed', async () => {
       };
     }
     onWriteParsed(handler) { this.parsed = handler; return { dispose() {} }; }
+    onKey(handler) { this.keyInput = handler; return { dispose() {} }; }
     onScroll() { return { dispose() {} }; }
     onResize() { return { dispose() {} }; }
     attachCustomKeyEventHandler(handler) { this.keys = handler; }
@@ -461,6 +470,87 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   secondTerminal.csiHandlers.get('l')([2026]);
   assert.equal(fixedSizeBuffer.getLine(fixedSizeBuffer.viewportY).translateToString(), fixedSizeHistory[30],
     'a streaming replay preserves the visible history with auto resize disabled');
+  const { Terminal } = require('@xterm/xterm');
+  const replayTerminal = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+  const writeReplay = data => new Promise(resolve => replayTerminal.write(data, resolve));
+  const replayHistory = fixedSizeHistory.join('\r\n') + '\r\n';
+  const beginReplay = '\x1b[?2026h\x1b[H\x1b[3J\x1b[2J\x1b[H';
+  const mockScrollLines = secondTerminal.scrollLines;
+  try {
+    secondTerminal.buffer = replayTerminal.buffer;
+    secondTerminal.scrollToLine = line => replayTerminal.scrollToLine(line);
+    secondTerminal.scrollLines = lines => replayTerminal.scrollLines(lines);
+    replayTerminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, secondTerminal.csiHandlers.get('h'));
+    replayTerminal.parser.registerCsiHandler({ final: 'J' }, secondTerminal.csiHandlers.get('J'));
+    replayTerminal.parser.registerCsiHandler({ prefix: '?', final: 'l' }, secondTerminal.csiHandlers.get('l'));
+    replayTerminal.onData(secondTerminal.data);
+    await writeReplay(replayHistory);
+    const replayBuffer = replayTerminal.buffer.active;
+    replayTerminal.scrollToLine(30);
+    const beforeReply = writes.length;
+    await writeReplay(beginReplay);
+    await writeReplay('\x1b[6n');
+    assert.equal(writes[beforeReply], '\x1b[1;1R');
+    await writeReplay(replayHistory + '\x1b[?2026l');
+    assert.equal(replayBuffer.viewportY, 30, 'a terminal status reply preserves pending viewport recovery');
+
+    await writeReplay(beginReplay + replayHistory);
+    secondTerminal.keyInput();
+    replayTerminal.input('x', true);
+    assert.equal(replayBuffer.viewportY, replayBuffer.baseY, 'typing moves xterm to the bottom');
+    await writeReplay('\x1b[?2026l');
+    assert.equal(replayBuffer.viewportY, replayBuffer.baseY, 'replay completion respects the position after typing');
+
+    replayTerminal.scrollToLine(30);
+    await writeReplay(beginReplay);
+    assert.equal(replayBuffer.baseY, 0, 'scrollback is empty when the key arrives');
+    secondTerminal.keyInput();
+    replayTerminal.input('x', true);
+    await writeReplay(replayHistory + '\x1b[?2026l');
+    assert.equal(replayBuffer.viewportY, replayBuffer.baseY, 'typing immediately after erase follows the bottom');
+
+    replayTerminal.scrollToLine(30);
+    await writeReplay(beginReplay);
+    inputHandlers.paste.at(-1)();
+    replayTerminal.input('pasted text', true);
+    await writeReplay(replayHistory + '\x1b[?2026l');
+    assert.equal(replayBuffer.viewportY, replayBuffer.baseY, 'pasting immediately after erase follows the bottom');
+
+    replayTerminal.scrollToLine(30);
+    await writeReplay(beginReplay);
+    secondTerminal.keyInput();
+    replayTerminal.input('x', true);
+    await writeReplay(replayHistory);
+    wheelHandlers.at(-1)({ deltaY: 3, deltaMode: 1, preventDefault() {}, stopPropagation() {} });
+    assert.equal(replayBuffer.viewportY, 3, 'the wheel scrolls before replay completion');
+    await writeReplay('\x1b[?2026l');
+    assert.equal(replayBuffer.viewportY, 3, 'manual scrolling after typing takes precedence at replay completion');
+
+    secondTerminal.textarea = { value: 'existing' };
+    const beginComposition = inputHandlers.compositionstart.at(-1);
+    const endComposition = inputHandlers.compositionend.at(-1);
+    const waitForComposition = () => new Promise(resolve => setTimeout(resolve, 0));
+    replayTerminal.scrollToLine(30);
+    await writeReplay(beginReplay + replayHistory);
+    beginComposition();
+    endComposition({ data: '' });
+    await waitForComposition();
+    await writeReplay('\x1b[?2026l');
+    assert.equal(replayBuffer.viewportY, 30, 'cancelled composition preserves pending viewport recovery');
+
+    await writeReplay(beginReplay);
+    beginComposition();
+    endComposition({ data: '' });
+    secondTerminal.textarea.value += '中文';
+    await waitForComposition();
+    replayTerminal.input('中文', true);
+    await writeReplay(replayHistory + '\x1b[?2026l');
+    assert.equal(replayBuffer.viewportY, replayBuffer.baseY, 'composition committed immediately after erase follows the bottom');
+  } finally {
+    secondTerminal.buffer = { active: fixedSizeBuffer };
+    secondTerminal.scrollLines = mockScrollLines;
+    replayTerminal.dispose();
+  }
   cleanupSecond();
   assert.equal(themeObservers.size, 1);
   for (let width = 700; width <= 900; width += 20) {
@@ -565,7 +655,6 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   await flushLayout();
   assert.deepEqual(sizes.slice(beforeWidthSwitch).map(size => size.cols), [96], 'a superseded mode is never applied after the output barrier');
 
-  const { Terminal } = require('@xterm/xterm');
   const history = '0123456789ABCDEFGHIJ';
   const realTerminal = new Terminal({ cols: 40, rows: 4, allowProposedApi: true, windowsPty: terminal.options.windowsPty });
   const writeToRealTerminal = data => new Promise(resolve => realTerminal.write(data, resolve));
@@ -634,6 +723,55 @@ test('terminal preserves startup and releases proxy when closed', async () => {
   buffer.baseY += 10;
   await parseAlertOutput(undefined, 0);
   assert.equal(buffer.viewportY, buffer.baseY, 'a late redraw follows the latest output if the session was at the bottom');
+
+  const reflowTerminal = new Terminal({ cols: 20, rows: 5, scrollback: 200, allowProposedApi: true });
+  const reflowHistory = Array.from({ length: 100 }, (_, index) => 'History block ' + index + ' with unique text');
+  const mockScrollToLine = terminal.scrollToLine;
+  const mockRegisterMarker = terminal.registerMarker;
+  const reflowMarkers = [];
+  const writeReflow = text => new Promise(resolve => reflowTerminal.write(text, resolve));
+  try {
+    await writeReflow(reflowHistory.join('\r\n') + '\r\n');
+    const reflowBuffer = reflowTerminal.buffer.active;
+    reflowTerminal.scrollToLine(41);
+    assert.ok(reflowBuffer.getLine(41).isWrapped);
+    terminal.buffer = reflowTerminal.buffer;
+    terminal.resize = (cols, rows) => {
+      mockResize.call(terminal, cols, rows);
+      reflowTerminal.resize(cols, rows);
+    };
+    terminal.registerMarker = offset => {
+      const marker = reflowTerminal.registerMarker(offset);
+      reflowMarkers.push(marker);
+      return marker;
+    };
+    terminal.scrollToLine = line => reflowTerminal.scrollToLine(line);
+    element.clientWidth = 400;
+    element.clientHeight = 100;
+    observers[0]();
+    await flushLayout();
+    assert.ok(reflowMarkers[0]?.isDisposed, 'widening xterm removes the wrapped continuation marker');
+    const topText = () => reflowBuffer.getLine(reflowBuffer.viewportY).translateToString(true);
+    assert.equal(topText(), reflowHistory[20], 'reflow keeps the same logical line visible');
+
+    await writeReflow('filler\r\n'.repeat(200 - reflowBuffer.baseY));
+    reflowTerminal.scrollToLine(10);
+    const firstSurvivingText = reflowBuffer.getLine(11).translateToString(true);
+    element.clientWidth = 500;
+    observers[0]();
+    await flushLayout();
+    await writeReflow('new output\r\n'.repeat(11));
+    assert.ok(reflowMarkers.at(-1)?.isDisposed, 'scrollback eviction removes the resize marker');
+    await parseAlertOutput(undefined, 0);
+    assert.equal(reflowBuffer.viewportY, 0);
+    assert.equal(topText(), firstSurvivingText, 'scrollback eviction keeps the oldest surviving history visible');
+  } finally {
+    terminal.buffer = mockBuffer;
+    terminal.resize = mockResize;
+    terminal.registerMarker = mockRegisterMarker;
+    terminal.scrollToLine = mockScrollToLine;
+    reflowTerminal.dispose();
+  }
 
   const beforeWindowDrag = sizes.length;
   for (const width of [750, 790, 870, 920]) {
