@@ -100,15 +100,24 @@ test("Android rows select on click, activate on double click, and allow copy or 
   const render = new Function("React", "createContext", "useContext", "ContextMenu", "FileIcon", "ChevronRight", "selectTreeNode", "activateTreeFile", "startAndroidFileDrag",
     `${transpile("../src/components/editor/android/AndroidFileManager.tsx")}\nreturn AndroidFileNode;`)(React, () => ({}), () => actions, { Root: "menu", Trigger: "trigger", Portal: "portal", Content: "content", Item: "item" }, "FileIcon", "ChevronRight", interaction.selectTreeNode, interaction.activateTreeFile, startAndroidFileDrag);
   const data = { name: "a.txt", path: "/sdcard/folder/a.txt", is_dir: false };
-  const node = { id: data.path, data, isLeaf: true, isSelected: true, tree: { props: {}, selectedNodes: [{ data }, { data: { path: "/sdcard/b.txt" } }] }, select: () => calls.push("select"), activate: () => calls.push("activate") };
+  const tree = {
+    props: {},
+    selectedNodes: [{ data }, { data: { path: "/sdcard/b.txt" } }],
+    focus: (focusedNode, options) => calls.push(["focus", focusedNode.id, options]),
+    setSelection: selection => calls.push(["setSelection", selection]),
+  };
+  const node = { id: data.path, data, isLeaf: true, isSelectable: true, isSelected: true, tree, select: () => calls.push("select"), activate: () => calls.push("activate") };
   const rendered = render({ node, style: {} });
   const flatten = element => element && typeof element === "object" ? [element, ...(element.children ?? []).flatMap(flatten)] : [];
   const row = flatten(rendered).find(element => element.type === "div" && element.props.title === data.path);
   const event = { stopPropagation() {} };
   row.props.onClick(event);
-  assert.deepEqual(calls, ["select"]);
+  assert.deepEqual(calls, [
+    ["focus", data.path, { scroll: false }],
+    ["setSelection", { ids: [data.path], anchor: data.path, mostRecent: data.path }],
+  ]);
   row.props.onDoubleClick(event);
-  assert.deepEqual(calls, ["select", "activate"]);
+  assert.deepEqual(calls.slice(-1), ["activate"]);
   const dragData = {};
   const dataTransfer = { setData: (type, value) => { dragData[type] = value; } };
   row.props.onDragStart({ ...event, dataTransfer });

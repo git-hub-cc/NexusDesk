@@ -799,13 +799,14 @@ test("a short right click sends Android Back once on release", async () => {
   try {
     const { props } = h.render().find(node => node.type === "canvas");
     const pointer = { pointerId: 1, button: 2, clientX: 145, clientY: 260, currentTarget: h.canvas, preventDefault() {} };
-    const keyPackets = () => h.calls.filter(call => call.command === "mirror_control" && call.args.data[0] === 0);
+    const mainBackCalls = () => h.calls.filter(call => call.command === "mirror_main_back");
     props.onPointerDown(pointer);
     await tick();
-    assert.equal(keyPackets().length, 0);
+    assert.equal(mainBackCalls().length, 0);
     props.onPointerUp(pointer);
     await tick();
-    assert.deepEqual(keyPackets().map(({ args: { data } }) => [data[1], new DataView(Uint8Array.from(data).buffer).getUint32(2)]), [[0, 4], [1, 4]]);
+    assert.equal(mainBackCalls().length, 1);
+    assert.deepEqual(mainBackCalls()[0].args, { id: h.calls.find(call => call.command === "mirror_start").args.id });
     assert.deepEqual(h.gestures(), []);
   } finally { h.unmount(); await tick(); }
 });
@@ -1628,11 +1629,9 @@ test("windowed Escape sends Android Back from the canvas and IME input", async (
     inputNode.props.onCompositionEnd({ currentTarget: input, data: "" });
     await tick();
 
-    const keys = h.calls.filter(call => call.command === "mirror_control" && call.args.data[0] === 0);
-    assert.deepEqual(keys.map(call => call.args.data.slice(1, 6)), [
-      [0, 0, 0, 0, 4], [1, 0, 0, 0, 4],
-      [0, 0, 0, 0, 4], [1, 0, 0, 0, 4],
-    ]);
+    const mainBackCalls = h.calls.filter(call => call.command === "mirror_main_back");
+    assert.equal(mainBackCalls.length, 2);
+    assert.deepEqual(mainBackCalls.map(call => call.args), Array(2).fill({ id: h.calls.find(call => call.command === "mirror_start").args.id }));
   } finally { h.unmount(); await tick(); }
 });
 
