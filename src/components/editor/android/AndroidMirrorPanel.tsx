@@ -376,8 +376,17 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const sendAndroidBack = async () => {
     const current = connection.current;
     if (!current || current.ended || current.backPending || backDisabled) return;
+    if (!secondary) {
+      current.queue = current.queue.then(async () => {
+        if (current.ended) return;
+        await invoke("mirror_main_back", { id: current.id });
+        if (connection.current === current) checkKeyboardAfterInput.current?.();
+      }).catch(reason => {
+        if (connection.current === current) setError(`主屏返回失败：${String(reason)}`);
+      });
+      return;
+    }
     key(4);
-    if (!secondary) return;
 
     current.backPending = true;
     const revision = ++secondaryInputRevision.current;

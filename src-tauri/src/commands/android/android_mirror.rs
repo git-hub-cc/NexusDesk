@@ -2915,6 +2915,38 @@ pub async fn mirror_probe(
 }
 
 #[tauri::command]
+pub async fn mirror_main_back(
+    window: tauri::Window,
+    state: tauri::State<'_, MirrorState>,
+    id: String,
+) -> Result<(), String> {
+    let session = state.session(window.label(), &id)?;
+    if session.secondary {
+        return Err("只有主投屏会话可以发送主屏返回。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if session.stopped.load(Ordering::Acquire) {
+            return Err("投屏已断开".into());
+        }
+        // 显式指定主屏，避免未指定显示屏的按键被交给当前有焦点的副屏。
+        let mut command = adb();
+        command.args([
+            "-s",
+            &session.serial,
+            "shell",
+            "input",
+            "-d",
+            "0",
+            "keyevent",
+            "KEYCODE_BACK",
+        ]);
+        output_with_timeout(command, Duration::from_secs(2)).map(|_| ())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn mirror_secondary_page_changed(
     window: tauri::Window,
     state: tauri::State<'_, MirrorState>,
