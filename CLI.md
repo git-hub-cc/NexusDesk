@@ -4,7 +4,7 @@
 
 NexusDesk 采用 `nexusdesk` CLI 作为脚本和工具的对外调用入口。当前支持 `music`、`video` 和 `speech`，后台任务通过配套的 `job` 接口查询、等待或取消。播放器、音乐在线搜索与批量收藏、视频下载使用桌面会话。其余已实现的操作可按需启动本地运行时，任务 ID 可跨调用使用，在所属运行时退出后失效。
 
-版本记录见 [更新记录](docs/changelog/index.md)。
+版本记录见 [更新记录](content/docs/changelog/index.md)。
 
 ## 类型约定
 

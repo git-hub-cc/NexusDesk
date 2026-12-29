@@ -9,7 +9,7 @@ import WorkspaceIcon from './WorkspaceIcon.astro';
 import '../styles/preview.css';
 import { base } from '../lib/paths';
 
-const code = (await readFile(resolve('../eslint.config.js'), 'utf8'))
+const code = (await readFile(resolve('../../eslint.config.js'), 'utf8'))
   .split(/\r?\n/)
   .slice(0, 76)
   .join('\n');

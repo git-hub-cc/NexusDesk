@@ -16,10 +16,10 @@ NexusDesk 是一个集成代码编辑、文件管理、浏览器、音乐、视�
 
 ## 开发与维护
 
-- [开发与构建](docs/development/getting-started.md)：环境配置、代码检查、Windows 打包与自动发布。
-- [官网维护](docs/development/website.md)：Astro 本地预览、文档编辑与 GitHub Pages 部署。
+- [开发与构建](content/docs/development/getting-started.md)：环境配置、代码检查、Windows 打包与自动发布。
+- [官网维护](content/docs/development/website.md)：Astro 本地预览、文档编辑与 GitHub Pages 部署。
 
-网站内容位于 `docs/`，网站代码位于 `website/`。
+文档位于 `content/docs/`，Astro 官网位于 `content/website/`，Remotion 宣传视频工程位于 [content/brand](content/brand/README.md)。
 
 ## 许可证
 

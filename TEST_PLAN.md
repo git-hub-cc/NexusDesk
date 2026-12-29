@@ -4,7 +4,7 @@
 1. 在仓库根目录执行 `git status --short`，记录已有改动。测试后再次检查，识别测试产生的文件。
 2. 读取 `package.json`、`rust-toolchain.toml` 和本次改动涉及的源码，确认当前命令与工具链。本文按 Node.js 26.x、Rust 1.100.1 编写，后续以仓库声明为准。
 3. 检查 `node --version`、`npm --version`。涉及 Rust 时，通过 `npm run cargo -- --version` 核对项目实际使用的 Cargo 版本，并具备 Windows C++ 构建工具、Windows SDK 和 Tauri 所需的 WebView2 环境。
-4. 根目录依赖缺失时执行 `npm ci`。官网依赖按 `docs/development/website.md` 准备。依赖下载失败时记录错误和网络条件。
+4. 根目录依赖缺失时执行 `npm ci`。官网依赖按 `content/docs/development/website.md` 准备。依赖下载失败时记录错误和网络条件。
 5. 桌面验收使用独立临时项目，准备中文及含空格路径、文本、Markdown 和当前模块需要的样例文件。Git 操作使用临时仓库，数据库使用样例副本。
 
 ## 执行范围
@@ -114,7 +114,7 @@ npm run test:rust -- <测试名称关键字>
 npm run test:libreoffice
 
 # 官网构建，包含类型检查、静态页面、搜索索引和链接检查
-npm --prefix website run build
+npm --prefix content/website run build
 ```
 
 `<测试名称关键字>` 是待替换占位符。Rust 测试入口会生成测试宿主并注入测试映射，执行时使用项目的 `test:rust` 脚本。Clippy 脚本负责项目工具链和缓存配置。默认 Clippy 警告单独记录，退出码按脚本原有行为判定。
@@ -260,7 +260,7 @@ try {
 
 1. 用升级前的版本运行相关用例，保存样例副本和预期结果。旧版生成的 Zstandard 请求或响应、用户配置、面板布局和 SQLite 数据库应保留原始副本，供新版复测。Office、PDF 和 ZIP 优先复用已有样本，记录文件来源、格式和预期内容。样本或环境缺失时，按下文记录为 `BLOCKED`。
 2. 按下列阶段和提交粒度执行模块回归。Rust 批次运行格式检查、Clippy 和 Rust 测试，前端批次运行 ESLint、构建及相关 Node 测试。按用例补真实桌面验收，官网改动同时执行官网构建。每阶段收尾执行标准回归，涉及 Windows 原生绑定或 ONNX Runtime 时增加发布验收。
-3. 核对对应依赖清单及锁文件中的实际解析版本和功能开关。在根目录用 `npm run cargo -- tree --manifest-path src-tauri/Cargo.toml --locked` 检查 Rust 依赖链，必要时追加 `-e features -i <包名>@<版本>` 检查启用的功能。前端在根目录及受影响的 `website` 中用 `npm ls` 检查实际版本和依赖关系。
+3. 核对对应依赖清单及锁文件中的实际解析版本和功能开关。在根目录用 `npm run cargo -- tree --manifest-path src-tauri/Cargo.toml --locked` 检查 Rust 依赖链，必要时追加 `-e features -i <包名>@<版本>` 检查启用的功能。前端在根目录及受影响的 `content/website` 中用 `npm ls` 检查实际版本和依赖关系。
 4. 逐用例记录提交、解析版本、样例、预期与实际结果。保留自动化日志和桌面证据，安装包用例另记包型、版本及 Windows 版本。该批次所需用例全部 `PASS` 后方可合入。
 
 ### 阶段 1 · 小跨度 Rust 更新
@@ -314,7 +314,7 @@ try {
 
 | 编号 | 升级目标 | 前置条件与通过条件 |
 | --- | --- | --- |
-| DEP-21 | 根目录与 `website` 的 `typescript → 7.1.2`，分别与各自检查工具一同升级 | 保存 `typescript-eslint` 和 `@astrojs/check` 明确支持 TypeScript 7 的版本说明，两项支持均确认后推进。核验根目录构建脚本可启动新版类型检查器，执行 `npm run build`、`npm run lint`、`npm --prefix website run check` 和 `npm --prefix website run build`，确认两处均用锁定的新版完成检查。 |
+| DEP-21 | 根目录与 `content/website` 的 `typescript → 7.1.2`，分别与各自检查工具一同升级 | 保存 `typescript-eslint` 和 `@astrojs/check` 明确支持 TypeScript 7 的版本说明，两项支持均确认后推进。核验根目录构建脚本可启动新版类型检查器，执行 `npm run build`、`npm run lint`、`npm --prefix content/website run check` 和 `npm --prefix content/website run build`，确认两处均用锁定的新版完成检查。 |
 | DEP-22 | `ort → 2.0.0-rc.15`，候选版单独评估 | 先运行 DEP-07 的 OCR 样例，再用目标 Windows 安装包在干净环境实测截图 OCR 和文档 OCR，核对 `tests/fixtures/ocr.png` 中的“中文测试”和“12345”及扫描文档输出。使用同一安装后的桌面会话依次执行 OCR、语音识别、OCR，重启后再以语音识别开头反向验证，另按 Sherpa-ONNX 小节补测。记录包型、ONNX Runtime 加载情况、模型与输出；确认两种功能共存，且没有 DLL 加载失败、符号冲突或崩溃后合入。 |
 
 ## 结果判定与报告

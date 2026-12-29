@@ -7,7 +7,7 @@ NexusDesk 自有代码采用 Apache License 2.0，正文见仓库根目录的 `L
 ## 前端、网站和 Rust 依赖
 
 - 桌面前端的直接依赖见 `package.json`，解析版本及传递依赖见 `package-lock.json`。包括 React、CodeMirror、xterm.js、React Flow、PDF.js 等。
-- 官网的直接依赖见 `website/package.json`，解析版本及传递依赖见 `website/package-lock.json`。包括 Astro、Pagefind 等。
+- 官网的直接依赖见 `content/website/package.json`，解析版本及传递依赖见 `content/website/package-lock.json`。包括 Astro、Pagefind 等。
 - Rust 直接依赖见 `src-tauri/Cargo.toml`，解析版本及传递依赖见 `src-tauri/Cargo.lock`。包括 Tauri、SQLite 相关库、Git 和 SSH 相关库、sherpa-onnx、ONNX Runtime 相关库等。
 - 每个依赖的许可证、版权及附加声明以该版本发行包或对应源码中的材料为准。锁文件用于定位版本，不能代替许可证全文；构建后嵌入产物的依赖也需要检查。
 

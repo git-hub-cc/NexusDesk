@@ -11,7 +11,7 @@ export default defineConfig([
     'src-tauri/resources/software/**',
     'src-tauri/target/**',
     'tests/fixtures/**',
-    'website/**',
+    'content/website/**',
   ]),
   {
     files: ['**/*.{js,mjs,cjs}'],

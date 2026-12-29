@@ -4,8 +4,8 @@ on:
   push:
     branches: [master]
     paths:
-      - 'docs/**'
-      - 'website/**'
+      - 'content/docs/**'
+      - 'content/website/**'
       - 'eslint.config.js'
       - 'src/assets/nexusdesk.svg'
       - 'src/components/layout/ActivityBar.tsx'
@@ -14,8 +14,8 @@ on:
   pull_request:
     branches: [master]
     paths:
-      - 'docs/**'
-      - 'website/**'
+      - 'content/docs/**'
+      - 'content/website/**'
       - 'eslint.config.js'
       - 'src/assets/nexusdesk.svg'
       - 'src/components/layout/ActivityBar.tsx'
@@ -42,11 +42,11 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-          cache-dependency-path: website/package-lock.json
+          cache-dependency-path: content/website/package-lock.json
       - run: npm ci
-        working-directory: website
+        working-directory: content/website
       - run: npm run build
-        working-directory: website
+        working-directory: content/website
       - name: Configure Pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
@@ -54,7 +54,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: website/dist
+          path: content/website/dist
 
   deploy:
     if: github.event_name != 'pull_request'

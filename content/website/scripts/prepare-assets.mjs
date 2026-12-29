@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 const publicDirectory = new URL('../public/', import.meta.url);
 await mkdir(publicDirectory, { recursive: true });
 await cp(
-  new URL('../../src/assets/nexusdesk.svg', import.meta.url),
+  new URL('../../../src/assets/nexusdesk.svg', import.meta.url),
   new URL('logo.svg', publicDirectory),
 );
 await cp(
@@ -44,7 +44,7 @@ const symbols = names.map((name) => {
   return `<symbol id="${name}" viewBox="0 0 24 24">${svg.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</symbol>`;
 });
 const openAiSvg = await readFile(
-  new URL('../../src/assets/cli/openai.svg', import.meta.url),
+  new URL('../../../src/assets/cli/openai.svg', import.meta.url),
   'utf8',
 );
 for (const [name, file] of [
@@ -57,7 +57,7 @@ for (const [name, file] of [
   if (!workspaceIconNames.includes(name)) continue;
   const svg = name === 'OpenAIIcon'
     ? openAiSvg
-    : await readFile(new URL(`../../src/assets/${file}`, import.meta.url), 'utf8');
+    : await readFile(new URL(`../../../src/assets/${file}`, import.meta.url), 'utf8');
   const [, attributes, content] = svg.trim().match(/^<svg([^>]*)>([\s\S]*)<\/svg>$/);
   const symbolAttributes = attributes.replace(
     /\s(?:xmlns|width|height|aria-hidden|style)="[^"]*"/g,

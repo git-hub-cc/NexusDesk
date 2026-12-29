@@ -8,8 +8,8 @@ release
 /res.md
 /00code.md
 /src-tauri/target
-/website/dist/
-/website/.astro/
-/website/public/logo.svg
-/website/public/workspace-icons.svg
-/website/public/assets/
+/content/website/dist/
+/content/website/.astro/
+/content/website/public/logo.svg
+/content/website/public/workspace-icons.svg
+/content/website/public/assets/
