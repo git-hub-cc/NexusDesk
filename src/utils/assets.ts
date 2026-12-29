@@ -34,7 +34,7 @@ export function isDatabase(path: string) {
 }
 
 export function isTextFile(path: string) {
-  return /\.(txt|md|markdown|mdx|json|js|jsx|ts|tsx|css|scss|less|html?|xml|svg|yaml|yml|toml|csv|log|ini|conf|env|rs|py|java|c|cc|cpp|h|hpp|go|php|rb|sh|bat|cmd|ps1|sql|vue|svelte)$/i.test(path);
+  return /\.(txt|md|markdown|mdx|json|js|jsx|ts|tsx|css|scss|less|html?|xml|svg|yaml|yml|toml|csv|log|ini|conf|env|rs|py|java|c|cc|cpp|h|hpp|go|php|rb|sh|bat|cmd|ps1|sql|astro|vue|svelte)$/i.test(path);
 }
 
 export function isBinaryAsset(path: string) {

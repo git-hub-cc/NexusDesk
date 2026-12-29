@@ -7,6 +7,7 @@ import { loadNavigationData, mergeNavigationData, saveNavigationData, type Navig
 import { initializeNavigationSync } from "./navigationSync";
 import { NavigationSiteDialog } from "./NavigationSiteDialog";
 import { NavigationSiteIcon } from "./NavigationSiteIcon";
+import { useNavigationNewTab } from "./useNavigationNewTab";
 import { parseSearchConfig, type SearchConfig } from "./searchConfig";
 
 const navIconButtonClass = "inline-flex size-[30px] shrink-0 items-center justify-center rounded-sm";
@@ -15,6 +16,7 @@ const navIconButtonIdleClass = "text-nav-muted hover:bg-nav-accent/10 hover:text
 function newSite(): NavigationSite { return { id: crypto.randomUUID(), title: "", url: "https://", desc: "", proxy: false }; }
 
 export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTab?: boolean) => void }) {
+  const [navigationNewTab] = useNavigationNewTab();
   const [data, setData] = useState<NavigationData>({ categories: [] });
   const [searchConfig, setSearchConfig] = useState<SearchConfig>({ categories: [], engines: {} });
   const [searchType, setSearchType] = useState("");
@@ -94,7 +96,7 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
     })),
   })), [data]);
 
-  const submitSearch = (event: FormEvent, newTab = false) => {
+  const submitSearch = (event: FormEvent, newTab = navigationNewTab) => {
     event.preventDefault();
     if (!query.trim() || !engines.length) return;
     engines.filter(({ index }) => selectedEngines.includes(index)).forEach(({ engine }, index) => {
@@ -177,7 +179,7 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
             <div className="nav-card-grid grid grid-cols-[repeat(auto-fill,minmax(195px,1fr))] gap-2.5">
               {sites.map(({ site }) => <article key={site.id || site.url} className="group relative min-h-[98px] rounded-md border border-nav-border bg-nav-card p-3 transition-colors duration-150 hover:border-nav-accent/60 hover:bg-nav-accent/5">
                 {site.proxy && <span title="需代理" className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-ide-warning" />}
-                <button type="button" onClick={event => onNavigate(site.url, event.ctrlKey)} className="w-full text-left" title={site.url}>
+                <button type="button" onClick={event => onNavigate(site.url, navigationNewTab || event.ctrlKey)} className="w-full text-left" title={site.url}>
                   <div className="flex min-w-0 items-center gap-2.5">
                     <NavigationSiteIcon icon={site.icon} />
                     <h3 className="truncate text-ui-title font-medium">{site.title}</h3>

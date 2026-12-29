@@ -47,6 +47,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@e965/xlsx": "^0.20.3",
+    "@fazelstudio/codemirror-lang-astro": "^0.2.0",
     "@lezer/highlight": "^1.2.5",
     "@radix-ui/react-context-menu": "^2.4.1",
     "@radix-ui/react-dialog": "^1.3.1",

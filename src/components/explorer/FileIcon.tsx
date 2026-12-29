@@ -28,7 +28,7 @@ export function FileIcon({ name, directory = false, open = false, ignored = fals
     : ["css", "scss", "sass", "less"].includes(ext) ? [FileCode, "var(--ide-syntax-type)"]
     : ["js", "jsx", "mjs", "cjs"].includes(ext) ? [FileCode, "var(--ide-warning)"]
     : ["rs"].includes(ext) ? [FileCode, "var(--ide-syntax-keyword)"]
-    : ["py", "java", "c", "h", "cpp", "go", "vue", "html", "css", "scss", "sh", "ps1", "sql"].includes(ext) ? [FileCode, "var(--ide-syntax-string)"]
+    : ["py", "java", "c", "h", "cpp", "go", "astro", "vue", "html", "css", "scss", "sh", "ps1", "sql"].includes(ext) ? [FileCode, "var(--ide-syntax-string)"]
     : ["md", "mdx", "txt"].includes(ext) ? [FileText, "var(--ide-link-muted)"]
     : ["png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "bmp"].includes(ext) ? [Image, "var(--ide-syntax-type)"]
     : ["zip", "tar", "gz", "7z", "rar"].includes(ext) ? [FileArchive, "color-mix(in srgb, var(--ide-warning) 55%, var(--ide-syntax-meta))"]

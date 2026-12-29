@@ -8,6 +8,12 @@ import { MatchDecorator, Decoration, ViewPlugin, type EditorView, type ViewUpdat
 
 const editorLanguages = [
   LanguageDescription.of({
+    name: "Astro",
+    extensions: ["astro"],
+    filename: /\.astro$/i,
+    load: () => import("@fazelstudio/codemirror-lang-astro").then(module => module.astro()),
+  }),
+  LanguageDescription.of({
     name: "QML",
     extensions: ["qml"],
     filename: /\.qml$/i,

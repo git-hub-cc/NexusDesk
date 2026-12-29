@@ -6,6 +6,7 @@
     "nexusdesk-terminal-profiles",
     "nexusdesk-browser-history",
     "nexusdesk.browser.downloadThreads",
+    "nexusdesk.browser.navigationNewTab",
     "nexusdesk.browser.developerTools",
     "nexusdesk-chat-history-v1",
     "nexusdesk-chat-prompts-v1",
