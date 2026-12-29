@@ -37,25 +37,11 @@ impl Server {
                 socket,
             });
         }
-        // 优先复用本机已运行的 ADB 服务。
-        let standard_address = SocketAddr::from((Ipv4Addr::LOCALHOST, 5037));
-        if accepts_adb(standard_address) {
-            return Ok(Self {
-                child: None,
-                socket: format!("tcp:{standard_address}"),
-            });
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 5037));
+        let server = Self::start_local(address, Self::start_owned)?;
+        if server.child.is_none() {
+            return Ok(server);
         }
-        Self::start_owned(wifi_endpoints)
-    }
-
-    fn start_owned(wifi_endpoints: &[String]) -> Result<Self, String> {
-        let address = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .and_then(|listener| listener.local_addr())
-            .map_err(|error| format!("无法分配 NexusDesk ADB 端口：{error}"))?;
-        let mut command = hidden_command(resolve_adb());
-        command.args(["-P", &address.port().to_string(), "nodaemon", "server"]);
-        let server = Self::start_process(command, address, Duration::from_secs(3))
-            .inspect_err(|error| log::warn!(target: "android_mirror", "{error}"))?;
         for endpoint in wifi_endpoints {
             let mut connect = hidden_command(resolve_adb());
             connect
@@ -66,6 +52,39 @@ impl Server {
             }
         }
         Ok(server)
+    }
+
+    fn start_local(
+        address: SocketAddr,
+        launch: impl Fn(SocketAddr) -> Result<Self, String>,
+    ) -> Result<Self, String> {
+        let external = || Self {
+            child: None,
+            socket: format!("tcp:{address}"),
+        };
+        if accepts_adb(address) {
+            return Ok(external());
+        }
+        let reason = match launch(address) {
+            Ok(server) => return Ok(server),
+            // 其他客户端可能在检查后抢先启动了服务。
+            Err(_) if accepts_adb(address) => return Ok(external()),
+            Err(error) => error,
+        };
+        log::warn!(target: "android_mirror", "标准 ADB 服务不可用（{address}）：{reason}，尝试独立端口");
+        let fallback = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .and_then(|listener| listener.local_addr())
+            .map_err(|error| format!("无法分配 NexusDesk ADB 端口：{error}"))?;
+        launch(fallback)
+            .map_err(|error| format!("标准 ADB 服务不可用（{address}）：{reason}；{error}"))
+    }
+
+    fn start_owned(address: SocketAddr) -> Result<Self, String> {
+        // 保留实际服务进程句柄，退出时不会误关其他客户端启动的服务。
+        let mut command = hidden_command(resolve_adb());
+        command.args(["-P", &address.port().to_string(), "nodaemon", "server"]);
+        Self::start_process(command, address, Duration::from_secs(3))
+            .inspect_err(|error| log::warn!(target: "android_mirror", "{error}"))
     }
 
     fn start_process(
@@ -207,7 +226,12 @@ impl Drop for Lease {
         }
         let mut runtime = SERVER.lock().unwrap();
         runtime.users -= 1;
-        if runtime.users == 0 {
+        if runtime.users == 0
+            && runtime
+                .server
+                .as_ref()
+                .is_some_and(|server| server.child.is_none())
+        {
             runtime.server.take();
         }
     }
@@ -217,6 +241,17 @@ pub(in crate::commands::android) fn acquire() -> Result<Lease, String> {
     let mut runtime = SERVER.lock().unwrap();
     if runtime.shutting_down {
         return Err("NexusDesk 正在退出。".into());
+    }
+    if let Some(child) = runtime
+        .server
+        .as_mut()
+        .and_then(|server| server.child.as_mut())
+        && child
+            .try_wait()
+            .map_err(|error| error.to_string())?
+            .is_some()
+    {
+        runtime.server.take();
     }
     let socket = match &runtime.server {
         Some(server) => server.socket.clone(),
