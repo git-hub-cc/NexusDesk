@@ -121,6 +121,23 @@ npm --prefix content/website run build
 
 顺序执行 Rust 自动化、桌面验收和 LibreOffice 补测。关闭本次 `tauri:dev` 启动的窗口并等命令结束，再执行 LibreOffice 补测。需要记录结果时，在同一日志目录调用 `Invoke-TestStep -Name 'libreoffice' -Command 'npm.cmd' -CommandArgs @('run', 'test:libreoffice')`。
 
+### Rust 专项测试
+
+在仓库根目录按需执行。各命令核对实际通过数和用例名，缺少必填环境变量或模型文件时报告 `BLOCKED` 并返回 2。保留默认测试的忽略标记，避免误运行需要父进程的辅助用例。
+
+```powershell
+# 分别记录 1080p、4K 贴图耗时和 1、10 MiB 文件的摘要及原子保存耗时
+npm run test:performance
+npm run test:performance -- --release
+
+# 从列表选择状态为 device 的已授权测试设备，替换示例序列号
+adb devices
+$env:NEXUSDESK_MIRROR_TEST_SERIAL = '测试设备序列号'
+npm run test:android
+```
+
+Android 两项用例串行检查文件往返传输和 scrcpy 音视频流及端口释放。性能测量在同一台空闲机器上执行，记录各次输出，用例通过仅表示测量完成。
+
 ### Sherpa-ONNX 模型补测
 
 升级 Sherpa-ONNX 或其运行库时，使用本地 SenseVoice 模型和一段有预期文字的语音样例。测试会验证两次识别以及取消检查。有桌面会话时，同时用 CLI 提交转写并等待同一任务 ID 完成，核对 `data.result.text`。
@@ -133,10 +150,10 @@ $env:NEXUSDESK_STT_AUDIO = 'C:/测试样例/语音 回归.f32'
 $env:NEXUSDESK_STT_EXPECT = 'hello world'
 ffmpeg -nostdin -hide_banner -loglevel error -i 'C:/测试样例/语音 回归.wav' -ac 1 -ar 16000 -f f32le $env:NEXUSDESK_STT_AUDIO
 if ($LASTEXITCODE -ne 0) { throw '语音样例转换失败' }
-npm run test:rust -- --lib hardware_transcription -- --ignored
+npm run test:stt
 ```
 
-第一个 `--` 将参数传给 `test:rust`，第二个 `--` 将 `--ignored` 传给 Rust 测试程序。使用日志函数时传入 `@('run', 'test:rust', '--', '--lib', 'hardware_transcription', '--', '--ignored')`。报告记录匹配结果及测试退出码。模型或样例缺失时记录 `BLOCKED`。
+`test:stt` 默认读取 `src-tauri/resources/stt-model`，可通过环境变量覆盖。专项入口要求提供样例和非空预期文字。使用日志函数时传入 `@('run', 'test:stt')`。报告记录两次识别的匹配结果及测试退出码。模型或样例缺失时记录 `BLOCKED`。
 
 ## 模块选择
 
@@ -249,6 +266,12 @@ try {
 已有当前源码构建的开发版程序时，可在空闲的 1420 端口使用 `npm run test:desktop -- '<新临时项目路径>' 19473 --workspace --restart '<开发版程序完整路径>'` 自动完成 UI-01。项目需包含上面的回归夹具，首次启动应使用尚未保存分屏的临时项目。脚本自行启动 Vite 和两次桌面进程，拖动编辑器分隔条至最小尺寸、切换底部面板宽度和显隐，并比较重启前后的分屏比例与内容。WebView 的意外错误会使检查失败。命令同时记录进程启动到项目可操作、导航到 DOM 可交互及到项目可操作的耗时，供同一环境重复测量。原生文件拖放仍按下节检查。
 
 ### Windows 原生拖放验收
+
+在可交互的 Windows 桌面上，可给重启验收命令追加 `--native-drag`，一次完成 UI-01 至 UI-05。脚本在临时项目内创建唯一目标文件夹，使用 Win32 鼠标输入移动已打开的文本夹具，执行撤销，并核对三个阶段的文件树、标签路径和磁盘内容。运行期间请保持测试窗口在前台，暂停操作鼠标。省略此参数时仍需单独验收拖放。
+
+```powershell
+npm run test:desktop -- $desktopProject 19473 --workspace --restart '<开发版程序完整路径>' --native-drag
+```
 
 标准回归和发布验收均在 UI-05 的临时项目中新建文本文件和目标文件夹。打开文本文件，在物理文件树按住鼠标左键把它拖入目标文件夹。展开目标文件夹，确认文件树和打开标签指向目标，源路径已移除，目标文件内容与移动前一致。将焦点移回文件树，按 `Ctrl+Z`，确认源路径、文件内容及标签恢复，目标文件已移除。
 

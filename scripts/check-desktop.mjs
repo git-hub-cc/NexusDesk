@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,8 +13,8 @@ const port = Number(portArg);
 assert(projectArg && Number.isInteger(port) && port > 0 && port <= 65535 &&
   (mode === undefined || mode === '--workspace') &&
   (restartFlag === undefined || (mode === '--workspace' && restartFlag === '--restart' && programArg)) &&
-  extraArgs.length === 0,
-  '用法：npm run test:desktop -- <临时项目路径> <WebView2 调试端口> [--workspace [--restart <开发版程序路径>]]');
+  (!extraArgs.length || (programArg && extraArgs.length === 1 && extraArgs[0] === '--native-drag')),
+  '用法：npm run test:desktop -- <临时项目路径> <WebView2 调试端口> [--workspace [--restart <开发版程序路径> [--native-drag]]]');
 const checkWorkspace = mode === '--workspace';
 const program = programArg && await realpath(programArg);
 
@@ -22,6 +23,11 @@ const fixtureName = '桌面 回归夹具.txt';
 const fixtureText = 'NexusDesk desktop regression fixture';
 const fixture = path.join(project, fixtureName);
 assert.equal(await readFile(fixture, 'utf8'), fixtureText, '请使用桌面验收临时项目');
+const dragFolder = extraArgs.length ? path.join(project, '拖放目标 ' + randomUUID().slice(0, 8)) : null;
+if (dragFolder) {
+  assert.equal(process.platform, 'win32', '原生拖放需要 Windows');
+  await mkdir(dragFolder);
+}
 
 const devOrigin = 'http://127.0.0.1:1420';
 let debugPort = port;
@@ -257,6 +263,52 @@ async function fileExists(file) {
   }
 }
 
+async function checkNativeDrag(main, sourceSelector) {
+  const target = path.join(dragFolder, fixtureName);
+  const folderSelector = await treeFile(main, dragFolder);
+  async function verify(file, absent) {
+    await waitFor(async () => await fileExists(file) && !(await fileExists(absent)), '移动后磁盘路径 ' + file);
+    assert.equal(await readFile(file, 'utf8'), fixtureText);
+    const selector = await treeFile(main, file);
+    await waitFor(() => evaluate(main, (tab, expected, removed) => {
+      const title = globalThis.document.querySelector(tab)?.closest('[data-tab-id]')?.querySelector('span[title]')?.title;
+      return title?.replaceAll('\\', '/') === expected &&
+        ![...globalThis.document.querySelectorAll('[data-tree-path]')].some(row =>
+          row.dataset.treePath.replaceAll('\\', '/') === removed);
+    }, tabCloseButton(fixtureName), file.replaceAll('\\', '/'), absent.replaceAll('\\', '/')), '标签与文件树同步 ' + file);
+    console.log('UI-05 文件树、标签及磁盘内容一致', file);
+    return selector;
+  }
+
+  await click(main, sourceSelector, fixtureName, 'left', 2);
+  await verify(fixture, target);
+  const points = await evaluate(main, (...selectors) => selectors.flatMap(selector => {
+    const element = globalThis.document.querySelector(selector);
+    const rect = element.getBoundingClientRect();
+    const x = rect.left + Math.min(12, rect.width / 2);
+    const y = rect.top + rect.height / 2;
+    if (!element.contains(globalThis.document.elementFromPoint(x, y))) throw new Error('拖放行不可见');
+    return [x, y].map(value => Math.round(value * globalThis.devicePixelRatio));
+  }), sourceSelector, folderSelector);
+  const mouse = spawn('powershell.exe', ['-NoProfile', '-File',
+    fileURLToPath(new URL('./drag-desktop.ps1', import.meta.url)), String(child.pid), ...points.map(String)],
+  { windowsHide: true, stdio: 'inherit' });
+  assert.equal((await once(mouse, 'exit'))[0], 0, 'Windows 原生鼠标操作失败');
+  await waitFor(() => fileExists(target), '拖放到目标目录');
+  await treeFile(main, dragFolder);
+  const expanded = await evaluate(main, selector =>
+    globalThis.document.querySelector(selector).closest('[role=treeitem]')?.getAttribute('aria-expanded'), folderSelector);
+  if (expanded === 'false') await click(main, folderSelector, path.basename(dragFolder));
+  const moved = await verify(target, fixture);
+  await click(main, moved, fixtureName);
+  await evaluate(main, selector => globalThis.document.querySelector(selector).closest('.explorer-tree').focus(), moved);
+  await shortcut(main, 'Z');
+  await verify(fixture, target);
+  await click(main, tabCloseButton(fixtureName));
+  await waitFor(async () => !(await tabIsPresent(main, fixtureName)), '关闭拖放夹具');
+  console.log('UI-05 原生拖放与撤销通过');
+}
+
 let main;
 let menu;
 try {
@@ -266,8 +318,7 @@ try {
     const logger = createLogger();
     const logError = logger.error.bind(logger);
     logger.error = (message, options) => {
-      const expectedConflict = message.includes('[console.error]') && /Failed to save file:.*FILE_CONFLICT:/.test(message);
-      if (!expectedConflict && /\[(?:Unhandled (?:error|rejection)|console\.error)\]/.test(message)) runtimeErrors.push(message);
+      if (/\[(?:Unhandled (?:error|rejection)|console\.error)\]/.test(message)) runtimeErrors.push(message);
       logError(message, options);
     };
     server = await createServer({ customLogger: logger,
@@ -279,6 +330,7 @@ try {
   await waitForProject(main, started);
   menu = await openTarget('/src/native-menu.html');
   const fixtureSelector = await treeFile(main, fixture);
+  if (dragFolder) await checkNativeDrag(main, fixtureSelector);
   await click(main, fixtureSelector, fixtureName);
   await openContextMenu(main, menu, fixtureSelector, fixtureName);
   await activateButton(menu, 'button[data-action]', '新建文件...');
@@ -358,7 +410,7 @@ try {
     await waitFor(() => fileExists(renamedFile), '撤销删除后恢复文件');
     await treeFile(main, renamedFile);
     assert.equal(await readFile(renamedFile, 'utf8'), saved);
-    console.log('UI-05 部分通过：新建、重命名、删除和撤销删除');
+    console.log(dragFolder ? 'UI-05 通过' : 'UI-05 部分通过，未执行原生拖放', '新建、重命名、删除和撤销删除');
 
     await click(main, await treeFile(main, renamedFile), renamedName, 'left', 2);
     await waitFor(() => editorShows(saved), '打开已恢复的文件');

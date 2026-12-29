@@ -253,11 +253,13 @@ function saveFile(path: string) {
         if (logicalChanged) await useWorkspaceStore.getState().fetchLogicalTree();
         else useWorkspaceStore.setState(state => ({ indexRevision: state.indexRevision + 1 }));
       } catch (error) {
-        entry.error = isFileConflict(String(error)) ? CONFLICT_ERROR : String(error);
+        const conflict = isFileConflict(String(error));
+        entry.error = conflict ? CONFLICT_ERROR : String(error);
         entry.schedule.cancel();
         markFile(path, entry.content, true, entry.error);
         ensureSaveEditor(entry);
-        console.error("Failed to save file:", path, error);
+        if (conflict) console.warn("文件保存冲突，已暂停自动保存", path, error);
+        else console.error("Failed to save file:", path, error);
         return;
       }
     } while (entry.content !== entry.saved && !entry.error);

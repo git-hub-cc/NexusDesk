@@ -1,4 +1,4 @@
-import { pathDeclarations, paths } from "./helpers/loadSource.mjs";
+import { moduleUrl, pathDeclarations, paths } from "./helpers/loadSource.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -12,6 +12,7 @@ import loadRemote from "./helpers/loadRemote.cjs";
 import { convertLineEndings, detectLineEnding, preserveLineEndings } from "../src/utils/lineEndings.ts";
 
 // 使用真实 Store 进行验证，仅替换文件系统边界。
+const { buildTreeStatuses } = await import(moduleUrl("features/files/utils/fileTreeAppearance.ts"));
 const writes = [];
 let indexContent = "initial";
 let indexVersion = "index:initial";
@@ -40,7 +41,7 @@ const layoutUpdates = [];
 let sessions = [];
 const databaseEditors = { left: new Map(), right: new Map() };
 let confirmDatabaseChanges = async () => true;
-globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, clear() {}, record() {} }, create, debounce, convertLineEndings, detectLineEnding, preserveLineEndings, ...loadRemote(), tauriInvoke: async (command, args) => {
+globalThis.__saveTest = { buildTreeStatuses, gitApi, fileOperationHistory: { selectProject() {}, clear() {}, record() {} }, create, debounce, convertLineEndings, detectLineEnding, preserveLineEndings, ...loadRemote(), tauriInvoke: async (command, args) => {
   if (command === 'reconnect_remote') return { trusted: true };
   if (command === "stash_entry") return "stash";
   closedConnections.push([command, args]);
@@ -51,6 +52,7 @@ globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, cl
   useLayoutStore: { setState(update) { layoutUpdates.push(update); } }, showError: error => { throw new Error(error); },
   useTerminalStore: { getState: () => ({ sessions, removeSession: id => { removedSessions.push(id); sessions = sessions.filter(session => session.id !== id); } }) },
   persist: (creator, options) => { globalThis.__saveTest.persistOptions = options; return creator; }, fsApi: {
+  initProjectDb: async () => {}, syncProjectIndex: async () => {},
   writeFile: (...args) => write(...args), getLogicalTree: async () => [{ id: "updated" }],
   getHiddenLogicalFiles: async () => [],
   textVersion: async content => `version:${content}`,
@@ -63,7 +65,7 @@ globalThis.__saveTest = { gitApi, fileOperationHistory: { selectProject() {}, cl
 } };
 const source = pathDeclarations + readFileSync(new URL("../src/stores/workspaceStore.ts", import.meta.url), "utf8")
   .replace(/^import .*;$/gm, "");
-const compiled = ts.transpileModule("const isSnapshot = false; const isTauri = () => false; const window = { dispatchEvent() {} }; const globalJsonStorage = undefined; const settingsStorage = { getItem: () => null }; const { fileOperationHistory, create, debounce, fsApi, gitApi, persist, isRemotePath, remotePath, tauriInvoke, useTerminalStore, useLayoutStore, restoreProjectLayout, showError, databaseEditors, confirmDatabaseChanges, isDatabase, convertLineEndings, detectLineEnding, preserveLineEndings } = globalThis.__saveTest;\n" + source,
+const compiled = ts.transpileModule("const isSnapshot = false; const isTauri = () => false; const window = { dispatchEvent() {} }; const globalJsonStorage = undefined; const settingsStorage = { getItem: () => null }; const { fileOperationHistory, create, debounce, fsApi, gitApi, buildTreeStatuses, persist, isRemotePath, remotePath, tauriInvoke, useTerminalStore, useLayoutStore, restoreProjectLayout, showError, databaseEditors, confirmDatabaseChanges, isDatabase, convertLineEndings, detectLineEnding, preserveLineEndings } = globalThis.__saveTest;\n" + source,
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const { useWorkspaceStore: store, flushPendingWrites, retryFileSave, queueEditorContent, refreshOpenFiles, resolveFileConflict, restoreLocalVersion, changeFileFormat } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const edit = content => store.getState().updateTabContent("a", content, "left");
@@ -328,7 +330,7 @@ test("session restart preserves a minimized Android connection and selects ordin
   }
 });
 
-test("autosave coalesces edits, serializes writes, preserves dirty state and retries errors", async () => {
+test("autosave coalesces edits, serializes writes, preserves dirty state and retries errors", async t => {
   store.setState({ rootPath: "autosave-project" });
   await store.getState().fetchLogicalTree();
   const logicalTreeBeforeSave = store.getState().logicalTreeData;
@@ -358,9 +360,12 @@ test("autosave coalesces edits, serializes writes, preserves dirty state and ret
   assert.equal(store.getState().rightTabs[0].content, "newer");
   write = async () => { throw new Error("disk full"); };
   edit("recoverable");
-  const originalError = console.error;
-  console.error = () => {};
-  try { await assert.rejects(flushPendingWrites()); } finally { console.error = originalError; }
+  const errors = t.mock.method(console, "error", () => {});
+  const warnings = t.mock.method(console, "warn", () => {});
+  await assert.rejects(flushPendingWrites());
+  assert.equal(errors.mock.callCount(), 1);
+  assert.match(String(errors.mock.calls[0].arguments.at(-1)), /disk full/);
+  assert.equal(warnings.mock.callCount(), 0);
   assert.match(current().saveError, /disk full/);
   assert.equal(current().isDirty, true);
   write = async (path, content) => { writes.push([path, content]); };
@@ -596,10 +601,11 @@ test("file tabs reuse Windows aliases without merging case-sensitive remote or P
   } finally { api.touchFile = originalTouch; }
 });
 
-test("conflicts pause autosave, preserve further edits and require an explicit resolution", async () => {
+test("conflicts pause autosave, preserve further edits and require an explicit resolution", async t => {
   const api = globalThis.__saveTest.fsApi;
   const original = { write: api.writeFileSnapshot, read: api.readFileSnapshot, compare: api.compareText };
-  const originalError = console.error;
+  const errors = t.mock.method(console, "error", () => {});
+  const warnings = t.mock.method(console, "warn", () => {});
   let disk = "initial";
   let attempts = 0;
   const tab = { id: "conflict", path: "conflict.md", title: "conflict", content: disk, diskVersion: `version:${disk}` };
@@ -612,11 +618,13 @@ test("conflicts pause autosave, preserve further edits and require an explicit r
     disk = content;
     return { logicalChanged: false, version: `version:${disk}` };
   };
-  console.error = () => {};
   try {
     store.getState().updateTabContent(tab.id, "local edit", "left");
     disk = "external edit";
     await assert.rejects(flushPendingWrites(), /尚未保存/);
+    assert.equal(warnings.mock.callCount(), 1);
+    assert.match(String(warnings.mock.calls[0].arguments.at(-1)), /FILE_CONFLICT/);
+    assert.equal(errors.mock.callCount(), 0);
     assert.match(current().saveError, /FILE_CONFLICT/);
     assert.equal(disk, "external edit");
     store.getState().updateTabContent(tab.id, "further edit", "left");
@@ -635,19 +643,18 @@ test("conflicts pause autosave, preserve further edits and require an explicit r
     assert.equal(resolved.saveError, undefined);
   } finally {
     api.writeFileSnapshot = original.write; api.readFileSnapshot = original.read; api.compareText = original.compare;
-    console.error = originalError;
   }
 });
 
 test("closing tabs preserves the last conflict editor, including batch closes", async () => {
   const api = globalThis.__saveTest.fsApi;
   const original = { write: api.writeFileSnapshot, read: api.readFileSnapshot };
-  const originalError = console.error;
+  const originalWarn = console.warn;
   const tab = { id: "close-conflict", path: "close-conflict.md", title: "conflict", content: "initial" };
   const other = { id: "other", path: "other.md", title: "other", content: "other" };
   api.writeFileSnapshot = async () => { throw new Error("FILE_CONFLICT: external edit"); };
   api.readFileSnapshot = async () => ({ content: "external", version: "external-version" });
-  console.error = () => {};
+  console.warn = () => {};
   store.setState({ leftTabs: [tab, other], rightTabs: [], isSplitMode: false });
   try {
     store.getState().updateTabContent(tab.id, "local edit", "left");
@@ -669,20 +676,20 @@ test("closing tabs preserves the last conflict editor, including batch closes", 
     assert.ok(!store.getState().leftTabs.some(item => item.id === tab.id));
   } finally {
     api.writeFileSnapshot = original.write; api.readFileSnapshot = original.read;
-    console.error = originalError;
+    console.warn = originalWarn;
   }
 });
 
 test("a conflict returned after closing the last tab restores an actionable editor", async () => {
   const api = globalThis.__saveTest.fsApi;
   const original = { write: api.writeFileSnapshot, read: api.readFileSnapshot, touch: api.touchFile };
-  const originalError = console.error;
+  const originalWarn = console.warn;
   const tab = { id: "late-conflict", path: "late-conflict.md", title: "late", content: "initial" };
   let rejectWrite;
   api.writeFileSnapshot = () => new Promise((_resolve, reject) => { rejectWrite = reject; });
   api.readFileSnapshot = async () => ({ content: "external", version: "external-version" });
   api.touchFile = async () => {};
-  console.error = () => {};
+  console.warn = () => {};
   store.setState({ leftTabs: [tab], rightTabs: [], isSplitMode: false });
   try {
     store.getState().updateTabContent(tab.id, "recoverable edit", "left");
@@ -702,7 +709,7 @@ test("a conflict returned after closing the last tab restores an actionable edit
     assert.equal(current().content, "external");
   } finally {
     api.writeFileSnapshot = original.write; api.readFileSnapshot = original.read; api.touchFile = original.touch;
-    console.error = originalError;
+    console.warn = originalWarn;
   }
 });
 

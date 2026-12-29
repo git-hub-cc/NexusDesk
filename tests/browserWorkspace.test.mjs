@@ -6,12 +6,14 @@ import vm from "node:vm";
 import ts from "typescript";
 import { create } from "zustand";
 import debounce from "lodash/debounce.js";
+import { isDatabase } from "../src/utils/assets.ts";
 
 const touched = [];
 const removed = [];
 const terminal = { sessions: [{ id: "old-session" }], removeSession: id => removed.push(id) };
 const written = [];
 globalThis.__browserTest = {
+  isDatabase,
   isSnapshot: false, isRemotePath: () => false, useTerminalStore: { getState: () => terminal },
   isTauri: () => true,
   databaseEditors: { left: new Map(), right: new Map() },
@@ -20,10 +22,17 @@ globalThis.__browserTest = {
   useLayoutStore: { setState: () => {} }, showError: () => {},
   gitApi: { status: async () => { throw new Error("No repository"); } },
   create, debounce, persist: creator => creator, globalJsonStorage: undefined,
-  fsApi: { readDirectory: async () => [], readEditableFileSnapshot: async () => ({ content: "restored content", version: "restored-version" }), initProjectDb: async () => {}, syncProjectIndex: async () => {}, touchFile: async path => touched.push(path), writeFile: async path => written.push(path) },
+  fsApi: {
+    readDirectory: async () => [],
+    readEditableFileSnapshot: async () => ({ content: "restored content", version: "restored-version" }),
+    inspectFileSnapshot: async (_path, version) => ({ version }),
+    initProjectDb: async () => {}, syncProjectIndex: async () => {},
+    getLogicalTree: async () => [], getHiddenLogicalFiles: async () => [],
+    touchFile: async path => touched.push(path), writeFile: async path => written.push(path),
+  },
 };
 const source = pathDeclarations + readFileSync(new URL("../src/stores/workspaceStore.ts", import.meta.url), "utf8").replace(/^import .*;$/gm, "");
-const compiled = ts.transpileModule("const { create, debounce, persist, fsApi, isSnapshot, isRemotePath, isTauri, tauriInvoke, restoreProjectLayout, useTerminalStore, useLayoutStore, showError, gitApi, globalJsonStorage, databaseEditors } = globalThis.__browserTest;\n" + source,
+const compiled = ts.transpileModule("const { create, debounce, persist, fsApi, isDatabase, isSnapshot, isRemotePath, isTauri, tauriInvoke, restoreProjectLayout, useTerminalStore, useLayoutStore, showError, gitApi, globalJsonStorage, databaseEditors } = globalThis.__browserTest;\n" + source,
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const { useWorkspaceStore: store, flushPendingWrites } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const browserSource = readFileSync(new URL("../src/components/editor/browser/BrowserEditor.tsx", import.meta.url), "utf8").replace(/^import .*;\r?$/gm, "");
