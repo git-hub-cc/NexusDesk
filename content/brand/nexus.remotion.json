@@ -5,19 +5,26 @@
       "id": "NexusDeskPromo",
       "tracks": [
         {
+          "kind": "video",
+          "id": "742de08b-563b-4ee5-a0d6-81e50ca19fb4",
+          "clips": [],
+          "hidden": false
+        },
+        {
           "id": "picture",
           "kind": "video",
           "clips": [
             {
               "id": "original",
               "source": "NexusDeskPromo",
-              "from": 0,
-              "trim": 0,
-              "length": 600,
+              "from": 50,
+              "trim": 50,
+              "length": 550,
               "x": 105,
               "y": 111
             }
-          ]
+          ],
+          "hidden": false
         },
         {
           "id": "sound",

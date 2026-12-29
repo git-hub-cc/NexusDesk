@@ -1,6 +1,8 @@
 import { diff } from "@codemirror/merge";
-import { EditorSelection, Transaction } from "@codemirror/state";
+import { Annotation, EditorSelection, Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+
+export const visualDraft = Annotation.define<boolean>();
 
 export function syncEditorContent(view: EditorView, value: string, syncing: { current: boolean }, reload = false) {
   const { state } = view;

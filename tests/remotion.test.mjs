@@ -6,6 +6,8 @@ import {resolve} from 'node:path';
 import {spawn, execFileSync} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {createRequire} from 'node:module';
+import {applyEdits} from 'jsonc-parser';
+import {timelineEdits} from '../src/components/editor/remotion/source.ts';
 import {
   duration,
   moveClips,
@@ -14,6 +16,28 @@ import {
   splitClip,
   parseProject,
 } from '../src/components/editor/remotion/timeline.ts';
+
+test('时间轴编辑只更新目标片段，保留其他合成、文件格式与扩展字段', () => {
+  const source = `{
+  "version": 1,
+  "timelines": [
+    {"id":"B","tracks":[{"id":"video","kind":"video","clips":[{"id":"c","from":0,"trim":0,"length":60,"source":"B","x":5}]}]},
+    { "id" : "A", "tracks": [] }
+  ],
+  "custom" : true
+}`;
+  const project = parseProject(source);
+  const next = structuredClone(project.timelines[0]);
+  const clip = next.tracks[0].clips[0];
+  clip.x = 25;
+  assert.equal(applyEdits(source, timelineEdits(source, project, next)), source.replace('"x":5', '"x":25'));
+  clip.rotation = 90;
+  const edited = applyEdits(source, timelineEdits(source, project, next));
+  assert.deepEqual(parseProject(edited), {...project, timelines:[next, project.timelines[1]]});
+  assert.ok(edited.includes('{ "id" : "A", "tracks": [] }'));
+  const empty = '{"version":1,"timelines":[]}';
+  assert.deepEqual(parseProject(applyEdits(empty, timelineEdits(empty, parseProject(empty), next))).timelines, [next]);
+});
 
 test('裁剪和分割保持源帧连续', () => {
   const clip = {id: 'a', from: 12, trim: 3, length: 100};
@@ -60,8 +84,10 @@ test(
       browser = await chromium.launch({channel: 'msedge'});
       const page = await browser.newPage();
       page.setDefaultTimeout(6000);
+      const licenseWarnings = [];
       page.on('pageerror', (error) => console.error(error.message));
       page.on('console', (msg) => {
+        if (msg.text().includes('acknowledgeRemotionLicense')) licenseWarnings.push(msg.text());
         if (msg.type() === 'error') console.error(msg.text());
       });
       await page.setContent(
@@ -85,6 +111,32 @@ test(
       await send({timeline});
       const frame = page.frames()[1];
       await frame.waitForSelector('#player div div');
+      await page.locator('iframe').evaluate(async (iframe) => {
+        for (const width of [480, 720, 320, 300]) {
+          iframe.width = String(width);
+          await new Promise((resolve) => window.requestAnimationFrame(resolve));
+        }
+      });
+      assert.deepEqual(licenseWarnings, []);
+      const handled = await frame.evaluate(async () => {
+        const probe = document.createElement('div');
+        document.body.append(probe);
+        const observer = new window.ResizeObserver(() => {
+          probe.style.width = '10px';
+        });
+        const notification = new Promise((resolve) => {
+          window.addEventListener('error', (event) => resolve(event.defaultPrevented), {once: true});
+          window.setTimeout(() => resolve(false), 1500);
+        });
+        observer.observe(probe);
+        const result = await notification;
+        observer.disconnect();
+        probe.remove();
+        window.dispatchEvent(new ErrorEvent('error', {message: 'project error', error: new Error('project error')}));
+        return result;
+      });
+      assert.equal(handled, true);
+      assert.equal(await receive('error'), 'project error');
       await frame.evaluate(() => (window.marker = 42));
       await send({seek: 92});
       await page.waitForFunction(() => window.events.some((e) => e.frame === 92));

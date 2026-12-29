@@ -26,6 +26,7 @@ export type Clip = {
   x?: number;
   y?: number;
   scale?: number;
+  rotation?: number;
   opacity?: number;
   props?: Props;
   text?: string;
@@ -62,7 +63,7 @@ export function parseProject(text: string): Project | null {
                 (c) =>
                   typeof c.id === "string" &&
                   [c.from, c.trim, c.length].every(Number.isSafeInteger) &&
-                  [c.x, c.y, c.scale, c.opacity, c.volume, c.rate, c.fadeIn, c.fadeOut].every(
+                  [c.x, c.y, c.scale, c.rotation, c.opacity, c.volume, c.rate, c.fadeIn, c.fadeOut].every(
                     (v) => v === undefined || Number.isFinite(v),
                   ) &&
                   (c.rate ?? 1) >= 0.25 &&
@@ -70,6 +71,12 @@ export function parseProject(text: string): Project | null {
                   (c.volume ?? 1) >= 0 &&
                   (c.volume ?? 1) <= 1 &&
                   (c.name === undefined || typeof c.name === "string") &&
+                  (c.text === undefined || typeof c.text === "string") &&
+                  (c.asset === undefined || typeof c.asset === "string") &&
+                  (c.source === undefined || typeof c.source === "string") &&
+                  (c.opacity ?? 1) >= 0 &&
+                  (c.opacity ?? 1) <= 1 &&
+                  (c.scale ?? 1) > 0 &&
                   c.from >= 0 &&
                   c.trim >= 0 &&
                   c.length > 0 &&

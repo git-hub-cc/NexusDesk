@@ -81,7 +81,7 @@ function Scene({tracks}) {
       const Component = source?.component;
       const style = {
         opacity: track.hidden ? 0 : (clip.opacity ?? 1),
-        transform: 'translate(' + (clip.x ?? 0) + 'px,' + (clip.y ?? 0) + 'px) scale(' + (clip.scale ?? 1) + ')',
+        transform: `translate(${clip.x ?? 0}px,${clip.y ?? 0}px) scale(${clip.scale ?? 1}) rotate(${clip.rotation ?? 0}deg)`,
       };
       return (
         <Sequence key={clip.id} from={clip.from} durationInFrames={clip.length} style={style}>
@@ -125,6 +125,7 @@ function draw() {
   Dom.flushSync(() =>
     root.render(
       <Player
+        acknowledgeRemotionLicense
         loop={controls.loop}
         playbackRate={controls.speed}
         ref={ref}
@@ -338,4 +339,15 @@ if (window.standardCode) {
   events.onmessage = (event) => replaceProject(JSON.parse(event.data)).catch(report);
   events.onerror = () => report('预览连接已断开，请重新启动');
 }
-window.addEventListener('error', (event) => report(event.message));
+window.addEventListener('error', (event) => {
+  // 浏览器会在下一帧继续派发尺寸通知，避免把它作为项目异常反馈到预览布局。
+  if (
+    event.error == null &&
+    (event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+      event.message === 'ResizeObserver loop limit exceeded')
+  ) {
+    event.preventDefault();
+    return;
+  }
+  report(event.message);
+});

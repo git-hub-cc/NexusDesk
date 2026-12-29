@@ -5,7 +5,7 @@ import { memo, useEffect, useLayoutEffect, useState, useMemo, useRef } from "rea
 import { imageUrl, resolveAsset } from "@/utils/assets";
 import { SvgEditor } from "../media/SvgEditor";
 import { HtmlEditor } from "./HtmlEditor";
-import { RemotionEditor, openRemotion } from "../remotion/RemotionEditor";
+import { RemotionEditor } from "../remotion/RemotionEditor";
 import { openMarkdownFileLink, resolveMarkdownFileLink } from "@/features/markdown/utils/markdownFileLink";
 import { samePath } from "@/utils/paths";
 import { EditorModeButtons } from "../shared/EditorModeButtons";
@@ -347,7 +347,13 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
   });
   const isMarkdown = /\.(md|markdown|mdown|mkd)$/i.test(tab?.path ?? "");
   const isTree = /\.tree$/i.test(tab?.path ?? "");
-  const mode: NonNullable<Tab["markdownMode"]> = (isMarkdown || isTree) ? tab?.markdownMode ?? "source" : "source";
+  const isRemotion = /^[A-Za-z]:.*[\\/]nexus\.remotion\.json$/i.test(tab?.path ?? "");
+  const modeKey = "remotion.mode:" + tab?.path;
+  const remembered = useMemo(() => isRemotion ? localStorage.getItem(modeKey) : null, [isRemotion, modeKey]);
+  const mode: NonNullable<Tab["markdownMode"]> = isRemotion
+    ? tab?.markdownMode ?? (remembered === "split" || remembered === "source" ? remembered : "preview")
+    : (isMarkdown || isTree) ? tab?.markdownMode ?? "source" : "source";
+  const sourceRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (mode !== "split" || !isMarkdown) return;
@@ -388,7 +394,6 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
     view.dispatch({ effects: EditorView.scrollIntoView(target.from, { y: "start" }) });
   };
 
-  const [nativeProject, setNativeProject] = useState("");
   if (tab?.reverseTree) return <TreeGraphPreview content="" path={tab.path} pane={pane} previewOnly reverseTree={tab.reverseTree} onOpenSource={async (path, line) => {
     if (!await openWorkspaceFile(path, { pane })) return;
     useWorkspaceStore.getState().locateGraph(path, line, useWorkspaceStore.getState().focusedPane);
@@ -405,33 +410,31 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
     <div className="workspace-toolbar flex px-2 text-ui-sm/4 border-b border-ide-panel-border text-ide-link">{tab.path} · {tab.revision.slice(0, 8)} · 历史快照（只读）</div>
     <div className="flex-1 overflow-auto"><pre className="text-ui-sm/4 py-2 min-w-max">{(tab.content ?? "").split("\n").map((line, i) => <div key={i} className="flex leading-5"><span className="w-14 shrink-0 text-right pr-3 text-ide-text-muted select-none">{i + 1}</span><code className="pr-4">{line || " "}</code></div>)}</pre></div>
   </div>;
-  if (tab && nativeProject === tab.path && /[\\/]package\.json$/.test(tab.path))
-    return <RemotionEditor key={tab.path} tab={tab} pane={pane} active={active} closeNative={() => setNativeProject("")} />;
-  if (tab && /[\\/]nexus\.remotion\.json$/.test(tab.path) && /^[A-Za-z]:/.test(tab.path))
-    return <RemotionEditor key={tab.path} tab={tab} pane={pane} active={active} />;
   if (tab && /\.html?$/i.test(tab.path)) return <HtmlEditor key={tab.id} tab={tab} pane={pane} active={active} />;
   if (tab && /\.svg$/i.test(tab.path)) return <SvgEditor key={tab.id} tab={tab} pane={pane} active={active} />;
 
   return (
       <div className="absolute inset-0 flex min-h-0 flex-col" onFocusCapture={() => setFocusedPane(pane)} onPointerDown={() => setFocusedPane(pane)}>
-        {tab && /^[A-Za-z]:.*[\\/]package\.json$/i.test(tab.path) && /"remotion"\s*:/.test(tab.content ?? "") &&
-          <div className="workspace-toolbar flex px-2">
-            <button className="ide-button ide-button-secondary px-2 text-ui-sm" onClick={() => setNativeProject(tab.path)}>原生 Remotion 预览</button>
-            <button className="ide-button ide-button-secondary px-2 text-ui-sm" onClick={() => void openRemotion(tab.path, pane)}>打开 Remotion 时间轴</button>
-          </div>}
-        {(isMarkdown || isTree) && (
-            <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="Markdown 显示模式">
-              <EditorModeButtons mode={mode} onChange={id => tab && setMode(tab.id, pane, id)} />
+        {(isMarkdown || isTree || isRemotion) && (
+            <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="显示模式">
+              <EditorModeButtons mode={mode} onChange={id => {
+                if (tab) setMode(tab.id, pane, id);
+                if (isRemotion) localStorage.setItem(modeKey, id);
+              }} />
             </div>
         )}
         <div ref={splitContainerRef} className="flex min-h-0 flex-1 overflow-hidden" style={containerStyle}>
           {/* 保持源码编辑器挂载，以保留光标和撤销历史。 */}
-          <div className={`relative min-w-0 ${mode === "preview" ? "hidden" : mode === "split" ? "shrink-0" : "w-full"}`}
+          <div ref={sourceRef} className={`relative min-w-0 ${mode === "preview" ? "hidden" : mode === "split" ? "shrink-0" : "w-full"}`}
                style={mode === "split" ? sourceStyle : undefined}>
             <CodeMirrorEditor pane={pane} tabId={tabId} navigationEnabled={active && mode !== "preview"} />
           </div>
           {mode === "split" && splitHandle}
-          {mode !== "source" && (
+          {isRemotion && tab ? (
+            <div className={mode === "source" ? "hidden" : "relative min-w-0 flex-1"}>
+              <RemotionEditor key={tab.path} tab={tab} pane={pane} active={active && mode !== "source"} sourceRef={sourceRef} />
+            </div>
+          ) : mode !== "source" && (
               <MarkdownPreviewPane pane={pane} tabId={tab?.id ?? ""} previewRef={previewRef} key={tab?.id} className={`min-w-0 overflow-auto select-text outline-none ${mode === "split" ? "flex-1" : "w-full"}`}>
                 {isTree ? <TreeGraphPreview content={tab?.content ?? ""} path={tab?.path ?? ""} pane={pane} previewOnly={mode === "preview"} onScrollLine={syncTreeToSource} /> : <MarkdownPreview content={tab?.content ?? ""} path={tab?.path ?? ""} pane={pane} />}
               </MarkdownPreviewPane>

@@ -133,9 +133,6 @@
   background: var(--ide-accent);
   cursor: nwse-resize;
 }
-.rm-box[data-source="true"]:not([data-selected="true"]) {
-  pointer-events: none;
-}
 .rm-ruler {
   position: sticky;
   top: 0;

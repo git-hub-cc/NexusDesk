@@ -2,13 +2,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { currentFileDrag, fileDragKind, fileDropHighlight, useFileDropTarget } from "@/components/explorer/fileDrag";
 import { watchExport, cancelExport, exportVideo, releaseService, createService, type Media } from "./service";
-import { NativeRows } from "./NativeRows";
+import { EditorView } from "@codemirror/view";
+import { isolateHistory, redo, undo as undoSource } from "@codemirror/commands";
+import { timelineEdits } from "./source";
+import { visualDraft } from "../code/syncEditorContent";
+import { Transaction, type Text } from "@codemirror/state";
 import { Properties } from "./Properties";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { flushPendingWrites, useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
-import { fsApi } from "@/utils/api";
+import {
+  flushEditorContent,
+  flushPendingWrites,
+  queueEditorContent,
+  useWorkspaceStore,
+  type Tab,
+} from "@/stores/workspaceStore";
 import { showError, showMessage } from "@/utils/dialogs";
-import { openWorkspaceFile } from "@/features/workspace/utils/workspaceFile";
 import {
   moveClips,
   snapDelta,
@@ -28,18 +36,7 @@ import "./remotion.css";
 
 type Pane = "left" | "right";
 
-export async function openRemotion(path: string, pane: Pane) {
-  try {
-    const file = path.replace(/package\.json$/i, "nexus.remotion.json");
-    const snapshot = await fsApi.readFileSnapshot(file, true);
-    if (snapshot.version === "missing") {
-      await fsApi.writeFileSnapshot(file, JSON.stringify({ version: 1, timelines: [] }), snapshot.version);
-    }
-    await openWorkspaceFile(file, { pane });
-  } catch (error) {
-    showError(String(error));
-  }
-}
+const trustedProjects = new Set<string>();
 
 function send(target: HTMLIFrameElement | null, data: unknown) {
   if (target?.src) target.contentWindow?.postMessage(data, new URL(target.src).origin);
@@ -49,21 +46,19 @@ export function RemotionEditor({
   tab,
   pane,
   active,
-  closeNative,
+  sourceRef,
 }: {
   tab: Tab;
   pane: Pane;
   active: boolean;
-  closeNative?: () => void;
+  sourceRef: React.RefObject<HTMLDivElement | null>;
 }) {
-  const native = !!closeNative;
-  const [overrides, setOverrides] = useState(new Map<string, Info["props"]>());
-  const validation = useRef("");
-  const [sourceVersion, setSourceVersion] = useState(0);
-  const [running, setRunning] = useState(false);
+  const [running, setRunning] = useState(() => active && trustedProjects.has(tab.path));
+  useEffect(() => {
+    if (active && trustedProjects.has(tab.path)) setRunning(true);
+  }, [active, tab.path]);
   const [url, setUrl] = useState("");
   const [items, setItems] = useState<Info[]>([]);
-  const [current, setCurrent] = useState("");
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
   const [zoom, setZoom] = useState(50);
@@ -106,18 +101,24 @@ export function RemotionEditor({
   const head = useRef<HTMLDivElement>(null);
   const clock = useRef<HTMLOutputElement>(null);
   const frame = useRef(0);
-  const history = useRef({ past: [] as string[], future: [] as string[], last: tab.content });
+  const propertyDraft = useRef<Timeline | null>(null);
+  const mirrored = useRef<Text | null>(null);
+  const lastMirror = useRef(0);
+  const source = () => {
+    const node = sourceRef.current?.querySelector<HTMLElement>(".cm-editor");
+    return node && EditorView.findFromDOM(node);
+  };
   const content = tab.content ?? "";
   const project = useMemo(() => parseProject(content), [content]);
-  const info = items.find((item) => item.id === current) ?? items[0];
-  const saved = useMemo(() => {
-    if (!info) return;
-    if (!native) return project?.timelines.find((t) => t.id === info.id) ?? initialTimeline(info);
-    const original = initialTimeline(info);
-    original.tracks[0].clips[0].native = true;
-    original.tracks[0].clips[0].props = overrides.get(info.id);
-    return original;
-  }, [project, info, native, overrides]);
+  const [lastValid, setLastValid] = useState(project);
+  useEffect(() => {
+    if (project) setLastValid(project);
+  }, [project]);
+  const configured = (project ?? lastValid)?.timelines[0];
+  const info = configured ? items.find((item) => item.id === configured.id) : items[0];
+  const saved = useMemo(() => info && (configured ?? initialTimeline(info)), [configured, info]);
+  const editable = !!project && !tab.readOnly && !!info;
+  const canInitialize = !content.trim() && !tab.readOnly;
   const timeline = draft ?? saved;
   const frames = timeline ? duration(timeline) : 1;
   const scale = zoom / (info?.fps ?? 30);
@@ -217,26 +218,7 @@ export function RemotionEditor({
         )
       ) {
         setError("");
-        validation.current = "";
         setItems(data.items);
-      }
-      if (native && data?.validated && data.validated === validation.current) {
-        validation.current = "";
-        if (!data.error && data.id === info?.id) {
-          setOverrides((old) => new Map(old).set(data.id, data.props));
-          if (
-            data.dimensions &&
-            ["width", "height", "fps", "durationInFrames"].every(
-              (key) => Number.isFinite(data.dimensions[key]) && data.dimensions[key] > 0,
-            )
-          ) {
-            const { width, height, fps, durationInFrames } = data.dimensions;
-            setItems((old) =>
-              old.map((item) => (item.id === data.id ? { ...item, width, height, fps, durationInFrames } : item)),
-            );
-          }
-          setError("");
-        }
       }
       if (data?.rebuild) setRetry(true);
       if (data?.assetChanged) {
@@ -245,7 +227,6 @@ export function RemotionEditor({
       }
       if (data?.recovered) {
         setError("");
-        if (native) setSourceVersion((value) => value + 1);
       }
       if (data?.error) setError(String(data.error));
       if (Number.isInteger(data?.frame)) {
@@ -258,7 +239,7 @@ export function RemotionEditor({
     paint();
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [url, frames, info, scale, playing, progress, timeline, native]);
+  }, [url, frames, info, scale, playing, progress, timeline]);
 
   useEffect(() => {
     if (!retry || progress || draft) return;
@@ -313,9 +294,13 @@ export function RemotionEditor({
             const prior = previousClips.get(c.id);
             return c !== prior && JSON.stringify(c) !== JSON.stringify(prior);
           });
+          if (old && !changed.length && JSON.stringify(old) === JSON.stringify(track)) return [];
           return [{ ...meta, clips: changed, order: clips.map((c) => c.id) }];
         });
-        send(iframe.current, { changes, order: next.tracks.map((t) => t.id), duration: frames });
+        const order = next.tracks.map((t) => t.id);
+        if (changes.length || order.length !== previous.timeline.tracks.length ||
+            order.some((id, i) => id !== previous.timeline.tracks[i].id))
+          send(iframe.current, { changes, order, duration: frames });
       } else {
         send(iframe.current, { timeline: next, restore: { frame: frame.current, playing: resume.current } });
         resume.current = false;
@@ -326,52 +311,93 @@ export function RemotionEditor({
   }, [timeline, frames, info]);
 
   useEffect(() => {
-    if (content === history.current.last) return;
-    history.current = { last: content, past: [], future: [] };
     drag.current = null;
+    mirrored.current = null;
+    propertyDraft.current = null;
     setDraft(undefined);
+    setGuide(undefined);
   }, [content]);
 
-  if (!native && (!project || tab.readOnly))
-    return <div className="p-4">时间轴格式无效或文件只读，请检查 nexus.remotion.json。</div>;
+  function mirror(next: Timeline) {
+    setDraft(next);
+    if (!sourceRef.current?.offsetWidth || performance.now() - lastMirror.current < 100) return;
+    lastMirror.current = performance.now();
+    commit(next, true);
+  }
 
-  function write(text: string) {
-    history.current.last = text;
-    useWorkspaceStore.getState().updateTabContent(tab.id, text, pane);
+  function cancelMirror() {
+    const view = source();
+    if (view && mirrored.current === view.state.doc) {
+      undoSource(view);
+      flushEditorContent();
+    }
+    mirrored.current = null;
   }
-  function commit(next: Timeline) {
-    if (native || !project) return;
-    const text = JSON.stringify(
-      { ...project, timelines: [...project.timelines.filter((t) => t.id !== next.id), next] },
-      null,
-      2,
-    );
-    if (content === text || drag.current) return;
-    history.current.past = [...history.current.past.slice(-99), content];
-    history.current.future = [];
-    write(text);
+
+  function commit(next: Timeline, live = false) {
+    if (!editable || !project || (!live && drag.current)) return;
+    const view = source();
+    if (!view || view.composing || view.state.readOnly) return;
+    const text = view.state.doc.toString();
+    const continuing = mirrored.current === view.state.doc;
+    if (!continuing && text !== content.replace(/\r\n?/g, "\n")) {
+      flushEditorContent();
+      setError("源码已更改，请重新操作");
+      return;
+    }
+    const base = continuing ? parseProject(text) : project;
+    if (!base) return;
+    const edits = timelineEdits(text, base, next);
+    if (edits.length) {
+      // 将同一手势的连续更新合并为一条 CodeMirror 撤销记录。
+      view.dispatch({
+        changes: edits.map(({ offset, length, content }) => ({ from: offset, to: offset + length, insert: content })),
+        annotations: [
+          visualDraft.of(true),
+          continuing ? Transaction.userEvent.of("input.type.compose") : isolateHistory.of("before"),
+        ],
+      });
+    } else if (!continuing) return;
+    if (live) {
+      mirrored.current = view.state.doc;
+      return;
+    }
+    mirrored.current = null;
+    view.dispatch({ annotations: isolateHistory.of("after") });
+    queueEditorContent(tab.id, view.state.doc, pane);
+    flushEditorContent();
   }
-  function undo(redo = false) {
-    if (drag.current) return;
-    const { past, future } = history.current;
-    const next = (redo ? future : past).pop();
-    if (next === undefined) return;
-    (redo ? past : future).push(content);
-    write(next);
+  function undo(forward = false) {
+    const view = source();
+    if (!view || tab.readOnly || drag.current || propertyDraft.current) return;
+    (forward ? redo : undoSource)(view);
+    flushEditorContent();
+  }
+  function finishProperty(cancel = false) {
+    const next = propertyDraft.current;
+    if (!next) return;
+    propertyDraft.current = null;
+    setDraft(undefined);
+    if (cancel) cancelMirror();
+    else commit(next);
   }
   function seek(value: number) {
     frame.current = Math.max(0, Math.min(frames - 1, Math.round(value)));
     send(iframe.current, { seek: frame.current });
   }
-  function edit(fn: (clip: Clip) => Clip[]) {
-    if (!timeline || !selectedClip) return;
-    commit({
+  function edit(fn: (clip: Clip) => Clip[], live = false) {
+    if (!editable || !timeline || !selectedClip) return;
+    const next = {
       ...timeline,
       tracks: timeline.tracks.map((t) => ({
         ...t,
         clips: t.locked ? t.clips : t.clips.flatMap((c) => (ids.includes(c.id) ? fn(c) : [c])),
       })),
-    });
+    };
+    if (live) {
+      propertyDraft.current = next;
+      mirror(next);
+    } else commit(next);
   }
   function copySelection() {
     clipboard.current =
@@ -419,7 +445,7 @@ export function RemotionEditor({
     if (timeline) commit({ ...timeline, tracks: timeline.tracks.map((t) => (t.id === track.id ? track : t)) });
   }
   function startDrag(event: PointerEvent, clip: Clip, op: Operation, visual?: "position" | "scale") {
-    if (!timeline || event.button !== 0) return;
+    if (!editable || !timeline || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     container.current?.focus();
@@ -438,7 +464,7 @@ export function RemotionEditor({
   }
   function move(event: PointerEvent) {
     const d = drag.current;
-    if (!d) return;
+    if (!d || !info) return;
     const seconds = media.get(d.clip.asset ?? "")?.seconds;
     const limit =
       items.find((item) => item.id === d.clip.source)?.durationInFrames ??
@@ -458,7 +484,7 @@ export function RemotionEditor({
       const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-track]")
         ?.dataset.track;
       d.result = moveClips(d.base, d.ids, result.delta, target);
-      setDraft(d.result);
+      mirror(d.result);
       return;
     }
     const bounds = iframe.current!.getBoundingClientRect();
@@ -473,7 +499,7 @@ export function RemotionEditor({
       ...d.base,
       tracks: d.base.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.id === clip.id ? clip : c)) })),
     };
-    setDraft(d.result);
+    mirror(d.result);
   }
   function finish(cancel = false) {
     if (!drag.current) return;
@@ -483,7 +509,8 @@ export function RemotionEditor({
     const result = drag.current.result;
     drag.current = null;
     setDraft(undefined);
-    if (!cancel && result) commit(result);
+    if (cancel) cancelMirror();
+    else if (result) commit(result);
   }
   function scrub(event: PointerEvent) {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
@@ -496,13 +523,14 @@ export function RemotionEditor({
   const track = timeline?.tracks.find((t) => t.id === trackId);
   async function insert(target: Track, from: number, paths: string[], relative = false) {
     const api = service.current;
-    if (!timeline || !api || target.locked) return;
+    if (!editable || !timeline || !api || target.locked) return;
     try {
       const assets = relative
         ? [{ asset: paths[0], ...(await api.request({ action: "inspect", asset: paths[0] })).media! }]
         : (await api.request({ action: "import", paths })).assets!;
       if (api !== service.current || !assets.length) return;
-      if (history.current.last !== content || drag.current) throw Error("时间轴已变动，请重新添加素材");
+      if (source()?.state.doc.toString() !== content.replace(/\r\n?/g, "\n") || drag.current)
+        throw Error("时间轴已变动，请重新添加素材");
       const clips = [...target.clips];
       for (const item of assets) {
         if ((item.kind === "audio") !== (target.kind === "audio")) throw Error("请将素材拖到对应的音频或视频轨道");
@@ -534,7 +562,7 @@ export function RemotionEditor({
   }
   async function render(form: FormData) {
     const api = service.current;
-    if (!timeline || !api) return;
+    if (!timeline || !api || !info || !project) return;
     try {
       const startFrame = Number(form.get("start")),
         endFrame = Number(form.get("end"));
@@ -576,16 +604,22 @@ export function RemotionEditor({
         if (!(e.target as HTMLElement).closest(".rm-menu")) setMenu(undefined);
       }}
       onKeyDown={(event) => {
+        const key = event.key.toLowerCase();
+        if (event.ctrlKey && key === "s") {
+          finishProperty();
+          void flushPendingWrites().catch((reason) => showError(String(reason)));
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (
-          event.target instanceof HTMLInputElement ||
+          (event.target instanceof HTMLInputElement &&
+            !(event.target.type === "range" && event.ctrlKey && ["z", "y"].includes(key))) ||
           event.target instanceof HTMLSelectElement ||
           event.target instanceof HTMLTextAreaElement
         )
           return;
-        const key = event.key.toLowerCase();
-        if (native && (event.ctrlKey || ["delete", "s"].includes(key))) return;
-        if (event.ctrlKey && key === "s") void flushPendingWrites().catch((reason) => showError(String(reason)));
-        else if (event.ctrlKey && ["z", "y"].includes(key)) undo(key === "y" || event.shiftKey);
+        if (event.ctrlKey && ["z", "y"].includes(key)) undo(key === "y" || event.shiftKey);
         else if (event.ctrlKey && key === "b") edit((c) => splitClip(c, frame.current));
         else if (event.ctrlKey && key === "d") paste(true);
         else if (event.ctrlKey && key === "c") copySelection();
@@ -603,7 +637,17 @@ export function RemotionEditor({
           setInline(false);
           if (document.fullscreenElement) fullscreen();
         } else if (key === "home" || key === "end") seek(key === "home" ? 0 : frames - 1);
-        else if (key === "arrowleft" || key === "arrowright")
+        else if (
+          selectedClip &&
+          !locked &&
+          ["arrowleft", "arrowright", "arrowup", "arrowdown"].includes(key) &&
+          timeline?.tracks.some((track) => track.kind === "video" && track.clips.includes(selectedClip))
+        ) {
+          const step = event.shiftKey ? 10 : 1;
+          const dx = key === "arrowleft" ? -step : key === "arrowright" ? step : 0;
+          const dy = key === "arrowup" ? -step : key === "arrowdown" ? step : 0;
+          edit((clip) => [{ ...clip, x: (clip.x ?? 0) + dx, y: (clip.y ?? 0) + dy }]);
+        } else if (key === "arrowleft" || key === "arrowright")
           seek(frame.current + (key === "arrowleft" ? -1 : 1) * (event.shiftKey ? 10 : 1));
         else return;
         event.preventDefault();
@@ -612,32 +656,13 @@ export function RemotionEditor({
     >
       <div className="workspace-toolbar flex gap-2 px-2 overflow-x-auto">
         <strong>Remotion</strong>
-        {native && <button onClick={closeNative}>返回 package.json</button>}
         {info && (
-          <>
-            <select
-              className="ide-control"
-              value={info.id}
-              onChange={(e) => {
-                validation.current = "";
-                frame.current = 0;
-                setCurrent(e.target.value);
-                select("");
-                setTrackId("");
-                seek(0);
-              }}
-            >
-              {items.map((item) => (
-                <option key={item.id}>{item.id}</option>
-              ))}
-            </select>
-            <span>
-              {info.width} × {info.height} · {info.fps} FPS
-            </span>
-          </>
+          <span>
+            {info.width} × {info.height} · {info.fps} FPS
+          </span>
         )}
-        <span className="ml-auto">{native ? "原生项目" : tab.saveError || (tab.isDirty ? "保存中…" : "已保存")}</span>
-        {(info || progress) &&
+        <span className="ml-auto">{tab.readOnly ? "只读" : tab.saveError || (tab.isDirty ? "保存中…" : "已保存")}</span>
+        {((info && project) || progress) &&
           (progress ? (
             <>
               <output>{progress}</output>
@@ -663,8 +688,7 @@ export function RemotionEditor({
           <button
             disabled={!!progress}
             onClick={() => {
-              validation.current = "";
-              setOverrides(new Map());
+              trustedProjects.delete(tab.path);
               setRunning(false);
               setItems([]);
               setUrl("");
@@ -681,11 +705,44 @@ export function RemotionEditor({
           {error}
         </div>
       )}
-      {!running ? (
-        <div className="m-auto text-center">
-          <p className="mb-3">预览将运行本地项目代码，请仅启动受信任的项目。</p>
-          <button className="ide-button ide-button-primary" onClick={() => setRunning(true)}>
-            启动 Remotion 预览
+      {canInitialize ? (
+        <button
+          className="ide-button ide-button-primary m-auto"
+          onClick={() => {
+            const view = source();
+            if (!view || view.state.readOnly || view.state.doc.toString().trim()) return;
+            view.dispatch({
+              changes: {
+                from: 0,
+                to: view.state.doc.length,
+                insert: JSON.stringify({ version: 1, timelines: [] }, null, 2),
+              },
+              annotations: isolateHistory.of("full"),
+            });
+            flushEditorContent();
+          }}
+        >
+          初始化 Remotion 时间轴
+        </button>
+      ) : (
+        !project && (
+          <div role="alert" className="text-ide-status-yellow px-2 whitespace-normal">
+            时间轴格式无效，请切换到源码修复。{lastValid && "当前保留上次有效画面，已暂停编辑。"}
+          </div>
+        )
+      )}
+      {canInitialize && !running ? null : !running ? (
+        <div className="m-auto text-center whitespace-normal">
+          <p className="mb-3">预览将运行本地项目代码，请仅信任熟悉的项目。</p>
+          <button
+            disabled={!project}
+            className="ide-button ide-button-primary"
+            onClick={() => {
+              trustedProjects.add(tab.path);
+              setRunning(true);
+            }}
+          >
+            信任并预览（本次会话）
           </button>
         </div>
       ) : (
@@ -696,7 +753,11 @@ export function RemotionEditor({
             className="rm-preview relative shrink-0 bg-black overflow-hidden"
             style={{ height: height + "%" }}
           >
-            {!info && <span className="absolute inset-4 text-white">正在加载项目…</span>}
+            {!info && (
+              <span className="absolute inset-0 bg-black text-white p-4 z-10">
+                {items.length && configured ? "找不到配置中的合成，请检查时间轴 ID" : "正在加载项目…"}
+              </span>
+            )}
             {url && (
               <iframe
                 title="Remotion 画面"
@@ -707,8 +768,15 @@ export function RemotionEditor({
                 className="absolute inset-0 w-full h-full pointer-events-none"
               />
             )}
-            <button className="absolute inset-0 w-full" aria-label="播放或暂停" onClick={toggle} />
-            {!native && info && timeline && (
+            <button
+              className="absolute inset-0 w-full"
+              aria-label="播放或暂停"
+              onClick={() => {
+                if (selected) select("");
+                else toggle();
+              }}
+            />
+            {editable && info && timeline && (
               <div
                 className="rm-stage absolute inset-0 m-auto pointer-events-none"
                 style={{
@@ -726,7 +794,6 @@ export function RemotionEditor({
                     t.clips.map((c) => (
                       <div
                         key={c.id}
-                        data-source={!!c.source}
                         data-start={c.from}
                         data-end={c.from + c.length}
                         data-selected={c.id === selected}
@@ -740,7 +807,7 @@ export function RemotionEditor({
                                 "%"
                               : "100%",
                           height: c.text !== undefined ? ((c.fontSize ?? 64) * 130) / info.height + "%" : "100%",
-                          transform: "translate(-50%,-50%) scale(" + (c.scale ?? 1) + ")",
+                          transform: `translate(-50%,-50%) scale(${c.scale ?? 1}) rotate(${c.rotation ?? 0}deg)`,
                         }}
                         onPointerDown={(e) => startDrag(e, c, "move", "position")}
                         onPointerMove={move}
@@ -765,9 +832,13 @@ export function RemotionEditor({
                             className="ide-control w-full"
                             value={c.text}
                             onPointerDown={(e) => e.stopPropagation()}
-                            onChange={(e) => edit((v) => [v.id === c.id ? { ...v, text: e.target.value } : v])}
-                            onBlur={() => setInline(false)}
+                            onChange={(e) => edit((v) => [v.id === c.id ? { ...v, text: e.target.value } : v], true)}
+                            onBlur={() => {
+                              finishProperty();
+                              setInline(false);
+                            }}
                             onKeyDown={(e) => {
+                              if (e.key === "Escape") finishProperty(true);
                               if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
                             }}
                           />
@@ -863,53 +934,20 @@ export function RemotionEditor({
                 </button>
                 <button>选择位置并导出</button>
               </form>
-            ) : native && properties && info ? (
-              <form
-                key={info.id}
-                className="rm-panel absolute right-2 top-2 p-2 flex flex-col gap-2 max-h-full overflow-auto"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  try {
-                    const props = JSON.parse(String(new FormData(e.currentTarget).get("props")));
-                    if (!props || typeof props !== "object" || Array.isArray(props)) throw Error("请输入 JSON 对象");
-                    validation.current = crypto.randomUUID();
-                    send(iframe.current, { validateProps: { id: info.id, props, request: validation.current } });
-                  } catch (reason) {
-                    setError(String(reason));
-                  }
-                }}
-              >
-                <strong>Props · {info.schema ? "Schema 校验" : "JSON"} · 仅本次预览和导出</strong>
-                <textarea
-                  aria-label="合成参数"
-                  name="props"
-                  className="ide-control font-mono"
-                  rows={8}
-                  defaultValue={
-                    overrides.has(info.id)
-                      ? JSON.stringify(overrides.get(info.id), null, 2)
-                      : (info.defaults ?? JSON.stringify(info.props ?? {}, null, 2))
-                  }
-                />
-                <div>
-                  <button>应用参数</button>
-                  <button type="button" onClick={() => setProperties(false)}>
-                    关闭
-                  </button>
-                </div>
-              </form>
             ) : (
+              editable &&
               (properties || pinned) &&
               !locked &&
               selectedClip && (
                 <Properties
                   key={selected}
                   clip={selectedClip}
-                  info={info}
+                  info={items.find((item) => item.id === selectedClip.source) ?? info}
                   audio={!!timeline?.tracks.some((t) => t.kind === "audio" && t.clips.includes(selectedClip))}
                   pinned={pinned}
+                  change={(patch, live) => edit((c) => [c.id === selected ? { ...c, ...patch } : c], live)}
+                  finish={finishProperty}
                   pin={() => setPinned(!pinned)}
-                  change={(patch) => edit((c) => [c.id === selected ? { ...c, ...patch } : c])}
                   close={() => {
                     setProperties(false);
                     setPinned(false);
@@ -941,7 +979,7 @@ export function RemotionEditor({
             }}
             onDoubleClick={() => setHeight(58)}
           />
-          {timeline && (
+          {timeline && info && (
             <>
               <div className="flex items-center gap-1 px-2 py-1 overflow-x-auto shrink-0">
                 <button onClick={() => seek(frame.current - 1)}>上一帧</button>
@@ -985,60 +1023,46 @@ export function RemotionEditor({
                   ))}
                 </select>
                 <button onClick={fullscreen}>全屏</button>
-                {native ? (
-                  <button
-                    aria-pressed={properties}
-                    onClick={() => {
-                      setSettings(false);
-                      setProperties(!properties);
-                    }}
-                  >
-                    合成参数
-                  </button>
-                ) : (
-                  <>
-                    <button aria-pressed={snap} onClick={() => setSnap(!snap)}>
-                      吸附
-                    </button>
-                    <button onClick={() => add("video")}>＋视频轨</button>
-                    <button onClick={() => add("audio")}>＋音轨</button>
-                    <button
-                      onClick={() => {
-                        const clip = {
-                          id: crypto.randomUUID(),
-                          text: "文字",
-                          from: frame.current,
-                          trim: 0,
-                          length: Math.round(info.fps * 5),
-                        };
-                        commit({
-                          ...timeline,
-                          tracks: [{ id: crypto.randomUUID(), kind: "video", clips: [clip] }, ...timeline.tracks],
-                        });
-                        select(clip.id);
-                        setProperties(true);
-                        setSettings(false);
-                      }}
-                    >
-                      ＋文字
-                    </button>
-                    <button disabled={!selectedClip} onClick={() => setProperties(!properties)}>
-                      属性
-                    </button>
-                    <button disabled={!selectedClip} onClick={() => edit((c) => splitClip(c, frame.current))}>
-                      分割
-                    </button>
-                    <button disabled={!selectedClip} onClick={() => edit(() => [])}>
-                      删除
-                    </button>
-                    <button disabled={!history.current.past.length} onClick={() => undo()}>
-                      撤销
-                    </button>
-                    <button disabled={!history.current.future.length} onClick={() => undo(true)}>
-                      重做
-                    </button>
-                  </>
-                )}
+                <button aria-pressed={snap} onClick={() => setSnap(!snap)}>
+                  吸附
+                </button>
+                <button onClick={() => add("video")}>＋视频轨</button>
+                <button onClick={() => add("audio")}>＋音轨</button>
+                <button
+                  onClick={() => {
+                    const clip = {
+                      id: crypto.randomUUID(),
+                      text: "文字",
+                      from: frame.current,
+                      trim: 0,
+                      length: Math.round(info.fps * 5),
+                    };
+                    commit({
+                      ...timeline,
+                      tracks: [{ id: crypto.randomUUID(), kind: "video", clips: [clip] }, ...timeline.tracks],
+                    });
+                    select(clip.id);
+                    setProperties(true);
+                    setSettings(false);
+                  }}
+                >
+                  ＋文字
+                </button>
+                <button disabled={!selectedClip} onClick={() => setProperties(!properties)}>
+                  属性
+                </button>
+                <button disabled={!selectedClip} onClick={() => edit((c) => splitClip(c, frame.current))}>
+                  分割
+                </button>
+                <button disabled={!selectedClip} onClick={() => edit(() => [])}>
+                  删除
+                </button>
+                <button disabled={!editable} onClick={() => undo()}>
+                  撤销
+                </button>
+                <button disabled={!editable} onClick={() => undo(true)}>
+                  重做
+                </button>
                 <input
                   type="range"
                   aria-label="时间轴缩放"
@@ -1172,160 +1196,143 @@ export function RemotionEditor({
                       ),
                     )}
                   </div>
-                  {native
-                    ? service.current && (
-                        <NativeRows
-                          key={sourceVersion}
-                          api={service.current}
-                          info={info}
-                          pane={pane}
-                          scale={scale}
-                          seek={seek}
-                        />
-                      )
-                    : timeline.tracks.map((t, index) =>
-                        index * 47 < view.top - 100 || index * 47 > view.top + view.height + 100 ? (
-                          <div key={t.id} className="rm-spacer" />
-                        ) : (
-                          <div
-                            key={t.id}
-                            data-track={t.id}
-                            className="rm-spacer relative flex border-t border-ide-panel-border"
-                          >
-                            <div className="rm-label">
-                              <span>
-                                {t.kind === "video" ? "视" : "音"}
-                                {index + 1}
-                              </span>
-                              {t.kind === "video" && (
-                                <button
-                                  aria-pressed={!!t.hidden}
-                                  title="隐藏画面"
-                                  onClick={() => update({ ...t, hidden: !t.hidden })}
-                                >
-                                  隐
-                                </button>
-                              )}
-                              <button
-                                aria-pressed={!!t.muted}
-                                title="静音"
-                                onClick={() => update({ ...t, muted: !t.muted })}
-                              >
-                                静
-                              </button>
-                              <button
-                                aria-pressed={!!t.solo}
-                                title="独奏"
-                                onClick={() => update({ ...t, solo: !t.solo })}
-                              >
-                                独
-                              </button>
-                              <button
-                                aria-pressed={!!t.locked}
-                                title="锁定"
-                                onClick={() => update({ ...t, locked: !t.locked })}
-                              >
-                                锁
-                              </button>
-                              <button
-                                disabled={t.locked}
-                                title="添加片段"
-                                onClick={() => {
-                                  setReplaceId("");
-                                  setTrackId(t.id);
-                                }}
-                              >
-                                ＋
-                              </button>
-                              {!t.locked && !t.clips.length && (
-                                <button
-                                  title="移除空轨道"
-                                  onClick={() =>
-                                    commit({ ...timeline, tracks: timeline.tracks.filter((v) => v !== t) })
-                                  }
-                                >
-                                  ×
-                                </button>
-                              )}
-                            </div>
-                            <div
-                              className={"relative flex-1 " + (drop.target === t.id ? fileDropHighlight : "")}
-                              onDragOver={(e) => {
-                                if (fileDragKind(e.dataTransfer)) drop.over(e, "copy", t.id);
-                              }}
-                              onDragLeave={drop.leave}
-                              onDrop={(e) => {
-                                const files = currentFileDrag(e.dataTransfer);
-                                if (!files) return;
-                                e.preventDefault();
-                                e.stopPropagation();
-                                void insert(
-                                  t,
-                                  Math.max(
-                                    0,
-                                    Math.round((e.clientX - e.currentTarget.getBoundingClientRect().left) / scale),
-                                  ),
-                                  files.entries.filter((entry) => entry.file).map((entry) => entry.path),
-                                );
-                              }}
+                  {timeline.tracks.map((t, index) =>
+                    index * 47 < view.top - 100 || index * 47 > view.top + view.height + 100 ? (
+                      <div key={t.id} className="rm-spacer" />
+                    ) : (
+                      <div
+                        key={t.id}
+                        data-track={t.id}
+                        className="rm-spacer relative flex border-t border-ide-panel-border"
+                      >
+                        <div className="rm-label">
+                          <span>
+                            {t.kind === "video" ? "视" : "音"}
+                            {index + 1}
+                          </span>
+                          {t.kind === "video" && (
+                            <button
+                              aria-pressed={!!t.hidden}
+                              title="隐藏画面"
+                              onClick={() => update({ ...t, hidden: !t.hidden })}
                             >
-                              {t.clips
-                                .filter(
-                                  (c) =>
-                                    index * 47 >= view.top - 100 &&
-                                    index * 47 <= view.top + view.height &&
-                                    (c.from + c.length) * scale >= view.left - 240 &&
-                                    c.from * scale <= view.left + view.width + 240,
-                                )
-                                .map((c) => (
-                                  <div
-                                    key={c.id}
-                                    className="rm-clip"
-                                    data-selected={ids.includes(c.id)}
-                                    data-kind={t.kind}
-                                    title={
-                                      (c.name || c.source || c.asset || c.text) +
-                                      " · " +
-                                      c.from +
-                                      " 帧起 · 长度 " +
-                                      c.length
-                                    }
+                              隐
+                            </button>
+                          )}
+                          <button
+                            aria-pressed={!!t.muted}
+                            title="静音"
+                            onClick={() => update({ ...t, muted: !t.muted })}
+                          >
+                            静
+                          </button>
+                          <button aria-pressed={!!t.solo} title="独奏" onClick={() => update({ ...t, solo: !t.solo })}>
+                            独
+                          </button>
+                          <button
+                            aria-pressed={!!t.locked}
+                            title="锁定"
+                            onClick={() => update({ ...t, locked: !t.locked })}
+                          >
+                            锁
+                          </button>
+                          <button
+                            disabled={t.locked}
+                            title="添加片段"
+                            onClick={() => {
+                              setReplaceId("");
+                              setTrackId(t.id);
+                            }}
+                          >
+                            ＋
+                          </button>
+                          {!t.locked && !t.clips.length && (
+                            <button
+                              title="移除空轨道"
+                              onClick={() => commit({ ...timeline, tracks: timeline.tracks.filter((v) => v !== t) })}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                        <div
+                          className={"relative flex-1 " + (drop.target === t.id ? fileDropHighlight : "")}
+                          onDragOver={(e) => {
+                            if (fileDragKind(e.dataTransfer)) drop.over(e, "copy", t.id);
+                          }}
+                          onDragLeave={drop.leave}
+                          onDrop={(e) => {
+                            const files = currentFileDrag(e.dataTransfer);
+                            if (!files) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void insert(
+                              t,
+                              Math.max(
+                                0,
+                                Math.round((e.clientX - e.currentTarget.getBoundingClientRect().left) / scale),
+                              ),
+                              files.entries.filter((entry) => entry.file).map((entry) => entry.path),
+                            );
+                          }}
+                        >
+                          {t.clips
+                            .filter(
+                              (c) =>
+                                index * 47 >= view.top - 100 &&
+                                index * 47 <= view.top + view.height &&
+                                (c.from + c.length) * scale >= view.left - 240 &&
+                                c.from * scale <= view.left + view.width + 240,
+                            )
+                            .map((c) => (
+                              <div
+                                key={c.id}
+                                className="rm-clip"
+                                data-selected={ids.includes(c.id)}
+                                data-kind={t.kind}
+                                title={
+                                  (c.name || c.source || c.asset || c.text) +
+                                  " · " +
+                                  c.from +
+                                  " 帧起 · 长度 " +
+                                  c.length
+                                }
+                                style={{
+                                  left: c.from * scale,
+                                  width: Math.max(3, c.length * scale),
+                                  opacity: t.muted ? 0.45 : 1,
+                                }}
+                                onDoubleClick={() => setProperties(true)}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  if (!ids.includes(c.id)) select(c.id);
+                                  else setIds([c.id, ...ids.filter((id) => id !== c.id)]);
+                                  setMenu({ x: e.clientX, y: e.clientY });
+                                }}
+                                onPointerDown={(e) => startDrag(e, c, "move")}
+                              >
+                                {c.asset && media.has(c.asset) && (
+                                  <img
+                                    className="absolute pointer-events-none opacity-60 h-full max-w-none"
+                                    src={media.get(c.asset)?.preview}
+                                    alt=""
                                     style={{
-                                      left: c.from * scale,
-                                      width: Math.max(3, c.length * scale),
-                                      opacity: t.muted ? 0.45 : 1,
+                                      left: (-c.trim * scale) / (c.rate ?? 1),
+                                      width: c.image
+                                        ? "100%"
+                                        : ((media.get(c.asset)?.seconds ?? 0) * zoom) / (c.rate ?? 1),
                                     }}
-                                    onDoubleClick={() => setProperties(true)}
-                                    onContextMenu={(e) => {
-                                      e.preventDefault();
-                                      if (!ids.includes(c.id)) select(c.id);
-                                      else setIds([c.id, ...ids.filter((id) => id !== c.id)]);
-                                      setMenu({ x: e.clientX, y: e.clientY });
-                                    }}
-                                    onPointerDown={(e) => startDrag(e, c, "move")}
-                                  >
-                                    {c.asset && media.has(c.asset) && (
-                                      <img
-                                        className="absolute pointer-events-none opacity-60 h-full max-w-none"
-                                        src={media.get(c.asset)?.preview}
-                                        alt=""
-                                        style={{
-                                          left: (-c.trim * scale) / (c.rate ?? 1),
-                                          width: c.image
-                                            ? "100%"
-                                            : ((media.get(c.asset)?.seconds ?? 0) * zoom) / (c.rate ?? 1),
-                                        }}
-                                      />
-                                    )}
-                                    <i onPointerDown={(e) => startDrag(e, c, "left")} />
-                                    <span className="relative truncate">{c.name || c.source || c.asset || c.text}</span>
-                                    <i onPointerDown={(e) => startDrag(e, c, "right")} />
-                                  </div>
-                                ))}
-                            </div>
-                          </div>
-                        ),
-                      )}
+                                  />
+                                )}
+                                <i onPointerDown={(e) => startDrag(e, c, "left")} />
+                                <span className="relative truncate">{c.name || c.source || c.asset || c.text}</span>
+                                <i onPointerDown={(e) => startDrag(e, c, "right")} />
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    ),
+                  )}
                   {guide !== undefined && (
                     <div
                       className="rm-head"

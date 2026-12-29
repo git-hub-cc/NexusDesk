@@ -21,7 +21,7 @@ import { wikiLinkCompletion } from "../markdown/wikiLinkCompletion";
 import { createLinkDirectoryHover } from "@/features/files/utils/linkDirectoryTarget";
 import { expandSelection } from "./expandSelection";
 import { formatCode } from "./formatCode";
-import { syncEditorContent } from "./syncEditorContent";
+import { syncEditorContent, visualDraft } from "./syncEditorContent";
 import { useGraphData } from "@/hooks/useGraphData";
 import { readUI, writeUI, projectKey } from "@/utils/uiPersistence";
 import { getSpeechTarget, setSpeechTarget } from "@/features/speech/utils/speechTarget";
@@ -660,6 +660,8 @@ const CodeMirrorEditorImpl: React.FC<CodeMirrorEditorProps> = ({ pane, tabId, na
           ...historyKeymap,
         ]),
         EditorView.updateListener.of((update) => {
+          // 连续调节时只同步可见源码，手势结束后再提交工作区。
+          if (update.transactions.some(tr => tr.annotation(visualDraft))) return;
           // 输入法组字提交前，IME 事务由 CodeMirror 管理。
           // 避免为中间文本更新 React 状态和导航 Store。
           if (composing.current || update.view.composing || compositionTimer !== undefined) return;
