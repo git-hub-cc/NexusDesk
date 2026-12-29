@@ -821,13 +821,38 @@ for (const button of [0, 2]) test(`a ${button === 0 ? "swipe-mode" : "right-butt
     props.onPointerMove({ ...pointer, clientX: 190 });
     await tick();
     assert.deepEqual(h.gestures(), []);
-    props.onPointerUp({ ...pointer, clientX: 205 });
+    props.onPointerUp({ ...pointer, clientX: 195 });
     await tick();
     assert.deepEqual(h.gestures().map(({ gesture, center, start }) => ({ gesture, center, start })), [
       { gesture: "right", center: undefined, start: { x: 0.25, y: 0.25 } },
     ]);
     assert.equal(h.calls.some(call => call.command === "mirror_control" && call.args.data[0] === 0), false);
     await h.finishGesture();
+  } finally { h.unmount(); await tick(); }
+});
+
+test("swipe mode holds the original contact through jitter and releases it only once", async () => {
+  const h = await swipeHarness(false);
+  try {
+    const { props } = h.render().find(node => node.type === "canvas");
+    const pointer = { pointerId: 1, button: 0, clientX: 145, clientY: 260, currentTarget: h.canvas, preventDefault() {} };
+    const actions = () => h.touches().map(call => call.args.data[1]);
+    props.onPointerDown(pointer);
+    props.onPointerMove({ ...pointer, clientX: 194 });
+    await h.runTimeouts(300);
+    assert.deepEqual(actions(), [0]);
+    props.onPointerUp({ ...pointer, clientX: 205 });
+    await tick();
+    assert.deepEqual(actions(), [0, 1]);
+    props.onPointerDown(pointer);
+    props.onPointerCancel(pointer);
+    await h.runTimeouts(500);
+    assert.deepEqual(actions(), [0, 1]);
+    props.onPointerDown(pointer);
+    props.onPointerUp({ ...pointer, clientX: 194 });
+    await tick();
+    assert.deepEqual(actions(), [0, 1, 0, 1]);
+    assert.deepEqual(h.gestures(), []);
   } finally { h.unmount(); await tick(); }
 });
 

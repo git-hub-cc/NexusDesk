@@ -190,6 +190,9 @@ function normalizedSwipePoint(rect: DOMRect, clientX: number, clientY: number): 
   };
 }
 
+const swipeDistancePx = 50;
+const holdDelayMs = 300;
+
 function swipeThreshold(rect: DOMRect) {
   return Math.max(12, Math.min(40, Math.min(rect.width, rect.height) * 0.04));
 }
@@ -287,7 +290,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const mounted = useRef(false);
   const tabOpenRef = useRef(tabOpen);
   const visible = useRef(active && !document.hidden);
-  const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean; swipeStart?: SwipePoint; rightButton: boolean } | null>(null);
+  const pointer = useRef<{ id: number; x: number; y: number; dragged: boolean; swipeStart?: SwipePoint; rightButton: boolean; pendingDown?: Uint8Array; holdTimer?: number } | null>(null);
   const pointerDiagnostics = useRef<PointerDiagnostics | null>(null);
   const pendingMove = useRef<number | null>(null);
   const lastMove = useRef<Uint8Array | null>(null);
@@ -460,6 +463,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       window.clearTimeout(wheelStopTimer.current);
       wheelStopTimer.current = null;
     }
+    window.clearTimeout(pointer.current?.holdTimer);
     pointer.current = null;
     setSwipeMode(false);
     imeComposingRef.current = false;
@@ -1352,6 +1356,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const lastTouch = useRef<Uint8Array | null>(null);
   const releasePointer = () => {
     if (pointer.current === null) return;
+    window.clearTimeout(pointer.current.holdTimer);
     if (pendingMove.current !== null) cancelAnimationFrame(pendingMove.current);
     pendingMove.current = null; lastMove.current = null;
     if (lastTouch.current) {
@@ -1648,7 +1653,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
             <ConnectionIcon size={14} className={status === "stopping" ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
           </button>
         </>}
-        <button type="button" aria-label="滑动模式" aria-pressed={swipeMode} title="开启后，拖动画面会转换为方向键滑动" disabled={!connected}
+        <button type="button" aria-label="滑动模式" aria-pressed={swipeMode} title="开启后，拖动满 50px 转为方向键滑动，按住可长按" disabled={!connected}
           onClick={() => setSwipeMode(enabled => !enabled)}>
           <Move size={14} aria-hidden="true" />
         </button>
@@ -1715,8 +1720,19 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
             pointerDiagnostics.current = { moves: 0, queuedMoves: 0, maxDistance: 0, startedAt: performance.now(), queueWaitMs: 0 };
           }
           e.currentTarget.setPointerCapture(e.pointerId);
-          if (swipeStart) lastTouch.current = null;
-          else send(touch(e, 0));
+          if (!swipeStart) send(touch(e, 0));
+          else {
+            const current = pointer.current;
+            if (!rightButton) {
+              current.pendingDown = touch(e, 0);
+              current.holdTimer = window.setTimeout(() => {
+                if (pointer.current !== current || current.dragged || !current.pendingDown) return;
+                lastTouch.current = current.pendingDown;
+                send(current.pendingDown);
+              }, holdDelayMs);
+            }
+            lastTouch.current = null;
+          }
         }}
         onPointerMove={e => {
           const current = pointer.current;
@@ -1724,7 +1740,7 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           const distance = Math.hypot(e.clientX - current.x, e.clientY - current.y);
           current.dragged ||= current.rightButton
             ? distance >= swipeThreshold(e.currentTarget.getBoundingClientRect())
-            : distance > 8;
+            : current.swipeStart ? distance >= swipeDistancePx : distance > 8;
           if (pointerDiagnostics.current) {
             pointerDiagnostics.current.moves++;
             pointerDiagnostics.current.maxDistance = Math.max(pointerDiagnostics.current.maxDistance, distance);
@@ -1743,7 +1759,11 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
             const deltaY = e.clientY - current.y;
             const distance = Math.hypot(deltaX, deltaY);
             if (current.swipeStart) {
-              const threshold = swipeThreshold(e.currentTarget.getBoundingClientRect());
+              if (lastTouch.current) {
+                releasePointer();
+                return;
+              }
+              const threshold = current.rightButton ? swipeThreshold(e.currentTarget.getBoundingClientRect()) : swipeDistancePx;
               if (distance >= threshold) {
                 releasePointer();
                 const action = Math.abs(deltaX) > Math.abs(deltaY)
@@ -1757,8 +1777,10 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
                 if (!current.dragged) void sendAndroidBack();
                 return;
               }
-              send(touch(e, 0));
-              lastTouch.current = touch(e, 1);
+              if (current.pendingDown) {
+                lastTouch.current = current.pendingDown;
+                send(current.pendingDown);
+              }
             } else {
               if (lastMove.current) send(lastMove.current);
               else if (current.dragged || distance > 8) send(touch(e, 2));
