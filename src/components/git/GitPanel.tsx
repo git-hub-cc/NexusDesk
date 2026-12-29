@@ -2,7 +2,7 @@ import { storedNumber, useProjectUIState } from "@/hooks/usePersistentState";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import { ArrowUpToLine, createLucideIcon, Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload, Download } from "lucide-react";
-import { gitApi, fsApi, type GitFileStatus, type GitLogEntry, type GitRevisionChange } from "@/utils/api";
+import { gitApi, fsApi, type GitStagedStats, type GitFileStatus, type GitLogEntry, type GitRevisionChange } from "@/utils/api";
 import { useWorkspaceStore, flushPendingWrites } from "@/stores/workspaceStore";
 import { GitFileTree, type GitTreeTarget } from "./GitFileTree";
 import { isBinaryAsset, isImage } from "@/utils/assets";
@@ -20,13 +20,13 @@ const CloudSync = createLucideIcon("CloudSync", [
     ["path", { d: "M16 20H8l2-2m-2 2 2 2", key: "left-arrow" }],
 ]);
 
-export function GitPanel() {
+export function GitPanel({ active = true }: { active?: boolean }) {
     const root = useWorkspaceStore(s => s.rootPath);
     if (isRemotePath(root)) return <p className="p-3 text-ui-title text-ide-text-secondary">远程 Git 操作请在终端中执行。</p>;
-    return root ? <RepositoryPanel key={root} root={root} /> : <p className="p-3 text-ui-title text-ide-text-secondary">请先打开 Git 项目文件夹。</p>;
+    return root ? <RepositoryPanel key={root} active={active} root={root} /> : <p className="p-3 text-ui-title text-ide-text-secondary">请先打开 Git 项目文件夹。</p>;
 }
 
-function RepositoryPanel({ root }: { root: string }) {
+function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
     const panelRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const focusCommitMessageOnReturn = useRef(false);
@@ -100,7 +100,13 @@ function RepositoryPanel({ root }: { root: string }) {
     const [statusUpdatedAt, setStatusUpdatedAt] = useState<Date | null>(null);
     const pendingRef = useRef(new Set<string>());
     const queue = useRef(Promise.resolve());
-    const [limit, setLimit] = useState(100);
+    const historyLimit = useRef(100);
+    const historyRequest = useRef(0);
+    const [historyLoading, setHistoryLoading] = useState(false);
+    const [historyError, setHistoryError] = useState("");
+    const deferredRefresh = useRef<"full" | "status" | null>("full");
+    const statsQueue = useRef(Promise.resolve());
+    const [stats, setStats] = useState<{ files: GitFileStatus[]; totals?: GitStagedStats }>();
     const [fileWidth, setFileWidth] = useProjectUIState(root, "git.fileWidth", value => storedNumber(value, 44, 20, 70));
     const [messageWidth, setMessageWidth] = useProjectUIState(root, "git.messageWidth", value => storedNumber(value, 24, 16, 45));
     const [resizing, setResizing] = useState(false);
@@ -163,11 +169,32 @@ function RepositoryPanel({ root }: { root: string }) {
             throw error;
         }
     }, [root]);
+    const refreshHistory = useCallback(async (limit = historyLimit.current) => {
+        const request = ++historyRequest.current;
+        setHistoryLoading(true);
+        setHistoryError("");
+        try {
+            const history = await gitApi.log(root, limit);
+            if (mounted.current && request === historyRequest.current) {
+                historyLimit.current = limit;
+                setLog(history);
+            }
+        } catch (error) {
+            if (mounted.current && request === historyRequest.current) setHistoryError(String(error));
+        } finally {
+            if (mounted.current && request === historyRequest.current) setHistoryLoading(false);
+        }
+    }, [root]);
+
     const refresh = useCallback(async () => {
         const exists = await gitApi.isRepository(root);
         if (!mounted.current) return;
         setIsRepository(exists);
         if (!exists) {
+            historyRequest.current++;
+            statusRequest.current++;
+            setHistoryLoading(false);
+            setHistoryError("");
             setFiles([]);
             setLog([]);
             setHistoryScrolled(false);
@@ -175,35 +202,48 @@ function RepositoryPanel({ root }: { root: string }) {
             setError("");
             return;
         }
-        const [, history, settings] = await Promise.all([refreshStatus(), gitApi.log(root, limit), gitApi.settings(root)]);
+        const status = refreshStatus();
+        void refreshHistory();
+        const [, settings] = await Promise.all([status, gitApi.settings(root)]);
         const behind = settings.remote.trim() ? await gitApi.behindCount(root) : 0;
         if (mounted.current) {
-            setLog(history);
             setHasRemote(!!settings.remote.trim());
             setBehindCount(behind);
             setError("");
         }
-    }, [root, limit, refreshStatus]);
+    }, [root, refreshHistory, refreshStatus]);
     useEffect(() => {
-        void refresh().catch(e => { if (mounted.current) setError(String(e)); });
-        const onFocus = () => { if (!locked.current && !pendingRef.current.size) void refresh().catch(e => { if (mounted.current) setError(String(e)); }); };
+        const report = (error: unknown) => { if (mounted.current) setError(String(error)); };
+        if (active && deferredRefresh.current) {
+            const action = deferredRefresh.current === "full" ? refresh : refreshStatus;
+            deferredRefresh.current = null;
+            void action().catch(report);
+        }
+        const onFocus = () => {
+            if (!active) deferredRefresh.current = "full";
+            else if (!locked.current && !pendingRef.current.size) void refresh().catch(report);
+        };
         window.addEventListener("focus", onFocus);
         window.addEventListener("git-settings-changed", onFocus);
         return () => {
             window.removeEventListener("focus", onFocus);
             window.removeEventListener("git-settings-changed", onFocus);
         };
-    }, [refresh]);
+    }, [active, refresh, refreshStatus]);
 
     useEffect(() => {
         if (!isRepository) return;
         const onRefresh = () => {
+            if (!active) {
+                deferredRefresh.current ??= "status";
+                return;
+            }
             if (locked.current || pendingRef.current.size) return;
             void refreshStatus().catch(e => { if (mounted.current) setError(String(e)); });
         };
         window.addEventListener("workspace-status-refresh", onRefresh);
         return () => window.removeEventListener("workspace-status-refresh", onRefresh);
-    }, [isRepository, refreshStatus]);
+    }, [active, isRepository, refreshStatus]);
 
     async function run(action: () => Promise<void>, mutate = false, label = "正在执行 Git 操作") {
         if (locked.current || pendingRef.current.size) return;
@@ -419,12 +459,25 @@ function RepositoryPanel({ root }: { root: string }) {
         }, true, "正在撤销文件回退");
     }
     const operationsPending = busy || pending.size > 0;
-    const selectedStats = files.filter(file => file.staged).reduce((total, file) => ({
-        count: total.count + 1,
-        additions: total.additions + file.additions,
-        deletions: total.deletions + file.deletions,
-        binary: total.binary + Number(file.binary),
-    }), { count: 0, additions: 0, deletions: 0, binary: 0 });
+    const selectedCount = files.reduce((count, file) => count + Number(file.staged), 0);
+    const selectedStats = selectedCount === 0 ? { additions: 0, deletions: 0, binary: 0 }
+        : stats?.files === files ? stats.totals : undefined;
+    useEffect(() => {
+        if (!selectedCount || pending.size || stats?.files === files) return;
+        let cancelled = false;
+        // 同时只运行一次统计，跳过排队期间已过期的快照。
+        statsQueue.current = statsQueue.current.then(async () => {
+            if (cancelled) return;
+            try {
+                const totals = await gitApi.stagedStats(root);
+                if (!cancelled) setStats({ files, totals });
+            } catch (error) {
+                console.error("[git] staged stats failed", error);
+                if (!cancelled) setStats({ files });
+            }
+        });
+        return () => { cancelled = true; };
+    }, [files, pending.size, root, selectedCount, stats]);
     const resizeColumns = (index: 0 | 1, clientX: number) => {
         const bounds = columnsRef.current?.getBoundingClientRect();
         if (!bounds || bounds.width <= 4) return;
@@ -486,9 +539,9 @@ function RepositoryPanel({ root }: { root: string }) {
             </button>
             <button type="button" title="刷新远程 Git 状态" disabled={operationsPending || !hasRemote} className="flex shrink-0 items-center gap-1 whitespace-nowrap p-1 text-ide-text-secondary enabled:hover:text-ide-text-on-accent disabled:opacity-40 disabled:cursor-not-allowed" onClick={() => void run(async () => {
                 await gitApi.fetch(root);
-                const [, history, behind] = await Promise.all([refreshStatus(), gitApi.log(root, limit), gitApi.behindCount(root)]);
+                void refreshHistory();
+                const [, behind] = await Promise.all([refreshStatus(), gitApi.behindCount(root)]);
                 if (mounted.current) {
-                    setLog(history);
                     setBehindCount(behind);
                     setNotice(behind > 0 ? `发现远程更新（落后 ${behind} 个提交）` : "远程分支已是最新");
                 }
@@ -513,8 +566,10 @@ function RepositoryPanel({ root }: { root: string }) {
                     <GitFileTree key={revision.id} files={revisionFiles} renderFile={(file, name) => <button className={`flex items-center gap-2 text-left w-full py-1 ${file.status === "新增" ? "text-ide-status-green" : file.status === "删除" ? "text-ide-status-red" : "text-ide-link"}`} title={file.path} onClick={() => void run(() => openRevisionFile(file.path), false, "正在读取历史差异")}><span className="truncate">{name}</span><span className="shrink-0">{file.status}</span></button>} />
                 </> : <>
                     {isRepository && <div role="status" aria-live="polite" className="mb-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums" title="统计已勾选文件在暂存区中相对 HEAD 的文本行数；二进制文件不计入行数">
-                        <span className="text-ide-text-secondary">已勾选 {selectedStats.count} 个文件</span>
-                        {pending.size > 0 ? <span className="text-ide-text-secondary">正在更新行数…</span> : <>
+                        <span className="text-ide-text-secondary">已勾选 {selectedCount} 个文件</span>
+                        {!pending.size && selectedCount > 0 && stats?.files === files && !stats.totals
+                            ? <span className="text-ide-status-red">行数统计失败</span>
+                            : pending.size > 0 || !selectedStats ? <span className="text-ide-text-secondary">正在更新行数…</span> : <>
                             <span className="text-ide-status-green">新增 +{selectedStats.additions} 行</span>
                             <span className="text-ide-status-red">删除 -{selectedStats.deletions} 行</span>
                             {selectedStats.binary > 0 && <span className="text-ide-text-secondary">{selectedStats.binary} 个二进制文件不计行数</span>}
@@ -528,7 +583,7 @@ function RepositoryPanel({ root }: { root: string }) {
                     {!files.length && (isRepository === false ? <div className="flex flex-col items-start gap-2 text-ui-title text-ide-text-secondary">
                         <span>当前项目尚未初始化 Git 仓库。</span>
                         <button type="button" disabled={operationsPending} onClick={() => void initializeRepository()} className="ide-button ide-button-primary rounded-sm px-3 py-1.5">{busy ? "正在初始化..." : "初始化 Git"}</button>
-                    </div> : isRepository === null ? <p className="text-ide-text-secondary">正在检查 Git 状态...</p> : !error && <p className="text-ide-text-secondary">工作区干净</p>)}
+                    </div> : !error && <p className="text-ide-text-secondary">{statusUpdatedAt ? "工作区干净" : "正在检查 Git 状态..."}</p>)}
                     <ContextMenu.Root open={!!contextMenuTargets} onOpenChange={open => { if (!open) setContextMenuTargets(null); }}>
                     <ContextMenu.Trigger asChild><div className="flex flex-1 min-h-0 flex-col">
                     <GitFileTree rootName={root.replace(/\\/g, "/").replace(/\/$/, "").split("/").pop() || root} rootPath={root} files={files} onContextMenu={(_event, targets) => {
@@ -596,7 +651,9 @@ function RepositoryPanel({ root }: { root: string }) {
                 </div>
                 <input type="search" aria-label="搜索提交说明" placeholder="搜索提交说明…" title="按提交说明筛选已加载的历史，支持加载更多" value={historyQuery} onChange={event => setHistoryQuery(event.target.value)} className="mb-2 w-full shrink-0 ide-control p-2" />
                 <div ref={historyListRef} onScroll={event => setHistoryScrolled(event.currentTarget.scrollTop > 0)} className="min-h-0 flex-1 overflow-auto">
-                {!log.length && <p className="text-ide-text-secondary">暂无提交</p>}
+                {historyLoading && <p role="status" className="text-ide-text-secondary">正在加载提交历史…</p>}
+                {historyError && <p role="alert" className="text-ide-status-red">{historyError}</p>}
+                {!log.length && !historyLoading && !historyError && isRepository !== null && <p className="text-ide-text-secondary">暂无提交</p>}
                 {!!log.length && !filteredLog.length && <p role="status" className="text-ide-text-secondary">已加载的历史中没有匹配的提交</p>}
                 {filteredLog.map(c => <ContextMenu.Root key={c.id}><ContextMenu.Trigger asChild><button data-allow-text-selection className={`block w-full text-left border-l pl-3 pb-3 relative select-text hover:bg-ide-tree-hover ${revision?.id === c.id ? "border-ide-accent bg-ide-selection" : c.pushed ? "border-ide-success" : "border-ide-warning"}`} onClick={event => {
                     const selection = window.getSelection();
@@ -616,11 +673,11 @@ function RepositoryPanel({ root }: { root: string }) {
                     {c.isHead && c.pushed && hasRemote && <ContextMenu.Item disabled={operationsPending} className="ide-menu-item" onSelect={() => void undoPushedCommit(c)}><Undo2 size={14} />撤销并推送</ContextMenu.Item>}
                     {c.isHead && c.recoveryPatch && <ContextMenu.Item disabled={operationsPending || !hasRemote} className="ide-menu-item" onSelect={() => void restorePushedCommit(c)}><RotateCcw size={14} />恢复撤销内容</ContextMenu.Item>}
                 </ContextMenu.Content></ContextMenu.Portal></ContextMenu.Root>)}
-                {log.length === limit && limit < 2000 && <div className="flex justify-center py-2">
+                {log.length === historyLimit.current && log.length < 2000 && <div className="flex justify-center py-2">
                     <button
                       type="button"
-                      disabled={operationsPending}
-                      onClick={() => setLimit(n => n + 100)}
+                      disabled={operationsPending || historyLoading}
+                      onClick={() => void refreshHistory(log.length + 100)}
                       className="rounded-sm ide-button ide-button-secondary px-4 py-1.5"
                     >
                       加载更多

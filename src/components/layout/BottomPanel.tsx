@@ -99,6 +99,11 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
     return [session.id, getSessionLabel(session, browserTitle)];
   }))));
   const [gitInstalled, setGitInstalled] = useState<boolean | null>(null);
+  const gitActive = visible && activeTab === "git";
+  const [gitOpened, setGitOpened] = useState(false);
+  useEffect(() => {
+    if (gitActive && gitInstalled) setGitOpened(true);
+  }, [gitActive, gitInstalled]);
   const [exitedSessions, setExitedSessions] = useState<Record<string, boolean>>({});
   const [autoReviewEnabled, setAutoReviewEnabled] = useState(() => settingsStorage.getItem("nexusdesk.codex.autoReview") === "true");
   const [browserMcpEnabled] = useCodexBrowserMcp();
@@ -357,7 +362,9 @@ export function BottomPanel({ visible, onOpenTerminalSettings }: { visible: bool
       <button className="ide-compact-icon-button" onClick={clearLaunchError} aria-label="关闭错误提示"><X size={14} /></button>
     </div>}
     <div className="flex-1 min-h-0 overflow-hidden">
-      {gitInstalled && activeTab === "git" && <PanelErrorBoundary panelName="Git 面板"><GitPanel /></PanelErrorBoundary>}
+      {gitInstalled && (gitOpened || gitActive) && <div hidden={!gitActive} className="h-full">
+        <PanelErrorBoundary panelName="Git 面板"><GitPanel active={gitActive} /></PanelErrorBoundary>
+      </div>}
       {sessions.map(session => {
         const active = visible && activeTab === "terminal" && activeSessionId === session.id;
         return <TerminalSession key={session.id} session={session} active={active}

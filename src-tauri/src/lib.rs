@@ -560,6 +560,7 @@ pub fn run() {
             commands::files::fs_cmds::create_physical_file,
             commands::files::fs_cmds::create_physical_dir,
             commands::git::git_cmds::get_git_status_snapshot,
+            commands::git::git_cmds::get_git_staged_stats,
             commands::git::git_cmds::revert_git_file,
             commands::git::git_cmds::revert_git_files,
             commands::git::git_cmds::undo_git_revert,

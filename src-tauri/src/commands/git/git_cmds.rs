@@ -387,6 +387,13 @@ pub async fn get_git_status_snapshot(repo_path: String) -> Result<git::StatusSna
 }
 
 #[tauri::command]
+pub async fn get_git_staged_stats(repo_path: String) -> Result<git::StagedStats, String> {
+    tauri::async_runtime::spawn_blocking(move || git::staged_stats(&repo_path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn get_git_image_diff(
     repo_path: String,
     path: String,

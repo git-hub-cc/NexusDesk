@@ -224,7 +224,8 @@ export const fsApi = {
     createPhysicalDir: (path: string): Promise<void> => invoke("create_physical_dir", { path }),
 };
 
-export interface GitFileStatus { path: string; worktreePath: string; staged: boolean; unstaged: boolean; conflict: boolean; status: string; additions: number; deletions: number; binary: boolean }
+export interface GitFileStatus { path: string; worktreePath: string; staged: boolean; unstaged: boolean; conflict: boolean; status: string }
+export interface GitStagedStats { additions: number; deletions: number; binary: number }
 export interface GitLogEntry { id: string; parents: string[]; message: string; author: string; time: number; refs: string[]; pushed: boolean; recoveryPatch: boolean; isHead: boolean }
 export interface GitRevisionChange { path: string; status: string }
 export interface GitSettings { remote: string; token: string }
@@ -320,6 +321,7 @@ export const gitApi = {
     revisionText: (repoPath: string, commitId: string, path: string, encoding?: TextEncoding): Promise<string> => invoke("get_git_revision_text", { repoPath, commitId, path, encoding }),
     revisionFiles: (repoPath: string, commitId: string): Promise<{ path: string }[]> => invoke("get_git_revision_files", { repoPath, commitId }),
     status: (repoPath: string): Promise<GitFileStatus[]> => gitStatusSnapshot(repoPath).then(snapshot => snapshot.files),
+    stagedStats: (repoPath: string): Promise<GitStagedStats> => invoke("get_git_staged_stats", { repoPath }),
     stage: (repoPath: string, path: string, staged: boolean): Promise<void> => mutateGit("stage_git_file", { repoPath, path, staged }),
     stageMany: (repoPath: string, paths: string[], staged: boolean): Promise<void> => mutateGit("stage_git_files", { repoPath, paths, staged }),
     commit: (repoPath: string, message: string): Promise<string> => mutateGit("commit_git", { repoPath, message }),

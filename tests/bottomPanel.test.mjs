@@ -80,6 +80,18 @@ function contains(tree, type) {
   if (Array.isArray(tree)) return tree.some(child => contains(child, type));
   return !!tree && typeof tree === 'object' && (tree.type === type || contains(tree.props?.children, type));
 }
+test('Git mounts on first use and stays mounted on a terminal tab', async () => {
+  const f = harness(true);
+  f.terminal.sessions = [{ id: 'shell', name: 'Shell', command: '' }];
+  f.render();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(contains(f.render(), f.GitPanel), false);
+  f.layout.bottomPanelTab = 'git';
+  assert.ok(contains(f.render(), f.GitPanel));
+  f.layout.bottomPanelTab = 'terminal';
+  assert.ok(contains(f.render(), f.GitPanel));
+});
+
 
 test('only the browser-bound terminal label follows the document title', () => {
   const f = harness(false);

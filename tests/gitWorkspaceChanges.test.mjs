@@ -19,12 +19,14 @@ const compiled = ts.transpileModule(`const effect = ${effectSource};`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
 
-function setup({ isRepository = true } = {}) {
+function setup({ isRepository = true, active = true } = {}) {
   let handler;
   let unlistened = false;
   let statusRefreshes = 0;
   const errors = [];
   const values = {
+    active,
+    deferredRefresh: { current: null },
     isRepository,
     window: {
       addEventListener: (name, callback) => { assert.equal(name, "workspace-status-refresh"); handler = callback; },
@@ -41,6 +43,13 @@ function setup({ isRepository = true } = {}) {
   const cleanup = runEffect();
   return { values, get handler() { return handler; }, get unlistened() { return unlistened; }, get statusRefreshes() { return statusRefreshes; }, errors, cleanup };
 }
+
+test("hidden Git panel defers workspace updates until it is visible", () => {
+  const f = setup({ active: false });
+  f.handler();
+  assert.equal(f.statusRefreshes, 0);
+  assert.equal(f.values.deferredRefresh.current, "status");
+});
 
 test("GitPanel refreshes Git status for external deletions in the active repository", async () => {
   const f = setup();
