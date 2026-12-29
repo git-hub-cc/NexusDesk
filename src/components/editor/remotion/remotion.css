@@ -154,3 +154,39 @@
 .rm-preview .rm-panel {
   z-index: 2;
 }
+.rm-text-hit {
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+  min-width: 0.5rem;
+  z-index: 1;
+}
+.rm-text-hit:hover,
+.rm-text-hit[data-selected="true"] {
+  outline: 2px solid var(--ide-accent);
+}
+.rm-text-hit:focus-within {
+  z-index: 2;
+}
+.rm-text-hit textarea {
+  min-width: 8rem;
+  min-height: 2rem;
+  resize: none;
+}
+.rm-panel textarea.ide-control {
+  height: auto;
+  resize: vertical;
+}
+.rm-layer-row .rm-label {
+  height: 2rem;
+}
+.rm-layer-row .rm-clip {
+  cursor: pointer;
+  padding-inline: 0.5rem;
+}
+.rm-text-guide {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+  border-color: var(--ide-accent);
+}

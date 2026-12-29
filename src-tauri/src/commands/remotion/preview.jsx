@@ -100,7 +100,11 @@ function Scene({tracks}) {
           ) : Component ? (
             <Sequence from={-clip.trim} durationInFrames={clip.native ? clip.length : source.durationInFrames}>
               <Muted.Provider value={!!muted}>
-                <Component {...source.defaultProps} {...clip.props} />
+                {Component.textLayers ? (
+                  <div style={{display: 'contents'}} data-nexus-clip={clip.id}>
+                    <Component {...source.defaultProps} {...clip.props} overrides={clip.overrides} />
+                  </div>
+                ) : <Component {...source.defaultProps} {...clip.props} />}
               </Muted.Provider>
             </Sequence>
           ) : clip.asset ? (
@@ -111,6 +115,39 @@ function Scene({tracks}) {
     }),
   );
 }
+
+let measureRequest;
+function measure() {
+  if (window.exporting || window.standardCode || playing || measureRequest) return;
+  measureRequest = requestAnimationFrame(() => {
+    measureRequest = undefined;
+    const info = compositions.find((item) => item.id === timeline?.id);
+    if (!info || playing || !innerWidth || !innerHeight) return;
+    const scale = Math.min(innerWidth / info.width, innerHeight / info.height);
+    const boxes = [];
+    for (const node of document.querySelectorAll('#player [data-nexus-text]')) {
+      const clip = node.closest('[data-nexus-clip]')?.dataset.nexusClip;
+      if (!clip) continue;
+      const rect = (node.querySelector('[data-nexus-bounds]') ?? node).getBoundingClientRect();
+      // 只保留从文字容器到播放器的线性变换，平移已包含在实测边界中。
+      let matrix = new DOMMatrix();
+      for (let el = node.parentElement; el && el.id !== 'player'; el = el.parentElement) {
+        const transform = getComputedStyle(el).transform;
+        if (transform !== 'none') matrix.preMultiplySelf(new DOMMatrix(transform));
+      }
+      boxes.push({
+        clip, id: node.dataset.nexusText,
+        matrix: [matrix.a, matrix.b, matrix.c, matrix.d].map((v) => v / scale),
+        left: (rect.left - innerWidth / 2) / scale + info.width / 2,
+        top: (rect.top - innerHeight / 2) / scale + info.height / 2,
+        width: rect.width / scale, height: rect.height / scale,
+      });
+    }
+    send({boxes});
+  });
+}
+window.addEventListener('resize', measure);
+document.fonts.addEventListener('loadingdone', measure);
 
 function draw() {
   const info = compositions.find((item) => item.id === timeline?.id);
@@ -145,13 +182,14 @@ function draw() {
       />,
     ),
   );
+  measure();
   const player = ref.current;
   if (player && player.getVolume() !== controls.volume) player.setVolume(controls.volume);
   if (!player || player.bound) return;
   player.bound = true;
-  player.addEventListener('frameupdate', ({detail}) => send({frame: (frame = detail.frame)}));
+  player.addEventListener('frameupdate', ({detail}) => { send({frame: (frame = detail.frame)}); measure(); });
   for (const event of ['play', 'pause', 'ended'])
-    player.addEventListener(event, () => send({playing: (playing = event === 'play')}));
+    player.addEventListener(event, () => { send({playing: (playing = event === 'play')}); measure(); });
   if (playing) player.play();
 }
 
@@ -291,7 +329,8 @@ async function replaceProject(change) {
     );
   if (!window.exporting && !window.standardCode)
     send({
-      items: items.map(({id, width, height, fps, durationInFrames, defaultProps, schema}) => ({
+      items: items.map(({id, width, height, fps, durationInFrames, defaultProps, schema, component}) => ({
+        textLayers: component.textLayers,
         id,
         width,
         height,

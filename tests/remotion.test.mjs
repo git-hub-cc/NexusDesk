@@ -9,6 +9,7 @@ import {createRequire} from 'node:module';
 import {applyEdits} from 'jsonc-parser';
 import {timelineEdits} from '../src/components/editor/remotion/source.ts';
 import {
+  moveText, snapText, visibleLayers, patchLayer,
   duration,
   moveClips,
   snapDelta,
@@ -37,6 +38,34 @@ test('时间轴编辑只更新目标片段，保留其他合成、文件格式�
   assert.ok(edited.includes('{ "id" : "A", "tracks": [] }'));
   const empty = '{"version":1,"timelines":[]}';
   assert.deepEqual(parseProject(applyEdits(empty, timelineEdits(empty, parseProject(empty), next))).timelines, [next]);
+});
+
+test('文字吸附画布中心、相邻边缘，关闭吸附并换算旋转缩放', () => {
+  const box = {clip:'c',id:'a',left:10,top:10,width:40,height:20};
+  const canvas = {width:200,height:100};
+  const peer = {...box,id:'b',left:110,top:70};
+  assert.deepEqual(snapText(box,[box],canvas,69,31,3),{dx:70,dy:30,guides:{x:100,y:50}});
+  assert.deepEqual(snapText(box,[peer],canvas,61,39,3),{dx:60,dy:40,guides:{x:110,y:70}});
+  assert.deepEqual(snapText(box,[peer],canvas,61,39,-1),{dx:61,dy:39,guides:{}});
+  assert.deepEqual(moveText({x:5,y:10},{...box,matrix:[0,2,-2,0]},10,20),{x:15,y:5});
+});
+
+test('文字图层按源帧裁剪，片段覆盖独立保存并可恢复', () => {
+  const clip = {id:'c',source:'A',from:80,trim:50,length:200};
+  const info = {textLayers:[{id:'title',from:0,end:150},{id:'next',from:150,end:300}]};
+  const [a,b] = splitClip(clip,180);
+  assert.deepEqual(visibleLayers(a,info),[{id:'title',from:80,end:180}]);
+  assert.deepEqual(visibleLayers(b,info),[{id:'next',from:180,end:280}]);
+  const text = JSON.stringify({version:1,timelines:[{id:'A',tracks:[{id:'v',kind:'video',clips:[a,b]}]}]});
+  const saved = parseProject(text);
+  const next = structuredClone(saved.timelines[0]);
+  const clips = next.tracks[0].clips;
+  clips[0] = patchLayer(patchLayer(a,'title',{text:'新标题'}),'title',{fontWeight:700});
+  const result = applyEdits(text,timelineEdits(text,saved,next));
+  assert.deepEqual(parseProject(result).timelines[0],next);
+  assert.equal(parseProject(result.replace('700','-1')),null);
+  assert.equal(b.overrides,undefined);
+  assert.equal(patchLayer(clips[0],'title').overrides,undefined);
 });
 
 test('裁剪和分割保持源帧连续', () => {
@@ -142,6 +171,43 @@ test(
       await page.waitForFunction(() => window.events.some((e) => e.frame === 92));
       const before = await frame.locator('#player').innerText();
       assert.ok(before.length > 0);
+      assert.ok(info.textLayers.some((layer) => layer.id === '01-title'));
+      await send({timeline:{...timeline,tracks:[{kind:'video',clips:[
+        patchLayer(clip,'01-title',{text:'中文编辑',fontSize:72,fontWeight:800,color:'#123456'}),
+      ]}]}});
+      const title = frame.locator('[data-nexus-text="01-title"]');
+      await frame.waitForFunction(() => document.querySelector('[data-nexus-text="01-title"]')?.innerText === '中文编辑');
+      assert.equal(await title.evaluate((node) => node.style.fontSize),'72px');
+      await page.waitForFunction(() => window.events.some((event) => event.boxes?.some((box) =>
+        box.clip === 'a' && box.id === '01-title' && box.width > 0)));
+      await page.evaluate(() => { window.events = []; });
+      await send({timeline:{...timeline,tracks:[{kind:'video',clips:[
+        patchLayer(clip,'01-title',{x:200,y:160}),
+      ]}]}});
+      await page.waitForFunction(() => window.events.some((event) => event.boxes?.some((box) =>
+        box.id === '01-title' && Math.abs(box.left - 310) < 1 && Math.abs(box.matrix[0] - 1) < 0.01)));
+      const request = async (data) => {
+        child.stdin.write(JSON.stringify(data) + '\n');
+        while (true) {
+          const reply = JSON.parse((await lines.next()).value);
+          assert.ok(!reply.error, reply.error);
+          if (!reply.progress) return reply;
+          console.log(reply.progress);
+        }
+      };
+      const titleOutput = resolve(cwd, 'title.mp4');
+      const editedTitle = patchLayer({...clip, trim:92, length:2}, '01-title', {
+        text:'████', color:'#ff00ff', fontSize:100, x:200, y:160,
+      });
+      const titleTimeline = {...timeline, duration:2, tracks:[{id:'title',kind:'video',clips:[editedTitle]}]};
+      for (const mode of ['cpu', ...(process.env.REMOTION_STANDARD_TEST ? ['standard'] : [])]) {
+        await request({action:'export',timeline:titleTimeline,info,output:titleOutput,bitrate:10000000,mode});
+        const pixel = execFileSync('ffmpeg', [
+          '-v','error','-i',titleOutput,'-frames:v','1','-vf','crop=24:24:335:502,scale=1:1',
+          '-pix_fmt','rgb24','-f','rawvideo','-',
+        ]);
+        assert.ok(pixel[0] > 200 && pixel[1] < 60 && pixel[2] > 200, mode + ' ' + pixel.toString('hex'));
+      }
       const source = resolve(cwd, 'src/promo.jsx');
       writeFileSync(source, 'export function {');
       assert.match(await receive('error'), /promo/);
@@ -164,15 +230,6 @@ test(
       await send({action: 'toggle'});
       await page.waitForFunction(() => window.events.some((e) => e.frame > 92));
       await send({action: 'pause'});
-      const request = async (data) => {
-        child.stdin.write(JSON.stringify(data) + '\n');
-        while (true) {
-          const reply = JSON.parse((await lines.next()).value);
-          assert.ok(!reply.error, reply.error);
-          if (!reply.progress) return reply;
-          console.log(reply.progress);
-        }
-      };
       const native = await request({action: 'analyze', id: info.id, duration: 600});
       assert.equal(native.rows[1].kind, 'React');
       assert.equal(native.rows[1].path, source);

@@ -18,6 +18,15 @@ import {
 } from "@/stores/workspaceStore";
 import { showError, showMessage } from "@/utils/dialogs";
 import {
+  moveText,
+  snapText,
+  type TextGuides,
+  type TextPosition,
+  patchLayer,
+  validLayer,
+  visibleLayers,
+  type TextBox,
+  type TextStyle,
   moveClips,
   snapDelta,
   timecode,
@@ -65,7 +74,15 @@ export function RemotionEditor({
   const [height, setHeight] = useState(58);
   const [ids, setIds] = useState<string[]>([]);
   const selected = ids[0];
-  const select = (id: string) => setIds(id ? [id] : []);
+  const [boxes, setBoxes] = useState<TextBox[]>([]);
+  const [layerId, setLayerId] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [dockLeft, setDockLeft] = useState(false);
+  const select = (id: string) => {
+    setLayerId("");
+    setInline(false);
+    setIds(id ? [id] : []);
+  };
   const [loop, setLoop] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [volume, setVolume] = useState(1);
@@ -74,7 +91,12 @@ export function RemotionEditor({
   const [guide, setGuide] = useState<number>();
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const [pinned, setPinned] = useState(false);
-  const [view, setView] = useState({ left: 0, width: 1200, top: 0, height: 600 });
+  const [view, setView] = useState({
+    left: 0,
+    width: 1200,
+    top: 0,
+    height: 600,
+  });
   const viewport = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLDivElement>(null);
   const resume = useRef(false);
@@ -123,7 +145,32 @@ export function RemotionEditor({
   const frames = timeline ? duration(timeline) : 1;
   const scale = zoom / (info?.fps ?? 30);
   const selectedClip = timeline?.tracks.flatMap((t) => t.clips).find((c) => c.id === selected);
+  const layers = selectedClip
+    ? visibleLayers(
+        selectedClip,
+        items.find((item) => item.id === selectedClip.source),
+      )
+    : [];
+  const layer = layers.find((item) => item.id === layerId);
   const locked = timeline?.tracks.some((t) => t.locked && t.clips.some((c) => c.id === selected));
+  const textDrag = useRef<{
+    box: TextBox;
+    origin: TextPosition;
+    pointer: number;
+    x: number;
+    y: number;
+    ratio: number;
+    moved: boolean;
+  } | null>(null);
+  const [guides, setGuides] = useState<TextGuides>({});
+  const visibleBoxes = playing
+    ? []
+    : boxes.filter((box) =>
+        timeline?.tracks.some(
+          (t) => t.kind === "video" && !t.hidden && t.clips.some((c) => c.id === box.clip && c.opacity !== 0),
+        ),
+      );
+  const activeBox = visibleBoxes.find((box) => box.clip === selected && box.id === layer?.id);
   const drag = useRef<{
     ids: string[];
     y: number;
@@ -218,8 +265,26 @@ export function RemotionEditor({
         )
       ) {
         setError("");
-        setItems(data.items);
+        setBoxes([]);
+        setItems(
+          data.items.map((item: Info) => ({
+            ...item,
+            textLayers: Array.isArray(item.textLayers) ? item.textLayers.filter(validLayer) : [],
+          })),
+        );
       }
+      if (Array.isArray(data?.boxes))
+        setBoxes(
+          data.boxes.filter(
+            (box: TextBox) =>
+              box &&
+              typeof box.id === "string" &&
+              typeof box.clip === "string" &&
+              (!box.matrix ||
+                (Array.isArray(box.matrix) && box.matrix.length === 4 && box.matrix.every(Number.isFinite))) &&
+              [box.left, box.top, box.width, box.height].every(Number.isFinite),
+          ),
+        );
       if (data?.rebuild) setRetry(true);
       if (data?.assetChanged) {
         loading.current.clear();
@@ -258,7 +323,12 @@ export function RemotionEditor({
     const node = viewport.current;
     if (!node) return;
     const measure = () =>
-      setView({ left: node.scrollLeft, width: node.clientWidth, top: node.scrollTop, height: node.clientHeight });
+      setView({
+        left: node.scrollLeft,
+        width: node.clientWidth,
+        top: node.scrollTop,
+        height: node.clientHeight,
+      });
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     const wheel = (event: WheelEvent) => {
@@ -298,11 +368,17 @@ export function RemotionEditor({
           return [{ ...meta, clips: changed, order: clips.map((c) => c.id) }];
         });
         const order = next.tracks.map((t) => t.id);
-        if (changes.length || order.length !== previous.timeline.tracks.length ||
-            order.some((id, i) => id !== previous.timeline.tracks[i].id))
+        if (
+          changes.length ||
+          order.length !== previous.timeline.tracks.length ||
+          order.some((id, i) => id !== previous.timeline.tracks[i].id)
+        )
           send(iframe.current, { changes, order, duration: frames });
       } else {
-        send(iframe.current, { timeline: next, restore: { frame: frame.current, playing: resume.current } });
+        send(iframe.current, {
+          timeline: next,
+          restore: { frame: frame.current, playing: resume.current },
+        });
         resume.current = false;
       }
       sent.current = { info, timeline: next };
@@ -312,6 +388,8 @@ export function RemotionEditor({
 
   useEffect(() => {
     drag.current = null;
+    textDrag.current = null;
+    setGuides({});
     mirrored.current = null;
     propertyDraft.current = null;
     setDraft(undefined);
@@ -351,7 +429,11 @@ export function RemotionEditor({
     if (edits.length) {
       // 将同一手势的连续更新合并为一条 CodeMirror 撤销记录。
       view.dispatch({
-        changes: edits.map(({ offset, length, content }) => ({ from: offset, to: offset + length, insert: content })),
+        changes: edits.map(({ offset, length, content }) => ({
+          from: offset,
+          to: offset + length,
+          insert: content,
+        })),
         annotations: [
           visualDraft.of(true),
           continuing ? Transaction.userEvent.of("input.type.compose") : isolateHistory.of("before"),
@@ -399,10 +481,66 @@ export function RemotionEditor({
       mirror(next);
     } else commit(next);
   }
+  function chooseLayer(id: string) {
+    setLayerId(id);
+    setInline(false);
+    setProperties(true);
+    const target = layers.find((item) => item.id === id);
+    if (!target) return;
+    send(iframe.current, { action: "pause" });
+    if (frame.current < target.from || frame.current >= target.end) seek(Math.min(target.from + 20, target.end - 1));
+  }
+  function updateLayer(patch?: Partial<TextStyle>, live = false) {
+    if (layer) edit((clip) => [clip.id === selected ? patchLayer(clip, layer.id, patch) : clip], live);
+  }
+  function positionOf(clip: Clip, box: TextBox) {
+    const style = clip.overrides?.[box.id];
+    return { x: style?.x ?? 0, y: style?.y ?? 0 };
+  }
+  function dragText(e: PointerEvent) {
+    const state = textDrag.current;
+    if (!state || state.pointer !== e.pointerId || !info) return;
+    let dx = e.clientX - state.x;
+    let dy = e.clientY - state.y;
+    if (!state.moved && Math.hypot(dx, dy) < 3) return;
+    state.moved = true;
+    if (e.shiftKey) {
+      if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+    const result = snapText(
+      state.box,
+      visibleBoxes,
+      info,
+      dx * state.ratio,
+      dy * state.ratio,
+      snap && !e.altKey ? 6 * state.ratio : -1,
+    );
+    if (e.shiftKey && !dx) {
+      result.dx = 0;
+      delete result.guides.x;
+    }
+    if (e.shiftKey && !dy) {
+      result.dy = 0;
+      delete result.guides.y;
+    }
+    setGuides(result.guides);
+    updateLayer(moveText(state.origin, state.box, result.dx, result.dy), true);
+  }
+  function finishText(cancel = false) {
+    const state = textDrag.current;
+    if (!state) return;
+    textDrag.current = null;
+    setGuides({});
+    if (state.moved) finishProperty(cancel);
+  }
   function copySelection() {
     clipboard.current =
       timeline?.tracks
-        .map((t) => ({ ...t, clips: t.clips.filter((c) => ids.includes(c.id)) }))
+        .map((t) => ({
+          ...t,
+          clips: t.clips.filter((c) => ids.includes(c.id)),
+        }))
         .filter((t) => t.clips.length) ?? [];
   }
   function paste(duplicate = false) {
@@ -417,13 +555,22 @@ export function RemotionEditor({
     const tracks = [...timeline.tracks];
     for (const source of clipboard.current) {
       let index = tracks.findIndex((t) => t.id === source.id && t.kind === source.kind && !t.locked);
-      if (index < 0) index = tracks.push({ id: crypto.randomUUID(), kind: source.kind, clips: [] }) - 1;
+      if (index < 0)
+        index =
+          tracks.push({
+            id: crypto.randomUUID(),
+            kind: source.kind,
+            clips: [],
+          }) - 1;
       const copies = source.clips.map((c) => {
         const id = crypto.randomUUID();
         added.push(id);
         return { ...c, id, from: c.from + offset };
       });
-      tracks[index] = { ...tracks[index], clips: [...tracks[index].clips, ...copies] };
+      tracks[index] = {
+        ...tracks[index],
+        clips: [...tracks[index].clips, ...copies],
+      };
     }
     commit({ ...timeline, tracks });
     setIds(added);
@@ -439,10 +586,17 @@ export function RemotionEditor({
   function add(kind: Track["kind"]) {
     if (!timeline) return;
     const track = { kind, id: crypto.randomUUID(), clips: [] };
-    commit({ ...timeline, tracks: kind === "video" ? [track, ...timeline.tracks] : [...timeline.tracks, track] });
+    commit({
+      ...timeline,
+      tracks: kind === "video" ? [track, ...timeline.tracks] : [...timeline.tracks, track],
+    });
   }
   function update(track: Track) {
-    if (timeline) commit({ ...timeline, tracks: timeline.tracks.map((t) => (t.id === track.id ? track : t)) });
+    if (timeline)
+      commit({
+        ...timeline,
+        tracks: timeline.tracks.map((t) => (t.id === track.id ? track : t)),
+      });
   }
   function startDrag(event: PointerEvent, clip: Clip, op: Operation, visual?: "position" | "scale") {
     if (!editable || !timeline || event.button !== 0) return;
@@ -450,6 +604,8 @@ export function RemotionEditor({
     event.stopPropagation();
     container.current?.focus();
     setMenu(undefined);
+    setLayerId("");
+    setInline(false);
     if (!visual && (event.ctrlKey || event.shiftKey)) {
       setIds(ids.includes(clip.id) ? ids.filter((id) => id !== clip.id) : [clip.id, ...ids]);
       return;
@@ -460,7 +616,15 @@ export function RemotionEditor({
     resume.current = playing;
     send(iframe.current, { action: "pause" });
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { clip, op, visual, ids: group, y: event.clientY, base: timeline, x: event.clientX };
+    drag.current = {
+      clip,
+      op,
+      visual,
+      ids: group,
+      y: event.clientY,
+      base: timeline,
+      x: event.clientX,
+    };
   }
   function move(event: PointerEvent) {
     const d = drag.current;
@@ -491,13 +655,23 @@ export function RemotionEditor({
     const factor = Math.min(bounds.width / info.width, bounds.height / info.height);
     const clip =
       d.visual === "position"
-        ? { ...d.clip, x: Math.round((d.clip.x ?? 0) + dx / factor), y: Math.round((d.clip.y ?? 0) + dy / factor) }
+        ? {
+            ...d.clip,
+            x: Math.round((d.clip.x ?? 0) + dx / factor),
+            y: Math.round((d.clip.y ?? 0) + dy / factor),
+          }
         : d.visual === "scale"
-          ? { ...d.clip, scale: Math.max(0.01, (d.clip.scale ?? 1) * Math.exp((dx + dy) / 180)) }
+          ? {
+              ...d.clip,
+              scale: Math.max(0.01, (d.clip.scale ?? 1) * Math.exp((dx + dy) / 180)),
+            }
           : adjustClip(d.clip, d.op, result.delta, limit);
     d.result = {
       ...d.base,
-      tracks: d.base.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.id === clip.id ? clip : c)) })),
+      tracks: d.base.tracks.map((t) => ({
+        ...t,
+        clips: t.clips.map((c) => (c.id === clip.id ? clip : c)),
+      })),
     };
     mirror(d.result);
   }
@@ -526,7 +700,12 @@ export function RemotionEditor({
     if (!editable || !timeline || !api || target.locked) return;
     try {
       const assets = relative
-        ? [{ asset: paths[0], ...(await api.request({ action: "inspect", asset: paths[0] })).media! }]
+        ? [
+            {
+              asset: paths[0],
+              ...(await api.request({ action: "inspect", asset: paths[0] })).media!,
+            },
+          ]
         : (await api.request({ action: "import", paths })).assets!;
       if (api !== service.current || !assets.length) return;
       if (source()?.state.doc.toString() !== content.replace(/\r\n?/g, "\n") || drag.current)
@@ -548,7 +727,14 @@ export function RemotionEditor({
           };
           break;
         }
-        clips.push({ id: crypto.randomUUID(), asset: item.asset, from, trim: 0, length, image: item.kind === "image" });
+        clips.push({
+          id: crypto.randomUUID(),
+          asset: item.asset,
+          from,
+          trim: 0,
+          length,
+          image: item.kind === "image",
+        });
         from += length;
       }
       update({ ...target, clips });
@@ -567,7 +753,10 @@ export function RemotionEditor({
       const startFrame = Number(form.get("start")),
         endFrame = Number(form.get("end"));
       if (startFrame > endFrame) throw Error("结束帧不能早于起始帧");
-      const output = await save({ defaultPath: info.id + ".mp4", filters: [{ name: "MP4", extensions: ["mp4"] }] });
+      const output = await save({
+        defaultPath: info.id + ".mp4",
+        filters: [{ name: "MP4", extensions: ["mp4"] }],
+      });
       if (!output) return;
       setSettings(false);
       const result = await exportVideo(
@@ -599,12 +788,22 @@ export function RemotionEditor({
       ref={container}
       className="remotion absolute inset-0 flex flex-col text-ui-sm select-none ide-content-surface"
       tabIndex={0}
+      onPointerDownCapture={(e) => {
+        const input = document.activeElement;
+        if (input instanceof HTMLTextAreaElement && input !== e.target && e.currentTarget.contains(input)) input.blur();
+      }}
       onPointerDown={(e) => {
         useWorkspaceStore.getState().setFocusedPane(pane);
         if (!(e.target as HTMLElement).closest(".rm-menu")) setMenu(undefined);
       }}
       onKeyDown={(event) => {
         const key = event.key.toLowerCase();
+        if (textDrag.current) {
+          if (key === "escape") finishText(true);
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (event.ctrlKey && key === "s") {
           finishProperty();
           void flushPendingWrites().catch((reason) => showError(String(reason)));
@@ -646,7 +845,9 @@ export function RemotionEditor({
           const step = event.shiftKey ? 10 : 1;
           const dx = key === "arrowleft" ? -step : key === "arrowright" ? step : 0;
           const dy = key === "arrowup" ? -step : key === "arrowdown" ? step : 0;
-          edit((clip) => [{ ...clip, x: (clip.x ?? 0) + dx, y: (clip.y ?? 0) + dy }]);
+          if (layer) {
+            if (activeBox) updateLayer(moveText(positionOf(selectedClip, activeBox), activeBox, dx, dy));
+          } else edit((clip) => [{ ...clip, x: (clip.x ?? 0) + dx, y: (clip.y ?? 0) + dy }]);
         } else if (key === "arrowleft" || key === "arrowright")
           seek(frame.current + (key === "arrowleft" ? -1 : 1) * (event.shiftKey ? 10 : 1));
         else return;
@@ -727,7 +928,8 @@ export function RemotionEditor({
       ) : (
         !project && (
           <div role="alert" className="text-ide-status-yellow px-2 whitespace-normal">
-            时间轴格式无效，请切换到源码修复。{lastValid && "当前保留上次有效画面，已暂停编辑。"}
+            时间轴格式无效，请切换到源码修复。
+            {lastValid && "当前保留上次有效画面，已暂停编辑。"}
           </div>
         )
       )}
@@ -846,6 +1048,90 @@ export function RemotionEditor({
                       </div>
                     )),
                   )}
+                {!playing &&
+                  boxes.map((box) => {
+                    const track = timeline.tracks.find((t) => t.clips.some((c) => c.id === box.clip));
+                    const clip = track?.clips.find((c) => c.id === box.clip);
+                    if (!clip || track?.locked || track?.hidden || track?.kind !== "video" || clip.opacity === 0)
+                      return null;
+                    const item = items.find((v) => v.id === clip.source)?.textLayers?.find((v) => v.id === box.id);
+                    if (!item) return null;
+                    const focused = selected === clip.id && layer?.id === item.id;
+                    return (
+                      <div
+                        key={JSON.stringify([clip.id, item.id])}
+                        className="rm-text-hit absolute"
+                        data-selected={focused}
+                        title={item.label + " · 拖动定位，Shift 锁轴，Alt 暂停吸附，双击编辑"}
+                        style={{
+                          left: (box.left / info.width) * 100 + "%",
+                          top: (box.top / info.height) * 100 + "%",
+                          width: (box.width / info.width) * 100 + "%",
+                          height: (box.height / info.height) * 100 + "%",
+                        }}
+                        onPointerDown={(e) => {
+                          if (e.button !== 0 || e.target !== e.currentTarget) return;
+                          const width = e.currentTarget.parentElement!.getBoundingClientRect().width;
+                          if (!width || textDrag.current) return;
+                          container.current?.focus({ preventScroll: true });
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          textDrag.current = {
+                            box,
+                            origin: positionOf(clip, box),
+                            pointer: e.pointerId,
+                            x: e.clientX,
+                            y: e.clientY,
+                            ratio: info.width / width,
+                            moved: false,
+                          };
+                          select(clip.id);
+                          setLayerId(item.id);
+                          setDockLeft(box.left + box.width / 2 > info.width * 0.6);
+                          setProperties(true);
+                        }}
+                        onPointerMove={dragText}
+                        onPointerUp={() => finishText()}
+                        onPointerCancel={() => finishText(true)}
+                        onLostPointerCapture={() => finishText(true)}
+                        onDoubleClick={() => setInline(true)}
+                      >
+                        {focused && inline && (
+                          <textarea
+                            autoFocus
+                            aria-label={item.label}
+                            className="ide-control absolute inset-0 w-full h-full"
+                            value={clip.overrides?.[item.id]?.text ?? item.text}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => updateLayer({ text: e.target.value }, true)}
+                            onBlur={() => {
+                              finishProperty();
+                              setInline(false);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing) return;
+                              if (e.key === "Escape") finishProperty(true);
+                              if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
+                                e.preventDefault();
+                                e.currentTarget.blur();
+                              }
+                            }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                {guides.x !== undefined && (
+                  <span
+                    className="rm-text-guide inset-y-0 border-l"
+                    style={{ left: (guides.x * 100) / info.width + "%" }}
+                  />
+                )}
+                {guides.y !== undefined && (
+                  <span
+                    className="rm-text-guide inset-x-0 border-t"
+                    style={{ top: (guides.y * 100) / info.height + "%" }}
+                  />
+                )}
               </div>
             )}
             {settings && info ? (
@@ -942,10 +1228,12 @@ export function RemotionEditor({
                 <Properties
                   key={selected}
                   clip={selectedClip}
-                  info={items.find((item) => item.id === selectedClip.source) ?? info}
-                  audio={!!timeline?.tracks.some((t) => t.kind === "audio" && t.clips.includes(selectedClip))}
+                  layers={layers}
+                  layer={layer}
+                  dockLeft={!!layer && dockLeft}
+                  choose={chooseLayer}
+                  updateLayer={updateLayer}
                   pinned={pinned}
-                  change={(patch, live) => edit((c) => [c.id === selected ? { ...c, ...patch } : c], live)}
                   finish={finishProperty}
                   pin={() => setPinned(!pinned)}
                   close={() => {
@@ -1039,7 +1327,14 @@ export function RemotionEditor({
                     };
                     commit({
                       ...timeline,
-                      tracks: [{ id: crypto.randomUUID(), kind: "video", clips: [clip] }, ...timeline.tracks],
+                      tracks: [
+                        {
+                          id: crypto.randomUUID(),
+                          kind: "video",
+                          clips: [clip],
+                        },
+                        ...timeline.tracks,
+                      ],
                     });
                     select(clip.id);
                     setProperties(true);
@@ -1048,6 +1343,20 @@ export function RemotionEditor({
                 >
                   ＋文字
                 </button>
+                {!!layers.length && !locked && (
+                  <button
+                    aria-expanded={expanded}
+                    onClick={() => {
+                      setExpanded(!expanded);
+                      if (!expanded)
+                        requestAnimationFrame(() =>
+                          viewport.current?.querySelector(".rm-layer-row")?.scrollIntoView({ block: "nearest" }),
+                        );
+                    }}
+                  >
+                    {expanded ? "▾" : "▸"} 文字图层 ({layers.length})
+                  </button>
+                )}
                 <button disabled={!selectedClip} onClick={() => setProperties(!properties)}>
                   属性
                 </button>
@@ -1169,7 +1478,9 @@ export function RemotionEditor({
               >
                 <div
                   className="rm-lanes"
-                  style={{ width: "calc(var(--label) + " + Math.ceil(frames * scale + 80) + "px)" }}
+                  style={{
+                    width: "calc(var(--label) + " + Math.ceil(frames * scale + 80) + "px)",
+                  }}
                 >
                   <div
                     className="rm-ruler"
@@ -1249,7 +1560,12 @@ export function RemotionEditor({
                           {!t.locked && !t.clips.length && (
                             <button
                               title="移除空轨道"
-                              onClick={() => commit({ ...timeline, tracks: timeline.tracks.filter((v) => v !== t) })}
+                              onClick={() =>
+                                commit({
+                                  ...timeline,
+                                  tracks: timeline.tracks.filter((v) => v !== t),
+                                })
+                              }
                             >
                               ×
                             </button>
@@ -1333,10 +1649,47 @@ export function RemotionEditor({
                       </div>
                     ),
                   )}
+                  {expanded &&
+                    editable &&
+                    !locked &&
+                    selectedClip &&
+                    layers.map((item) => {
+                      const text = selectedClip.overrides?.[item.id]?.text ?? item.text;
+                      return (
+                        <div className="rm-layer-row relative flex border-t border-ide-panel-border" key={item.id}>
+                          <div className="rm-label">
+                            <button
+                              className="truncate"
+                              aria-pressed={layer?.id === item.id}
+                              onClick={() => chooseLayer(item.id)}
+                            >
+                              {item.label} · {text}
+                            </button>
+                          </div>
+                          <div className="relative flex-1">
+                            <button
+                              className="rm-clip absolute truncate"
+                              data-selected={layer?.id === item.id}
+                              style={{
+                                left: item.from * scale,
+                                width: Math.max(3, (item.end - item.from) * scale),
+                              }}
+                              title={text}
+                              onClick={() => chooseLayer(item.id)}
+                            >
+                              {text}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   {guide !== undefined && (
                     <div
                       className="rm-head"
-                      style={{ transform: "translateX(" + guide * scale + "px)", background: "var(--ide-accent)" }}
+                      style={{
+                        transform: "translateX(" + guide * scale + "px)",
+                        background: "var(--ide-accent)",
+                      }}
                     />
                   )}
                   <div ref={head} className="rm-head" />
