@@ -45,8 +45,6 @@ import "./remotion.css";
 
 type Pane = "left" | "right";
 
-const trustedProjects = new Set<string>();
-
 function send(target: HTMLIFrameElement | null, data: unknown) {
   if (target?.src) target.contentWindow?.postMessage(data, new URL(target.src).origin);
 }
@@ -62,10 +60,6 @@ export function RemotionEditor({
   active: boolean;
   sourceRef: React.RefObject<HTMLDivElement | null>;
 }) {
-  const [running, setRunning] = useState(() => active && trustedProjects.has(tab.path));
-  useEffect(() => {
-    if (active && trustedProjects.has(tab.path)) setRunning(true);
-  }, [active, tab.path]);
   const [url, setUrl] = useState("");
   const [items, setItems] = useState<Info[]>([]);
   const [error, setError] = useState("");
@@ -132,6 +126,11 @@ export function RemotionEditor({
   };
   const content = tab.content ?? "";
   const project = useMemo(() => parseProject(content), [content]);
+  const [previewState, setPreviewState] = useState<"idle" | "running" | "stopped">("idle");
+  const running = previewState === "running";
+  useEffect(() => {
+    if (active && project && previewState === "idle") setPreviewState("running");
+  }, [active, project, previewState]);
   const [lastValid, setLastValid] = useState(project);
   useEffect(() => {
     if (project) setLastValid(project);
@@ -144,7 +143,8 @@ export function RemotionEditor({
   const timeline = draft ?? saved;
   const frames = timeline ? duration(timeline) : 1;
   const scale = zoom / (info?.fps ?? 30);
-  const selectedClip = timeline?.tracks.flatMap((t) => t.clips).find((c) => c.id === selected);
+  const selectedTrack = timeline?.tracks.find((t) => t.clips.some((c) => c.id === selected));
+  const selectedClip = selectedTrack?.clips.find((c) => c.id === selected);
   const layers = selectedClip
     ? visibleLayers(
         selectedClip,
@@ -152,7 +152,8 @@ export function RemotionEditor({
       )
     : [];
   const layer = layers.find((item) => item.id === layerId);
-  const locked = timeline?.tracks.some((t) => t.locked && t.clips.some((c) => c.id === selected));
+  const locked = selectedTrack?.locked;
+  const canShowProperties = selectedTrack?.kind === "video" && !locked;
   const textDrag = useRef<{
     box: TextBox;
     origin: TextPosition;
@@ -482,6 +483,7 @@ export function RemotionEditor({
     } else commit(next);
   }
   function chooseLayer(id: string) {
+    setSettings(false);
     setLayerId(id);
     setInline(false);
     setProperties(true);
@@ -889,8 +891,7 @@ export function RemotionEditor({
           <button
             disabled={!!progress}
             onClick={() => {
-              trustedProjects.delete(tab.path);
-              setRunning(false);
+              setPreviewState("stopped");
               setItems([]);
               setUrl("");
               setPlaying(false);
@@ -933,21 +934,12 @@ export function RemotionEditor({
           </div>
         )
       )}
-      {canInitialize && !running ? null : !running ? (
-        <div className="m-auto text-center whitespace-normal">
-          <p className="mb-3">预览将运行本地项目代码，请仅信任熟悉的项目。</p>
-          <button
-            disabled={!project}
-            className="ide-button ide-button-primary"
-            onClick={() => {
-              trustedProjects.add(tab.path);
-              setRunning(true);
-            }}
-          >
-            信任并预览（本次会话）
-          </button>
-        </div>
-      ) : (
+      {previewState === "stopped" && project && (
+        <button className="ide-button ide-button-primary m-auto" onClick={() => setPreviewState("running")}>
+          恢复预览
+        </button>
+      )}
+      {running && (
         <>
           <div
             ref={preview}
@@ -1223,11 +1215,14 @@ export function RemotionEditor({
             ) : (
               editable &&
               (properties || pinned) &&
-              !locked &&
+              canShowProperties &&
+              info &&
               selectedClip && (
                 <Properties
                   key={selected}
                   clip={selectedClip}
+                  info={items.find((item) => item.id === selectedClip.source) ?? info}
+                  change={(patch, live) => edit((c) => [c.id === selected ? { ...c, ...patch } : c], live)}
                   layers={layers}
                   layer={layer}
                   dockLeft={!!layer && dockLeft}
@@ -1357,7 +1352,7 @@ export function RemotionEditor({
                     {expanded ? "▾" : "▸"} 文字图层 ({layers.length})
                   </button>
                 )}
-                <button disabled={!selectedClip} onClick={() => setProperties(!properties)}>
+                <button disabled={!canShowProperties} onClick={() => setProperties(!properties)}>
                   属性
                 </button>
                 <button disabled={!selectedClip} onClick={() => edit((c) => splitClip(c, frame.current))}>
@@ -1433,7 +1428,7 @@ export function RemotionEditor({
                   }}
                   onClick={() => setMenu(undefined)}
                 >
-                  <button disabled={locked} onClick={() => setProperties(true)}>
+                  <button disabled={!canShowProperties} onClick={() => chooseLayer("")}>
                     片段属性
                   </button>
                   {selectedClip.asset && (
@@ -1618,7 +1613,11 @@ export function RemotionEditor({
                                   width: Math.max(3, c.length * scale),
                                   opacity: t.muted ? 0.45 : 1,
                                 }}
-                                onDoubleClick={() => setProperties(true)}
+                                onClick={(e) => {
+                                  if (t.kind !== "video" || t.locked || e.ctrlKey || e.shiftKey) return;
+                                  if (selected !== c.id) setIds([c.id, ...ids.filter((id) => id !== c.id)]);
+                                  chooseLayer("");
+                                }}
                                 onContextMenu={(e) => {
                                   e.preventDefault();
                                   if (!ids.includes(c.id)) select(c.id);
