@@ -1,0 +1,269 @@
+/* global window, document */
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync, mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {spawn, execFileSync} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {createRequire} from 'node:module';
+import {
+  duration,
+  moveClips,
+  snapDelta,
+  adjustClip,
+  splitClip,
+  parseProject,
+} from '../src/components/editor/remotion/timeline.ts';
+
+test('裁剪和分割保持源帧连续', () => {
+  const clip = {id: 'a', from: 12, trim: 3, length: 100};
+  const left = adjustClip(clip, 'left', 8, 120);
+  assert.deepEqual([left.from, left.trim, left.length], [20, 11, 92]);
+  assert.equal(adjustClip(left, 'right', 200, 120).length, 109);
+  assert.equal(adjustClip(left, 'move', -30, 120).from, 0);
+  const [a, b] = splitClip(left, 30);
+  assert.equal(a.trim + a.length, b.trim);
+  assert.equal(a.from + a.length, b.from);
+  assert.equal(parseProject('{}'), null);
+});
+
+test(
+  '品牌项目预览、热替换、媒体分析、多轨导出与取消',
+  {skip: !process.env.REMOTION_EDGE_TEST, timeout: 120000},
+  async () => {
+    const brand = resolve('content/brand');
+    const {chromium} = createRequire(resolve(brand, 'package.json'))('playwright-core');
+    const cwd = mkdtempSync(resolve(brand, '.preview-test-'));
+    let child, browser;
+    try {
+      mkdirSync(resolve(cwd, 'src'));
+      for (const file of ['package.json', 'src/index.jsx', 'src/promo.jsx'])
+        copyFileSync(resolve(brand, file), resolve(cwd, file));
+      const read = (file) => readFileSync(resolve('src-tauri/src/commands/remotion', file), 'utf8');
+      child = spawn(process.execPath, ['--input-type=module', '-e', read('server.mjs')], {
+        cwd,
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'inherit'],
+      });
+      const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]();
+      child.stdin.write(
+        JSON.stringify({
+          native: read('native.mjs'),
+          preview: read('preview.jsx'),
+          media: read('media.mjs'),
+          render: read('render.mjs'),
+          encoder: readFileSync(resolve(brand, 'src/encode.jsx'), 'utf8'),
+        }) + '\n',
+      );
+      const url = (await lines.next()).value;
+      assert.match(url, /^http:/);
+      browser = await chromium.launch({channel: 'msedge'});
+      const page = await browser.newPage();
+      page.setDefaultTimeout(6000);
+      page.on('pageerror', (error) => console.error(error.message));
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') console.error(msg.text());
+      });
+      await page.setContent(
+        '<script>window.events=[];onmessage=e=>events.push(e.data)</script><iframe sandbox="allow-scripts allow-same-origin" src="' +
+          url +
+          '"></iframe>',
+      );
+      const receive = async (key) => {
+        await page.waitForFunction((k) => window.events.some((e) => e[k] !== undefined || e.error), key);
+        const data = await page.evaluate(() => window.events.splice(0));
+        const event = data.find((e) => e[key] !== undefined || e.error);
+        assert.ok(key in event, JSON.stringify(data));
+        return event[key];
+      };
+      const send = (data) =>
+        page.evaluate((d) => document.querySelector('iframe').contentWindow.postMessage(d, '*'), data);
+      const [info] = await receive('items');
+      assert.equal(info.id, 'NexusDeskPromo');
+      const clip = {id: 'a', from: 0, length: 600, trim: 0, source: info.id};
+      const timeline = {id: info.id, duration: 600, tracks: [{kind: 'video', clips: [clip]}]};
+      await send({timeline});
+      const frame = page.frames()[1];
+      await frame.waitForSelector('#player div div');
+      await frame.evaluate(() => (window.marker = 42));
+      await send({seek: 92});
+      await page.waitForFunction(() => window.events.some((e) => e.frame === 92));
+      const before = await frame.locator('#player').innerText();
+      assert.ok(before.length > 0);
+      const source = resolve(cwd, 'src/promo.jsx');
+      writeFileSync(source, 'export function {');
+      assert.match(await receive('error'), /promo/);
+      writeFileSync(
+        source,
+        "import React from 'react'; import {useCurrentFrame} from 'remotion'; export const Promo=()=> <div>HotPreview {useCurrentFrame()}</div>;",
+      );
+      await receive('items');
+      timeline.tracks[0].clips = splitClip(clip, 80);
+      await send({timeline});
+      await frame.waitForFunction(() => document.querySelector('#player').innerText.includes('HotPreview 92'));
+      assert.equal(await frame.evaluate(() => window.marker), 42);
+      await send({
+        changes: [{id: 'p', kind: 'video', order: ['a'], clips: [{...clip, trim: 1}]}],
+        order: ['p'],
+        duration: 600,
+      });
+      await frame.waitForFunction(() => document.querySelector('#player').innerText.includes('HotPreview 93'));
+      assert.equal(await frame.evaluate(() => window.marker), 42);
+      await send({action: 'toggle'});
+      await page.waitForFunction(() => window.events.some((e) => e.frame > 92));
+      await send({action: 'pause'});
+      const request = async (data) => {
+        child.stdin.write(JSON.stringify(data) + '\n');
+        while (true) {
+          const reply = JSON.parse((await lines.next()).value);
+          assert.ok(!reply.error, reply.error);
+          if (!reply.progress) return reply;
+          console.log(reply.progress);
+        }
+      };
+      const native = await request({action: 'analyze', id: info.id, duration: 600});
+      assert.equal(native.rows[1].kind, 'React');
+      assert.equal(native.rows[1].path, source);
+      await send({validateProps: {id: info.id, props: {title: '示例'}, request: 'props'}});
+      assert.equal(await receive('validated'), 'props');
+      writeFileSync(
+        source,
+        [
+          "import {Sequence, useCurrentFrame} from 'remotion';",
+          'export const Promo=()=> <Sequence from={5} durationInFrames={120}><div>Native {useCurrentFrame()}</div></Sequence>;',
+        ].join('\n'),
+      );
+      await receive('items');
+      const parsed = await request({action: 'analyze', id: info.id, duration: 600});
+      const {patch} = await request({action: 'patch', revision: parsed.revision, index: 2, field: 'from', value: 7});
+      assert.equal(patch.source.slice(patch.from, patch.to), '5');
+      writeFileSync(source, patch.source.slice(0, patch.from) + patch.insert + patch.source.slice(patch.to));
+      await receive('items');
+      await send({timeline, restore: {frame: 92}});
+      await frame.waitForFunction(() => document.querySelector('#player').innerText.includes('Native 92'));
+      assert.equal(await frame.evaluate(() => window.marker), 42);
+      mkdirSync(resolve(cwd, 'public'));
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=1', resolve(cwd, 'public/a.wav')]);
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=blue:s=320x180:d=1',
+        resolve(cwd, 'public/v.mp4'),
+      ]);
+      for (const asset of ['a.wav', 'v.mp4']) {
+        const {media} = await request({action: 'inspect', asset});
+        assert.match(media.preview, /^data:image/);
+      }
+      const output = resolve(cwd, 'test.mp4');
+      const segment = {trim: 0, from: 0, length: 12, asset: 'a.wav'};
+      timeline.duration = 12;
+      timeline.tracks.unshift(
+        {kind: 'video', clips: [{...segment, id: 'v', asset: 'v.mp4'}]},
+        {kind: 'audio', clips: [{...segment, id: 'a', volume: 0.5}]},
+        {kind: 'audio', clips: [{...segment, id: 'b', from: 3, fadeIn: 3}]},
+      );
+      for (const mode of ['gpu', 'cpu', ...(process.env.REMOTION_STANDARD_TEST ? ['standard'] : [])]) {
+        assert.ok((await request({action: 'export', timeline, info, output, bitrate: 10000000, mode})).done);
+        assert.ok(readFileSync(output).length > 1000);
+        const decode = (args) => execFileSync('ffmpeg', ['-v', 'error', '-i', output, ...args, '-']);
+        const pixel = decode(['-frames:v', '1', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo']);
+        assert.ok(pixel[2] > 200, mode + ' ' + pixel.toString('hex'));
+        const pcm = decode(['-ac', '1', '-ar', '48000', '-f', 's16le']);
+        const peak = (offset) => Math.max(...new Int16Array(pcm.buffer, pcm.byteOffset + offset * 2, 2000));
+        assert.ok(peak(12000) > peak(1000) * 2);
+      }
+      await request({
+        action: 'export',
+        timeline,
+        info,
+        output,
+        bitrate: 3000000,
+        mode: 'gpu',
+        startFrame: 2,
+        endFrame: 9,
+        outWidth: 640,
+        outHeight: 360,
+        outFps: 60,
+      });
+      const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', output]));
+      assert.equal(probe.streams[0].nb_frames, '16');
+      assert.equal(probe.streams[0].width, 640);
+      const original = readFileSync(output);
+      child.stdin.write(
+        JSON.stringify({action: 'export', key: 'job', timeline, info, output, bitrate: 10000000, mode: 'cpu'}) + '\n',
+      );
+      await lines.next();
+      child.stdin.write(JSON.stringify({action: 'cancel', key: 'cancel'}) + '\n');
+      while (true) {
+        const reply = JSON.parse((await lines.next()).value);
+        if (reply.key === 'job' && !reply.progress) {
+          assert.ok(reply.cancelled);
+          break;
+        }
+      }
+      assert.deepEqual(readFileSync(output), original);
+      if (process.env.REMOTION_STANDARD_TEST) {
+        writeFileSync(
+          source,
+          "import React from 'react'; import {Audio,staticFile} from 'remotion'; export const Promo=()=> <Audio src={staticFile('a.wav')}/>;",
+        );
+        await receive('items');
+        const embedded = {...timeline, tracks: [timeline.tracks.at(-1)]};
+        await request({action: 'export', timeline: embedded, info, output, bitrate: 3000000, mode: 'gpu'});
+        const audio = execFileSync('ffmpeg', [
+          '-v',
+          'error',
+          '-i',
+          output,
+          '-ac',
+          '1',
+          '-ar',
+          '48000',
+          '-f',
+          's16le',
+          '-',
+        ]);
+        assert.ok(Math.max(...new Int16Array(audio.buffer, audio.byteOffset, 10000)) > 100);
+      }
+      if (process.env.REMOTION_FULL_TEST) {
+        copyFileSync(resolve(brand, 'src/promo.jsx'), source);
+        await receive('items');
+        timeline.duration = 600;
+        timeline.tracks.shift();
+        assert.ok((await request({action: 'export', timeline, info, output, bitrate: 10000000, mode: 'gpu'})).done);
+      }
+    } finally {
+      child?.kill();
+      await browser?.close();
+      rmSync(cwd, {recursive: true, force: true});
+    }
+  },
+);
+test('裁短总时长、多选跨轨移动、锁定和吸附', () => {
+  const base = {
+    tracks: [
+      {
+        id: 'one',
+        kind: 'video',
+        clips: [
+          {id: 'x', from: 0, length: 20},
+          {id: 'y', from: 30, length: 40},
+        ],
+      },
+      {id: 'two', kind: 'video', clips: []},
+      {id: 'three', kind: 'audio', locked: true, clips: [{id: 'locked', from: 0, length: 5}]},
+    ],
+  };
+  assert.equal(duration(base), 70);
+  assert.deepEqual(snapDelta(base, ['x'], 'move', 9, 30, 2, 100), {delta: 10, guide: 30});
+  const next = moveClips(base, ['x', 'y', 'locked'], 5, 'two');
+  assert.deepEqual(
+    next.tracks[1].clips.map((c) => c.from),
+    [5, 35],
+  );
+  assert.equal(next.tracks[2].clips[0].from, 0);
+  assert.equal(duration(next), 75);
+});

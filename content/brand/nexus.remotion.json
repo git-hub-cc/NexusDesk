@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "timelines": [
+    {
+      "id": "NexusDeskPromo",
+      "tracks": [
+        {
+          "id": "picture",
+          "kind": "video",
+          "clips": [
+            {
+              "id": "original",
+              "source": "NexusDeskPromo",
+              "from": 0,
+              "trim": 0,
+              "length": 600,
+              "x": 105,
+              "y": 111
+            }
+          ]
+        },
+        {
+          "id": "sound",
+          "kind": "audio",
+          "clips": [],
+          "solo": false
+        }
+      ]
+    }
+  ]
+}

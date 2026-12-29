@@ -14,6 +14,7 @@ pub mod http;
 pub mod media;
 pub mod music;
 pub mod projects;
+pub mod remotion;
 pub mod settings;
 pub mod speech;
 pub mod terminal;

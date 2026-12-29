@@ -305,6 +305,9 @@ pub fn run() {
                 return true;
             }
             let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool> = Box::new(tauri::generate_handler![
+            commands::remotion::remotion_start,
+            commands::remotion::remotion_request,
+            commands::remotion::remotion_stop,
             commands::terminal::terminal_drop::enable_terminal_file_drop,
             commands::android::android_mirror::mirror_devices,
             commands::android::android_mirror::mirror_track_devices,
