@@ -88,7 +88,7 @@ export const musicApi = {
 export interface VideoToolStatus { ytDlpAvailable: boolean; path: string | null; ffmpegAvailable: boolean }
 export interface ManagedSoftware { id: string; name: string }
 export interface SoftwarePackage extends ManagedSoftware { version: string }
-export interface InstalledSoftware extends SoftwarePackage { bundled: boolean; managed: boolean }
+export interface InstalledSoftware extends SoftwarePackage { bundled: boolean; managed: boolean; builtIn: boolean }
 export interface SoftwareInventory {
     installed: InstalledSoftware[];
     available: ManagedSoftware[];

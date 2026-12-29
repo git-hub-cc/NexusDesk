@@ -177,6 +177,7 @@ export function SoftwareSettings() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-medium">{item.name}</span>
+              {item.builtIn && <span className="text-ui-sm/4 text-ide-text-muted">内置软件</span>}
               {item.bundled && <span className="text-ui-sm/4 text-ide-status-green">随包软件</span>}
             </div>
             <div className="flex flex-wrap gap-x-2 text-ui-sm/4 text-ide-text-muted">
@@ -203,7 +204,7 @@ export function SoftwareSettings() {
               </span>}
             </div>}
           </div>
-          {item.managed && <button
+          {!item.builtIn && <button
             type="button"
             disabled={controlsDisabled}
             onClick={() => void run([item], "uninstall")}

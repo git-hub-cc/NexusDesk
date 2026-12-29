@@ -80,6 +80,94 @@ pub struct InstalledSoftware {
     package: SoftwarePackage,
     bundled: bool,
     managed: bool,
+    built_in: bool,
+}
+
+// 除 Windows 自身的限制外，保护软件管理和桌面界面依赖的组件。
+const WINDOWS_COMMON: &[&str] = &[
+    "Microsoft.AppInstaller",
+    "Microsoft.DesktopAppInstaller",
+    "Microsoft.WindowsStore",
+    "Microsoft.StorePurchaseApp",
+    "Microsoft.Edge",
+    "Microsoft.MicrosoftEdge.Stable",
+    "Microsoft.EdgeWebView2Runtime",
+    "Microsoft.Win32WebViewHost",
+    "Microsoft.Windows.StartMenuExperienceHost",
+    "Microsoft.Windows.ShellExperienceHost",
+    "Microsoft.LockApp",
+    "windows.immersivecontrolpanel",
+    "MicrosoftWindows.Client.CBS",
+];
+const WINDOWS_10: &[&str] = &[
+    "Microsoft.MicrosoftEdge",
+    "Microsoft.Windows.Search",
+    "Microsoft.Windows.Cortana",
+    "Microsoft.Windows.SecHealthUI",
+];
+const WINDOWS_11: &[&str] = &[
+    "Microsoft.SecHealthUI",
+    "MicrosoftWindows.Client.Core",
+    "MicrosoftWindows.Client.FileExp",
+    "MicrosoftWindows.Client.WebExperience",
+    "MicrosoftWindows.Client.StartMenu",
+];
+
+struct WindowsProtection {
+    build: Option<u32>,
+    non_removable: HashSet<String>,
+}
+
+impl WindowsProtection {
+    async fn load() -> Self {
+        #[cfg(windows)]
+        let build = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+            .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+            .and_then(|key| key.get_value::<String, _>("CurrentBuildNumber"))
+            .ok()
+            .and_then(|value| value.parse().ok());
+        #[cfg(not(windows))]
+        let build = None;
+        let mut command = hidden_async_command("powershell.exe");
+        command.kill_on_drop(true).args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-AppxPackage | Where-Object NonRemovable | Select-Object -ExpandProperty Name",
+        ]);
+        let non_removable = match tokio::time::timeout(Duration::from_secs(10), command.output())
+            .await
+        {
+            Ok(Ok(output)) if output.status.success() => String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(str::to_ascii_lowercase)
+                .collect(),
+            _ => HashSet::new(),
+        };
+        Self {
+            build,
+            non_removable,
+        }
+    }
+
+    fn contains(&self, id: &str) -> bool {
+        let id = id.to_ascii_lowercase();
+        let name = if let Some(package) = id.strip_prefix("msix\\") {
+            package.split('_').next().unwrap_or(package)
+        } else if id.starts_with("arp\\") {
+            match id.rsplit('\\').next() {
+                Some("microsoft edge" | "microsoft edgewebview") => return true,
+                _ => return false,
+            }
+        } else {
+            &id
+        };
+        let matches = |list: &[&str]| list.iter().any(|entry| entry.eq_ignore_ascii_case(name));
+        self.non_removable.contains(name)
+            || matches(WINDOWS_COMMON)
+            || (self.build.is_none_or(|build| build < 22000) && matches(WINDOWS_10))
+            || (self.build.is_none_or(|build| build >= 22000) && matches(WINDOWS_11))
+    }
 }
 
 #[derive(Serialize)]
@@ -336,7 +424,10 @@ async fn remove_bundled_software(directory: &std::path::Path) -> Result<(), Stri
 
 #[tauri::command]
 pub async fn managed_software_inventory() -> Result<SoftwareInventory, String> {
-    let listed = query_packages(&["list", "--accept-source-agreements"]).await;
+    let (listed, protection) = tokio::join!(
+        query_packages(&["list", "--accept-source-agreements"]),
+        WindowsProtection::load()
+    );
     #[cfg(windows)]
     let codex_launch = codex_launch().await;
     #[cfg(not(windows))]
@@ -366,6 +457,7 @@ pub async fn managed_software_inventory() -> Result<SoftwareInventory, String> {
                 },
                 bundled,
                 managed: true,
+                built_in: protection.contains(software.id),
             });
         } else if list_error.is_none() {
             available.push(software);
@@ -379,6 +471,7 @@ pub async fn managed_software_inventory() -> Result<SoftwareInventory, String> {
     let mut remaining: Vec<_> = system
         .into_iter()
         .map(|(id, package)| InstalledSoftware {
+            built_in: protection.contains(&id),
             package,
             bundled: false,
             managed: search_installed.contains(&id),
@@ -446,7 +539,8 @@ fn parse_package_table(output: &str) -> Result<Vec<SoftwarePackage>, String> {
             let version = line[version_start..at(after_version)].trim();
             if name.is_empty()
                 || id.is_empty()
-                || id.chars().any(char::is_whitespace)
+                || id.contains('…')
+                || (id.chars().any(char::is_whitespace) && !id.starts_with("ARP\\"))
                 || version.is_empty()
             {
                 return None;
@@ -598,32 +692,50 @@ pub async fn managed_software_install(id: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn managed_software_uninstall(id: String) -> Result<(), String> {
     let _operation = SOFTWARE_OPERATION.lock().await;
-    let built_in = SOFTWARE
+    let recommended = SOFTWARE
         .iter()
         .find(|software| software.id.eq_ignore_ascii_case(&id));
-    if built_in.is_none() && !search_installations()?.contains(&id.to_ascii_lowercase()) {
-        return Err("该软件没有 NexusDesk 安装记录".into());
+    let protection = WindowsProtection::load().await;
+    if protection.contains(&id) {
+        return Err("内置软件不支持卸载".into());
     }
-    let id = built_in.map_or(id.as_str(), |software| software.id);
+    let id = recommended.map_or(id.as_str(), |software| software.id);
     if let Some((directory, entry)) = bundled_software(id)
         && entry.is_file()
     {
         remove_bundled_software(&directory).await?;
         return Ok(());
     }
-    if package_is_installed(id).await? {
-        winget(&["uninstall", "--id", id, "--exact", "--source", "winget"]).await?;
-        if package_is_installed(id).await? {
-            return Err(format!(
-                "winget 已返回成功，但 {id} 仍显示为已安装。请刷新软件状态后重试。"
-            ));
-        }
+    // 本地 ARP 和 MSIX 包可能没有对应的 WinGet 社区源条目。
+    let packages = query_packages(&["list", "--accept-source-agreements"]).await?;
+    let Some(package) = packages
+        .iter()
+        .find(|item| item.id.eq_ignore_ascii_case(id))
+    else {
+        return Err("未找到已安装的软件，请刷新软件状态后重试。".into());
+    };
+    let id = package.id.as_str();
+    winget(&[
+        "uninstall",
+        "--id",
+        id,
+        "--exact",
+        "--accept-source-agreements",
+    ])
+    .await?;
+    if !query_packages(&["list", "--id", id, "--exact", "--accept-source-agreements"])
+        .await?
+        .is_empty()
+    {
+        return Err(format!(
+            "winget 已返回成功，但 {id} 仍显示为已安装。请刷新软件状态后重试。"
+        ));
     }
-    if built_in.is_none() {
+    if recommended.is_none() {
         with_global_db(|conn| {
             conn.execute(
                 "DELETE FROM software_installations WHERE package_id = ?1",
-                [id],
+                [id.to_ascii_lowercase()],
             )
             .map(|_| ())
             .map_err(|error| format!("软件已卸载，但无法清除安装记录：{error}"))
@@ -634,7 +746,28 @@ pub async fn managed_software_uninstall(id: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_package_table;
+    use super::{WindowsProtection, parse_package_table};
+
+    #[test]
+    fn protects_windows_packages_by_build_and_identity() {
+        let mut policy = WindowsProtection {
+            build: Some(19045),
+            non_removable: ["microsoft.locked".to_owned()].into(),
+        };
+        assert!(policy.contains(r"MSIX\Microsoft.Windows.Search_1.0_neutral__abc"));
+        assert!(!policy.contains("MicrosoftWindows.Client.Core"));
+        policy.build = Some(22000);
+        assert!(policy.contains("MicrosoftWindows.Client.Core"));
+        assert!(!policy.contains("Microsoft.Windows.Search"));
+        assert!(policy.contains("MICROSOFT.APPINSTALLER"));
+        assert!(policy.contains(r"MSIX\Microsoft.Locked_1.0_x64__abc"));
+        assert!(policy.contains(r"ARP\Machine\X86\Microsoft Edge"));
+        assert!(!policy.contains("Microsoft.Edge.Beta"));
+        assert!(!policy.contains(r"MSIX\Microsoft.WindowsCalculator_1.0_x64__abc"));
+        policy.build = None;
+        assert!(policy.contains("Microsoft.Windows.Search"));
+        assert!(policy.contains("MicrosoftWindows.Client.Core"));
+    }
 
     #[test]
     fn parses_localized_package_columns() {
