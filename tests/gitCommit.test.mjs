@@ -21,7 +21,7 @@ const compiled = ts.transpileModule(`${runSource}\nreturn ${commitSource};`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText;
 
-async function submit({ failSave = false, failStage = false } = {}) {
+async function submit({ failSave = false, failStage = false, edited = true, externalStage = false } = {}) {
   let disk = 'old';
   let index = 'old';
   let committed;
@@ -33,6 +33,15 @@ async function submit({ failSave = false, failStage = false } = {}) {
   const execute = new Function('gitApi', 'flushPendingWrites', 'files', 'root', 'message',
     'locked', 'pendingRef', 'mounted', 'setBusy', 'setError', 'setNotice', 'refresh', 'changeMessage', 'setOperation', 'setStage', 'mergeInProgress', compiled);
   await execute({
+    invalidateStatus() { calls.push(['invalidate']); },
+    async status() {
+      calls.push(['status']);
+      return [
+        { path: 'notes/a.md', staged: true, unstaged: disk !== index },
+        { path: 'other/a.md', staged: externalStage, unstaged: true },
+        { path: 'deleted.md', staged: true, unstaged: false },
+      ];
+    },
     async stageMany(root, paths, staged) {
       calls.push(['stageMany', paths, staged]);
       if (failStage) throw new Error('stage failed');
@@ -42,7 +51,7 @@ async function submit({ failSave = false, failStage = false } = {}) {
   }, async () => {
     calls.push(['save']);
     if (failSave) throw new Error('save failed');
-    disk = 'latest editor content';
+    if (edited) disk = 'latest editor content';
   }, [
     { path: 'notes/a.md', staged: true },
     { path: 'other/a.md', staged: false },
@@ -57,12 +66,23 @@ test('commit includes flushed edits and restages only selected paths before comm
   const result = await submit();
   assert.equal(result.committed, 'latest editor content');
   assert.deepEqual(result.calls, [
-    ['save'], ['stageMany', ['notes/a.md', 'deleted.md'], true], ['commit'],
+    ['save'], ['invalidate'], ['status'], ['stageMany', ['notes/a.md'], true], ['commit'],
   ]);
   assert.equal(result.error, '');
   assert.equal(result.operation, '正在提交');
   assert.deepEqual(result.stages, ['正在保存文件', '正在提交', '正在刷新 Git 状态']);
   assert.equal(result.busy, false);
+});
+
+test('unchanged staged files need no index write', async () => {
+  const result = await submit({ edited: false });
+  assert.deepEqual(result.calls, [['save'], ['invalidate'], ['status'], ['commit']]);
+});
+
+test('external changes to the staged selection prevent an unintended commit', async () => {
+  const result = await submit({ externalStage: true });
+  assert.match(result.error, /暂存区已变化/);
+  assert.deepEqual(result.calls, [['save'], ['invalidate'], ['status']]);
 });
 
 test('save or restage failure prevents commit', async () => {
@@ -71,7 +91,7 @@ test('save or restage failure prevents commit', async () => {
     assert.equal(result.committed, undefined);
     assert.match(result.error, options.failSave ? /save failed/ : /stage failed/);
     assert.deepEqual(result.calls, options.failSave ? [['save']] : [
-      ['save'], ['stageMany', ['notes/a.md', 'deleted.md'], true],
+      ['save'], ['invalidate'], ['status'], ['stageMany', ['notes/a.md'], true],
     ]);
     assert.equal(result.calls.some(call => call[0] === 'commit'), false);
     assert.equal(result.busy, false);

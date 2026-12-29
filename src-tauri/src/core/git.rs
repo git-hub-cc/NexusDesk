@@ -300,27 +300,39 @@ pub fn stage(repo_path: &str, path: &str, staged: bool) -> Result<(), String> {
 }
 
 pub fn stage_many(repo_path: &str, paths: &[String], staged: bool) -> Result<(), String> {
-    let paths: std::collections::BTreeSet<&str> = paths.iter().map(String::as_str).collect();
-    for path in &paths {
+    if staged {
+        update_index(repo_path, paths, &[])
+    } else {
+        update_index(repo_path, &[], paths)
+    }
+}
+
+pub fn update_index(repo_path: &str, stage: &[String], unstage: &[String]) -> Result<(), String> {
+    use std::collections::BTreeSet;
+
+    let stage: BTreeSet<_> = stage.iter().map(String::as_str).collect();
+    let unstage: BTreeSet<_> = unstage.iter().map(String::as_str).collect();
+    if !stage.is_disjoint(&unstage) {
+        return Err("同一路径不能同时暂存和取消暂存".into());
+    }
+    for path in stage.iter().chain(&unstage) {
         valid_path(path)?;
     }
-    if paths.is_empty() {
+    if stage.is_empty() && unstage.is_empty() {
         return Ok(());
     }
     let repo = open(repo_path)?;
     let mut index = repo.index().map_err(|e| e.to_string())?;
-    // 写入前校验所有路径，避免校验失败留下部分暂存结果。
-    for path in &paths {
-        let status = match repo.status_file(Path::new(path)) {
-            Ok(status) => status,
-            Err(error) if !staged && error.code() == ErrorCode::NotFound => Status::CURRENT,
-            Err(error) => return Err(error.to_string()),
-        };
-        if status.is_conflicted() {
-            return Err(format!("请先解决文件冲突：{path}"));
+    // 冲突记录位于索引的第 1 至 3 阶段，无需逐文件扫描工作区。
+    if index.has_conflicts() {
+        for path in stage.iter().chain(&unstage) {
+            if (1..=3).any(|level| index.get_path(Path::new(path), level).is_some()) {
+                return Err(format!("请先解决文件冲突：{path}"));
+            }
         }
-        if staged
-            && index.get_path(Path::new(path), 0).is_none()
+    }
+    for path in &stage {
+        if index.get_path(Path::new(path), 0).is_none()
             && repo
                 .status_should_ignore(Path::new(path))
                 .map_err(|e| e.to_string())?
@@ -328,13 +340,13 @@ pub fn stage_many(repo_path: &str, paths: &[String], staged: bool) -> Result<(),
             return Err(format!("此文件已被 Git 忽略，不能暂存：{path}"));
         }
     }
-    if !staged {
+    if !unstage.is_empty() {
         let mut original = git2::Index::new().map_err(|e| e.to_string())?;
         if let Some(tree) = head_tree(&repo)? {
             original.read_tree(&tree).map_err(|e| e.to_string())?;
         }
         // 按完整路径恢复索引，避免方括号等字符被解释为匹配模式。
-        for path in paths {
+        for path in unstage {
             if let Some(entry) = original.get_path(Path::new(path), 0) {
                 index.add(&entry).map_err(|e| e.to_string())?;
             } else {
@@ -345,16 +357,20 @@ pub fn stage_many(repo_path: &str, paths: &[String], staged: bool) -> Result<(),
                 }
             }
         }
-        return index.write().map_err(|e| e.to_string());
     }
     let workdir = repo.workdir().ok_or("Bare repository")?;
-    for path in paths {
-        if workdir.join(path).symlink_metadata().is_ok() {
-            index.add_path(Path::new(path)).map_err(|e| e.to_string())?;
-        } else {
-            index
-                .remove_path(Path::new(path))
-                .map_err(|e| e.to_string())?;
+    for path in stage {
+        match workdir.join(path).symlink_metadata() {
+            Ok(_) => index.add_path(Path::new(path)).map_err(|e| e.to_string())?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if index.get_path(Path::new(path), 0).is_none() {
+                    return Err(format!("文件已不存在，请刷新 Git 状态：{path}"));
+                }
+                index
+                    .remove_path(Path::new(path))
+                    .map_err(|e| e.to_string())?;
+            }
+            Err(e) => return Err(e.to_string()),
         }
     }
     index.write().map_err(|e| e.to_string())

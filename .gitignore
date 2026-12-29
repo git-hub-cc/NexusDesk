@@ -1,6 +1,6 @@
-/node_modules
-/dist
-/release
+node_modules
+dist
+release
 /.release-tools
 /src-tauri/resources/software/
 /src-tauri/resources/full-installers/
@@ -8,7 +8,6 @@
 /res.md
 /00code.md
 /src-tauri/target
-/website/node_modules/
 /website/dist/
 /website/.astro/
 /website/public/logo.svg

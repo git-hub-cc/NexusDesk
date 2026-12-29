@@ -303,6 +303,28 @@ mod tests {
     }
 
     #[test]
+    fn mixed_index_update_writes_once_and_preserves_selection_on_failure() {
+        let f = Fixture::new();
+        f.write("note");
+        std::fs::write(f.0.join("other.md"), "other").unwrap();
+        stage(f.path(), "note.md", true).unwrap();
+        let note = ["note.md".into()];
+        assert!(update_index(f.path(), &note, &note).is_err());
+        assert!(update_index(f.path(), &["missing.md".into()], &note).is_err());
+        let staged = || {
+            get_status(f.path())
+                .unwrap()
+                .into_iter()
+                .filter(|file| file.staged)
+                .map(|file| file.path)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(staged(), ["note.md"]);
+        update_index(f.path(), &["other.md".into()], &note).unwrap();
+        assert_eq!(staged(), ["other.md"]);
+    }
+
+    #[test]
     fn batch_stage_rejects_conflicts_without_staging_other_paths() {
         let f = Fixture::new();
         f.write("base");

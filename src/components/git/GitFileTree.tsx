@@ -1,4 +1,3 @@
-import { isStringArray } from "@/utils/jsonTypes";
 import { observeElementSize } from "@/utils/elementSize";
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder } from "lucide-react";
@@ -84,13 +83,9 @@ export function GitFileTree<T extends { path: string }>({ files, rootName, rootP
     if (!element) return;
     return observeElementSize(element, size => setHeight(size.height), { box: "client", measureImmediately: true });
   }, []);
-  // 暂存状态变化时保留树结构，避免重复构建和排序。
-  const pathsKey = JSON.stringify(files.map(file => file.path));
-  const nodes = useMemo(() => {
-    const paths: unknown = JSON.parse(pathsKey);
-    if (!isStringArray(paths)) throw new Error("Git 文件树路径无效");
-    return buildGitTree(paths, rootName);
-  }, [pathsKey, rootName]);
+  // Git 路径不含空字符，使用它分隔路径，暂存状态变化时复用树结构。
+  const pathsKey = useMemo(() => files.map(file => file.path).join("\0"), [files]);
+  const nodes = useMemo(() => buildGitTree(pathsKey ? pathsKey.split("\0") : [], rootName), [pathsKey, rootName]);
   const byPath = useMemo(() => new Map(files.map(file => [file.path, file])), [files]);
   const summary = useMemo(() => summarizeGitTree(nodes, path => {
     const file = byPath.get(path)!;

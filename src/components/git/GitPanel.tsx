@@ -1,5 +1,5 @@
 import { storedNumber, useProjectUIState } from "@/hooks/usePersistentState";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import { ArrowUpToLine, createLucideIcon, Copy, GitCommit, RefreshCw, RotateCcw, Undo2, Upload, Download } from "lucide-react";
 import { gitApi, fsApi, type GitStagedStats, type GitFileStatus, type GitLogEntry, type GitRevisionChange } from "@/utils/api";
@@ -19,6 +19,8 @@ const CloudSync = createLucideIcon("CloudSync", [
     ["path", { d: "M8 14h8l-2-2m2 2-2 2", key: "right-arrow" }],
     ["path", { d: "M16 20H8l2-2m-2 2 2 2", key: "left-arrow" }],
 ]);
+
+const LINE_STATS_FILE_LIMIT = 1000;
 
 export function GitPanel({ active = true }: { active?: boolean }) {
     const root = useWorkspaceStore(s => s.rootPath);
@@ -96,9 +98,11 @@ function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
     const [busy, setBusy] = useState(false);
     const [operation, setOperation] = useState("");
     const [stage, setStage] = useState("");
-    const [pending, setPending] = useState<Set<string>>(new Set());
+    const [pending, setPending] = useState(new Map<string, boolean>());
+    const [writing, setWriting] = useState(new Set<string>());
+    const batch = useRef<Map<string, boolean> | null>(null);
     const [statusUpdatedAt, setStatusUpdatedAt] = useState<Date | null>(null);
-    const pendingRef = useRef(new Set<string>());
+    const pendingRef = useRef(new Map<string, boolean>());
     const queue = useRef(Promise.resolve());
     const historyLimit = useRef(100);
     const historyRequest = useRef(0);
@@ -106,7 +110,7 @@ function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
     const [historyError, setHistoryError] = useState("");
     const deferredRefresh = useRef<"full" | "status" | null>("full");
     const statsQueue = useRef(Promise.resolve());
-    const [stats, setStats] = useState<{ files: GitFileStatus[]; totals?: GitStagedStats }>();
+    const [stats, setStats] = useState<{ snapshot: Date | null; totals?: GitStagedStats }>();
     const [fileWidth, setFileWidth] = useProjectUIState(root, "git.fileWidth", value => storedNumber(value, 44, 20, 70));
     const [messageWidth, setMessageWidth] = useProjectUIState(root, "git.messageWidth", value => storedNumber(value, 24, 16, 45));
     const [resizing, setResizing] = useState(false);
@@ -155,11 +159,12 @@ function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
         ]);
         if (mounted.current && request === statusRequest.current) {
             setFiles(previous => {
-                const old = new Map(previous.map(f => [f.path, f]));
-                return status.map(f => {
-                    const existing = old.get(f.path);
-                    return existing && JSON.stringify(existing) === JSON.stringify(f) ? existing : f;
-                });
+                return previous.length === status.length && status.every((file, i) => {
+                    const old = previous[i];
+                    return old.path === file.path && old.worktreePath === file.worktreePath &&
+                        old.staged === file.staged && old.unstaged === file.unstaged &&
+                        old.conflict === file.conflict && old.status === file.status;
+                }) ? previous : status;
             });
             setStatusUpdatedAt(new Date());
         }
@@ -271,22 +276,56 @@ function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
             await refresh();
         }, false, "正在初始化仓库");
     }
-    function stageMany(candidates: GitFileStatus[], staged: boolean) {
+    const stageMany = useCallback((candidates: GitFileStatus[], staged: boolean) => {
         if (locked.current) return;
-        const targets = candidates.filter(file => !file.conflict && !pendingRef.current.has(file.path) && file.staged !== staged);
-        if (!targets.length) return;
-        targets.forEach(file => pendingRef.current.add(file.path)); setPending(new Set(pendingRef.current)); setError("");
-        // 串行写入暂存区，批量操作完成后统一刷新状态。
+        const changes = batch.current ?? new Map<string, boolean>();
+        for (const file of candidates) {
+            if (file.conflict || (pendingRef.current.has(file.path) && !changes.has(file.path))) continue;
+            if (file.staged === staged) {
+                changes.delete(file.path);
+                pendingRef.current.delete(file.path);
+            } else {
+                changes.set(file.path, staged);
+                pendingRef.current.set(file.path, staged);
+            }
+        }
+        setPending(new Map(pendingRef.current));
+        if (batch.current || !changes.size) return;
+        batch.current = changes;
+        setError("");
+        // 在写入开始前合并同一路径的最终意图，已开始的批次按顺序完成。
+        const ready = new Promise<void>(resolve => setTimeout(resolve, 150));
         queue.current = queue.current.then(async () => {
-            if (!mounted.current) return;
-            try { await flushPendingWrites(); await gitApi.stageMany(root, targets.map(file => file.path), staged); }
+            await ready;
+            batch.current = null;
+            if (!mounted.current || !changes.size) return;
+            const add: string[] = [];
+            const remove: string[] = [];
+            changes.forEach((checked, path) => (checked ? add : remove).push(path));
+            setWriting(new Set(changes.keys()));
+            try {
+                await flushPendingWrites();
+                if (add.length) await gitApi.stageMany(root, add, true, remove);
+                else await gitApi.stageMany(root, remove, false);
+            }
             catch (e) { if (mounted.current) setError(String(e)); }
             finally {
                 try { if (mounted.current) await refreshStatus(); } catch (e) { if (mounted.current) setError(String(e)); }
-                targets.forEach(file => pendingRef.current.delete(file.path)); if (mounted.current) setPending(new Set(pendingRef.current));
+                for (const path of changes.keys()) pendingRef.current.delete(path);
+                if (mounted.current) {
+                    setWriting(new Set());
+                    setPending(new Map(pendingRef.current));
+                }
             }
         });
-    }
+    }, [refreshStatus, root]);
+    const selection = useMemo(() => ({
+        checked: (file: GitFileStatus) => pending.get(file.path) ?? file.staged,
+        eligible: (file: GitFileStatus) => !file.conflict,
+        pending: (file: GitFileStatus) => writing.has(file.path),
+        disabled: busy,
+        onChange: stageMany,
+    }), [busy, pending, stageMany, writing]);
     async function openDiff(file: GitFileStatus, staged = false) {
         await flushPendingWrites();
         const content = isBinaryAsset(file.path) ? "" : await gitApi.diff(root, file.path, staged ? "staged" : "local");
@@ -459,25 +498,27 @@ function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
         }, true, "正在撤销文件回退");
     }
     const operationsPending = busy || pending.size > 0;
-    const selectedCount = files.reduce((count, file) => count + Number(file.staged), 0);
+    const skipLineStats = files.length > LINE_STATS_FILE_LIMIT;
+    const selectedCount = useMemo(() => files.reduce((count, file) => count + Number(selection.checked(file)), 0), [files, selection]);
+    const conflictCount = useMemo(() => files.reduce((count, file) => count + Number(file.conflict), 0), [files]);
     const selectedStats = selectedCount === 0 ? { additions: 0, deletions: 0, binary: 0 }
-        : stats?.files === files ? stats.totals : undefined;
+        : stats?.snapshot === statusUpdatedAt ? stats.totals : undefined;
     useEffect(() => {
-        if (!selectedCount || pending.size || stats?.files === files) return;
+        if (skipLineStats || !selectedCount || pending.size || stats?.snapshot === statusUpdatedAt) return;
         let cancelled = false;
         // 同时只运行一次统计，跳过排队期间已过期的快照。
         statsQueue.current = statsQueue.current.then(async () => {
             if (cancelled) return;
             try {
                 const totals = await gitApi.stagedStats(root);
-                if (!cancelled) setStats({ files, totals });
+                if (!cancelled) setStats({ snapshot: statusUpdatedAt, totals });
             } catch (error) {
                 console.error("[git] staged stats failed", error);
-                if (!cancelled) setStats({ files });
+                if (!cancelled) setStats({ snapshot: statusUpdatedAt });
             }
         });
         return () => { cancelled = true; };
-    }, [files, pending.size, root, selectedCount, stats]);
+    }, [pending.size, root, selectedCount, skipLineStats, stats, statusUpdatedAt]);
     const resizeColumns = (index: 0 | 1, clientX: number) => {
         const bounds = columnsRef.current?.getBoundingClientRect();
         if (!bounds || bounds.width <= 4) return;
@@ -565,9 +606,11 @@ function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
                     {!revisionFiles.length && <p className="text-ide-text-secondary">此提交没有文件差异</p>}
                     <GitFileTree key={revision.id} files={revisionFiles} renderFile={(file, name) => <button className={`flex items-center gap-2 text-left w-full py-1 ${file.status === "新增" ? "text-ide-status-green" : file.status === "删除" ? "text-ide-status-red" : "text-ide-link"}`} title={file.path} onClick={() => void run(() => openRevisionFile(file.path), false, "正在读取历史差异")}><span className="truncate">{name}</span><span className="shrink-0">{file.status}</span></button>} />
                 </> : <>
-                    {isRepository && <div role="status" aria-live="polite" className="mb-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums" title="统计已勾选文件在暂存区中相对 HEAD 的文本行数；二进制文件不计入行数">
+                    {isRepository && <div role="status" aria-live="polite" className="mb-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums" title={skipLineStats ? undefined : "统计已勾选文件在暂存区中相对 HEAD 的文本行数；二进制文件不计入行数"}>
                         <span className="text-ide-text-secondary">已勾选 {selectedCount} 个文件</span>
-                        {!pending.size && selectedCount > 0 && stats?.files === files && !stats.totals
+                        {skipLineStats
+                            ? <span className="text-ide-text-secondary">变更文件超过 {LINE_STATS_FILE_LIMIT} 个，已跳过行数统计</span>
+                            : !pending.size && selectedCount > 0 && stats?.snapshot === statusUpdatedAt && !stats.totals
                             ? <span className="text-ide-status-red">行数统计失败</span>
                             : pending.size > 0 || !selectedStats ? <span className="text-ide-text-secondary">正在更新行数…</span> : <>
                             <span className="text-ide-status-green">新增 +{selectedStats.additions} 行</span>
@@ -575,9 +618,9 @@ function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
                             {selectedStats.binary > 0 && <span className="text-ide-text-secondary">{selectedStats.binary} 个二进制文件不计行数</span>}
                         </>}
                     </div>}
-                    {(mergeInProgress || files.some(file => file.conflict)) && <div className="mb-2 flex items-center gap-2 border border-ide-warning/60 p-2 text-ui-title">
-                        <span className="flex-1 text-ide-warning">{files.filter(file => file.conflict).length ? `待解决冲突：${files.filter(file => file.conflict).length}` : "冲突已解决，可以完成合并"}</span>
-                        <button disabled={operationsPending || files.some(file => file.conflict)} className="ide-button ide-button-primary rounded-sm px-2 py-1" onClick={() => void run(async () => { const id = await gitApi.finishMerge(root, message); setMergeInProgress(false); setMessage(""); setNotice(`合并完成 ${id.slice(0, 8)}`); }, true, "正在完成合并")}>完成合并</button>
+                    {(mergeInProgress || conflictCount > 0) && <div className="mb-2 flex items-center gap-2 border border-ide-warning/60 p-2 text-ui-title">
+                        <span className="flex-1 text-ide-warning">{conflictCount ? `待解决冲突：${conflictCount}` : "冲突已解决，可以完成合并"}</span>
+                        <button disabled={operationsPending || conflictCount > 0} className="ide-button ide-button-primary rounded-sm px-2 py-1" onClick={() => void run(async () => { const id = await gitApi.finishMerge(root, message); setMergeInProgress(false); setMessage(""); setNotice(`合并完成 ${id.slice(0, 8)}`); }, true, "正在完成合并")}>完成合并</button>
                         <button disabled={operationsPending} className="ide-button ide-button-secondary rounded-sm px-2 py-1" onClick={() => void run(async () => { await gitApi.abortMerge(root); setMergeInProgress(false); setNotice("已中止合并"); }, true, "正在中止合并")}>中止</button>
                     </div>}
                     {!files.length && (isRepository === false ? <div className="flex flex-col items-start gap-2 text-ui-title text-ide-text-secondary">
@@ -588,8 +631,8 @@ function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
                     <ContextMenu.Trigger asChild><div className="flex flex-1 min-h-0 flex-col">
                     <GitFileTree rootName={root.replace(/\\/g, "/").replace(/\/$/, "").split("/").pop() || root} rootPath={root} files={files} onContextMenu={(_event, targets) => {
                         if (!operationsPending) setContextMenuTargets(targets);
-                    }} selection={{ checked: file => file.staged, eligible: file => !file.conflict, pending: file => pending.has(file.path), disabled: busy, onChange: stageMany }} renderFile={(file, name) => <div className={`flex items-center gap-2 py-1 rounded-sm cursor-pointer ${file.conflict ? "text-ide-warning" : file.status === "新增" ? "text-ide-status-green" : file.status === "删除" ? "text-ide-status-red" : "text-ide-link"}`} onClick={() => void run(() => openDiff(file), false, "正在读取文件差异")}>
-                        <input type="checkbox" className={`shrink-0 accent-ide-accent ${file.conflict ? "cursor-not-allowed" : busy || pending.has(file.path) ? "cursor-wait" : "cursor-pointer"}`} onClick={event => event.stopPropagation()} aria-label={`暂存 ${file.path}`} checked={file.staged} disabled={busy || pending.has(file.path) || file.conflict} onChange={e => stageMany([file], e.currentTarget.checked)} />
+                    }} selection={selection} renderFile={(file, name) => <div className={`flex items-center gap-2 py-1 rounded-sm cursor-pointer ${file.conflict ? "text-ide-warning" : file.status === "新增" ? "text-ide-status-green" : file.status === "删除" ? "text-ide-status-red" : "text-ide-link"}`} onClick={() => void run(() => openDiff(file), false, "正在读取文件差异")}>
+                        <input type="checkbox" className={`shrink-0 accent-ide-accent ${file.conflict ? "cursor-not-allowed" : busy || writing.has(file.path) ? "cursor-wait" : "cursor-pointer"}`} onClick={event => event.stopPropagation()} aria-label={`暂存 ${file.path}`} checked={selection.checked(file)} disabled={busy || writing.has(file.path) || file.conflict} onChange={e => stageMany([file], e.currentTarget.checked)} />
                         <span className="min-w-0 flex-1 truncate" title={file.path}>{name}</span>
                         <span className="shrink-0">{file.status}</span>
                         {file.conflict ? <button className="shrink-0 border border-ide-warning/60 px-1" onClick={event => { event.stopPropagation(); void openMergeEditor(file); }}>三方合并</button> : pending.has(file.path) ? <span className="text-ide-text-secondary shrink-0">暂存处理中…</span> : file.staged && <button className="shrink-0 text-ide-status-green" onClick={event => { event.stopPropagation(); void run(() => openDiff(file, true), false, "正在读取暂存差异"); }}>已暂存</button>}
@@ -617,9 +660,20 @@ function RepositoryPanel({ root, active }: { root: string; active: boolean }) {
                     <textarea ref={textareaRef} aria-label="提交说明" value={message} onChange={e => { if (!e.currentTarget.readOnly) changeMessage(e.target.value); }} onKeyDown={navigateMessageHistory} onPointerDown={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} onFocus={event => { if (!event.currentTarget.readOnly) setSpeechTarget({ kind: "git" }); }} title="↑/↓ 切换历史提交说明（首行/末行）" readOnly={busy} placeholder="提交说明…" className="flex-1 min-h-12 resize-none ide-control p-2" />
                 )}
                 <div className="flex justify-start gap-2">
-                    <button className="git-submit-button ide-button ide-button-primary flex w-24 shrink-0 items-center justify-center gap-1 py-1" disabled={operationsPending || !!revision || !message.trim() || !files.some(f => f.staged) || files.some(f => f.conflict)} onClick={() => void run(async () => {
-                        // 保存编辑器内容后，仅重新暂存已勾选的文件。
-                        await gitApi.stageMany(root, files.filter(file => file.staged && !file.conflict).map(file => file.path), true);
+                    <button className="git-submit-button ide-button ide-button-primary flex w-24 shrink-0 items-center justify-center gap-1 py-1" disabled={operationsPending || !!revision || !message.trim() || !selectedCount || conflictCount > 0} onClick={() => void run(async () => {
+                        // 保存后重新读取工作区，避免遗漏编辑器或外部程序刚写入的修改。
+                        gitApi.invalidateStatus(root);
+                        const latest = await gitApi.status(root);
+                        const selected = new Set(files.filter(file => file.staged).map(file => file.path));
+                        const changed: string[] = [];
+                        for (const file of latest) {
+                            if (file.conflict) throw new Error(`请先解决文件冲突：${file.path}`);
+                            if (file.staged !== selected.has(file.path)) throw new Error("暂存区已变化，请刷新 Git 状态后重试");
+                            if (file.staged && file.unstaged) changed.push(file.path);
+                            selected.delete(file.path);
+                        }
+                        if (selected.size) throw new Error("暂存区已变化，请刷新 Git 状态后重试");
+                        if (changed.length) await gitApi.stageMany(root, changed, true);
                         const id = mergeInProgress ? await gitApi.finishMerge(root, message) : await gitApi.commit(root, message);
                         if (mergeInProgress) setMergeInProgress(false);
                         if (mounted.current) { changeMessage(""); setNotice(`提交成功 ${id.slice(0, 8)}`); }

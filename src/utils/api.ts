@@ -323,7 +323,7 @@ export const gitApi = {
     status: (repoPath: string): Promise<GitFileStatus[]> => gitStatusSnapshot(repoPath).then(snapshot => snapshot.files),
     stagedStats: (repoPath: string): Promise<GitStagedStats> => invoke("get_git_staged_stats", { repoPath }),
     stage: (repoPath: string, path: string, staged: boolean): Promise<void> => mutateGit("stage_git_file", { repoPath, path, staged }),
-    stageMany: (repoPath: string, paths: string[], staged: boolean): Promise<void> => mutateGit("stage_git_files", { repoPath, paths, staged }),
+    stageMany: (repoPath: string, paths: string[], staged: boolean, unstagePaths?: string[]): Promise<void> => mutateGit("stage_git_files", { repoPath, paths, staged, unstagePaths }),
     commit: (repoPath: string, message: string): Promise<string> => mutateGit("commit_git", { repoPath, message }),
     log: (repoPath: string, limit = 100): Promise<GitLogEntry[]> => invoke("get_git_log", { repoPath, limit }),
     diff: (repoPath: string, path: string, mode: GitDiffMode): Promise<string> => invoke("get_git_diff", { repoPath, path, mode }),

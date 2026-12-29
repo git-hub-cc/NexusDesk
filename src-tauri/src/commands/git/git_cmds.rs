@@ -408,17 +408,29 @@ pub async fn get_git_image_diff(
 }
 #[tauri::command]
 pub async fn stage_git_file(repo_path: String, path: String, staged: bool) -> Result<(), String> {
-    stage_git_files(repo_path, vec![path], staged).await
+    stage_git_files(repo_path, vec![path], staged, None).await
 }
 #[tauri::command]
 pub async fn stage_git_files(
     repo_path: String,
     paths: Vec<String>,
     staged: bool,
+    unstage_paths: Option<Vec<String>>,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || git::stage_many(&repo_path, &paths, staged))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        let unstage = unstage_paths.unwrap_or_default();
+        let count = paths.len() + unstage.len();
+        let result = if staged {
+            git::update_index(&repo_path, &paths, &unstage)
+        } else {
+            git::stage_many(&repo_path, &paths, false)
+        };
+        log::info!(target: "git", "index update elapsed_ms={} files={} success={}", started.elapsed().as_millis(), count, result.is_ok());
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn commit_git(repo_path: String, message: String) -> Result<String, String> {
