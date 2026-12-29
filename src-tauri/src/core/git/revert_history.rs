@@ -1,8 +1,8 @@
-use super::{open, revert_file, safe_work_path};
+use super::{git_output_bytes, head_tree, open, safe_work_path};
 use git2::{ErrorCode, Repository};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 // 磁盘记录保存在工作树的 Git 目录中，应用重启后仍然存在。
@@ -10,7 +10,34 @@ use std::path::{Path, PathBuf};
 static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Serialize, Deserialize)]
+struct BackupRange {
+    offset: u64,
+    length: u64,
+    hash: String,
+}
+
+impl BackupRange {
+    fn read(&self, data: &mut Option<fs::File>) -> Result<Vec<u8>, String> {
+        let file = data.as_mut().ok_or("找不到回退备份")?;
+        file.seek(SeekFrom::Start(self.offset))
+            .map_err(|e| e.to_string())?;
+        let mut bytes = Vec::new();
+        file.take(self.length)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() as u64 != self.length || digest(&bytes) != self.hash {
+            return Err("回退备份损坏".into());
+        }
+        Ok(bytes)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 struct Snapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    work_range: Option<BackupRange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    index_range: Option<BackupRange>,
     path: String,
     content: Option<Vec<u8>>,
     #[serde(default)]
@@ -104,7 +131,7 @@ fn capture_index(
         .transpose()
 }
 
-fn capture(repo: &Repository, path: &str) -> Result<Snapshot, String> {
+fn capture(repo: &Repository, index: &git2::Index, path: &str) -> Result<Snapshot, String> {
     let target = safe_work_path(repo, path)?;
     let metadata = match fs::symlink_metadata(&target) {
         Ok(metadata) => Some(metadata),
@@ -121,12 +148,13 @@ fn capture(repo: &Repository, path: &str) -> Result<Snapshot, String> {
     };
     #[cfg(not(unix))]
     let mode = None;
-    let index = repo.index().map_err(|e| e.to_string())?;
-    let staged = capture_index(repo, &index, path)?;
+    let staged = capture_index(repo, index, path)?;
     let (staged_meta, staged_content) = staged
         .map(|(metadata, content)| (Some(metadata), Some(content)))
         .unwrap_or((None, None));
     Ok(Snapshot {
+        work_range: None,
+        index_range: None,
         path: path.into(),
         content: metadata
             .map(|_| fs::read(target))
@@ -145,12 +173,24 @@ fn capture(repo: &Repository, path: &str) -> Result<Snapshot, String> {
 }
 
 impl Snapshot {
-    fn backup_state(&mut self, directory: &Path) -> Result<RevertedState, String> {
+    fn backup_state(
+        &mut self,
+        directory: &Path,
+        data: &mut Option<fs::File>,
+    ) -> Result<RevertedState, String> {
         if let Some((content, mode, flags, extended)) = self.staged.take() {
             self.staged_meta.get_or_insert((mode, flags, extended));
             self.staged_content.get_or_insert(content);
         }
         let mut state = self.state();
+        if let Some(range) = &self.work_range {
+            range.read(data)?;
+            state.content = Some(range.hash.clone());
+        }
+        if let Some(range) = &self.index_range {
+            range.read(data)?;
+            state.staged_content = Some(range.hash.clone());
+        }
         let digest_backup = |name: &str| -> Result<String, String> {
             let file = fs::File::open(directory.join(name)).map_err(|e| e.to_string())?;
             let mut hasher = blake3::Hasher::new();
@@ -219,10 +259,12 @@ fn restore(
     repo: &Repository,
     directory: &Path,
     entries: &[RestoreEntry<'_>],
+    data: &mut Option<fs::File>,
 ) -> Result<(), String> {
+    let mut index = repo.index().map_err(|e| e.to_string())?;
     for entry in entries.iter().filter(|entry| entry.work) {
         let snapshot = entry.snapshot;
-        let current = capture(repo, &snapshot.path)?.state();
+        let current = capture(repo, &index, &snapshot.path)?.state();
         if current.work_matches(&entry.original) {
             continue;
         }
@@ -252,7 +294,10 @@ fn restore(
                 .prefix(".nexusdesk-save-")
                 .tempfile_in(parent)
                 .map_err(|e| e.to_string())?;
-            if let Some(name) = &snapshot.content_file {
+            if let Some(range) = &snapshot.work_range {
+                file.write_all(&range.read(data)?)
+                    .map_err(|e| e.to_string())?;
+            } else if let Some(name) = &snapshot.content_file {
                 let mut backup = fs::File::open(directory.join(name)).map_err(|e| e.to_string())?;
                 io::copy(&mut backup, &mut file).map_err(|e| e.to_string())?;
             } else if let Some(content) = &snapshot.content {
@@ -274,7 +319,6 @@ fn restore(
     if !entries.iter().any(|entry| entry.index) {
         return Ok(());
     }
-    let mut index = repo.index().map_err(|e| e.to_string())?;
     index.read(true).map_err(|e| e.to_string())?;
     let mut changed = false;
     for entry in entries.iter().filter(|entry| entry.index) {
@@ -296,12 +340,16 @@ fn restore(
         }
         changed = true;
         if let Some((mode, flags, flags_extended)) = snapshot.staged_meta {
-            let external = snapshot
-                .staged_file
-                .as_ref()
-                .map(|name| fs::read(directory.join(name)))
-                .transpose()
-                .map_err(|e| e.to_string())?;
+            let external = if let Some(range) = &snapshot.index_range {
+                Some(range.read(data)?)
+            } else {
+                snapshot
+                    .staged_file
+                    .as_ref()
+                    .map(|name| fs::read(directory.join(name)))
+                    .transpose()
+                    .map_err(|e| e.to_string())?
+            };
             let content = external
                 .as_ref()
                 .or(snapshot.staged_content.as_ref())
@@ -339,7 +387,11 @@ fn restore(
 fn write_record(path: &Path, value: &impl Serialize) -> Result<(), String> {
     let directory = path.parent().ok_or("找不到回退备份目录")?;
     let mut file = tempfile::NamedTempFile::new_in(directory).map_err(|e| e.to_string())?;
-    serde_json::to_writer(&mut file, value).map_err(|e| e.to_string())?;
+    {
+        let mut writer = BufWriter::new(&mut file);
+        serde_json::to_writer(&mut writer, value).map_err(|e| e.to_string())?;
+        writer.flush().map_err(|e| e.to_string())?;
+    }
     file.as_file().sync_all().map_err(|e| e.to_string())?;
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(())
@@ -397,6 +449,7 @@ fn is_incomplete(snapshots: &[Snapshot]) -> bool {
 fn remove_record(record: &Path, snapshots: &[Snapshot]) -> Result<(), String> {
     fs::remove_file(record).map_err(|e| e.to_string())?;
     let _ = remove_if_present(&record.with_extension("undo"));
+    let _ = remove_if_present(&record.with_extension("bin"));
     if let Some(directory) = record.parent() {
         for snapshot in snapshots {
             for name in [
@@ -450,11 +503,49 @@ fn revert_files_inner(
         .as_nanos();
     let record_id = format!("{id:039}");
     let record = directory.join(format!("{record_id}.json"));
-    let mut snapshots = paths
-        .iter()
-        .map(|path| capture(&repo, path))
-        .collect::<Result<Vec<_>, _>>()?;
-    let originals: Vec<_> = snapshots.iter().map(Snapshot::state).collect();
+    let mut index = repo.index().map_err(|e| e.to_string())?;
+    let mut snapshots = Vec::with_capacity(paths.len());
+    let mut originals = Vec::with_capacity(paths.len());
+    let mut data = tempfile::NamedTempFile::new_in(&directory).map_err(|e| e.to_string())?;
+    let mut offset = 0;
+    {
+        let mut writer = BufWriter::new(&mut data);
+        // 小记录仍可内联，整批共用上限，避免内存随文件内容总量增长。
+        let mut budget = 4096;
+        let mut append = |bytes: &mut Option<Vec<u8>>,
+                          hash: &Option<String>|
+         -> Result<Option<BackupRange>, String> {
+            let Some(content) = bytes else {
+                return Ok(None);
+            };
+            if content.len() <= budget {
+                budget -= content.len();
+                return Ok(None);
+            }
+            let length = content.len() as u64;
+            writer.write_all(content).map_err(|e| e.to_string())?;
+            *bytes = None;
+            let range = BackupRange {
+                offset,
+                length,
+                hash: hash.clone().ok_or("缺少备份摘要")?,
+            };
+            offset += length;
+            Ok(Some(range))
+        };
+        for path in paths {
+            let mut snapshot = capture(&repo, &index, path)?;
+            let state = snapshot.state();
+            snapshot.work_range = append(&mut snapshot.content, &state.content)?;
+            snapshot.index_range = append(&mut snapshot.staged_content, &state.staged_content)?;
+            if snapshot.work_range.is_some() || snapshot.index_range.is_some() {
+                snapshot.record_version = 2;
+            }
+            originals.push(state);
+            snapshots.push(snapshot);
+        }
+        writer.flush().map_err(|e| e.to_string())?;
+    }
     if let Some(redo) = redo {
         for ((path, expected), current) in redo.targets.iter().zip(&originals) {
             if expected != current {
@@ -463,56 +554,90 @@ fn revert_files_inner(
         }
     }
     snapshots[0].head = Some(head.clone());
-    // 大文件内容放在独立二进制文件中，避免 JSON 数字数组造成数倍内存和磁盘开销。
-    for (index, snapshot) in snapshots.iter_mut().enumerate() {
-        if snapshot
-            .content
-            .as_ref()
-            .is_some_and(|content| content.len() > 1024 * 1024)
-        {
-            let name = format!("{id:039}-{index}.work");
-            write_backup(&directory.join(&name), snapshot.content.take().unwrap())?;
-            snapshot.content_file = Some(name);
-        }
-        if snapshot
-            .staged_content
-            .as_ref()
-            .is_some_and(|content| content.len() > 1024 * 1024)
-        {
-            let name = format!("{id:039}-{index}.index");
-            write_backup(
-                &directory.join(&name),
-                snapshot.staged_content.take().unwrap(),
-            )?;
-            snapshot.staged_file = Some(name);
-        }
+    if offset > 0 {
+        data.as_file().sync_all().map_err(|e| e.to_string())?;
+        data.persist_noclobber(record.with_extension("bin"))
+            .map_err(|e| e.to_string())?;
     }
-    write_record(&record, &snapshots)?;
+    if let Err(error) = write_record(&record, &snapshots) {
+        if offset > 0 {
+            let _ = remove_if_present(&record.with_extension("bin"));
+        }
+        return Err(error);
+    }
     let mut apply = || -> Result<(), String> {
-        for (snapshot, original) in snapshots.iter_mut().zip(&originals) {
-            let repo = open_clean(repo_path)?;
-            if head_state(&repo)? != head || capture(&repo, &snapshot.path)?.state() != *original {
-                return Err(format!(
-                    "回退过程中 HEAD 或目标文件已变更：{}",
-                    snapshot.path
-                ));
+        let tree = head_tree(&repo)?;
+        // 限制校验与写入之间的时间窗口，外部 Git 命令执行后强制重读索引。
+        for (batch, states) in snapshots.chunks_mut(256).zip(originals.chunks(256)) {
+            index.read(true).map_err(|e| e.to_string())?;
+            let mut tracked = Vec::new();
+            let mut added = Vec::new();
+            for (snapshot, original) in batch.iter().zip(states) {
+                let path = &snapshot.path;
+                if capture(&repo, &index, path)?.state() != *original {
+                    return Err(format!("回退过程中目标文件已变更：{path}"));
+                }
+                match tree.as_ref().map(|t| t.get_path(Path::new(path))) {
+                    Some(Ok(entry)) if entry.kind() == Some(git2::ObjectType::Blob) => {
+                        tracked.extend_from_slice(path.as_bytes());
+                        tracked.push(0);
+                    }
+                    Some(Ok(_)) => return Err(format!("无法回退非普通文件：{path}")),
+                    Some(Err(e)) if e.code() != ErrorCode::NotFound => return Err(e.to_string()),
+                    _ => added.push((path, original)),
+                }
             }
-            revert_file(repo_path, &snapshot.path)?;
-            let repo = open_clean(repo_path)?;
-            snapshot.reverted = Some(capture(&repo, &snapshot.path)?.state());
+            if repo.state() != git2::RepositoryState::Clean || head_state(&repo)? != head {
+                return Err("回退过程中 HEAD 或仓库状态已变更".into());
+            }
+            if !tracked.is_empty() {
+                let mut list =
+                    tempfile::NamedTempFile::new_in(&directory).map_err(|e| e.to_string())?;
+                list.write_all(&tracked).map_err(|e| e.to_string())?;
+                let spec = format!(
+                    "--pathspec-from-file={}",
+                    list.path().to_str().ok_or("路径编码无效")?
+                );
+                git_output_bytes(
+                    repo.workdir().ok_or("Bare repository")?,
+                    &[
+                        "--literal-pathspecs",
+                        "checkout",
+                        &tree.as_ref().ok_or("缺少 HEAD")?.id().to_string(),
+                        &spec,
+                        "--pathspec-file-nul",
+                    ],
+                )?;
+                index.read(true).map_err(|e| e.to_string())?;
+            }
+            let mut changed = false;
+            for (path, original) in added {
+                if capture(&repo, &index, path)?.state() != *original || head_state(&repo)? != head
+                {
+                    return Err(format!("回退过程中 HEAD 或目标文件已变更：{path}"));
+                }
+                if original.content.is_some() {
+                    remove_if_present(&safe_work_path(&repo, path)?)?;
+                }
+                if original.staged_meta.is_some() {
+                    index
+                        .remove_path(Path::new(path))
+                        .map_err(|e| e.to_string())?;
+                    changed = true;
+                }
+            }
+            if changed {
+                index.write().map_err(|e| e.to_string())?;
+            }
+            for snapshot in batch {
+                snapshot.reverted = Some(capture(&repo, &index, &snapshot.path)?.state());
+            }
         }
         write_record(&record, &snapshots)
     };
     apply()
         .map_err(|error| format!("{error}\n请检查文件状态后，对仍需回退的文件重新执行回退。"))?;
     Ok(record_id)
-}
-
-fn write_backup(path: &Path, bytes: Vec<u8>) -> Result<(), String> {
-    let mut file = fs::File::create(path).map_err(|e| e.to_string())?;
-    file.write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .map_err(|e| e.to_string())
 }
 
 pub fn undo_revert(repo_path: &str) -> Result<Vec<String>, String> {
@@ -553,9 +678,17 @@ fn undo_revert_record_inner(
             }
             continue;
         }
+        let mut data = if snapshots
+            .iter()
+            .any(|s| s.work_range.is_some() || s.index_range.is_some())
+        {
+            Some(fs::File::open(record.with_extension("bin")).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
         let originals = snapshots
             .iter_mut()
-            .map(|snapshot| snapshot.backup_state(&directory))
+            .map(|snapshot| snapshot.backup_state(&directory, &mut data))
             .collect::<Result<Vec<_>, _>>()?;
         let redo_head = if record_id.is_some() {
             Some(
@@ -572,9 +705,10 @@ fn undo_revert_record_inner(
         };
         let undo_marker = record.with_extension("undo");
         let retry = undo_marker.try_exists().map_err(|e| e.to_string())?;
+        let index = repo.index().map_err(|e| e.to_string())?;
         let current = snapshots
             .iter()
-            .map(|snapshot| capture(&repo, &snapshot.path).map(|s| s.state()))
+            .map(|snapshot| capture(&repo, &index, &snapshot.path).map(|s| s.state()))
             .collect::<Result<Vec<_>, _>>()?;
         let plan = snapshots
             .iter()
@@ -594,7 +728,8 @@ fn undo_revert_record_inner(
         if !retry {
             write_record(&undo_marker, &())?;
         }
-        restore(&repo, &directory, &plan)?;
+        restore(&repo, &directory, &plan, &mut data)?;
+        drop(data);
         let redo = redo_head.map(|head| RevertRedo {
             head,
             targets: plan

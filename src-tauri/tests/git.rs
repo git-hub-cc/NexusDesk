@@ -468,6 +468,60 @@ mod tests {
     }
 
     #[test]
+    fn revert_batches_preserve_unselected_files_and_binary_backups() {
+        let f = Fixture::new();
+        let mut paths: Vec<_> = (0..513).map(|i| format!("文件 [{i}].bin")).collect();
+        for path in &paths {
+            std::fs::write(f.0.join(path), b"base").unwrap();
+        }
+        stage_many(f.path(), &paths, true).unwrap();
+        commit(f.path(), "initial").unwrap();
+        for path in &paths {
+            std::fs::write(f.0.join(path), [0, 1, 255, 2, 3, 4]).unwrap();
+        }
+        let last = paths.last().unwrap().clone();
+        std::fs::write(f.0.join(&last), vec![7; 8192]).unwrap();
+        std::fs::write(f.0.join("added.bin"), b"new").unwrap();
+        f.write("keep");
+        stage_many(
+            f.path(),
+            &[last.clone(), "added.bin".into(), "note.md".into()],
+            true,
+        )
+        .unwrap();
+        std::fs::write(f.0.join(&last), vec![8; 8192]).unwrap();
+        std::fs::remove_file(f.0.join(&paths[0])).unwrap();
+        paths.push("added.bin".into());
+        let start = std::time::Instant::now();
+        let id = revert_files(f.path(), &paths).unwrap();
+        eprintln!("批量回退 {} 个文件耗时 {:?}", paths.len(), start.elapsed());
+        for path in &paths[..paths.len() - 1] {
+            assert_eq!(std::fs::read(f.0.join(path)).unwrap(), b"base");
+        }
+        assert!(!f.0.join("added.bin").exists());
+        assert_eq!(index_text(f.path(), "note.md").unwrap().0, "keep");
+        let data =
+            f.0.join(".git/nexusdesk-revert-history")
+                .join(format!("{id}.bin"));
+        let bytes = std::fs::read(&data).unwrap();
+        std::fs::write(&data, &bytes[..bytes.len() - 1]).unwrap();
+        assert!(undo_revert_record(f.path(), &id).is_err());
+        assert_eq!(std::fs::read(f.0.join(&paths[0])).unwrap(), b"base");
+        std::fs::write(&data, bytes).unwrap();
+        let redo = undo_revert_record_with_redo(f.path(), &id).unwrap();
+        assert!(!data.exists());
+        assert!(!f.0.join(&paths[0]).exists());
+        assert_eq!(std::fs::read(f.0.join(&last)).unwrap(), vec![8; 8192]);
+        assert_eq!(
+            index_text(f.path(), &last).unwrap().0.as_bytes(),
+            vec![7; 8192]
+        );
+        assert_eq!(index_text(f.path(), "added.bin").unwrap().0, "new");
+        redo_revert(f.path(), &redo).unwrap();
+        assert_eq!(std::fs::read(f.0.join(&last)).unwrap(), b"base");
+    }
+
+    #[test]
     fn revert_undo_reads_legacy_backup_fields() {
         let f = Fixture::new();
         f.write("base");

@@ -337,10 +337,19 @@ function RepositoryPanel({ root }: { root: string }) {
         useWorkspaceStore.getState().openTab({ id: `git-revision:${root}:${commit.id}:${path}`, path, diffContext: { root, path }, title: `${path.split("/").pop()} @${commit.id.slice(0, 8)}`, diff: content, revision: commit.id, imageDiff: isImage(path) ? { repoPath: root, staged: false, commitId: commit.id } : undefined, diffLabels: [commit.parents[0] ? `父提交 ${commit.parents[0].slice(0, 8)}` : "空版本 · 首次提交前", `当前提交 ${commit.id.slice(0, 8)}`] });
     }
     async function fileAction(selected: GitTreeTarget[], action: "revert" | "ignore") {
-        const roots = selected.filter(target => !selected.some(parent => parent.directory && parent.path !== target.path && target.path.startsWith(`${parent.path}/`)));
+        const directories = new Set(selected.filter(target => target.directory).map(target => target.path));
+        const selectedFiles = new Set(selected.filter(target => !target.directory).map(target => target.path));
+        const hasSelectedParent = (path: string) => {
+            for (let i = path.lastIndexOf("/"); i > 0; i = path.lastIndexOf("/", i - 1)) {
+                if (directories.has(path.slice(0, i))) return true;
+            }
+            return false;
+        };
+        const matchesSelection = (path: string) => selectedFiles.has(path) || hasSelectedParent(path);
+        const roots = selected.filter(target => !hasSelectedParent(target.path));
         await run(async () => {
             await flushPendingWrites();
-            const targets = files.filter(file => roots.some(target => target.directory ? file.path.startsWith(`${target.path}/`) : file.path === target.path));
+            const targets = files.filter(file => matchesSelection(file.path));
             try {
                 if (action === "ignore") { for (const target of roots) await gitApi.ignore(root, target.path + (target.directory ? "/*" : "")); }
                 else {
@@ -370,14 +379,12 @@ function RepositoryPanel({ root }: { root: string }) {
             } finally {
                 // 关闭受影响的编辑器和差异视图，避免旧内容覆盖磁盘结果。
                 const state = useWorkspaceStore.getState();
-                const affectedTargets = action === "revert" ? roots : [{ path: ".gitignore", directory: false }];
+                const prefix = root.replace(/\\/g, "/") + "/";
                 for (const pane of ["left", "right"] as const) {
                     for (const tab of pane === "left" ? state.leftTabs : state.rightTabs) {
                         const path = tab.path.replace(/\\/g, "/");
-                        if (!tab.revision && affectedTargets.some(target => {
-                            const relative = path.startsWith(`${root.replace(/\\/g, "/")}/`) ? path.slice(root.length + 1) : path;
-                            return relative === target.path || (target.directory && relative.startsWith(`${target.path}/`));
-                        })) state.closeTab(tab.id, pane);
+                        const relative = path.startsWith(prefix) ? path.slice(prefix.length) : path;
+                        if (!tab.revision && (action === "revert" ? matchesSelection(relative) : relative === ".gitignore")) state.closeTab(tab.id, pane);
                     }
                 }
                 if (mounted.current) setStage("正在刷新 Git 状态");
