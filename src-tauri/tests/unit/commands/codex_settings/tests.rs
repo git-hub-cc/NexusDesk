@@ -47,6 +47,7 @@ fn routing_migrates_old_settings_and_keeps_keys_by_id() {
     assert!(!old.routing.timeout_fallback);
     assert_eq!(old.routing.error_limit, 3);
     assert!(!old.routing.error_fallback);
+    assert!(!old.routing.imagegen_trust);
     let previous = ApiRouting {
         profiles: vec![ApiProfile {
             id: "a".into(),

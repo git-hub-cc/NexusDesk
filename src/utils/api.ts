@@ -230,7 +230,7 @@ export interface GitLogEntry { id: string; parents: string[]; message: string; a
 export interface GitRevisionChange { path: string; status: string }
 export interface GitSettings { remote: string; token: string }
 export interface CodexApiProfile { id: string; name: string; model: string; proxyUrl: string; apiKey?: string | null; apiKeyConfigured?: boolean; apiKeySourceIds?: string[] }
-export interface CodexRouting { profiles: CodexApiProfile[]; activeProfileId: string; timeoutFallback: boolean; timeoutSeconds: number; pingRetryEnabled: boolean; pingRetryLimit: number; idleRetryEnabled: boolean; idleRetrySeconds: number; errorFallback: boolean; errorLimit: number; useWebscoutSearch: boolean }
+export interface CodexRouting { profiles: CodexApiProfile[]; activeProfileId: string; timeoutFallback: boolean; timeoutSeconds: number; pingRetryEnabled: boolean; pingRetryLimit: number; idleRetryEnabled: boolean; idleRetrySeconds: number; errorFallback: boolean; errorLimit: number; useWebscoutSearch: boolean; imagegenTrust: boolean }
 export type CodexNewlineShortcut = "shift-enter" | "alt-enter";
 export interface CodexSettings extends CodexRouting { wireApi: string; model: string; proxyUrl: string; apiKeyConfigured: boolean; imagegenProxyUrl: string; imagegenApiKeyConfigured: boolean; trustMode: boolean; showTooltips: boolean; newlineShortcut: CodexNewlineShortcut | null; checkForUpdateOnStartup: boolean }
 export type GitProvider = "github" | "gitlab" | "gitee";

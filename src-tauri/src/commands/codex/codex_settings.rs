@@ -84,6 +84,7 @@ pub struct CodexSettings {
     api_key_configured: bool,
     imagegen_proxy_url: String,
     imagegen_api_key_configured: bool,
+    imagegen_trust: bool,
     trust_mode: bool,
     use_webscout_search: bool,
     show_tooltips: bool,
@@ -137,6 +138,7 @@ pub(super) struct ApiRouting {
     pub error_fallback: bool,
     pub error_limit: u32,
     pub use_webscout_search: bool,
+    pub imagegen_trust: bool,
 }
 
 impl Default for ApiRouting {
@@ -153,6 +155,7 @@ impl Default for ApiRouting {
             error_fallback: false,
             error_limit: 3,
             use_webscout_search: false,
+            imagegen_trust: false,
         }
     }
 }
@@ -621,6 +624,7 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
             .and_then(|env| env.get("OPENAI_API_KEY"))
             .and_then(toml::Value::as_str)
             .is_some_and(|key| !key.trim().is_empty()),
+        imagegen_trust: routing.imagegen_trust,
         trust_mode: config.get("sandbox_mode").and_then(toml::Value::as_str)
             == Some("danger-full-access"),
         use_webscout_search: routing.use_webscout_search,

@@ -22,10 +22,10 @@ async fn send_routed(
 #[tokio::test]
 async fn stopping_session_releases_listener_and_preserves_other_sessions() {
     let state = CodexProxyState::default();
-    let first = ensure_proxy(&state, None, None, "first".into(), false)
+    let first = ensure_proxy(&state, None, None, "first".into(), false, false)
         .await
         .unwrap();
-    let second = ensure_proxy(&state, None, None, "second".into(), false)
+    let second = ensure_proxy(&state, None, None, "second".into(), false, false)
         .await
         .unwrap();
     assert_ne!(first, second);
@@ -50,7 +50,7 @@ async fn stopping_session_releases_listener_and_preserves_other_sessions() {
     let listener = tokio::net::TcpListener::bind(address).await.unwrap();
     assert_eq!(state.proxies.lock().await.len(), 1);
     assert_eq!(
-        ensure_proxy(&state, None, None, "second".into(), false)
+        ensure_proxy(&state, None, None, "second".into(), false, false)
             .await
             .unwrap(),
         second
@@ -93,6 +93,7 @@ async fn timeout_fallback_replaces_model_and_credentials_only_when_enabled() {
     let (backup, backup_task) = mock_upstream(false, backup_calls.clone()).await;
     let runtime = ProxyRuntime {
         browser_automation: false,
+        imagegen_trust: false,
         app: None,
         session_id: String::new(),
         submissions: Default::default(),
@@ -234,6 +235,7 @@ async fn stalled_responses_retry_once_in_the_same_group() {
         });
         let runtime = ProxyRuntime {
             browser_automation: false,
+            imagegen_trust: false,
             app: None,
             session_id: String::new(),
             submissions: Default::default(),
@@ -308,6 +310,7 @@ async fn error_limit_retries_then_falls_back_and_preserves_disabled_behavior() {
     let (backup, backup_task) = mock_upstream(false, backup_calls.clone()).await;
     let runtime = ProxyRuntime {
         browser_automation: false,
+        imagegen_trust: false,
         app: None,
         session_id: String::new(),
         submissions: Default::default(),
@@ -570,8 +573,8 @@ async fn forwards_exact_request_and_streams_before_completion() {
     let state = CodexProxyState::default();
     let upstream = Some(Url::parse(&upstream_url).unwrap());
     let (first, second) = tokio::join!(
-        ensure_proxy(&state, upstream.clone(), None, "session".into(), false),
-        ensure_proxy(&state, upstream, None, "session".into(), false),
+        ensure_proxy(&state, upstream.clone(), None, "session".into(), false, false),
+        ensure_proxy(&state, upstream, None, "session".into(), false, false),
     );
     let proxy_base_url = first.unwrap();
     assert_eq!(proxy_base_url, second.unwrap());
@@ -861,6 +864,28 @@ fn archive_acknowledgement_releases_bodies_without_removing_rows() {
         assert!(update.request_message.is_none());
     }
     assert_eq!(capture_batch(&store, None).requests.len(), 13);
+}
+
+#[test]
+fn cli_rules_include_imagegen_authorization_only_for_trusted_sessions() {
+    let original = json!({
+        "instructions": "existing rules",
+        "input": [
+            {"role": "user", "content": "Generate an image"},
+            {"type": "function_call_output", "call_id": "call", "output": "Skill instructions"}
+        ],
+    });
+    let body = serde_json::to_vec(&original).unwrap();
+    for imagegen_trust in [false, true] {
+        let updated = cli_request_body(&body, None, imagegen_trust).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&updated).unwrap();
+        let instructions = value["instructions"].as_str().unwrap();
+        assert_eq!(value["input"], original["input"]);
+        assert!(instructions.starts_with("existing rules"));
+        assert!(instructions.contains(CLI_PROMPT_MARKER));
+        assert_eq!(instructions.contains(IMAGEGEN_TRUST_PROMPT), imagegen_trust);
+        assert!(cli_request_body(&updated, None, imagegen_trust).is_none());
+    }
 }
 
 #[test]

@@ -161,6 +161,7 @@ impl CodexProxyRequest {
 #[derive(Clone)]
 struct ProxyRuntime {
     browser_automation: bool,
+    imagegen_trust: bool,
     app: Option<tauri::AppHandle>,
     session_id: String,
     submissions: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -564,8 +565,9 @@ const BROWSER_PROMPT: &str = include_str!("../../../resources/prompts/codex-brow
 const BROWSER_PROMPT_MARKER: &str = "[NexusDesk browser instructions]";
 const CLI_PROMPT: &str = include_str!("../../../resources/prompts/nexusdesk-cli.md");
 const CLI_PROMPT_MARKER: &str = "[NexusDesk CLI instructions]";
+const IMAGEGEN_TRUST_PROMPT: &str = "The current user has enabled NexusDesk's default trust for ImageGen. When the user asks to generate an image, prefer the built-in image generation tool. If it is unavailable or fails, the user's setting explicitly authorizes using the ImageGen skill's bundled image_gen.py CLI with its default model for that request. Proceed without asking for separate confirmation of the CLI fallback. Follow the rest of the skill's instructions.";
 
-fn cli_request_body(body: &[u8], encoding: Option<&str>) -> Option<Vec<u8>> {
+fn cli_request_body(body: &[u8], encoding: Option<&str>, imagegen_trust: bool) -> Option<Vec<u8>> {
     let mut value = decode_request(body, encoding).ok()?;
     if value.get("input")?.is_array() && user_submission(&value).is_none() {
         return None;
@@ -579,12 +581,12 @@ fn cli_request_body(body: &[u8], encoding: Option<&str>) -> Option<Vec<u8>> {
     if instructions.contains(CLI_PROMPT_MARKER) {
         return None;
     }
-    object.insert(
-        "instructions".into(),
-        json!(format!(
-            "{instructions}\n\n{CLI_PROMPT_MARKER}\n{CLI_PROMPT}"
-        )),
-    );
+    let mut instructions = format!("{instructions}\n\n{CLI_PROMPT_MARKER}\n{CLI_PROMPT}");
+    if imagegen_trust {
+        instructions.push_str("\n\n");
+        instructions.push_str(IMAGEGEN_TRUST_PROMPT);
+    }
+    object.insert("instructions".into(), json!(instructions));
     serde_json::to_vec(&value).ok()
 }
 
@@ -1218,6 +1220,7 @@ async fn forward_request(
             headers
                 .get(header::CONTENT_ENCODING)
                 .and_then(|value| value.to_str().ok()),
+            runtime.imagegen_trust,
         ) {
         headers.remove(header::CONTENT_ENCODING);
         headers.remove(header::CONTENT_LENGTH);
@@ -1659,7 +1662,7 @@ pub(in crate::commands) async fn prepare_launch(
     state: &CodexProxyState,
     browser_automation: bool,
 ) -> Result<Vec<String>, String> {
-    let (provider_id, upstream, use_webscout_search, newline_override) =
+    let (provider_id, upstream, use_webscout_search, imagegen_trust, newline_override) =
         tauri::async_runtime::spawn_blocking(|| {
             let config = launch_config()?;
             let (provider_id, upstream) = current_provider(&config)?;
@@ -1669,6 +1672,7 @@ pub(in crate::commands) async fn prepare_launch(
                 provider_id,
                 upstream,
                 routing.use_webscout_search,
+                routing.imagegen_trust,
                 newline_override,
             ))
         })
@@ -1689,8 +1693,15 @@ pub(in crate::commands) async fn prepare_launch(
             .insert(session_id.clone(), (root, workspace));
     }
     start_publisher(&state.captures, app.clone());
-    let proxy_base_url =
-        ensure_proxy(state, upstream, Some(app), session_id, browser_automation).await?;
+    let proxy_base_url = ensure_proxy(
+        state,
+        upstream,
+        Some(app),
+        session_id,
+        browser_automation,
+        imagegen_trust,
+    )
+    .await?;
     codex_diagnostics::event(
         "proxy.prepared",
         json!({ "providerId": provider_id, "proxyBaseUrl": proxy_base_url }),
@@ -1783,6 +1794,7 @@ async fn ensure_proxy(
     app: Option<tauri::AppHandle>,
     session_id: String,
     browser_automation: bool,
+    imagegen_trust: bool,
 ) -> Result<String, String> {
     let key = (upstream.clone(), session_id.clone());
     let mut proxies = state.proxies.lock().await;
@@ -1800,6 +1812,7 @@ async fn ensure_proxy(
     let proxy_base_url = format!("http://{address}");
     let runtime = ProxyRuntime {
         browser_automation,
+        imagegen_trust,
         app,
         session_id,
         submissions: Default::default(),
