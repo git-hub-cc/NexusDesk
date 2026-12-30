@@ -24,7 +24,11 @@ fn close(mut child: Child) {
     });
 }
 
-fn launch(path: PathBuf, events: Channel<Value>) -> Result<(String, String), String> {
+fn launch(
+    path: PathBuf,
+    entry: Option<String>,
+    events: Channel<Value>,
+) -> Result<(String, Value), String> {
     if !matches!(
         path.file_name().and_then(|v| v.to_str()),
         Some("nexus.remotion.json" | "package.json")
@@ -35,6 +39,7 @@ fn launch(path: PathBuf, events: Channel<Value>) -> Result<(String, String), Str
     if !root.join("package.json").is_file() {
         return Err("找不到项目 package.json".into());
     }
+    let native = path.file_name().and_then(|v| v.to_str()) == Some("package.json");
     let mut command = Command::new("node");
     #[cfg(windows)]
     {
@@ -53,11 +58,14 @@ fn launch(path: PathBuf, events: Channel<Value>) -> Result<(String, String), Str
         .spawn()
         .map_err(|e| format!("无法启动 Node.js：{e}"))?;
     let scripts = json!({
+        "entry": entry,
+        "nativeProject": native,
+        "project": include_str!("remotion/project.mjs"),
         "native": include_str!("remotion/native.mjs"),
         "preview": include_str!("remotion/preview.jsx"),
         "media": include_str!("remotion/media.mjs"),
         "render": include_str!("remotion/render.mjs"),
-        "encoder": include_str!("../../../content/brand/src/encode.jsx"),
+        "encoder": include_str!("remotion/encode.jsx"),
     });
     writeln!(child.stdin.as_mut().unwrap(), "{scripts}").map_err(|e| e.to_string())?;
     let output = child.stdout.take().unwrap();
@@ -77,23 +85,35 @@ fn launch(path: PathBuf, events: Channel<Value>) -> Result<(String, String), Str
         .ok()
         .flatten()
         .unwrap_or_default();
-    if !message.starts_with("http://127.0.0.1:") {
+    let ready = if message.starts_with("http://127.0.0.1:") {
+        Some(json!({"url": message}))
+    } else {
+        serde_json::from_str::<Value>(&message)
+            .ok()
+            .filter(|value| {
+                value["url"]
+                    .as_str()
+                    .is_some_and(|url| url.starts_with("http://127.0.0.1:"))
+            })
+    };
+    let Some(ready) = ready else {
         close(child);
         return Err(format!(
             "启动 Remotion 失败，请检查 Node.js 和项目依赖。{message}"
         ));
-    }
+    };
     let id = uuid::Uuid::new_v4().to_string();
     SERVICES.lock().unwrap().insert(id.clone(), child);
-    Ok((id, message))
+    Ok((id, ready))
 }
 
 #[tauri::command]
 pub async fn remotion_start(
     path: PathBuf,
+    entry: Option<String>,
     events: Channel<Value>,
-) -> Result<(String, String), String> {
-    tauri::async_runtime::spawn_blocking(move || launch(path, events))
+) -> Result<(String, Value), String> {
+    tauri::async_runtime::spawn_blocking(move || launch(path, entry, events))
         .await
         .map_err(|e| e.to_string())?
 }

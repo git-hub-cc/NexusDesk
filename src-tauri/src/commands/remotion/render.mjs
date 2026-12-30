@@ -331,15 +331,6 @@ export async function render({data, address, require, media, scripts, snapshot, 
             bundle: true,
             write: false,
             define: {'process.env.NODE_ENV': '"production"'},
-            plugins: [
-              {
-                name: 'timeline',
-                setup(builder) {
-                  builder.onResolve({filter: /^\.\/promo\.jsx$/}, () => ({path: 'promo', namespace: 'timeline'}));
-                  builder.onLoad({filter: /.*/, namespace: 'timeline'}, () => ({contents: 'export const Promo=null;'}));
-                },
-              },
-            ],
           });
           await prepare();
           const handle = await open(video, 'w');

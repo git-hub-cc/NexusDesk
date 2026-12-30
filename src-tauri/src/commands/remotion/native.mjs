@@ -38,6 +38,13 @@ function numeric(node) {
     return -node.argument.value;
 }
 
+function parseSource(source, parse, path) {
+  return parse(source, {
+    sourceType: 'unambiguous',
+    plugins: /\.[cm]?ts$/.test(path) ? ['typescript'] : ['jsx', 'typescript'],
+  }).program;
+}
+
 function valid(key, value) {
   const [min, max] = ranges[key];
   return (
@@ -120,11 +127,76 @@ function component(files, file, node, seen = new Set()) {
     return component(files, target, target.defs.get(binding.key) ?? {type: 'Identifier', name: binding.key}, seen);
 }
 
+function mappedSequences(file, fn, expression) {
+  const mapper = expression.arguments?.[0];
+  const {callee} = expression;
+  if (callee?.type !== 'MemberExpression' || callee.computed || callee.property.name !== 'map' ||
+      expression.arguments.length !== 1 || mapper?.type !== 'ArrowFunctionExpression' ||
+      mapper.async || mapper.body.type !== 'BlockStatement' || mapper.params[0]?.type !== 'ObjectPattern') return;
+  const array = file.defs.get(callee.object.name);
+  if (callee.object.type !== 'Identifier' || array?.type !== 'ArrayExpression') return;
+  const declaration = file.program.body.find((statement) =>
+    statement.type === 'VariableDeclaration' && statement.kind === 'const' &&
+    statement.declarations.some((item) => item.id.name === callee.object.name && item.init === array));
+  if (!declaration) return;
+  // 仅推导在当前文件声明、以 map、reduce 或长度判断读取的场景表。
+  function hasOtherReference(node, parent, grandparent) {
+    if (node.type === 'Identifier' && node.name === callee.object.name) {
+      if (parent?.type === 'VariableDeclarator' && parent.id === node && parent.init === array) return false;
+      if (parent?.type === 'MemberExpression' && parent.object === node && !parent.computed &&
+          parent.property.name === 'length' && grandparent?.type === 'BinaryExpression') return false;
+      return !(parent?.type === 'MemberExpression' && parent.object === node && !parent.computed &&
+        ['map', 'reduce'].includes(parent.property.name) && grandparent?.type === 'CallExpression' &&
+        grandparent.callee === parent);
+    }
+    return children(node).some((child) => hasOtherReference(child, node, parent));
+  }
+  if (hasOtherReference(file.program)) return;
+  const [before, advance, output] = mapper.body.body;
+  const local = before?.declarations?.[0];
+  const update = advance?.expression;
+  const jsx = output?.argument;
+  if (mapper.body.body.length !== 3 || before?.kind !== 'const' || before.declarations.length !== 1 ||
+      local?.id.type !== 'Identifier' || local.init?.type !== 'Identifier' ||
+      update?.type !== 'AssignmentExpression' || update.operator !== '+=' ||
+      update.left.name !== local.init.name || update.right.type !== 'Identifier' ||
+      jsx?.type !== 'JSXElement' || tag(file, jsx) !== 'Sequence') return;
+  const [counter, result] = fn.body?.body ?? [];
+  const definition = counter?.declarations?.[0];
+  if (fn.body.body.length !== 2 || counter.kind !== 'let' || counter.declarations.length !== 1 ||
+      definition?.id.name !== local.init.name || numeric(definition.init) !== 0 || result.type !== 'ReturnStatement') return;
+  const tree = result.argument;
+  if (tree?.type !== 'JSXElement') return;
+  const rendered = tree.children.filter((child) => child.type !== 'JSXText' || child.value.trim());
+  if (rendered.length !== 1 || rendered[0].expression !== expression) return;
+  const attrs = attributes(jsx);
+  if (attrs.has(undefined) || attrs.size !== jsx.openingElement.attributes.length ||
+      attrs.get('from')?.name !== local.id.name || attrs.get('durationInFrames')?.name !== update.right.name) return;
+  const field = (value) => mapper.params[0].properties.find((prop) =>
+    prop.type === 'ObjectProperty' && !prop.computed && prop.value.name === value)?.key.name;
+  const durationKey = field(update.right.name);
+  const labelKey = field(attrs.get('name')?.name);
+  if (!durationKey) return;
+  const entries = [];
+  let from = 0;
+  for (const element of array.elements) {
+    if (element?.type !== 'ObjectExpression' || element.properties.some((prop) =>
+      prop.type !== 'ObjectProperty' || prop.computed)) return;
+    const durations = element.properties.filter((prop) => (prop.key.name ?? prop.key.value) === durationKey);
+    const duration = durations[0]?.value;
+    if (durations.length !== 1 || duration.type !== 'NumericLiteral' || !valid('durationInFrames', duration.value) ||
+        !Number.isSafeInteger(from + duration.value)) return;
+    const label = element.properties.find((prop) => (prop.key.name ?? prop.key.value) === labelKey)?.value;
+    entries.push({element, duration, from, label: label?.type === 'StringLiteral' ? label.value : 'Sequence'});
+    from += duration.value;
+  }
+  return {entries, duration: from};
+}
+
 export function analyze({inputs, entry, parse, id, duration}) {
   const files = new Map();
   const compositions = [];
   const root = realpathSync('.') + sep;
-  const parseSource = (source) => parse(source, {sourceType: 'unambiguous', plugins: ['jsx', 'typescript']}).program;
   for (const [key, input] of Object.entries(inputs)) {
     if (!/\.[cm]?[jt]sx?$/.test(key) || key.split('/').includes('node_modules')) continue;
     const path = realpathSync(key);
@@ -141,7 +213,8 @@ export function analyze({inputs, entry, parse, id, duration}) {
     };
     files.set(key, file);
     try {
-      indexFile(file, parseSource(source), compositions);
+      file.program = parseSource(source, parse, path);
+      indexFile(file, file.program, compositions);
     } catch {
       file.defs.clear();
     }
@@ -243,6 +316,8 @@ export function analyze({inputs, entry, parse, id, duration}) {
     }
     if (!dynamic) return origin + length;
   }
+  const ids = [...new Set(compositions.map((c) => c.id).filter(Boolean))];
+  id ??= ids[0];
   const matches = compositions.filter((c) => c.id === id);
   const roots = matches.length ? matches : compositions.filter((c) => c.dynamic);
   for (const root of roots) {
@@ -250,11 +325,24 @@ export function analyze({inputs, entry, parse, id, duration}) {
     const target =
       component(files, file, attrs.get('component')) ?? lazyComponent(files, file, attrs.get('lazyComponent'));
     const dynamic = root.dynamic || roots.length !== 1 || !target || attrs.has(undefined);
-    const ctx = {from: 0, end: duration, dynamic, depth: 0};
+    const mapped = !dynamic && target.node.body?.body?.[1]?.argument?.children
+      ?.map((child) => child.expression && mappedSequences(target.file, target.node, child.expression)).find(Boolean);
+    const fixed = numeric(attrs.get('durationInFrames'));
+    const end = duration ?? fixed ?? mapped?.duration ?? (tag(file, node) === 'Still' ? 1 : Infinity);
+    const ctx = {from: 0, end, dynamic, depth: 0};
     row(file, node, 'Composition', id, ctx);
     if (target) {
       row(target.file, target.node, 'React', attrs.get('component')?.name ?? id, ctx);
-      walk(target.file, target.node.body, {...ctx, origin: 0});
+      if (mapped) {
+        for (const item of mapped.entries) {
+          if (item.from >= end) break;
+          row(target.file, item.element, 'Sequence', item.label, {
+            from: item.from, end: Math.min(end, item.from + item.duration.value), dynamic: false, depth: 1,
+          }, {durationInFrames: item.duration});
+        }
+      } else {
+        walk(target.file, target.node.body, {...ctx, origin: 0});
+      }
     } else {
       const inline = attrs.get('lazyComponent') ?? attrs.get('component');
       walk(file, inline, {...ctx, origin: 0});
@@ -264,7 +352,7 @@ export function analyze({inputs, entry, parse, id, duration}) {
   if (!rows.length) {
     const file = [...files.values()].find((f) => f.path === resolve(entry));
     if (file)
-      row(file, {loc: {start: {line: 1, column: 0}}}, '入口', id, {from: 0, end: duration, dynamic: true, depth: 0});
+      row(file, {loc: {start: {line: 1, column: 0}}}, '入口', id ?? '入口', {from: 0, end: duration, dynamic: true, depth: 0});
   }
   return {
     rows,
@@ -285,7 +373,7 @@ export function analyze({inputs, entry, parse, id, duration}) {
         .replace(/\r\n?/g, '\n');
       if (source !== file.source) throw Error('源码已改变，请等待预览更新后重试');
       const insert = String(value);
-      parseSource(source.slice(0, start) + insert + source.slice(end));
+      parseSource(source.slice(0, start) + insert + source.slice(end), parse, file.path);
       return {source, from: start, to: end, insert};
     },
   };

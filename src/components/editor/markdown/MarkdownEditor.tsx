@@ -6,6 +6,7 @@ import { imageUrl, resolveAsset } from "@/utils/assets";
 import { SvgEditor } from "../media/SvgEditor";
 import { HtmlEditor } from "./HtmlEditor";
 import { RemotionEditor } from "../remotion/RemotionEditor";
+import { isRemotionManifest } from "../remotion/service";
 import { openMarkdownFileLink, resolveMarkdownFileLink } from "@/features/markdown/utils/markdownFileLink";
 import { samePath } from "@/utils/paths";
 import { EditorModeButtons } from "../shared/EditorModeButtons";
@@ -347,10 +348,13 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
   });
   const isMarkdown = /\.(md|markdown|mdown|mkd)$/i.test(tab?.path ?? "");
   const isTree = /\.tree$/i.test(tab?.path ?? "");
-  const isRemotion = /^[A-Za-z]:.*[\\/]nexus\.remotion\.json$/i.test(tab?.path ?? "");
+  const isTimeline = /^[A-Za-z]:.*[\\/]nexus\.remotion\.json$/i.test(tab?.path ?? "");
+  const isNative = /^[A-Za-z]:.*[\\/]package\.json$/i.test(tab?.path ?? "")
+    && isRemotionManifest(tab?.content ?? "");
+  const isRemotion = isTimeline || isNative;
   const modeKey = "remotion.mode:" + tab?.path;
   const remembered = useMemo(() => isRemotion ? localStorage.getItem(modeKey) : null, [isRemotion, modeKey]);
-  const mode: NonNullable<Tab["markdownMode"]> = isRemotion
+  const mode: NonNullable<Tab["markdownMode"]> = isNative ? tab?.markdownMode ?? "source" : isTimeline
     ? tab?.markdownMode ?? (remembered === "split" || remembered === "source" ? remembered : "preview")
     : (isMarkdown || isTree) ? tab?.markdownMode ?? "source" : "source";
   const sourceRef = useRef<HTMLDivElement>(null);
@@ -419,7 +423,7 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
             <div className="workspace-toolbar workspace-toolbar-scroll markdown-toolbar" role="group" aria-label="显示模式">
               <EditorModeButtons mode={mode} onChange={id => {
                 if (tab) setMode(tab.id, pane, id);
-                if (isRemotion) localStorage.setItem(modeKey, id);
+                if (isTimeline) localStorage.setItem(modeKey, id);
               }} />
             </div>
         )}
@@ -432,7 +436,8 @@ export function MarkdownEditor({ pane, tabId, active }: { pane: "left" | "right"
           {mode === "split" && splitHandle}
           {isRemotion && tab ? (
             <div className={mode === "source" ? "hidden" : "relative min-w-0 flex-1"}>
-              <RemotionEditor key={tab.path} tab={tab} pane={pane} active={active && mode !== "source"} sourceRef={sourceRef} />
+              <RemotionEditor key={tab.path} tab={tab} pane={pane} active={active && mode !== "source"}
+                sourceRef={sourceRef} nativeProject={isNative} />
             </div>
           ) : mode !== "source" && (
               <MarkdownPreviewPane pane={pane} tabId={tab?.id ?? ""} previewRef={previewRef} key={tab?.id} className={`min-w-0 overflow-auto select-text outline-none ${mode === "split" ? "flex-1" : "w-full"}`}>

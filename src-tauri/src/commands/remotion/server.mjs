@@ -12,6 +12,7 @@ const media = await load(scripts.media);
 const lifetime = new AbortController();
 let job;
 let inputs;
+let buildVersion;
 let analysis;
 let revision;
 let observing = false;
@@ -20,8 +21,9 @@ async function request(data, address) {
   const reply = (result) => console.log(JSON.stringify({key: data.key, ...result}));
   try {
     if (data.action === 'analyze') {
-      if (!inputs) throw Error('请等待项目构建完成');
+      if (!inputs || (data.version && data.version !== buildVersion)) throw Error('请等待项目构建完成');
       const {analyze} = await load(scripts.native);
+      if (!inputs || (data.version && data.version !== buildVersion)) throw Error('请等待项目构建完成');
       let parse;
       try {
         ({parse} = require('@babel/parser'));
@@ -101,18 +103,9 @@ async function request(data, address) {
 }
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
 const require = createRequire(resolve('package.json'));
-const entry =
-  [manifest.scripts?.studio, ...Object.values(manifest.scripts ?? {})]
-    .map((script) =>
-      script
-        ?.match(/\bremotion\s+(?:studio|render|preview)\s+(?:"([^"]+)"|'([^']+)'|([^\s]+))/)
-        ?.slice(1)
-        .find(Boolean),
-    )
-    .find((path) => path && /\.[cm]?[jt]sx?$/.test(path) && existsSync(path)) ??
-  ['src/index', 'src/remotion/index', 'src/remotion', 'index', 'src/Root']
-    .flatMap((name) => ['tsx', 'jsx', 'ts', 'js'].map((ext) => name + '.' + ext))
-    .find((p) => existsSync(p));
+const {projectEntries} = await load(scripts.project);
+const entries = projectEntries(manifest);
+const entry = scripts.entry ?? entries[0];
 const token = randomUUID();
 const clients = new Set();
 const files = new Map();
@@ -124,6 +117,7 @@ function publish(data) {
 
 async function start() {
   if (!entry) throw Error('请在 scripts.studio 指定 remotion studio 入口文件');
+  if (scripts.nativeProject && !entries.includes(entry)) throw Error('所选入口已不存在，请重置入口');
   for (const dependency of ['esbuild', '@remotion/player']) {
     try {
       require.resolve(dependency);
@@ -215,13 +209,14 @@ async function start() {
               publish({error: (location ? location.file + ':' + location.line + ' ' : '') + text});
               return;
             }
+            buildVersion = randomUUID();
             const previous = files.get('/project.js');
             files.clear();
             files.set('/runtime.js', runtime.outputFiles[0].contents);
             for (const file of outputFiles)
               files.set('/' + file.path.slice(resolve('preview').length + 1).replaceAll('\\', '/'), file.contents);
             publish({
-              version: randomUUID(),
+              version: buildVersion,
               cssOnly: !!previous && Buffer.from(previous).equals(files.get('/project.js')),
               css: files.has('/project.css'),
             });
@@ -313,7 +308,7 @@ async function start() {
   });
   server.listen(0, '127.0.0.1', async () => {
     const address = 'http://127.0.0.1:' + server.address().port + '/' + token;
-    console.log(address);
+    console.log(JSON.stringify({url: address, entries, entry}));
     for await (const line of input) void request(JSON.parse(line), address);
     lifetime.abort();
     job?.controller.abort();

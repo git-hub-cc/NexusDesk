@@ -1,5 +1,15 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+export function isRemotionManifest(content: string) {
+  try {
+    const manifest = JSON.parse(content) ?? {};
+    const dependencies = { ...manifest.dependencies, ...manifest.devDependencies, ...manifest.peerDependencies };
+    return Boolean(dependencies.remotion || dependencies["@remotion/cli"]);
+  } catch {
+    return false;
+  }
+}
+
 export type Media = { level: number; kind: "audio" | "image" | "video"; seconds: number; preview: string };
 export type NativeRow = {
   index: number;
@@ -9,7 +19,7 @@ export type NativeRow = {
   kind: string;
   label: string;
   from: number;
-  end: number;
+  end: number | null;
   depth: number;
   dynamic: boolean;
   fields: Record<string, number>;
@@ -30,7 +40,7 @@ type Response = {
   cancelled?: boolean;
 };
 
-export function createService(path: string) {
+export function createService(path: string, entry?: string, onClose?: () => void) {
   const events = new Channel<Response>();
   const pending = new Map<string, (response: Response) => void>();
   let closed = false;
@@ -39,12 +49,13 @@ export function createService(path: string) {
       closed = true;
       pending.forEach((callback) => callback({ key: "", error: "预览服务已停止" }));
       pending.clear();
+      onClose?.();
     } else {
       pending.get(data.key)?.(data);
       if (!data.progress) pending.delete(data.key);
     }
   };
-  const start = invoke<[string, string]>("remotion_start", { path, events });
+  const start = invoke<[string, { url: string; entries?: string[]; entry?: string }]>("remotion_start", { path, entry, events });
   return {
     start,
     async request(request: object, progress?: (message: string) => void) {

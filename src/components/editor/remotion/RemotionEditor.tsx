@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { currentFileDrag, fileDragKind, fileDropHighlight, useFileDropTarget } from "@/components/explorer/fileDrag";
-import { watchExport, cancelExport, exportVideo, releaseService, createService, type Media } from "./service";
+import { watchExport, cancelExport, exportVideo, releaseService, createService, type Media, type NativeRow } from "./service";
+import { NativeRows } from "./NativeRows";
 import { EditorView } from "@codemirror/view";
 import { isolateHistory, redo, undo as undoSource } from "@codemirror/commands";
 import { timelineEdits } from "./source";
@@ -54,11 +55,13 @@ export function RemotionEditor({
   pane,
   active,
   sourceRef,
+  nativeProject,
 }: {
   tab: Tab;
   pane: Pane;
   active: boolean;
   sourceRef: React.RefObject<HTMLDivElement | null>;
+  nativeProject: boolean;
 }) {
   const [url, setUrl] = useState("");
   const [items, setItems] = useState<Info[]>([]);
@@ -125,23 +128,35 @@ export function RemotionEditor({
     return node && EditorView.findFromDOM(node);
   };
   const content = tab.content ?? "";
-  const project = useMemo(() => parseProject(content), [content]);
+  const project = useMemo(() => nativeProject ? null : parseProject(content), [content, nativeProject]);
+  const [composition, setComposition] = useState("");
+  const [projectVersion, setProjectVersion] = useState("");
+  const [nativeRows, setNativeRows] = useState<{ rows: NativeRow[]; revision: string; version: string; id: string }>();
+  const [nativeError, setNativeError] = useState("");
+  const entryKey = "remotion.entry:" + tab.path;
+  const [entry, setEntry] = useState(() => nativeProject ? localStorage.getItem(entryKey) ?? undefined : undefined);
+  const [entries, setEntries] = useState<string[]>([]);
+  const [activeEntry, setActiveEntry] = useState("");
   const [previewState, setPreviewState] = useState<"idle" | "running" | "stopped">("idle");
   const running = previewState === "running";
   useEffect(() => {
-    if (active && project && previewState === "idle") setPreviewState("running");
-  }, [active, project, previewState]);
+    if (active && (nativeProject || project) && previewState === "idle") setPreviewState("running");
+  }, [active, project, previewState, nativeProject]);
   const [lastValid, setLastValid] = useState(project);
   useEffect(() => {
     if (project) setLastValid(project);
   }, [project]);
   const configured = (project ?? lastValid)?.timelines[0];
-  const info = configured ? items.find((item) => item.id === configured.id) : items[0];
-  const saved = useMemo(() => info && (configured ?? initialTimeline(info)), [configured, info]);
+  const info = nativeProject
+    ? items.find((item) => item.id === composition) ?? items[0]
+    : configured ? items.find((item) => item.id === configured.id) : items[0];
+  const saved = useMemo(() => info && (nativeProject ? { id: info.id, tracks: [] } : configured ?? initialTimeline(info)),
+    [configured, info, nativeProject]);
   const editable = !!project && !tab.readOnly && !!info;
-  const canInitialize = !content.trim() && !tab.readOnly;
+  const canInitialize = !nativeProject && !content.trim() && !tab.readOnly;
   const timeline = draft ?? saved;
-  const frames = timeline ? duration(timeline) : 1;
+  const frames = nativeProject ? info?.durationInFrames ?? 1 : timeline ? duration(timeline) : 1;
+  const compositionId = info?.id;
   const scale = zoom / (info?.fps ?? 30);
   const selectedTrack = timeline?.tracks.find((t) => t.clips.some((c) => c.id === selected));
   const selectedClip = selectedTrack?.clips.find((c) => c.id === selected);
@@ -190,13 +205,17 @@ export function RemotionEditor({
     const pending = loading.current;
     let key = "";
     const stop = (id: string) => void invoke("remotion_stop", { id }).catch((reason) => showError(String(reason)));
-    const api = createService(tab.path);
+    const api = createService(tab.path, entry, () => {
+      if (!disposed) setError("预览服务已停止");
+    });
     service.current = api;
     service.current.start
-      .then(([id, address]) => {
+      .then(([id, ready]) => {
         if (disposed) return stop(id);
         key = id;
-        setUrl(address);
+        setEntries(ready.entries ?? []);
+        setActiveEntry(ready.entry ?? "");
+        setUrl(ready.url);
       })
       .catch((reason) => {
         if (!disposed) setError(String(reason));
@@ -208,7 +227,22 @@ export function RemotionEditor({
       setMedia(new Map());
       if (key) releaseService(tab.path, api, () => stop(key));
     };
-  }, [running, tab.path, restart]);
+  }, [running, tab.path, restart, entry]);
+
+  useEffect(() => {
+    const api = service.current;
+    if (!nativeProject || !api || !url || !compositionId || !projectVersion) return;
+    let disposed = false;
+    setNativeError("");
+    void api.request({ action: "analyze", id: compositionId, duration: frames, version: projectVersion })
+      .then(({ rows, revision }) => {
+        if (!disposed && rows && revision) setNativeRows({ rows, revision, version: projectVersion, id: compositionId });
+      })
+      .catch(reason => {
+        if (!disposed) setNativeError(String(reason));
+      });
+    return () => { disposed = true; };
+  }, [nativeProject, url, compositionId, frames, projectVersion]);
 
   useEffect(() => {
     const api = service.current;
@@ -254,6 +288,7 @@ export function RemotionEditor({
     const onMessage = (event: MessageEvent) => {
       if (event.source !== iframe.current?.contentWindow || event.origin !== new URL(url).origin) return;
       const data = event.data;
+      if (typeof data?.projectVersion === "string") setProjectVersion(data.projectVersion);
       if (
         Array.isArray(data?.items) &&
         data.items.every(
@@ -311,6 +346,7 @@ export function RemotionEditor({
     if (!retry || progress || draft) return;
     const timeout = setTimeout(() => {
       resume.current = playing;
+      setProjectVersion("");
       setRetry(false);
       setRestart((n) => n + 1);
     }, 500);
@@ -350,7 +386,15 @@ export function RemotionEditor({
     };
   }, [info]);
   useEffect(() => {
-    if (!timeline || !info) return;
+    if (!nativeProject || !url || !compositionId) return;
+    send(iframe.current, {
+      nativeComposition: compositionId,
+      restore: { frame: frame.current, playing: resume.current },
+    });
+    resume.current = false;
+  }, [nativeProject, url, compositionId]);
+  useEffect(() => {
+    if (nativeProject || !timeline || !info) return;
     const animation = requestAnimationFrame(() => {
       const previous = sent.current;
       const next = { ...timeline, duration: frames };
@@ -385,7 +429,7 @@ export function RemotionEditor({
       sent.current = { info, timeline: next };
     });
     return () => cancelAnimationFrame(animation);
-  }, [timeline, frames, info]);
+  }, [timeline, frames, info, nativeProject]);
 
   useEffect(() => {
     drag.current = null;
@@ -820,6 +864,8 @@ export function RemotionEditor({
           event.target instanceof HTMLTextAreaElement
         )
           return;
+        if (nativeProject && ((event.ctrlKey && ["z", "y", "b", "d", "c", "v"].includes(key)) ||
+          ["delete", "s"].includes(key))) return;
         if (event.ctrlKey && ["z", "y"].includes(key)) undo(key === "y" || event.shiftKey);
         else if (event.ctrlKey && key === "b") edit((c) => splitClip(c, frame.current));
         else if (event.ctrlKey && key === "d") paste(true);
@@ -859,6 +905,28 @@ export function RemotionEditor({
     >
       <div className="workspace-toolbar flex gap-2 px-2 overflow-x-auto">
         <strong>Remotion</strong>
+        {nativeProject && entries.length > 1 && (
+          <select className="ide-control" aria-label="Remotion 入口" value={activeEntry}
+            onChange={(event) => {
+              localStorage.setItem(entryKey, event.target.value);
+              setError("");
+              setProjectVersion("");
+              setItems([]);
+              setUrl("");
+              setEntry(event.target.value);
+            }}>
+            {entries.map((file) => <option key={file}>{file}</option>)}
+          </select>
+        )}
+        {nativeProject && items.length > 1 && (
+          <select className="ide-control" aria-label="预览合成" value={compositionId}
+            onChange={(event) => {
+              frame.current = 0;
+              setComposition(event.target.value);
+            }}>
+            {items.map((item) => <option key={item.id}>{item.id}</option>)}
+          </select>
+        )}
         {info && (
           <span>
             {info.width} × {info.height} · {info.fps} FPS
@@ -905,6 +973,17 @@ export function RemotionEditor({
       {error && (
         <div role="alert" className="text-ide-status-yellow px-2 select-text overflow-auto">
           {error}
+          {nativeProject && (
+            <button onClick={() => {
+              localStorage.removeItem(entryKey);
+              setEntry(undefined);
+              setError("");
+              setItems([]);
+              setProjectVersion("");
+              setUrl("");
+              setRestart((n) => n + 1);
+            }}>重试</button>
+          )}
         </div>
       )}
       {canInitialize ? (
@@ -927,14 +1006,14 @@ export function RemotionEditor({
           初始化 Remotion 时间轴
         </button>
       ) : (
-        !project && (
+        !nativeProject && !project && (
           <div role="alert" className="text-ide-status-yellow px-2 whitespace-normal">
             时间轴格式无效，请切换到源码修复。
             {lastValid && "当前保留上次有效画面，已暂停编辑。"}
           </div>
         )
       )}
-      {previewState === "stopped" && project && (
+      {previewState === "stopped" && (nativeProject || project) && (
         <button className="ide-button ide-button-primary m-auto" onClick={() => setPreviewState("running")}>
           恢复预览
         </button>
@@ -1306,6 +1385,7 @@ export function RemotionEditor({
                   ))}
                 </select>
                 <button onClick={fullscreen}>全屏</button>
+                {!nativeProject && <>
                 <button aria-pressed={snap} onClick={() => setSnap(!snap)}>
                   吸附
                 </button>
@@ -1367,6 +1447,7 @@ export function RemotionEditor({
                 <button disabled={!editable} onClick={() => undo(true)}>
                   重做
                 </button>
+                </>}
                 <input
                   type="range"
                   aria-label="时间轴缩放"
@@ -1502,6 +1583,15 @@ export function RemotionEditor({
                       ),
                     )}
                   </div>
+                  {nativeProject && (
+                    nativeRows?.version === projectVersion && nativeRows.id === info.id && service.current ? (
+                      <NativeRows key={info.id} data={nativeRows} api={service.current} pane={pane} scale={scale} seek={seek} />
+                    ) : (
+                      <div role={nativeError ? "alert" : "status"} className="px-2">
+                        {nativeError || "正在解析源码…"}
+                      </div>
+                    )
+                  )}
                   {timeline.tracks.map((t, index) =>
                     index * 47 < view.top - 100 || index * 47 > view.top + view.height + 100 ? (
                       <div key={t.id} className="rm-spacer" />

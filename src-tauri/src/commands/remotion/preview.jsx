@@ -13,6 +13,7 @@ const send = (data) => parent.postMessage(data, '*');
 let compositions = [];
 let draft = [];
 let timeline;
+let nativeId;
 let version;
 let frame = 0;
 let playing = false;
@@ -150,9 +151,9 @@ window.addEventListener('resize', measure);
 document.fonts.addEventListener('loadingdone', measure);
 
 function draw() {
-  const info = compositions.find((item) => item.id === timeline?.id);
+  const info = compositions.find((item) => item.id === (nativeId ?? timeline?.id));
   if (!info) return;
-  const duration = timeline.duration;
+  const duration = nativeId ? info.durationInFrames : timeline.duration;
   if (frame >= duration) ref.current?.seekTo(duration - 1);
   frame = Math.min(frame, duration - 1);
   if (failed) {
@@ -166,8 +167,8 @@ function draw() {
         loop={controls.loop}
         playbackRate={controls.speed}
         ref={ref}
-        component={Scene}
-        inputProps={{tracks: timeline.tracks}}
+        component={nativeId ? info.component : Scene}
+        inputProps={nativeId ? info.defaultProps ?? {} : {tracks: timeline.tracks}}
         durationInFrames={duration}
         compositionWidth={info.width}
         compositionHeight={info.height}
@@ -229,7 +230,20 @@ window.addEventListener('message', ({source, data}) => {
   }
   if (data.controls) {
     controls = data.controls;
-    if (timeline) draw();
+    if (timeline || nativeId) draw();
+  }
+  if (typeof data.nativeComposition === 'string') {
+    const next = compositions.find((item) => item.id === data.nativeComposition);
+    if (!next) return;
+    timeline = undefined;
+    nativeId = next.id;
+    if (data.restore) frame = Math.max(0, Math.min(data.restore.frame, next.durationInFrames - 1));
+    draw();
+    if (data.restore) {
+      ref.current?.seekTo(frame);
+      if (data.restore.playing) ref.current?.play();
+    }
+    send({frame});
   }
   if (data.changes && timeline) {
     const tracks = new Map(timeline.tracks.map((t) => [t.id, t]));
@@ -241,6 +255,7 @@ window.addEventListener('message', ({source, data}) => {
     draw();
   }
   if (data.timeline) {
+    nativeId = undefined;
     timeline = data.timeline;
     draw();
     if (data.restore?.playing) {
@@ -266,7 +281,7 @@ async function replaceProject(change) {
   if (change.assetChanged) {
     assetVersion++;
     send(change);
-    if (timeline) draw();
+    if (timeline || nativeId) draw();
     return;
   }
   if (change.rebuild) return send(change);
@@ -281,6 +296,7 @@ async function replaceProject(change) {
           href: '/project.css?v=' + change.version,
         }),
       );
+    send({projectVersion: change.version});
     return;
   }
   if (change.error) return report(change.error);
@@ -329,6 +345,7 @@ async function replaceProject(change) {
     );
   if (!window.exporting && !window.standardCode)
     send({
+      projectVersion: change.version,
       items: items.map(({id, width, height, fps, durationInFrames, defaultProps, schema, component}) => ({
         textLayers: component.textLayers,
         id,
@@ -343,6 +360,7 @@ async function replaceProject(change) {
         ),
       })),
     });
+  if (nativeId) draw();
 }
 if (window.standardCode) {
   const task = window.standardTask;

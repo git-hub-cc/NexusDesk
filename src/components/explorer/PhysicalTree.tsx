@@ -1,8 +1,9 @@
 import type { TransferOptions } from "@/utils/api";
 import type { TreeApi, NodeApi } from "react-arborist";
 import type { FileTreeEntry } from "@/features/files/utils/fileTree";
-import { displayPath, isWithinPath, normalizePath, parentPath, pathKey, samePath, topLevelPaths } from "@/utils/paths";
-import { openTreeFile } from "@/features/workspace/utils/workspaceFile";
+import { displayPath, isWithinPath, normalizePath, parentPath, pathKey, pathName, samePath, topLevelPaths } from "@/utils/paths";
+import { openTreeFile, openWorkspaceFile } from "@/features/workspace/utils/workspaceFile";
+import { isRemotionManifest } from "@/components/editor/remotion/service";
 import { isSnapshot } from "@/features/workspace/utils/snapshot";
 import { fileOperationHistory } from "@/features/files/utils/fileOperationHistory";
 import { LocalHistoryDialog } from "@/components/editor/history/LocalHistoryDialog";
@@ -614,6 +615,21 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 <ContextMenu.Item className="ide-menu-item" onSelect={() => beginCreate("file", directory ? path : parentPath(path))}>新建文件...</ContextMenu.Item>
                 <ContextMenu.Item className="ide-menu-item" onSelect={() => beginCreate("folder", directory ? path : parentPath(path))}>新建文件夹...</ContextMenu.Item>
                 <ContextMenu.Item className="ide-menu-item" onSelect={() => void importFromDialog(directory ? path : parentPath(path))}>导入文件...</ContextMenu.Item>
+                {!remote && !multiple && (directory || pathName(path) === "package.json") && (
+                    <ContextMenu.Item className="ide-menu-item" onSelect={() => {
+                        const manifest = directory ? normalizePath(path).replace(/\/$/, "") + "/package.json" : path;
+                        const pane = useWorkspaceStore.getState().focusedPane;
+                        void (async () => {
+                            if (!await openWorkspaceFile(manifest, { pane })) return;
+                            const state = useWorkspaceStore.getState();
+                            const tabs = pane === "left" ? state.leftTabs : state.rightTabs;
+                            const id = pane === "left" ? state.activeLeftTabId : state.activeRightTabId;
+                            const tab = tabs.find(item => item.id === id && samePath(item.path, manifest));
+                            if (!tab || !isRemotionManifest(tab.content ?? "")) throw Error("package.json 未声明 Remotion 依赖");
+                            state.setMarkdownMode(tab.id, pane, "preview");
+                        })().catch(error => setError(String(error)));
+                    }}>作为 Remotion 项目打开</ContextMenu.Item>
+                )}
                 {!directory && <ContextMenu.Item disabled={remote} className="ide-menu-item" onSelect={() => { void openPath(path).catch(error => setError(String(error))); }}>打开文件（系统程序）</ContextMenu.Item>}
                 {!directory && isConvertibleDocument(path) && <ContextMenu.Item disabled={remote || multiple || converting} className="ide-menu-item text-ide-accent" onSelect={() => void handleConvertToMd(path)}>提取为 Markdown...</ContextMenu.Item>}
                 {!directory && isOcrDocument(path) && <ContextMenu.Item disabled={remote || multiple || converting} className="ide-menu-item text-ide-accent" onSelect={() => void handleConvertToMd(path, true)}>提取为 Markdown（OCR）...</ContextMenu.Item>}

@@ -1,23 +1,27 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { isolateHistory } from "@codemirror/commands";
 import { openWorkspaceFile } from "@/features/workspace/utils/workspaceFile";
-import { useWorkspaceStore } from "@/stores/workspaceStore";
+import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
 import { showError } from "@/utils/dialogs";
 import { samePath } from "@/utils/paths";
 import { linkEditors } from "../markdown/dragLink";
 import type { createService, NativeRow } from "./service";
-import type { Info } from "./timeline";
 
 type Service = ReturnType<typeof createService>;
 type Pane = "left" | "right";
 
 async function openSource(
   row: NativeRow,
-  pane: Pane,
+  previewPane: Pane,
   patch?: { source: string; from: number; to: number; insert: string },
 ) {
   const { path, line, column } = row;
+  const pane = previewPane === "left" ? "right" : "left";
   if (!(await openWorkspaceFile(path, { pane }))) return;
+  const opened = useWorkspaceStore.getState();
+  if (!opened.isSplitMode && pane === "right" && opened.activeRightTabId) {
+    opened.splitRight(opened.activeRightTabId, "right");
+  }
   useWorkspaceStore.setState({ focusedPane: pane, editorJump: { path, line, column, pane } });
   if (!patch) return;
   // 等待目标标签页的 CodeMirror 挂载，保留编辑历史和工作区的版本冲突检查。
@@ -41,6 +45,7 @@ async function openSource(
         scrollIntoView: true,
       });
       view.focus();
+      await flushPendingWrites();
       return;
     }
   }
@@ -49,52 +54,27 @@ async function openSource(
 
 export function NativeRows({
   api,
-  info,
+  data,
   pane,
   scale,
   seek,
 }: {
   api: Service;
-  info: Info;
+  data: { rows: NativeRow[]; revision: string };
   pane: Pane;
   scale: number;
-  seek: (value: number) => void;
+  seek: (frame: number) => void;
 }) {
-  const [data, setData] = useState<{ rows: NativeRow[]; revision: string }>();
-  const [error, setError] = useState("");
   const [index, setIndex] = useState(0);
   const [collapsed, setCollapsed] = useState<number[]>([]);
-  useEffect(() => {
-    let disposed = false;
-    setError("");
-    setData(undefined);
-    setIndex(0);
-    setCollapsed([]);
-    api
-      .request({ action: "analyze", id: info.id, duration: info.durationInFrames })
-      .then(({ rows, revision }) => {
-        if (!disposed && rows && revision) setData({ rows, revision });
-      })
-      .catch((reason) => {
-        if (!disposed) setError(String(reason));
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [api, info]);
-  if (error)
-    return (
-      <div role="alert" className="px-2 text-ide-status-yellow">
-        {error}
-      </div>
-    );
-  const selected = data?.rows[index];
-  if (!data || !selected) return <div className="px-2">{data ? "未找到项目内源码" : "正在解析源码…"}</div>;
+  const drag = useRef<{ pointer: number; x: number; field: string; revision: string; scale: number } | null>(null);
+  const selected = data.rows[index] ?? data.rows[0];
+  if (!selected) return <div className="px-2">未找到项目内源码</div>;
   const locate = (row: NativeRow) => void openSource(row, pane).catch((reason) => showError(String(reason)));
-  const apply = async (field: string, value: number) => {
+  const apply = async (row: NativeRow, field: string, value: number) => {
     try {
-      const { patch } = await api.request({ action: "patch", revision: data.revision, index, field, value });
-      if (patch) await openSource(selected, pane, patch);
+      const { patch } = await api.request({ action: "patch", revision: data.revision, index: row.index, field, value });
+      if (patch) await openSource(row, pane, patch);
     } catch (reason) {
       showError(String(reason));
     }
@@ -102,7 +82,7 @@ export function NativeRows({
   let hiddenBelow = Infinity;
   return (
     <>
-      <div className="sticky left-0 top-7 z-10 w-fit flex items-center gap-2 px-2 py-1 bg-ide-bg" key={index}>
+      <div className="sticky left-0 top-0 z-10 w-fit flex items-center gap-2 px-2 py-1 bg-ide-bg" key={data.revision + ":" + index}>
         <button title={selected.path} onClick={() => locate(selected)}>
           打开源码 · {selected.path.split(/[\\/]/).pop()}:{selected.line}
         </button>
@@ -116,7 +96,7 @@ export function NativeRows({
               onSubmit={(event) => {
                 event.preventDefault();
                 const next = Number(new FormData(event.currentTarget).get("value"));
-                if (next !== value) void apply(field, next);
+                if (next !== value) void apply(selected, field, next);
               }}
             >
               <label>
@@ -130,7 +110,7 @@ export function NativeRows({
                   defaultValue={value}
                 />
               </label>
-              <button title="修改该 JSX 属性，影响所有引用该组件的合成">写入源码</button>
+              <button title="修改源码中的数值，影响所有引用它的合成">写入源码</button>
             </form>
           ))
         )}
@@ -140,9 +120,21 @@ export function NativeRows({
         const folded = collapsed.includes(i);
         hiddenBelow = folded ? row.depth : Infinity;
         const title = row.path + ":" + row.line + ":" + row.column + " · " + row.kind + " · " + row.label;
-        const select = () => {
+        const moveField = ["from", "offset"].find((field) => field in row.fields);
+        const length = row.end === null ? 0 : row.end - row.from;
+        const begin = (event: React.PointerEvent, field?: string) => {
+          if (!field || event.button !== 0) return;
+          drag.current = { pointer: event.pointerId, x: event.clientX, field, revision: data.revision, scale };
+          event.currentTarget.setPointerCapture(event.pointerId);
           setIndex(i);
-          seek(row.from);
+        };
+        const finish = (event: React.PointerEvent) => {
+          const operation = drag.current;
+          if (!operation || operation.pointer !== event.pointerId) return;
+          drag.current = null;
+          if (operation.revision !== data.revision) return;
+          const delta = Math.round((event.clientX - operation.x) / operation.scale);
+          if (delta) void apply(row, operation.field, row.fields[operation.field] + delta);
         };
         return (
           <div key={i} className="rm-spacer relative flex border-t border-ide-panel-border">
@@ -165,15 +157,32 @@ export function NativeRows({
                 data-kind={row.kind.includes("Audio") ? "audio" : "video"}
                 data-selected={index === i}
                 title={title + " · 双击打开源码"}
-                style={{ left: row.from * scale, width: Math.max(4, (row.end - row.from) * scale), cursor: "pointer" }}
-                onClick={select}
+                style={{ left: row.from * scale, width: row.end === null ? "10rem" : Math.max(4, length * scale) }}
+                onClick={() => {
+                  setIndex(i);
+                  seek(row.from);
+                }}
                 onDoubleClick={() => locate(row)}
+                onPointerDown={(event) => begin(event, moveField)}
+                onPointerUp={finish}
+                onPointerCancel={() => { drag.current = null; }}
               >
                 <span className="truncate">
                   {row.dynamic ? "动态 · " : ""}
                   {row.label}
                 </span>
               </button>
+              {"durationInFrames" in row.fields && row.end !== null && (
+                <button
+                  className="absolute inset-y-0 w-2 cursor-ew-resize touch-none text-ide-text-muted"
+                  aria-label={`拖动调整 ${row.label} 的时长`}
+                  title="拖动调整时长"
+                  style={{ left: row.from * scale + Math.max(0, length * scale - 8) }}
+                  onPointerDown={(event) => begin(event, "durationInFrames")}
+                  onPointerUp={finish}
+                  onPointerCancel={() => { drag.current = null; }}
+                >⋮</button>
+              )}
             </div>
           </div>
         );
