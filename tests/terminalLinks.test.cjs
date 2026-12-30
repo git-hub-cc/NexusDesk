@@ -9,7 +9,7 @@ const context = { exports: {}, URL };
 vm.runInNewContext(ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText, context);
-const { terminalFileLinks, resolveTerminalPath } = context.exports;
+const { terminalFileLinks, resolveLocalTerminalLink, resolveTerminalPath } = context.exports;
 
 test('real xterm buffer preserves complete links across wrapping and resize', async () => {
   const { Terminal } = require('@xterm/xterm');
@@ -310,9 +310,9 @@ test('recognizes plain terminal paths and quoted paths containing spaces', () =>
   }
 });
 
-test('stops bare Windows paths at Chinese punctuation before adjacent prose', () => {
+test('stops bare Windows paths at punctuation before adjacent prose', () => {
   const path = 'C:\\Users\\user\\.codex\\skills';
-  for (const separator of ['，', '。', '、', '；', '：', '！', '？', '）', '」', '》']) {
+  for (const separator of [',', '，', '。', '、', '；', '：', '！', '？', '）', '」', '》']) {
     const text = `输出 ${path}${separator}并确认`;
     const [link, ...rest] = terminalFileLinks(text, true);
     assert.equal(rest.length, 0, text);
@@ -327,6 +327,42 @@ test('stops bare Windows paths at Chinese punctuation before adjacent prose', ()
   assert.equal(source.column, 3);
   const links = terminalFileLinks(`${path}，参见 src/main.ts:12`, true);
   assert.deepEqual(Array.from(links, link => link.path), [path, 'src/main.ts']);
+});
+
+test('keeps commas inside bare Windows paths and source positions', () => {
+  for (const path of ['C:\\demo\\资料，归档\\main.ts', 'C:/demo/报告，最终版,data.md']) {
+    for (const suffix of ['', ':12:3']) {
+      const text = `输出 ${path}${suffix}，并确认`;
+      const links = terminalFileLinks(text, true);
+      assert.equal(links.length, 1, text);
+      const [link] = links;
+      assert.equal(link.path, path);
+      assert.equal(text.slice(link.start, link.start + link.length), path + suffix);
+      assert.equal(link.line, suffix ? 12 : 1);
+      assert.equal(link.column, suffix ? 3 : 1);
+    }
+  }
+});
+
+test('checks the full local path when a bare comma could belong to an extensionless name', async () => {
+  for (const comma of [',', '，']) {
+    const fullPath = `C:/demo/资料${comma}归档`;
+    const [link] = terminalFileLinks(fullPath);
+    assert.equal(link.path, 'C:/demo/资料');
+    for (const directory of [true, false]) {
+      assert.equal(await resolveLocalTerminalLink(link, null, async path => {
+        assert.equal(path, fullPath);
+        return directory;
+      }), fullPath);
+    }
+    assert.equal(await resolveLocalTerminalLink(link, null, async () => {
+      throw new Error('file not found');
+    }), 'C:/demo/资料');
+    const [quoted] = terminalFileLinks(`"${fullPath}"`);
+    let probes = 0;
+    assert.equal(await resolveLocalTerminalLink(quoted, null, async () => { probes++; return true; }), fullPath);
+    assert.equal(probes, 0);
+  }
 });
 
 test('keeps punctuation and spaces inside explicit Windows file references', () => {

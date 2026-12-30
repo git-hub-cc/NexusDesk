@@ -125,15 +125,19 @@ export interface TerminalFileLink {
   line: number;
   column: number;
   source?: boolean;
+  alternatePath?: string;
 }
 
 const semicolonBeforePath = String.raw`[;；](?:[ \t]*(?:/?[A-Za-z]:[/\\]|file:///)|[ \t]+(?:[/\\]|[\w@.-]+[/\\]|[\w@.-]+\.[\w-]+:\d))`;
-const prosePunctuation = '。，、；：！？（）【】《》〈〉「」『』“”‘’…`';
+const prosePunctuation = ',。，、；：！？（）【】《》〈〉「」『』“”‘’…';
+// 标点后紧接路径分隔符或扩展名时，标点可能属于文件名。
+const pathPunctuation = String.raw`[${prosePunctuation}](?=[^\s/\\:"'<>|()\x60]*(?:[/\\]|\.[\w-]+))`;
+const ambiguousPathSuffix = new RegExp(String.raw`^[,，][^\s:/\\"'<>|()\x60${prosePunctuation}]+(?=$|[\s"'<>|()\x60${prosePunctuation}])`);
 const sourcePosition = String.raw`(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s*(\d+))?\)|:line (\d+))`;
-const windowsSourcePath = new RegExp(String.raw`(?<![\w/\\:])([A-Za-z]:[/\\](?:(?!${semicolonBeforePath})[^:"<>|\r\n${prosePunctuation}])*?\.[\w]+)${sourcePosition}`, 'g');
+const windowsSourcePath = new RegExp(String.raw`(?<![\w/\\:])([A-Za-z]:[/\\](?:(?!${semicolonBeforePath})(?:[^:"<>|\r\n\x60${prosePunctuation}]|${pathPunctuation}))*?\.[\w]+)${sourcePosition}`, 'g');
 const quotedPaths = /"([^"\r\n]+)"|'([^'\r\n]+)'|`([^`\r\n]+)`/g;
 const quotedSourcePath = new RegExp(String.raw`^(/?[A-Za-z]:[/\\][^:"<>|]*?\.[\w]+)${sourcePosition}$`);
-const plainPaths = new RegExp(String.raw`${quotedPaths.source}|(?:file:///|(?<![\w/\\:])[A-Za-z]:[/\\]|\\\\|\.{1,2}[/\\]|/)(?:(?!${semicolonBeforePath})[^\s"'<>|()${prosePunctuation}])+|[\w@.-]+(?:[/\\][\w@.-]+)+|[\w@-]+\.[A-Za-z][\w]*`, 'g');
+const plainPaths = new RegExp(String.raw`${quotedPaths.source}|(?:file:///|(?<![\w/\\:])[A-Za-z]:[/\\]|\\\\|\.{1,2}[/\\]|/)(?:(?!${semicolonBeforePath})(?:[^\s"'<>|()\x60${prosePunctuation}]|${pathPunctuation}))+|[\w@.-]+(?:[/\\][\w@.-]+)+|[\w@-]+\.[A-Za-z][\w]*`, 'g');
 
 export function terminalFileLinks(text: string, includeSourcePaths = false): TerminalFileLink[] {
   const links: TerminalFileLink[] = [];
@@ -184,7 +188,9 @@ export function terminalFileLinks(text: string, includeSourcePaths = false): Ter
     if (overlapsFile(start, path.length)) continue;
     // 无效的源码位置不应转换为普通文件链接。
     if (/[:(]\d/.test(path)) continue;
-    links.push({ start, length: path.length, path, line: 1, column: 1 });
+    const suffix = text.slice(start + path.length).match(ambiguousPathSuffix)?.[0].replace(/\.+$/, '');
+    const alternatePath = suffix && suffix.length > 1 ? path + suffix : undefined;
+    links.push({ start, length: path.length, path, line: 1, column: 1, ...(alternatePath && { alternatePath }) });
   }
   return links.filter(link => Number.isSafeInteger(link.line) && link.line > 0
     && Number.isSafeInteger(link.column) && link.column > 0).sort((a, b) => a.start - b.start);
@@ -205,4 +211,21 @@ export function resolveTerminalPath(path: string, cwd: string | null): string {
     else if (part !== "..") parts.push(part);
   }
   return parts.join("/");
+}
+
+export async function resolveLocalTerminalLink(
+  link: Pick<TerminalFileLink, 'path' | 'alternatePath'>, cwd: string | null,
+  isDirectory: (path: string) => Promise<boolean>,
+): Promise<string> {
+  if (link.alternatePath) {
+    try {
+      const alternate = resolveTerminalPath(link.alternatePath, cwd);
+      // 文件和目录都能完成查询，无法读取的路径会报错。
+      await isDirectory(alternate);
+      return alternate;
+    } catch {
+      // 完整候选不可用时，尝试打开正文边界前的路径。
+    }
+  }
+  return resolveTerminalPath(link.path, cwd);
 }

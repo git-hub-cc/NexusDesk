@@ -15,7 +15,7 @@ import { useTerminalStore, type SessionInfo, type TerminalFocusRequest } from "@
 import { playAndroidAlert, readAlertLine, useAndroidAlertStore } from "@/stores/androidAlertStore";
 import { fsApi } from "@/utils/api";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
-import { resolveTerminalPath, terminalBufferFileLinks, terminalBufferUrlLinks } from "@/features/terminal/utils/terminalLinks";
+import { resolveLocalTerminalLink, resolveTerminalPath, terminalBufferFileLinks, terminalBufferUrlLinks } from "@/features/terminal/utils/terminalLinks";
 import { isRemotePath, remotePath, remoteUri } from "@/features/workspace/utils/remote";
 import { matchTerminalHistory, terminalPromptInput } from "@/features/terminal/utils/terminalHistory";
 import { resizeWindowsShellPrompt } from "@/features/terminal/utils/resizeWindowsShellPrompt";
@@ -605,13 +605,17 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
               })().catch(report);
               return;
             }
-            const resolved = resolveTerminalPath(link.path, sessionCwd.current ?? useWorkspaceStore.getState().rootPath);
+            const cwd = sessionCwd.current ?? useWorkspaceStore.getState().rootPath;
+            const resolved = resolveTerminalPath(link.path, cwd);
             if (pendingLinkPath !== resolved || event.detail < 2) {
               window.clearTimeout(linkClickTimer);
               pendingLinkPath = resolved;
               linkClickTimer = window.setTimeout(() => {
                 pendingLinkPath = undefined;
-                void revealItemInDir(resolved).catch(report);
+                void (async () => {
+                  const path = await resolveLocalTerminalLink(link, cwd, fsApi.isDirectory);
+                  if (!disposed) await revealItemInDir(path);
+                })().catch(report);
               }, 500);
               return;
             }
@@ -619,7 +623,8 @@ export function TerminalSession({ session, active, focusRequest, autoResize, onE
             pendingLinkPath = undefined;
             void (async () => {
             const state = useWorkspaceStore.getState();
-            const path = resolveTerminalPath(link.path, sessionCwd.current ?? state.rootPath);
+            const path = await resolveLocalTerminalLink(link, cwd, fsApi.isDirectory);
+            if (disposed) return;
             if (await fsApi.isDirectory(path)) {
               await revealItemInDir(path);
               return;
