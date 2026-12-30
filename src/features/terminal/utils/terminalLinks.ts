@@ -128,27 +128,43 @@ export interface TerminalFileLink {
 }
 
 const semicolonBeforePath = String.raw`[;；](?:[ \t]*(?:/?[A-Za-z]:[/\\]|file:///)|[ \t]+(?:[/\\]|[\w@.-]+[/\\]|[\w@.-]+\.[\w-]+:\d))`;
-const windowsSourcePath = new RegExp(String.raw`(?<![\w/\\:])([A-Za-z]:[/\\](?:(?!${semicolonBeforePath})[^:"<>|\r\n])*?\.[\w]+)(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s*(\d+))?\)|:line (\d+))`, 'g');
-const plainPaths = new RegExp(String.raw`"([^"\r\n]+)"|'([^'\r\n]+)'|(?:file:///|(?<![\w/\\:])[A-Za-z]:[/\\]|\\\\|\.{1,2}[/\\]|/)(?:(?!${semicolonBeforePath})[^\s"'<>|()])+|[\w@.-]+(?:[/\\][\w@.-]+)+|[\w@-]+\.[A-Za-z][\w]*`, 'g');
+const prosePunctuation = '。，、；：！？（）【】《》〈〉「」『』“”‘’…`';
+const sourcePosition = String.raw`(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s*(\d+))?\)|:line (\d+))`;
+const windowsSourcePath = new RegExp(String.raw`(?<![\w/\\:])([A-Za-z]:[/\\](?:(?!${semicolonBeforePath})[^:"<>|\r\n${prosePunctuation}])*?\.[\w]+)${sourcePosition}`, 'g');
+const quotedPaths = /"([^"\r\n]+)"|'([^'\r\n]+)'|`([^`\r\n]+)`/g;
+const quotedSourcePath = new RegExp(String.raw`^(/?[A-Za-z]:[/\\][^:"<>|]*?\.[\w]+)${sourcePosition}$`);
+const plainPaths = new RegExp(String.raw`${quotedPaths.source}|(?:file:///|(?<![\w/\\:])[A-Za-z]:[/\\]|\\\\|\.{1,2}[/\\]|/)(?:(?!${semicolonBeforePath})[^\s"'<>|()${prosePunctuation}])+|[\w@.-]+(?:[/\\][\w@.-]+)+|[\w@-]+\.[A-Za-z][\w]*`, 'g');
 
 export function terminalFileLinks(text: string, includeSourcePaths = false): TerminalFileLink[] {
   const links: TerminalFileLink[] = [];
   const urls = terminalUrlLinks(text);
   const overlapsUrl = (start: number, length: number) => urls.some(url => start < url.start + url.length && start + length > url.start);
   const overlapsFile = (start: number, length: number) => links.some(link => start < link.start + link.length && start + length > link.start);
-  const patterns = [
-    /File "([A-Za-z]:[/\\][^"]+)", line (\d+)/g,
-    windowsSourcePath,
-  ];
-  for (const [index, pattern] of patterns.entries()) {
-    for (const match of text.matchAll(pattern)) {
-      const start = match.index!;
-      const length = match[0].length;
-      if (overlapsUrl(start, length) || overlapsFile(start, length)) continue;
-      links.push({ start, length, path: match[1], ...(includeSourcePaths ? { source: true } : {}),
-        line: Number(index === 0 ? match[2] : match[2] || match[4] || match[6]),
-        column: Number(index === 0 ? 1 : match[3] || match[5] || 1) });
+  const addSourceLink = (start: number, length: number, path: string, line: number, column = 1) => {
+    if (overlapsUrl(start, length) || overlapsFile(start, length)) return;
+    links.push({ start, length, path, line, column, ...(includeSourcePaths ? { source: true } : {}) });
+  };
+  const addWindowsSourceLink = (start: number, match: RegExpMatchArray) => {
+    addSourceLink(start, match[0].length, match[1], Number(match[2] || match[4] || match[6]), Number(match[3] || match[5] || 1));
+  };
+  for (const match of text.matchAll(/File "([A-Za-z]:[/\\][^"]+)", line (\d+)/g)) {
+    addSourceLink(match.index!, match[0].length, match[1], Number(match[2]));
+  }
+  for (const match of text.matchAll(quotedPaths)) {
+    const quoted = match[1] ?? match[2] ?? match[3];
+    const reference = match[3]?.match(/^.+? \((\/?[A-Za-z]:[/\\].*)\)$/);
+    const path = reference?.[1] ?? quoted;
+    const start = match.index! + 1 + (reference ? quoted.length - path.length - 1 : 0);
+    const source = path.match(quotedSourcePath);
+    if (source) {
+      addWindowsSourceLink(start, source);
+    } else if (/^(?:file:\/\/\/|\/)?[A-Za-z]:[/\\]/.test(path) && !/:\d/.test(path)
+        && !overlapsUrl(start, path.length) && !overlapsFile(start, path.length)) {
+      links.push({ start, length: path.length, path, line: 1, column: 1 });
     }
+  }
+  for (const match of text.matchAll(windowsSourcePath)) {
+    addWindowsSourceLink(match.index!, match);
   }
   if (includeSourcePaths) {
     const sourcePaths = /(?<![\p{L}\p{N}_@./\\:-])([/\\]*(?:[\p{L}\p{N}_@.-]+[/\\])*[\p{L}\p{N}_@.-]*\.[\p{L}\p{N}_-]+):(\d+)(?::(\d+))?(?![\p{L}\p{N}_:])/gu;
@@ -160,9 +176,10 @@ export function terminalFileLinks(text: string, includeSourcePaths = false): Ter
     }
   }
   for (const match of text.matchAll(plainPaths)) {
-    const path = match[1] ?? match[2] ?? match[0].replace(/[.,;；:]+$/, '');
+    if (match[1] !== undefined || match[2] !== undefined || match[3] !== undefined) continue;
+    const path = match[0].replace(/[.,;；:]+$/, '');
     if (!/^(?:file:\/\/\/|\/)?[A-Za-z]:[/\\]/.test(path)) continue;
-    const start = match.index! + (match[1] !== undefined || match[2] !== undefined ? 1 : 0);
+    const start = match.index!;
     if (overlapsUrl(start, path.length)) continue;
     if (overlapsFile(start, path.length)) continue;
     // 无效的源码位置不应转换为普通文件链接。

@@ -310,6 +310,64 @@ test('recognizes plain terminal paths and quoted paths containing spaces', () =>
   }
 });
 
+test('stops bare Windows paths at Chinese punctuation before adjacent prose', () => {
+  const path = 'C:\\Users\\user\\.codex\\skills';
+  for (const separator of ['，', '。', '、', '；', '：', '！', '？', '）', '」', '》']) {
+    const text = `输出 ${path}${separator}并确认`;
+    const [link, ...rest] = terminalFileLinks(text, true);
+    assert.equal(rest.length, 0, text);
+    assert.equal(link.path, path, text);
+    assert.equal(text.slice(link.start, link.start + link.length), path, text);
+  }
+  const file = 'D:/work/data,2026.csv';
+  const [directory, source] = terminalFileLinks(`${path}，再打开 ${file}:12:3。`, true);
+  assert.equal(directory.path, path);
+  assert.equal(source.path, file);
+  assert.equal(source.line, 12);
+  assert.equal(source.column, 3);
+  const links = terminalFileLinks(`${path}，参见 src/main.ts:12`, true);
+  assert.deepEqual(Array.from(links, link => link.path), [path, 'src/main.ts']);
+});
+
+test('keeps punctuation and spaces inside explicit Windows file references', () => {
+  const path = 'C:/my project/报告，最终版,data.md';
+  for (const delimiter of ['"', "'", '`']) {
+    const text = `查看 ${delimiter}${path}${delimiter}，并确认`;
+    const [link, ...rest] = terminalFileLinks(text, true);
+    assert.equal(rest.length, 0, text);
+    assert.equal(link.path, path);
+    assert.equal(text.slice(link.start, link.start + link.length), path);
+  }
+  const position = `${path}:12:3`;
+  for (const reference of ['`' + position + '`', '`报告.md (' + position + ')`']) {
+    const text = `查看 ${reference}，并确认`;
+    const [link, ...rest] = terminalFileLinks(text, true);
+    assert.equal(rest.length, 0, text);
+    assert.equal(link.path, path);
+    assert.equal(text.slice(link.start, link.start + link.length), position);
+    assert.equal(link.line, 12);
+    assert.equal(link.column, 3);
+    assert.equal(link.source, true);
+  }
+});
+
+test('keeps adjacent Chinese prose outside the wrapped file link range', () => {
+  const path = 'C:/Users/user/.codex/skills';
+  const cols = 12;
+  const buffer = wrappedBuffer(`输出 ${path}，并确认。请检查路径`, cols);
+  for (const row of [1, 2, 3]) {
+    const [link, ...rest] = context.exports.terminalBufferFileLinks(buffer, row, cols, false, true);
+    assert.equal(rest.length, 0);
+    assert.equal(link.path, path);
+    assert.equal(link.text, path);
+    assert.equal(link.range.start.x, 6);
+    assert.equal(link.range.start.y, 1);
+    assert.equal(link.range.end.x, 8);
+    assert.equal(link.range.end.y, 3);
+  }
+  assert.equal(context.exports.terminalBufferFileLinks(buffer, 4, cols, false, true).length, 0);
+});
+
 test('ignores paths that do not start with a drive and root separator', () => {
   for (const text of [
     'README.md', 'src/main.ts', './src/main.ts', '../main.ts',
