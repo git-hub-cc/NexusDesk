@@ -82,6 +82,8 @@ pub struct CodexSettings {
     model: String,
     proxy_url: String,
     api_key_configured: bool,
+    imagegen_proxy_url: String,
+    imagegen_api_key_configured: bool,
     trust_mode: bool,
     use_webscout_search: bool,
     show_tooltips: bool,
@@ -97,6 +99,10 @@ pub struct CodexSettingsInput {
     model: String,
     proxy_url: String,
     api_key: Option<String>,
+    #[serde(skip_serializing)]
+    imagegen_proxy_url: Option<String>,
+    #[serde(skip_serializing)]
+    imagegen_api_key: Option<String>,
     trust_mode: bool,
     show_tooltips: bool,
     newline_shortcut: Option<NewlineShortcut>,
@@ -192,18 +198,7 @@ fn merge_routing(routing: &mut ApiRouting, previous: &ApiRouting) -> Result<(), 
             .take()
             .map(|key| normalize_api_key(&key))
             .filter(|key| !key.is_empty());
-        if !profile.proxy_url.is_empty() {
-            let url = reqwest::Url::parse(&profile.proxy_url).map_err(|_| "API 地址无效")?;
-            if !matches!(url.scheme(), "http" | "https")
-                || url.host_str().is_none()
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || url.query().is_some()
-                || url.fragment().is_some()
-            {
-                return Err("API 地址必须为不含凭据、查询或片段的 HTTP(S) 地址".into());
-            }
-        }
+        validate_api_base_url(&profile.proxy_url)?;
         if profile
             .api_key
             .as_deref()
@@ -257,6 +252,71 @@ fn normalize_base_url(value: &str) -> String {
         }
         _ => value.to_owned(),
     }
+}
+
+fn validate_api_base_url(value: &str) -> Result<(), String> {
+    if value.is_empty() {
+        return Ok(());
+    }
+    let url = reqwest::Url::parse(value).map_err(|_| "API 地址无效")?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("API 地址必须为不含凭据、查询或片段的 HTTP(S) 地址".into());
+    }
+    Ok(())
+}
+
+fn shell_environment(config: &toml::Value) -> Option<&toml::Value> {
+    config.get("shell_environment_policy")?.get("set")
+}
+
+fn update_imagegen_settings(
+    config: &mut toml::Value,
+    proxy_url: Option<&str>,
+    api_key: Option<&str>,
+) -> Result<(), String> {
+    let proxy_url = proxy_url.map(normalize_base_url);
+    if let Some(url) = &proxy_url {
+        validate_api_base_url(url).map_err(|error| format!("ImageGen {error}"))?;
+    }
+    let api_key = api_key.map(normalize_api_key).filter(|key| !key.is_empty());
+    if api_key.is_none()
+        && proxy_url.as_ref().is_none_or(|url| {
+            url.is_empty()
+                && shell_environment(config)
+                    .and_then(|env| env.get("OPENAI_BASE_URL"))
+                    .is_none()
+        })
+    {
+        return Ok(());
+    }
+    let env = config
+        .as_table_mut()
+        .ok_or("config.toml 顶层必须是表")?
+        .entry("shell_environment_policy")
+        .or_insert_with(|| toml::Value::Table(Default::default()))
+        .as_table_mut()
+        .ok_or("shell_environment_policy 必须是表")?
+        .entry("set")
+        .or_insert_with(|| toml::Value::Table(Default::default()))
+        .as_table_mut()
+        .ok_or("shell_environment_policy.set 必须是表")?;
+    if let Some(url) = proxy_url {
+        if url.is_empty() {
+            env.remove("OPENAI_BASE_URL");
+        } else {
+            env.insert("OPENAI_BASE_URL".into(), toml::Value::String(url));
+        }
+    }
+    if let Some(key) = api_key {
+        env.insert("OPENAI_API_KEY".into(), toml::Value::String(key));
+    }
+    Ok(())
 }
 
 fn codex_dir() -> Result<PathBuf, String> {
@@ -526,6 +586,7 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
     let auth = read_json(&dir.join("auth.json"))?;
     let (api_key, _) = auth_credentials(&auth);
     let api_key_configured = api_key.is_some();
+    let env = shell_environment(&config);
     Ok(CodexSettings {
         wire_api: config
             .get("model_providers")
@@ -551,6 +612,15 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
             .to_owned(),
         proxy_url,
         api_key_configured,
+        imagegen_proxy_url: env
+            .and_then(|env| env.get("OPENAI_BASE_URL"))
+            .and_then(toml::Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        imagegen_api_key_configured: env
+            .and_then(|env| env.get("OPENAI_API_KEY"))
+            .and_then(toml::Value::as_str)
+            .is_some_and(|key| !key.trim().is_empty()),
         trust_mode: config.get("sandbox_mode").and_then(toml::Value::as_str)
             == Some("danger-full-access"),
         use_webscout_search: routing.use_webscout_search,
@@ -666,6 +736,11 @@ pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> 
         }
     }
     update_base_url(&mut config, &proxy_url)?;
+    update_imagegen_settings(
+        &mut config,
+        input.imagegen_proxy_url.as_deref(),
+        input.imagegen_api_key.as_deref(),
+    )?;
 
     let source = toml::to_string_pretty(&config).map_err(|error| error.to_string())?;
     let source = format!(

@@ -232,7 +232,7 @@ export interface GitSettings { remote: string; token: string }
 export interface CodexApiProfile { id: string; name: string; model: string; proxyUrl: string; apiKey?: string | null; apiKeyConfigured?: boolean; apiKeySourceIds?: string[] }
 export interface CodexRouting { profiles: CodexApiProfile[]; activeProfileId: string; timeoutFallback: boolean; timeoutSeconds: number; pingRetryEnabled: boolean; pingRetryLimit: number; idleRetryEnabled: boolean; idleRetrySeconds: number; errorFallback: boolean; errorLimit: number; useWebscoutSearch: boolean }
 export type CodexNewlineShortcut = "shift-enter" | "alt-enter";
-export interface CodexSettings extends CodexRouting { wireApi: string; model: string; proxyUrl: string; apiKeyConfigured: boolean; trustMode: boolean; showTooltips: boolean; newlineShortcut: CodexNewlineShortcut | null; checkForUpdateOnStartup: boolean }
+export interface CodexSettings extends CodexRouting { wireApi: string; model: string; proxyUrl: string; apiKeyConfigured: boolean; imagegenProxyUrl: string; imagegenApiKeyConfigured: boolean; trustMode: boolean; showTooltips: boolean; newlineShortcut: CodexNewlineShortcut | null; checkForUpdateOnStartup: boolean }
 export type GitProvider = "github" | "gitlab" | "gitee";
 export interface GitRepository { name: string; fullName: string; cloneUrl: string; private: boolean }
 export interface GitCloneAuth { token: string; provider: GitProvider }
@@ -331,7 +331,7 @@ export const gitApi = {
 
 export const codexSettingsApi = {
     read: (): Promise<CodexSettings> => invoke("codex_settings_read"),
-    save: async (input: CodexRouting & { model: string; proxyUrl: string; apiKey?: string; trustMode: boolean; showTooltips: boolean; newlineShortcut: CodexNewlineShortcut | null; checkForUpdateOnStartup: boolean }): Promise<void> => {
+    save: async (input: CodexRouting & { model: string; proxyUrl: string; apiKey?: string; imagegenProxyUrl?: string; imagegenApiKey?: string; trustMode: boolean; showTooltips: boolean; newlineShortcut: CodexNewlineShortcut | null; checkForUpdateOnStartup: boolean }): Promise<void> => {
         await invoke("codex_settings_save", { input });
         window.dispatchEvent(new Event("codex-settings-saved"));
     },

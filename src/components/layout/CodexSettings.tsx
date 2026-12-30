@@ -60,6 +60,9 @@ export function CodexSettings() {
   const proxyUrl = selected?.proxyUrl ?? "";
   const apiKey = selected?.apiKey ?? "";
   const apiKeyConfigured = selected?.apiKeyConfigured ?? false;
+  const [imagegenProxyUrl, setImagegenProxyUrl] = useState("");
+  const [imagegenApiKey, setImagegenApiKey] = useState("");
+  const [imagegenApiKeyConfigured, setImagegenApiKeyConfigured] = useState(false);
   const updateProfile = (patch: Partial<CodexApiProfile>) => setProfiles(items => items.map(profile => profile.id === activeProfileId ? { ...profile, ...patch } : profile));
   const [trustMode, setTrustMode] = useState(false);
   const [useWebscoutSearch, setUseWebscoutSearch] = useState(false);
@@ -80,10 +83,14 @@ export function CodexSettings() {
     let active = true;
     void waitForSettingsSave(DRAFT_KEY).then(() => codexSettingsApi.read()).then(settings => {
       if (!active) return;
-      const restored = restoreSettings(settings, readSettingsDraft(DRAFT_KEY));
+      const draft = readSettingsDraft(DRAFT_KEY);
+      const restored = restoreSettings(settings, draft);
       const groups = restored.profiles;
       setProfiles(groups);
       setActiveProfileId(groups.some(profile => profile.id === restored.activeProfileId) ? restored.activeProfileId : groups[0]?.id ?? "");
+      setImagegenProxyUrl(typeof draft.imagegenProxyUrl === "string" ? draft.imagegenProxyUrl : restored.imagegenProxyUrl);
+      setImagegenApiKey(typeof draft.imagegenApiKey === "string" ? draft.imagegenApiKey : "");
+      setImagegenApiKeyConfigured(restored.imagegenApiKeyConfigured);
       setTimeoutFallback(restored.timeoutFallback ?? false);
       setTimeoutSeconds(restored.timeoutSeconds ?? 60);
       setPingRetryEnabled(restored.pingRetryEnabled);
@@ -102,7 +109,7 @@ export function CodexSettings() {
     return () => { active = false; };
   }, []);
 
-  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, pingRetryEnabled, pingRetryLimit, idleRetryEnabled, idleRetrySeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, trustMode, useWebscoutSearch, showTooltips, newlineShortcut, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
+  const { busy, error: saveError } = useSettingsAutosave(DRAFT_KEY, { profiles, activeProfileId, timeoutFallback, timeoutSeconds, pingRetryEnabled, pingRetryLimit, idleRetryEnabled, idleRetrySeconds, errorFallback, errorLimit, model, proxyUrl, apiKey: apiKey || undefined, imagegenProxyUrl, imagegenApiKey: imagegenApiKey || undefined, trustMode, useWebscoutSearch, showTooltips, newlineShortcut, checkForUpdateOnStartup }, loaded, codexSettingsApi.save);
 
   const addProfile = () => {
     const id = crypto.randomUUID();
@@ -148,8 +155,23 @@ export function CodexSettings() {
       </div>
       <label className="grid gap-1">配置名称<input className={inputClass} value={selected?.name ?? ""} onChange={event => updateProfile({ name: event.target.value })} /></label>
       <label className="grid gap-1">模型<input className={inputClass} value={model} onChange={event => updateProfile({ model: event.target.value })} placeholder="例如 gpt-5-codex" spellCheck={false} /></label>
-      <label className="grid gap-1">代理 / API 基础地址<input className={inputClass} value={proxyUrl} onChange={event => updateProfile({ proxyUrl: event.target.value })} placeholder="https://api.openai.com/v1（留空使用默认提供方）" spellCheck={false} /></label>
-      <label className="grid gap-1">API Key<input className={inputClass} type="password" value={apiKey} onChange={event => updateProfile({ apiKey: event.target.value })} placeholder={apiKeyConfigured || apiKey.trim() ? "sk-xxxx（已配置；留空保留当前密钥）" : "sk-xxxx"} autoComplete="new-password" /></label>
+      {[
+        {
+          id: "codex", prefix: "", url: proxyUrl, key: apiKey, keyConfigured: apiKeyConfigured,
+          setUrl: (value: string) => updateProfile({ proxyUrl: value }),
+          setKey: (value: string) => updateProfile({ apiKey: value }),
+        },
+        {
+          id: "imagegen", prefix: "ImageGen Skill ", url: imagegenProxyUrl, key: imagegenApiKey,
+          keyConfigured: imagegenApiKeyConfigured, setUrl: setImagegenProxyUrl, setKey: setImagegenApiKey,
+          help: "对新启动的 Codex 会话生效。ImageGen Skill 的 Python 脚本通过 Codex 子进程环境读取这两项设置。",
+        },
+      ].map(connection => <div key={connection.id} className="grid gap-4">
+        <label className="grid gap-1">{connection.prefix}代理 / API 基础地址<input className={inputClass} value={connection.url} onChange={event => connection.setUrl(event.target.value)} placeholder="https://api.openai.com/v1（留空使用默认提供方）" spellCheck={false} /></label>
+        <label className="grid gap-1">{connection.prefix}API Key<input className={inputClass} type="password" value={connection.key} onChange={event => connection.setKey(event.target.value)} placeholder={connection.keyConfigured || connection.key.trim() ? "sk-xxxx（已配置；留空保留当前密钥）" : "sk-xxxx"} autoComplete="new-password" />
+          {connection.help && <span className="text-ui-sm/4 text-ide-text-secondary">{connection.help}</span>}
+        </label>
+      </div>)}
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={errorFallback} onChange={event => setErrorFallback(event.target.checked)} /><span>错误过多自动降级<span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">同一请求在当前组发生网络错误或 HTTP 4xx/5xx 时重试，达到错误上限后按列表顺序尝试备用组，每组分别计数。已开始返回正文后不重试、不切换。</span></span></label>
       {errorFallback && <label className="grid gap-1">错误上限（次）<input type="number" min={1} max={20} className={inputClass} value={errorLimit} onChange={event => { const value = event.target.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 20) setErrorLimit(value); }} /><span className="text-ui-sm/4 text-ide-text-secondary">默认 3 次，包含首次失败；设为 1 时首次错误即切换。到达最后一组后，失败直接返回。若同时开启超时降级，超时会直接切换，无需等待错误次数达到上限。</span></label>}
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-ide-accent" checked={timeoutFallback} onChange={event => setTimeoutFallback(event.target.checked)} /><span>超时自动降级<span className="mt-0.5 block text-ui-sm/4 text-ide-text-secondary">仅对 NexusDesk 启动的 Codex CLI 生效。先使用当前组，超时后按列表顺序尝试其余已填写模型、地址和密钥的组，超时后直接切换到下一组。已开始返回正文后不切换。</span></span></label>
