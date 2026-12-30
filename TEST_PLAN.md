@@ -27,6 +27,7 @@
 | 无效代码 | 结合 ESLint、Clippy 和引用搜索，检查未使用的导入、变量、函数、组件和样式，以及不可达分支。确认候选项是否仍通过动态加载、事件注册、Tauri 命令、平台条件或功能开关使用。 |
 | 冗余代码 | 对照受影响的调用链和已有实现，检查重复的组件结构、状态处理、校验及可由现有组件或函数承担的逻辑。记录重复位置，并核对输入、错误处理和副作用是否一致。 |
 | 封装评估 | 优先评估现有组件或函数能否复用。发现 3 处或以上相似结构、交互或状态处理时，评估提取共享组件。现有组件无法满足明确需求，且直接扩展会引入大量特例或使接口难以理解时，也可提出重构建议。结合差异、接口复杂度和维护成本，记录是否需要封装及其理由。 |
+| 脚本乱码 | 对新增或修改的脚本，按实际执行环境核对文件编码和中文提示。涉及原生命令时，核对标准输出、标准错误及落盘日志中的中文。安装器调用的 `.ps1` 使用带 BOM 的 UTF-8，在线安装按下文执行 INSTALL-01。 |
 
 建议重构时，列出涉及位置、方案和影响范围，与用户共同评估。取得明确同意后方可实施，并验证受影响的调用处。
 
@@ -276,6 +277,29 @@ npm run test:desktop -- $desktopProject 19473 --workspace --restart '<开发版�
 标准回归和发布验收均在 UI-05 的临时项目中新建文本文件和目标文件夹。打开文本文件，在物理文件树按住鼠标左键把它拖入目标文件夹。展开目标文件夹，确认文件树和打开标签指向目标，源路径已移除，目标文件内容与移动前一致。将焦点移回文件树，按 `Ctrl+Z`，确认源路径、文件内容及标签恢复，目标文件已移除。
 
 记录 Windows 版本、源路径、目标路径及移动前后和撤销后的状态。实际拖放结果偏离预期时记录 `FAIL`。当前环境无法执行原生鼠标拖放时，仅将这一步记为 `BLOCKED`。向 WebView 派发的合成投放事件单独记录为脚本结果。
+
+## 在线安装验收
+
+### 安装脚本乱码（INSTALL-01）
+
+改动 `src-tauri/install-online-software.ps1`、在线安装钩子或 WinGet 输出处理时执行本项，发布在线安装包时复验。覆盖变更集 `4c5b2bbb` 修复的 Windows PowerShell 5.1 下 WinGet 中文输出乱码。
+
+1. 在仓库根目录运行下列命令，确认脚本以 UTF-8 BOM 开头，且能严格按 UTF-8 解码。对照脚本中的中文提示，确认内容可读。
+
+   ```powershell
+   $installerScriptPath = (Resolve-Path -LiteralPath 'src-tauri/install-online-software.ps1').Path
+   $installerScriptBytes = [IO.File]::ReadAllBytes($installerScriptPath)
+   if ($installerScriptBytes.Length -lt 3 -or
+       $installerScriptBytes[0] -ne 0xEF -or $installerScriptBytes[1] -ne 0xBB -or $installerScriptBytes[2] -ne 0xBF) {
+       throw '在线安装脚本缺少 UTF-8 BOM'
+   }
+   $installerScriptEncoding = [Text.UTF8Encoding]::new($false, $true)
+   $installerScriptEncoding.GetString($installerScriptBytes, 3, ($installerScriptBytes.Length - 3))
+   ```
+
+2. 在有 WinGet 的中文 Windows 测试环境运行待测在线安装包，使用默认控制台代码页，记录代码页和 WinGet 版本。准备至少一个未安装的功能依赖，确认安装流程实际执行 WinGet 查询和安装。另验证一次会产生中文标准错误的 WinGet 失败场景，例如临时断网使 WinGet 查询源失败。
+3. 打开安装详情，并用 `Get-Content -LiteralPath (Join-Path $env:TEMP 'NexusDesk-online-software.log') -Encoding UTF8` 读取本次日志。逐项核对脚本的「正在检查」「正在安装」及失败提示，以及 WinGet 写入标准输出和标准错误的中文原文。安装详情和日志中的对应内容均应可读，无乱码或替换字符 `�`。
+4. 保存安装详情截图和本次日志，记录安装包版本、Windows 版本及失败场景。任一处中文乱码记为 `FAIL`。缺少在线安装包、WinGet 或无法触发带中文输出的场景时，将对应步骤记为 `BLOCKED`。
 
 ## 依赖升级回归
 
