@@ -154,6 +154,18 @@
 .rm-preview .rm-panel {
   z-index: 2;
 }
+.rm-native-text-hint {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, calc(-100% - 0.25rem));
+  pointer-events: none;
+  padding: 0.125rem 0.5rem;
+  white-space: nowrap;
+  border: 1px solid var(--ide-panel-border);
+  border-radius: var(--ide-radius-md);
+  background: var(--ide-panel-bg);
+  color: var(--ide-fg);
+}
 .rm-text-hit {
   pointer-events: auto;
   cursor: move;

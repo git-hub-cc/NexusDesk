@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { currentFileDrag, fileDragKind, fileDropHighlight, useFileDropTarget } from "@/components/explorer/fileDrag";
-import { watchExport, cancelExport, exportVideo, releaseService, createService, type Media, type NativeRow } from "./service";
+import { watchExport, cancelExport, exportVideo, releaseService, createService, type Media, type NativeRow, type NativeText } from "./service";
 import { NativeRows } from "./NativeRows";
 import { EditorView } from "@codemirror/view";
 import { isolateHistory, redo, undo as undoSource } from "@codemirror/commands";
@@ -131,7 +131,15 @@ export function RemotionEditor({
   const project = useMemo(() => nativeProject ? null : parseProject(content), [content, nativeProject]);
   const [composition, setComposition] = useState("");
   const [projectVersion, setProjectVersion] = useState("");
-  const [nativeRows, setNativeRows] = useState<{ rows: NativeRow[]; revision: string; version: string; id: string }>();
+  const [nativeRows, setNativeRows] = useState<{
+    rows: NativeRow[]; texts: Record<string, NativeText>; revision: string; version: string; id: string;
+  }>();
+  const [nativeTextHit, setNativeTextHit] = useState<{
+    revision: string; index?: number; textId: string; source: NativeText;
+  }>();
+  const [nativeTextHost, setNativeTextHost] = useState<HTMLDivElement | null>(null);
+  const nativeHover = useRef(0);
+  const [nativeTextHint, setNativeTextHint] = useState<{ revision: string; left: number; top: number }>();
   const [nativeError, setNativeError] = useState("");
   const entryKey = "remotion.entry:" + tab.path;
   const [entry, setEntry] = useState(() => nativeProject ? localStorage.getItem(entryKey) ?? undefined : undefined);
@@ -235,8 +243,10 @@ export function RemotionEditor({
     let disposed = false;
     setNativeError("");
     void api.request({ action: "analyze", id: compositionId, duration: frames, version: projectVersion })
-      .then(({ rows, revision }) => {
-        if (!disposed && rows && revision) setNativeRows({ rows, revision, version: projectVersion, id: compositionId });
+      .then(({ rows, texts, revision }) => {
+        if (!disposed && rows && texts && revision) {
+          setNativeRows({ rows, texts, revision, version: projectVersion, id: compositionId });
+        }
       })
       .catch(reason => {
         if (!disposed) setNativeError(String(reason));
@@ -288,6 +298,35 @@ export function RemotionEditor({
     const onMessage = (event: MessageEvent) => {
       if (event.source !== iframe.current?.contentWindow || event.origin !== new URL(url).origin) return;
       const data = event.data;
+      const hit = data?.nativeTextHit;
+      if (nativeProject && active && hit && hit.id === compositionId && hit.version === projectVersion &&
+          nativeRows?.version === projectVersion && nativeRows.id === compositionId) {
+        const textId = hit.text;
+        const source = typeof textId === "string" && !tab.readOnly && Object.hasOwn(nativeRows.texts, textId)
+          ? nativeRows.texts[textId] : undefined;
+        if (source && hit.double === true) {
+          const matches = nativeRows.rows.filter((row) => row.text?.id === textId);
+          const row = matches.find((row) => Number.isInteger(hit.frame) && row.from <= hit.frame &&
+            (row.end === null || row.end > hit.frame)) ?? matches.find((row) => row.dynamic);
+          nativeHover.current++;
+          setNativeTextHint(undefined);
+          send(iframe.current, { action: "pause" });
+          setNativeTextHit({ revision: nativeRows.revision, index: row?.index, textId, source });
+        } else if (hit.double === false && hit.hover === nativeHover.current) {
+          const player = iframe.current;
+          const view = preview.current?.getBoundingClientRect();
+          if (source && player && view && Number.isFinite(hit.anchor?.x) && Number.isFinite(hit.anchor?.y)) {
+            const bounds = player.getBoundingClientRect();
+            const left = bounds.left - view.left + hit.anchor.x * bounds.width / player.clientWidth;
+            const top = bounds.top - view.top + hit.anchor.y * bounds.height / player.clientHeight;
+            const revision = nativeRows.revision;
+            setNativeTextHint((old) => old?.revision === revision && old.left === left && old.top === top
+              ? old : { revision, left, top });
+          } else {
+            setNativeTextHint(undefined);
+          }
+        }
+      }
       if (typeof data?.projectVersion === "string") setProjectVersion(data.projectVersion);
       if (
         Array.isArray(data?.items) &&
@@ -340,7 +379,29 @@ export function RemotionEditor({
     paint();
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [url, frames, info, scale, playing, progress, timeline]);
+  }, [url, frames, info, scale, playing, progress, timeline, nativeProject, active, compositionId,
+    projectVersion, nativeRows, tab.readOnly]);
+
+  function clearNativeTextHint() {
+    nativeHover.current++;
+    setNativeTextHint(undefined);
+  }
+
+  function probeNativeText(clientX: number, clientY: number, double: boolean) {
+    const player = iframe.current;
+    if (!player || tab.readOnly || !active || nativeRows?.version !== projectVersion || nativeRows.id !== compositionId)
+      return;
+    const bounds = player.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    send(player, { nativeTextHit: {
+      id: compositionId,
+      version: projectVersion,
+      x: (clientX - bounds.left) * player.clientWidth / bounds.width,
+      y: (clientY - bounds.top) * player.clientHeight / bounds.height,
+      double,
+      hover: nativeHover.current,
+    } });
+  }
 
   useEffect(() => {
     if (!retry || progress || draft) return;
@@ -1025,6 +1086,17 @@ export function RemotionEditor({
             tabIndex={-1}
             className="rm-preview relative shrink-0 bg-black overflow-hidden"
             style={{ height: height + "%" }}
+            onPointerMove={nativeProject ? (event) => {
+              if (event.target === event.currentTarget) probeNativeText(event.clientX, event.clientY, false);
+              else clearNativeTextHint();
+            } : undefined}
+            onPointerLeave={nativeProject ? clearNativeTextHint : undefined}
+            onDoubleClick={nativeProject ? (event) => {
+              if (event.target === event.currentTarget) probeNativeText(event.clientX, event.clientY, true);
+            } : undefined}
+            onClick={!nativeProject ? (event) => {
+              if (event.target === event.currentTarget && selected) select("");
+            } : undefined}
           >
             {!info && (
               <span className="absolute inset-0 bg-black text-white p-4 z-10">
@@ -1041,14 +1113,19 @@ export function RemotionEditor({
                 className="absolute inset-0 w-full h-full pointer-events-none"
               />
             )}
-            <button
-              className="absolute inset-0 w-full"
-              aria-label="播放或暂停"
-              onClick={() => {
-                if (selected) select("");
-                else toggle();
-              }}
-            />
+            {nativeProject && active && !tab.readOnly && nativeTextHint && nativeRows?.version === projectVersion &&
+              nativeRows.id === compositionId && nativeTextHint.revision === nativeRows.revision && (
+              <span
+                className="rm-native-text-hint"
+                style={{
+                  left: `clamp(min(4rem, 50%), ${nativeTextHint.left}px, max(50%, 100% - 4rem))`,
+                  top: `max(1.75rem, ${nativeTextHint.top}px)`,
+                }}
+              >双击可编辑文字</span>
+            )}
+            {nativeProject && (
+              <div ref={setNativeTextHost} className="pointer-events-none absolute inset-x-0 bottom-0 z-10" />
+            )}
             {editable && info && timeline && (
               <div
                 className="rm-stage absolute inset-0 m-auto pointer-events-none"
@@ -1585,7 +1662,17 @@ export function RemotionEditor({
                   </div>
                   {nativeProject && (
                     nativeRows?.version === projectVersion && nativeRows.id === info.id && service.current ? (
-                      <NativeRows key={info.id} data={nativeRows} api={service.current} pane={pane} scale={scale} seek={seek} />
+                      <NativeRows
+                        key={info.id}
+                        data={nativeRows}
+                        api={service.current}
+                        pane={pane}
+                        scale={scale}
+                        seek={seek}
+                        readOnly={tab.readOnly}
+                        previewHit={nativeTextHit?.revision === nativeRows.revision ? nativeTextHit : undefined}
+                        previewHost={nativeTextHost}
+                      />
                     ) : (
                       <div role={nativeError ? "alert" : "status"} className="px-2">
                         {nativeError || "正在解析源码…"}

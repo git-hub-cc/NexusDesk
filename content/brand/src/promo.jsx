@@ -34,7 +34,7 @@ function Intro() {
   return (
     <>
       <Rise><Brand /></Rise>
-      <Rise delay={8}><h1>让工作，<br /><em>自成一体。</em></h1></Rise>
+      <Rise delay={8}><h1>{"让工作，666"}<br /><em>自成一体。</em></h1></Rise>
       <Rise delay={20}><p>代码、文件、网页和文档，尽在同一工作区。</p></Rise>
     </>
   );

@@ -11,11 +11,14 @@ export function isRemotionManifest(content: string) {
 }
 
 export type Media = { level: number; kind: "audio" | "image" | "video"; seconds: number; preview: string };
-export type NativeRow = {
-  index: number;
+export type NativeSource = {
   path: string;
   line: number;
   column: number;
+};
+export type NativeText = NativeSource & { value: string };
+export type NativeRow = NativeSource & {
+  index: number;
   kind: string;
   label: string;
   from: number;
@@ -23,10 +26,12 @@ export type NativeRow = {
   depth: number;
   dynamic: boolean;
   fields: Record<string, number>;
+  text?: { value: string; id: string };
 };
 
 type Response = {
   rows?: NativeRow[];
+  texts?: Record<string, NativeText>;
   revision?: string;
   patch?: { source: string; from: number; to: number; insert: string };
   device?: string;

@@ -1,4 +1,5 @@
 import {readFileSync, realpathSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {resolve, sep} from 'node:path';
 
 const sequence = ['Sequence', 'Series.Sequence'];
@@ -43,6 +44,84 @@ function parseSource(source, parse, path) {
     sourceType: 'unambiguous',
     plugins: /\.[cm]?ts$/.test(path) ? ['typescript'] : ['jsx', 'typescript'],
   }).program;
+}
+
+function sourceText(source) {
+  return source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+}
+
+function jsxText(node) {
+  const literal = node.expression ?? node;
+  if (literal.type === 'StringLiteral') return literal.value;
+  if (literal.type !== 'JSXText') return;
+  const lines = literal.value.split('\n');
+  const last = lines.findLastIndex((line) => /[^ \t]/.test(line));
+  return lines.map((line, i) => {
+    let value = line.replaceAll('\t', ' ');
+    if (i > 0) value = value.replace(/^ +/, '');
+    if (i < lines.length - 1) value = value.replace(/ +$/, '');
+    return value && i < last ? value + ' ' : value;
+  }).join('');
+}
+
+function textKey(path, source) {
+  return createHash('sha256').update(path).update('\0').update(source).digest('hex');
+}
+
+function previewTextNodes(program, visit) {
+  function mark(node) {
+    if (node.type === 'JSXElement') {
+      const {openingElement: opening} = node;
+      const tagName = opening.name.name;
+      if (opening.name.type === 'JSXIdentifier' && /^[a-z]/.test(tagName) && !tagName.includes('-') &&
+          !opening.attributes.some((attr) => attr.type === 'JSXSpreadAttribute' ||
+            ['data-nexus-source-text', 'dangerouslySetInnerHTML'].includes(attr.name?.name))) {
+        const rendered = node.children.filter((child) => child.type === 'JSXText'
+          ? !!jsxText(child)
+          : child.expression?.type !== 'JSXEmptyExpression');
+        for (const child of rendered) {
+          const value = jsxText(child);
+          if (value?.trim() && rendered.length === 1) {
+            visit(child, value, opening);
+          } else if (/^(div|span|p|h[1-6]|a|b|em|i|label|li|small|strong|td|th)$/.test(tagName)) {
+            if (value?.trim()) visit(child, value);
+            if (child.expression?.type === 'ConditionalExpression') {
+              for (const branch of [child.expression.consequent, child.expression.alternate]) {
+                if (branch.type === 'StringLiteral' && branch.value.trim()) visit(branch, branch.value);
+              }
+            }
+          }
+        }
+      }
+    }
+    for (const child of children(node)) mark(child);
+  }
+  mark(program);
+}
+
+export function markPreviewText(path, contents, parse) {
+  const source = sourceText(contents);
+  const key = textKey(realpathSync(path), source);
+  const insertions = [];
+  previewTextNodes(parseSource(source, parse, path), (node, value, opening) => {
+    const attribute = ' data-nexus-source-text="' + key + ':' + node.start + '"';
+    if (opening) {
+      insertions.push({at: opening.name.end, text: attribute});
+      return;
+    }
+    // 保留混排文字的行内布局，命中时按实际文字范围定位。
+    const span = '<span' + attribute + ' style={{display:"contents"}}>';
+    const branch = node.type === 'StringLiteral';
+    insertions.push({at: node.start, text: branch ? span + '{' : span},
+      {at: node.end, text: branch ? '}</span>' : '</span>'});
+  });
+  let offset = 0;
+  let result = '';
+  for (const {at, text} of insertions.sort((a, b) => a.at - b.at)) {
+    result += source.slice(offset, at) + text;
+    offset = at;
+  }
+  return result + source.slice(offset);
 }
 
 function valid(key, value) {
@@ -190,20 +269,19 @@ function mappedSequences(file, fn, expression) {
     entries.push({element, duration, from, label: label?.type === 'StringLiteral' ? label.value : 'Sequence'});
     from += duration.value;
   }
-  return {entries, duration: from};
+  return {entries, duration: from, children: jsx.children};
 }
 
 export function analyze({inputs, entry, parse, id, duration}) {
   const files = new Map();
   const compositions = [];
+  const previewTexts = new Map();
   const root = realpathSync('.') + sep;
   for (const [key, input] of Object.entries(inputs)) {
     if (!/\.[cm]?[jt]sx?$/.test(key) || key.split('/').includes('node_modules')) continue;
     const path = realpathSync(key);
     if (!path.startsWith(root) || path.includes(sep + 'node_modules' + sep)) continue;
-    const source = readFileSync(path, 'utf8')
-      .replace(/^\uFEFF/, '')
-      .replace(/\r\n?/g, '\n');
+    const source = sourceText(readFileSync(path, 'utf8'));
     const file = {
       path,
       source,
@@ -215,6 +293,13 @@ export function analyze({inputs, entry, parse, id, duration}) {
     try {
       file.program = parseSource(source, parse, path);
       indexFile(file, file.program, compositions);
+      previewTextNodes(file.program, (text, value) => {
+        file.textKey ??= textKey(file.path, file.source);
+        const {line, column} = text.loc.start;
+        previewTexts.set(file.textKey + ':' + text.start, {
+          file, text, location: {path, line, column: column + 1, value},
+        });
+      });
     } catch {
       file.defs.clear();
     }
@@ -222,7 +307,7 @@ export function analyze({inputs, entry, parse, id, duration}) {
   const rows = [];
   const patches = new Map();
   const active = new Set();
-  function row(file, node, kind, label, context, fields = {}) {
+  function row(file, node, kind, label, context, fields = {}, text) {
     const index = rows.length;
     const {line, column} = node.loc.start;
     rows.push({
@@ -234,11 +319,29 @@ export function analyze({inputs, entry, parse, id, duration}) {
       label,
       ...context,
       fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, numeric(value)])),
+      text,
     });
-    if (Object.keys(fields).length) patches.set(index, {file, fields});
+    if (Object.keys(fields).length || text) {
+      patches.set(index, {file, fields, text: text ? node : undefined});
+    }
   }
   function walk(file, node, ctx) {
     if (!node || rows.length >= 2000 || active.has(node) || active.size >= 50) return;
+    if (ctx.inSequence && ['JSXText', 'JSXExpressionContainer'].includes(node.type)) {
+      const value = jsxText(node);
+      if (value !== undefined && (node.type !== 'JSXText' || value.trim())) {
+        file.textKey ??= textKey(file.path, file.source);
+        const text = {value, id: file.textKey + ':' + node.start};
+        const {from, end, depth, dynamic} = ctx;
+        row(file, node, '文字', value || '空文字', {from, end, depth, dynamic}, {}, text);
+        return;
+      }
+      if (['Identifier', 'MemberExpression', 'OptionalMemberExpression', 'TemplateLiteral'].includes(node.expression?.type)) {
+        const {from, end, depth} = ctx;
+        row(file, node, '表达式', file.source.slice(node.start, node.end), {from, end, depth, dynamic: true});
+        return;
+      }
+    }
     if (node.type !== 'JSXElement') {
       const dynamic =
         ctx.dynamic ||
@@ -294,6 +397,7 @@ export function analyze({inputs, entry, parse, id, duration}) {
       origin,
       dynamic: dynamic || ['Loop', 'Freeze', 'TransitionSeries'].includes(kind),
       depth: ctx.depth + (kind === 'Series' || isSequence ? 1 : 0),
+      inSequence: ctx.inSequence || isSequence,
     };
     if (kind === 'Series') {
       let cursor = origin;
@@ -336,9 +440,15 @@ export function analyze({inputs, entry, parse, id, duration}) {
       if (mapped) {
         for (const item of mapped.entries) {
           if (item.from >= end) break;
+          const endFrame = Math.min(end, item.from + item.duration.value);
           row(target.file, item.element, 'Sequence', item.label, {
-            from: item.from, end: Math.min(end, item.from + item.duration.value), dynamic: false, depth: 1,
+            from: item.from, end: endFrame, dynamic: false, depth: 1,
           }, {durationInFrames: item.duration});
+          for (const child of mapped.children) {
+            walk(target.file, child, {
+              from: item.from, end: endFrame, origin: item.from, dynamic: false, depth: 2, inSequence: true,
+            });
+          }
         }
       } else {
         walk(target.file, target.node.body, {...ctx, origin: 0});
@@ -356,11 +466,15 @@ export function analyze({inputs, entry, parse, id, duration}) {
   }
   return {
     rows,
-    patch(index, key, value) {
-      const entry = patches.get(index);
-      if (!entry || !Object.hasOwn(entry.fields, key) || !valid(key, value)) throw Error('该属性只读或数值无效');
-      const {file, fields} = entry;
-      const {start, end} = fields[key];
+    texts: Object.fromEntries(Array.from(previewTexts, ([id, {location}]) => [id, location])),
+    patch(index, key, value, textId) {
+      const entry = textId === undefined ? patches.get(index)
+        : key === 'text' && previewTexts.get(textId);
+      if (!entry || (key === 'text'
+        ? !entry.text || typeof value !== 'string'
+        : !Object.hasOwn(entry.fields, key) || !valid(key, value))) throw Error('该属性只读或值无效');
+      const {file, fields = {}, text} = entry;
+      const {start, end} = key === 'text' ? text.expression ?? text : fields[key];
       if (
         fields.trimBefore &&
         fields.trimAfter &&
@@ -368,11 +482,11 @@ export function analyze({inputs, entry, parse, id, duration}) {
           (key === 'trimAfter' ? value : numeric(fields.trimAfter))
       )
         throw Error('素材出点必须晚于入点');
-      const source = readFileSync(file.path, 'utf8')
-        .replace(/^\uFEFF/, '')
-        .replace(/\r\n?/g, '\n');
+      const source = sourceText(readFileSync(file.path, 'utf8'));
       if (source !== file.source) throw Error('源码已改变，请等待预览更新后重试');
-      const insert = String(value);
+      const insert = key === 'text'
+        ? (text.type === 'JSXText' ? '{' + JSON.stringify(value) + '}' : JSON.stringify(value))
+        : String(value);
       parseSource(source.slice(0, start) + insert + source.slice(end), parse, file.path);
       return {source, from: start, to: end, insert};
     },

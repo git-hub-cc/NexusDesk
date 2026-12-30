@@ -15,6 +15,7 @@ let draft = [];
 let timeline;
 let nativeId;
 let version;
+let displayedVersion;
 let frame = 0;
 let playing = false;
 let controls = {loop: false, speed: 1, volume: 1};
@@ -197,6 +198,28 @@ function draw() {
 window.addEventListener('message', ({source, data}) => {
   if (source !== parent) return;
   const player = ref.current;
+  if (data.nativeTextHit) {
+    const {id, version, x, y, double, hover} = data.nativeTextHit;
+    if (id !== nativeId || version !== displayedVersion || failed) return;
+    const target = document.elementFromPoint(x, y);
+    const marker = '#player [data-nexus-source-text]';
+    const caret = document.caretRangeFromPoint(x, y)?.startContainer;
+    const textNode = caret?.nodeType === Node.TEXT_NODE ? caret.parentElement.closest(marker) : null;
+    const node = textNode && target?.contains(textNode) ? textNode : target?.closest(marker);
+    let rect;
+    if (node) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      rect = Array.from(range.getClientRects()).find(({left, right, top, bottom}) =>
+        x >= left && x < right && y >= top && y < bottom);
+    }
+    send({nativeTextHit: {
+      id, version, double, hover, frame,
+      text: rect ? node.dataset.nexusSourceText : undefined,
+      anchor: rect ? {x: rect.left + rect.width / 2, y: rect.top} : undefined,
+    }});
+    return;
+  }
   if (data.validateProps) {
     const {id, props, request} = data.validateProps;
     const item = compositions.find((c) => c.id === id);
@@ -296,7 +319,8 @@ async function replaceProject(change) {
           href: '/project.css?v=' + change.version,
         }),
       );
-    send({projectVersion: change.version});
+    displayedVersion = change.version;
+    send({projectVersion: displayedVersion});
     return;
   }
   if (change.error) return report(change.error);
@@ -334,6 +358,7 @@ async function replaceProject(change) {
     window.refresh.performReactRefresh();
   }
   compositions = items;
+  displayedVersion = change.version;
   document.querySelector('#project-style')?.remove();
   if (change.css)
     document.head.append(

@@ -32,11 +32,11 @@ async function request(data, address) {
       }
       analysis = analyze({inputs, entry, parse, id: data.id, duration: data.duration});
       revision = randomUUID();
-      reply({rows: analysis.rows, revision});
+      reply({rows: analysis.rows, texts: analysis.texts, revision});
     }
     if (data.action === 'patch') {
       if (!analysis || revision !== data.revision) throw Error('时间轴已更新，请重新选择片段');
-      reply({patch: analysis.patch(data.index, data.field, data.value)});
+      reply({patch: analysis.patch(data.index, data.field, data.value, data.textId)});
     }
     if (data.action === 'gpu') {
       const browser = await require('playwright-core').chromium.launch({
@@ -173,6 +173,17 @@ async function start() {
     stdin: {contents: scripts.preview, resolveDir: process.cwd(), loader: 'jsx'},
   });
   files.set('/runtime.js', runtime.outputFiles[0].contents);
+  const projectRoot = realpathSync('.') + sep;
+  let instrument;
+  if (scripts.nativeProject) {
+    try {
+      const {parse} = require('@babel/parser');
+      const {markPreviewText} = await load(scripts.native);
+      instrument = (path, contents) => markPreviewText(path, contents, parse);
+    } catch {
+      // 依赖缺失时仍可播放，源码分析会提示安装解析器。
+    }
+  }
   const watcher = await context({
     ...options,
     metafile: true,
@@ -182,16 +193,28 @@ async function start() {
       {
         name: 'preview',
         setup(builder) {
-          if (refresh)
-            builder.onLoad({filter: /\.[jt]sx?$/}, ({path}) => {
-              if (path.includes(sep + 'node_modules' + sep)) return;
-              const code = transform(path, readFileSync(path, 'utf8'));
+          if (refresh || instrument)
+            builder.onLoad({filter: /\.[cm]?[jt]sx?$/}, ({path}) => {
+              const actual = realpathSync(path);
+              if (actual.includes(sep + 'node_modules' + sep) || !actual.startsWith(projectRoot)) return;
+              let contents = readFileSync(path, 'utf8');
+              if (instrument) {
+                try {
+                  contents = instrument(actual, contents);
+                } catch {
+                  // 保留 esbuild 对源码的解析和错误报告。
+                }
+              }
+              const loader = /\.[cm]?ts$/.test(path) ? 'ts' : path.endsWith('.tsx') ? 'tsx'
+                : /\.[cm]js$/.test(path) ? 'js' : 'jsx';
+              if (!refresh || /\.[cm][jt]s$/.test(path)) return {contents, loader};
+              const code = transform(path, contents);
               const prefix =
                 'const $RefreshReg$=(component,name)=>window.refresh?.register(component,' +
                 JSON.stringify(path + ':') +
                 '+name);' +
                 'const $RefreshSig$=window.refresh?.createSignatureFunctionForTransform??(()=>value=>value);';
-              return {contents: prefix + code, loader: path.endsWith('ts') ? 'ts' : 'tsx'};
+              return {contents: prefix + code, loader};
             });
           // 让热替换后的项目和常驻播放器共享同一份 React 和 Remotion 上下文。
           builder.onResolve(

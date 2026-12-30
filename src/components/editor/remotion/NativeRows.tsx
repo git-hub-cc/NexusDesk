@@ -1,23 +1,28 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { isolateHistory } from "@codemirror/commands";
 import { openWorkspaceFile } from "@/features/workspace/utils/workspaceFile";
 import { flushPendingWrites, useWorkspaceStore } from "@/stores/workspaceStore";
 import { showError } from "@/utils/dialogs";
 import { samePath } from "@/utils/paths";
 import { linkEditors } from "../markdown/dragLink";
-import type { createService, NativeRow } from "./service";
+import type { createService, NativeRow, NativeSource, NativeText } from "./service";
 
 type Service = ReturnType<typeof createService>;
 type Pane = "left" | "right";
+type PreviewHit = { index?: number; textId: string; source: NativeText };
 
 async function openSource(
-  row: NativeRow,
+  location: NativeSource,
   previewPane: Pane,
   patch?: { source: string; from: number; to: number; insert: string },
 ) {
-  const { path, line, column } = row;
+  const { path, line, column } = location;
   const pane = previewPane === "left" ? "right" : "left";
-  if (!(await openWorkspaceFile(path, { pane }))) return;
+  if (!(await openWorkspaceFile(path, { pane }))) {
+    if (patch) throw Error("未能打开源码");
+    return;
+  }
   const opened = useWorkspaceStore.getState();
   if (!opened.isSplitMode && pane === "right" && opened.activeRightTabId) {
     opened.splitRight(opened.activeRightTabId, "right");
@@ -58,37 +63,103 @@ export function NativeRows({
   pane,
   scale,
   seek,
+  readOnly,
+  previewHit,
+  previewHost,
 }: {
   api: Service;
   data: { rows: NativeRow[]; revision: string };
   pane: Pane;
   scale: number;
   seek: (frame: number) => void;
+  readOnly?: boolean;
+  previewHit?: PreviewHit;
+  previewHost: HTMLElement | null;
 }) {
-  const [index, setIndex] = useState(0);
+  const [selection, setSelection] = useState<{ index: number; previewHit?: PreviewHit }>({ index: 0 });
   const [collapsed, setCollapsed] = useState<number[]>([]);
   const drag = useRef<{ pointer: number; x: number; field: string; revision: string; scale: number } | null>(null);
+  const writing = useRef(false);
+  const textInput = useRef<HTMLTextAreaElement>(null);
+  const fromPreview = previewHit !== selection.previewHit ? previewHit : undefined;
+  const index = fromPreview?.index ?? selection.index;
   const selected = data.rows[index] ?? data.rows[0];
+  useEffect(() => {
+    if (fromPreview && previewHost) textInput.current?.focus();
+  }, [fromPreview, previewHost]);
   if (!selected) return <div className="px-2">未找到项目内源码</div>;
   const locate = (row: NativeRow) => void openSource(row, pane).catch((reason) => showError(String(reason)));
-  const apply = async (row: NativeRow, field: string, value: number) => {
+  const apply = async (location: NativeSource, field: string, value: number | string,
+    target: { index: number } | { textId: string }) => {
+    if (readOnly || writing.current) return;
+    writing.current = true;
     try {
-      const { patch } = await api.request({ action: "patch", revision: data.revision, index: row.index, field, value });
-      if (patch) await openSource(row, pane, patch);
+      const { patch } = await api.request({ action: "patch", revision: data.revision, ...target, field, value });
+      if (patch) await openSource(location, pane, patch);
     } catch (reason) {
       showError(String(reason));
+    } finally {
+      writing.current = false;
     }
   };
+  const ancestors = new Set<number>();
+  if (fromPreview?.index !== undefined) {
+    let depth = selected.depth;
+    for (let i = index - 1; i >= 0 && depth > 0; i--) {
+      if (data.rows[i].depth >= depth) continue;
+      depth = data.rows[i].depth;
+      ancestors.add(i);
+    }
+  }
+  const visibleCollapsed = fromPreview ? collapsed.filter((i) => !ancestors.has(i)) : collapsed;
+  const setIndex = (next: number) => {
+    if (fromPreview) setCollapsed(visibleCollapsed);
+    setSelection({ index: next, previewHit });
+  };
+  const inPreview = fromPreview && previewHost;
+  const editingText = fromPreview?.source ?? selected.text;
+  const textForm = editingText && !readOnly && (
+    <form
+      key={data.revision + ":" + (fromPreview?.textId ?? index)}
+      className={"flex flex-wrap items-center gap-2" + (inPreview
+        ? " pointer-events-auto border-t border-ide-panel-border bg-ide-bg p-2" : "")}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const value = String(new FormData(event.currentTarget).get("text"));
+        if (value !== editingText.value) {
+          if (fromPreview) void apply(fromPreview.source, "text", value, { textId: fromPreview.textId });
+          else void apply(selected, "text", value, { index });
+        }
+      }}
+      onKeyDown={(event) => {
+        if (inPreview && event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.stopPropagation();
+          setIndex(index);
+        }
+      }}
+    >
+      <label className="flex items-center gap-1">
+        文字
+        <textarea ref={textInput} className="ide-control" name="text" rows={2} defaultValue={editingText.value} />
+      </label>
+      <button>写入源码</button>
+      {inPreview && <button type="button" onClick={() => setIndex(index)}>关闭</button>}
+      <span className="text-ide-text-muted">修改会影响引用此源码的合成</span>
+    </form>
+  );
   let hiddenBelow = Infinity;
   return (
     <>
+      {inPreview && textForm && createPortal(textForm, inPreview)}
       <div className="sticky left-0 top-0 z-10 w-fit flex items-center gap-2 px-2 py-1 bg-ide-bg" key={data.revision + ":" + index}>
         <button title={selected.path} onClick={() => locate(selected)}>
           打开源码 · {selected.path.split(/[\\/]/).pop()}:{selected.line}
         </button>
-        {selected.dynamic ? (
+        {selected.text?.id && !readOnly ? (
+          !inPreview && textForm
+        ) : selected.dynamic ? (
           <span>动态片段 · 范围仅供参考 · 只读</span>
-        ) : (
+        ) : !readOnly && (
           Object.entries(selected.fields).map(([field, value]) => (
             <form
               key={field}
@@ -96,7 +167,7 @@ export function NativeRows({
               onSubmit={(event) => {
                 event.preventDefault();
                 const next = Number(new FormData(event.currentTarget).get("value"));
-                if (next !== value) void apply(selected, field, next);
+                  if (next !== value) void apply(selected, field, next, { index });
               }}
             >
               <label>
@@ -117,10 +188,10 @@ export function NativeRows({
       </div>
       {data.rows.map((row, i) => {
         if (row.depth > hiddenBelow) return null;
-        const folded = collapsed.includes(i);
+        const folded = visibleCollapsed.includes(i);
         hiddenBelow = folded ? row.depth : Infinity;
         const title = row.path + ":" + row.line + ":" + row.column + " · " + row.kind + " · " + row.label;
-        const moveField = ["from", "offset"].find((field) => field in row.fields);
+        const moveField = readOnly ? undefined : ["from", "offset"].find((field) => field in row.fields);
         const length = row.end === null ? 0 : row.end - row.from;
         const begin = (event: React.PointerEvent, field?: string) => {
           if (!field || event.button !== 0) return;
@@ -134,7 +205,7 @@ export function NativeRows({
           drag.current = null;
           if (operation.revision !== data.revision) return;
           const delta = Math.round((event.clientX - operation.x) / operation.scale);
-          if (delta) void apply(row, operation.field, row.fields[operation.field] + delta);
+          if (delta) void apply(row, operation.field, row.fields[operation.field] + delta, { index: row.index });
         };
         return (
           <div key={i} className="rm-spacer relative flex border-t border-ide-panel-border">
@@ -142,7 +213,10 @@ export function NativeRows({
               {data.rows[i + 1]?.depth > row.depth && (
                 <button
                   aria-expanded={!folded}
-                  onClick={() => setCollapsed(folded ? collapsed.filter((v) => v !== i) : [...collapsed, i])}
+                  onClick={() => {
+                    setIndex(index);
+                    setCollapsed(folded ? visibleCollapsed.filter((v) => v !== i) : [...visibleCollapsed, i]);
+                  }}
                 >
                   {folded ? "▸" : "▾"}
                 </button>
@@ -172,7 +246,7 @@ export function NativeRows({
                   {row.label}
                 </span>
               </button>
-              {"durationInFrames" in row.fields && row.end !== null && (
+              {!readOnly && "durationInFrames" in row.fields && row.end !== null && (
                 <button
                   className="absolute inset-y-0 w-2 cursor-ew-resize touch-none text-ide-text-muted"
                   aria-label={`拖动调整 ${row.label} 的时长`}
