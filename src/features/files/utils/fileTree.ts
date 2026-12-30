@@ -5,6 +5,7 @@ export interface FileTreeEntry {
   name: string;
   isLeaf: boolean;
   missing?: boolean;
+  directoryReadState?: "empty" | "failed";
   treeId?: string;
   children?: FileTreeEntry[];
 }

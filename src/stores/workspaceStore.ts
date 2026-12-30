@@ -467,19 +467,37 @@ function invalidateProjectRequests() {
   return ++projectVersion;
 }
 
-const preserveLoadedChildren = (previous: FileTreeEntry[], incoming: FileTreeEntry[]): FileTreeEntry[] => {
+function invalidateDirectorySubtree(version: number, path: string) {
+  const key = `${version}:false:${pathKey(path)}`;
+  const prefix = key.endsWith("/") ? key : `${key}/`;
+  for (const cache of [loadedDirectories, directoryRequests, directoryFollowups]) {
+    for (const candidate of cache.keys()) {
+      if (candidate === key || candidate.startsWith(prefix)) cache.delete(candidate);
+    }
+  }
+}
+
+const preserveLoadedChildren = (previous: FileTreeEntry[], incoming: FileTreeEntry[], onRemove?: (path: string) => void): FileTreeEntry[] => {
   const existing = new Map(previous.map(node => [pathKey(node.id), node]));
   const next = incoming.map(node => {
-    const old = existing.get(pathKey(node.id));
-    // 目录刷新通常只返回浅层节点，未加载的 children 可能是 undefined。
-    // 保留已加载的子节点，避免窗口重新获焦刷新时目录短暂折叠。
-    return old?.children?.length && (!node.children || node.children.length === 0)
-      ? { ...node, children: old.children } : node;
+    const key = pathKey(node.id);
+    const old = existing.get(key);
+    if (!Array.isArray(node.children) || node.missing) return node;
+    existing.delete(key);
+    // 浅层列表中的空数组是占位，保留已有子节点及读取状态。
+    return old?.children && node.children.length === 0
+      ? { ...node, children: old.children, directoryReadState: old.directoryReadState } : node;
   });
+  if (onRemove) {
+    for (const node of existing.values()) {
+      if (Array.isArray(node.children)) onRemove(node.id);
+    }
+  }
   return previous.length === next.length && next.every((node, i) => {
     const old = previous[i];
     return old.id === node.id && old.name === node.name && old.isLeaf === node.isLeaf
-      && old.missing === node.missing && (old.children === node.children
+      && old.missing === node.missing && old.directoryReadState === node.directoryReadState
+      && (old.children === node.children
         || (old.children?.length === 0 && node.children?.length === 0));
   }) ? previous : next;
 };
@@ -511,23 +529,33 @@ function migrateTreeOpenState(saved: WorkspaceState["projectTreeOpenState"]) {
 }
 
 // 保留未变化的分支，使刷新仅替换受影响的目录。
-const replaceChildren = (nodes: FileTreeEntry[], path: string, children: FileTreeEntry[]): FileTreeEntry[] => {
+function updateDirectory(
+  nodes: FileTreeEntry[], path: string, update: (node: FileTreeEntry) => FileTreeEntry,
+): FileTreeEntry[] | undefined {
+  let matched = false;
   let changed = false;
   const next = nodes.map(node => {
+    if (!Array.isArray(node.children) || node.missing) return node;
     if (samePath(node.id, path)) {
-      const updated = preserveLoadedChildren(node.children ?? [], children);
-      if (updated === node.children) return node;
-      changed = true;
-      return { ...node, children: updated };
+      matched = true;
+      const updated = update(node);
+      if (updated !== node) changed = true;
+      return updated;
     }
-    if (!node.children?.length) return node;
-    const updated = replaceChildren(node.children, path, children);
-    if (updated === node.children) return node;
+    const children = node.children.length ? updateDirectory(node.children, path, update) : undefined;
+    if (!children) return node;
+    matched = true;
+    if (children === node.children) return node;
     changed = true;
-    return { ...node, children: updated };
+    return { ...node, children };
   });
-  return changed ? next : nodes;
-};
+  return changed ? next : matched ? nodes : undefined;
+}
+
+function hasPhysicalDirectory(nodes: FileTreeEntry[], path: string): boolean {
+  return nodes.some(node => Array.isArray(node.children) && !node.missing
+    && (samePath(path, node.id) || (isWithinPath(path, node.id) && hasPhysicalDirectory(node.children, path))));
+}
 
 interface WorkspaceState {
   remoteLabel: string | null;
@@ -575,7 +603,7 @@ interface WorkspaceState {
   pushNavLocation: (path: string, pos: number) => void;
   navigateHistory: (direction: "back" | "forward") => Promise<void>;
 
-  loadDirectory: (path: string, logical?: boolean, refresh?: boolean, automatic?: boolean) => Promise<TreeLocationEntry[] | undefined>;
+  loadDirectory: (path: string, logical?: boolean, refresh?: boolean) => Promise<TreeLocationEntry[] | undefined>;
   setProject: (path: string, options?: { silent?: boolean; signal?: AbortSignal }) => Promise<boolean>;
   closeProject: () => Promise<void>;
   setSidebarMode: (mode: SidebarMode) => void;
@@ -958,7 +986,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set({ editorJump: { path: tab.path, pane, line: 1, from: target.pos, to: target.pos } });
       },
 
-      loadDirectory: async (path, logical = false, refresh = false, automatic = false) => {
+      loadDirectory: async (path, logical = false, refresh = false) => {
         const version = projectVersion;
         const key = `${version}:${logical}:${pathKey(path)}`;
         const pending = directoryRequests.get(key);
@@ -968,33 +996,54 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           let followup = directoryFollowups.get(key);
           if (!followup) {
             followup = pending.then(() => {
-              if (directoryFollowups.get(key) === followup) directoryFollowups.delete(key);
-              return version === projectVersion ? get().loadDirectory(path, logical, true, automatic) : undefined;
+              if (version !== projectVersion || directoryFollowups.get(key) !== followup) return;
+              directoryFollowups.delete(key);
+              return get().loadDirectory(path, logical, true);
             });
             directoryFollowups.set(key, followup);
           }
           return followup;
         }
         if (!refresh && loadedDirectories.has(key)) return;
-        const request = (async () => {
+        if (!logical) {
+          const { rootPath, fileTreeData } = get();
+          if (!rootPath || (!samePath(path, rootPath) && !hasPhysicalDirectory(fileTreeData, path))) return;
+        }
+        const isCurrent = () => version === projectVersion && directoryRequests.get(key) === request;
+        const request: Promise<TreeLocationEntry[] | undefined> = Promise.resolve().then(async () => {
           try {
-            const entries = await fsApi.readDirectory(path, automatic);
+            if (!isCurrent()) return;
+            const entries = await fsApi.readDirectory(path);
             const children = logical ? entries : normalizePhysicalEntries(entries);
-            if (version !== projectVersion) return;
-            set(state => {
-              const previous = logical ? state.logicalTreeData : state.fileTreeData;
-              const next = !logical && samePath(path, state.rootPath ?? "")
-                ? preserveLoadedChildren(previous, children) : replaceChildren(previous, path, children);
-              return next === previous ? state : logical ? { logicalTreeData: next } : { fileTreeData: next };
-            });
-            loadedDirectories.add(key);
+            if (!isCurrent()) return;
+            const onRemove = logical ? undefined : (removed: string) => invalidateDirectorySubtree(version, removed);
+            const state = get();
+            const previous = logical ? state.logicalTreeData : state.fileTreeData;
+            const directoryReadState = !logical && !children.length ? "empty" : undefined;
+            const next = !logical && samePath(path, state.rootPath ?? "")
+              ? preserveLoadedChildren(previous, children, onRemove)
+              : updateDirectory(previous, path, node => {
+                const updated = preserveLoadedChildren(node.children ?? [], children, onRemove);
+                return updated === node.children && directoryReadState === node.directoryReadState
+                  ? node : { ...node, children: updated, directoryReadState };
+              });
+            if (next && next !== previous) set(logical ? { logicalTreeData: next } : { fileTreeData: next });
+            if (next && isCurrent()) loadedDirectories.add(key);
             return children;
           } catch (error) {
+            if (!isCurrent()) return;
+            loadedDirectories.delete(key);
             console.error("Failed to load directory:", path, error);
+            if (!logical) {
+              const { fileTreeData } = get();
+              const next = updateDirectory(fileTreeData, path, node => node.directoryReadState === "failed"
+                ? node : { ...node, directoryReadState: "failed" });
+              if (next && next !== fileTreeData) set({ fileTreeData: next });
+            }
           } finally {
-            directoryRequests.delete(key);
+            if (directoryRequests.get(key) === request) directoryRequests.delete(key);
           }
-        })();
+        });
         directoryRequests.set(key, request);
         return request;
       },

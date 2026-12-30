@@ -859,6 +859,14 @@ export const PhysicalTree: React.FC = React.memo(() => {
                                     <FileIcon name={node.data.name} directory={!node.isLeaf} open={node.isOpen} ignored={status(node.data.id) === "ignored"} />
 
                                     <span className="truncate tree-entry-name" data-status={status(node.data.id)} title={status(node.data.id) ? statusLabels[status(node.data.id)!] : undefined}>{speedSearch.highlight(node.data.name)}</span>
+                                    {!node.isLeaf && node.isOpen && !node.data.missing && (
+                                        node.data.directoryReadState === "failed"
+                                            ? <span className="shrink-0 text-ui-sm text-ide-status-red">读取失败</span>
+                                            : !node.data.children?.length && (node.data.directoryReadState === "empty"
+                                                || treeOpenState.initialOpenState[node.id]) && <span className="shrink-0 text-ui-sm text-ide-text-muted">
+                                                {node.data.directoryReadState === "empty" ? "空目录" : "读取中…"}
+                                            </span>
+                                    )}
                                 </div>
                             )}>
                         <Tree

@@ -966,6 +966,7 @@ test("directory refresh bursts share one follow-up and unchanged listings preser
     const before = store.getState().fileTreeData;
     const first = store.getState().loadDirectory(root, false, true);
     const burst = Array.from({ length: 50 }, () => store.getState().loadDirectory(root, false, true));
+    await Promise.resolve();
     release();
     await Promise.all([first, ...burst]);
     assert.equal(reads, 2);
@@ -1001,7 +1002,7 @@ test("legacy Windows path aliases do not reopen a collapsed directory during ref
   const tree = new TreeApi({ getState: () => treeState }, props, { current: null }, { current: null });
   try {
     for (const path of [nativeRoot, root + "\\日期", nativeRoot + "\\日期"]) {
-      await store.getState().loadDirectory(path, false, true, true);
+      await store.getState().loadDirectory(path, false, true);
       assert.equal(store.getState().fileTreeData, cached);
       assert.equal(store.getState().projectTreeOpenState, open);
       tree.update({ ...props, data: store.getState().fileTreeData });
@@ -1014,4 +1015,86 @@ test("legacy Windows path aliases do not reopen a collapsed directory during ref
     toggle(root, "physical", nativeRoot + "\\日期\\1217", false);
     assert.deepEqual(store.getState().projectTreeOpenState, open);
   } finally { api.readDirectory = originalRead; }
+});
+
+test("recreated directories discard descendant caches and in-flight reads", async () => {
+  const previous = store.getState();
+  const api = globalThis.__saveTest.fsApi;
+  const originalRead = api.readDirectory;
+  const root = "C:/directory-recreated";
+  const parent = { id: root + "/Folder", name: "Folder", isLeaf: false, children: [] };
+  const directory = { id: parent.id + "/Nested", name: "Nested", isLeaf: false, children: [] };
+  const note = { id: directory.id + "/new.txt", name: "new.txt", isLeaf: true };
+  const load = previous.loadDirectory;
+  let rootEntries = [parent];
+  let releaseStale;
+  let releaseFresh;
+  let reads = 0;
+  api.readDirectory = async path => {
+    if (paths.samePath(path, root)) return rootEntries;
+    if (paths.samePath(path, parent.id)) return [directory];
+    reads++;
+    if (reads === 1) return [];
+    return new Promise(resolve => {
+      if (reads === 2) releaseStale = resolve;
+      else releaseFresh = resolve;
+    });
+  };
+  try {
+    store.setState({ rootPath: root, fileTreeData: [parent] });
+    await load(parent.id);
+    await load(directory.id);
+    const stale = load(directory.id.toLowerCase(), false, true);
+    const followup = load(directory.id, false, true);
+    await Promise.resolve();
+
+    rootEntries = [];
+    await load(root, false, true);
+    assert.equal(await load(directory.id, false, true), undefined);
+    assert.equal(reads, 2);
+    rootEntries = [parent];
+    await load(root, false, true);
+    await load(parent.id);
+    const fresh = load(directory.id);
+    await Promise.resolve();
+    assert.equal(reads, 3);
+    releaseStale([{ ...note, name: "stale.txt" }]);
+    assert.equal(await stale, undefined);
+    assert.equal(await followup, undefined);
+    const shared = load(directory.id);
+    releaseFresh([note]);
+    assert.deepEqual(await shared, [note]);
+    await fresh;
+    assert.deepEqual(store.getState().fileTreeData[0].children[0].children, [note]);
+    assert.equal(reads, 3);
+  } finally {
+    api.readDirectory = originalRead;
+    store.setState(previous, true);
+  }
+});
+
+test("failed directory refresh preserves children and retries until a successful listing", async t => {
+  const previous = store.getState();
+  const api = globalThis.__saveTest.fsApi;
+  const originalRead = api.readDirectory;
+  const root = "/directory-retry";
+  const note = { id: root + "/dir/note.txt", name: "note.txt", isLeaf: true };
+  const directory = { id: root + "/dir", name: "dir", isLeaf: false, children: [note] };
+  const load = previous.loadDirectory;
+  t.mock.method(console, "error", () => {});
+  api.readDirectory = async () => { throw new Error("temporary read failure"); };
+  try {
+    store.setState({ rootPath: root, fileTreeData: [directory] });
+    await load(directory.id, false, true);
+    assert.equal(store.getState().fileTreeData[0].directoryReadState, "failed");
+    assert.equal(store.getState().fileTreeData[0].children, directory.children);
+    api.readDirectory = async () => [];
+    assert.deepEqual(await load(directory.id), []);
+    assert.equal(store.getState().fileTreeData[0].directoryReadState, "empty");
+    assert.deepEqual(store.getState().fileTreeData[0].children, []);
+    assert.equal(await load(directory.id), undefined);
+  } finally {
+    api.readDirectory = originalRead;
+    store.setState(previous, true);
+  }
 });

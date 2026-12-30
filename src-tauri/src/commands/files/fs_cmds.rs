@@ -624,10 +624,14 @@ pub async fn read_directory(
     automatic: Option<bool>,
 ) -> Result<Vec<FileNode>, String> {
     tauri::async_runtime::spawn_blocking(move || match fs::read_dir_shallow(&path) {
-        Err(_) if automatic.unwrap_or(false) && !std::path::Path::new(&path).exists() => {
+        Err(error)
+            if automatic.unwrap_or(false)
+                && error.kind() == std::io::ErrorKind::NotFound
+                && matches!(std::path::Path::new(&path).try_exists(), Ok(false)) =>
+        {
             Ok(Vec::new())
         }
-        result => result,
+        result => result.map_err(|error| error.to_string()),
     })
     .await
     .map_err(|e| e.to_string())?

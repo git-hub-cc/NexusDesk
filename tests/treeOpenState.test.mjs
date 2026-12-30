@@ -35,6 +35,13 @@ test("saved expansion loads open physical directories and skips lazy loading for
     assert.deepEqual(calls.splice(0), [["parent"], ["parent/child"]]);
     props.onToggle("parent");
     assert.deepEqual(calls.splice(0), [["project", "physical", "parent", false]]);
+    const failed = { ...parent, directoryReadState: "failed", children: [] };
+    const reopenedTree = { current: { isOpen: () => true, get: () => ({ data: failed }) } };
+    const retryProps = useTreeOpenState(reopenedTree, "project", "physical", [failed]);
+    effect();
+    assert.deepEqual(calls, []);
+    retryProps.onToggle("parent");
+    assert.deepEqual(calls.splice(0), [["project", "physical", "parent", true], ["parent"]]);
     const logicalProps = useTreeOpenState(tree, "project", "logical", [
       { id: "category", children: [{ id: "folder", children: [] }] },
     ]);

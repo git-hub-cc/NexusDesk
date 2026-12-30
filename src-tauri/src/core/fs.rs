@@ -36,18 +36,16 @@ pub struct TransferOptions {
     pub skip_paths: Vec<String>,
 }
 
-pub fn read_dir_shallow<P: AsRef<Path>>(path: P) -> Result<Vec<FileNode>, String> {
+pub fn read_dir_shallow<P: AsRef<Path>>(path: P) -> std::io::Result<Vec<FileNode>> {
     let mut nodes = Vec::new();
-    let entries = fs::read_dir(path).map_err(|e| e.to_string())?;
+    let entries = fs::read_dir(path)?;
 
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = entry?;
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
         let id = path.to_string_lossy().to_string();
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(_) => continue,
-        };
+        let file_type = entry.file_type()?;
         // 不跟随链接，包括 Windows 目录联接。
         if file_type.is_symlink() {
             continue;

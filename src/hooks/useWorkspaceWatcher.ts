@@ -70,7 +70,7 @@ export function useWorkspaceWatcher() {
             });
             for (let offset = 0; offset < directories.length; offset += 4) {
               if (disposed || useWorkspaceStore.getState().rootPath !== root) break;
-              await Promise.all(directories.slice(offset, offset + 4).map(path => state.loadDirectory(path, false, true, true)));
+              await Promise.all(directories.slice(offset, offset + 4).map(path => state.loadDirectory(path, false, true)));
             }
             if (disposed || useWorkspaceStore.getState().rootPath !== root) continue;
             const rulesChanged = externalPaths.some(path => /(?:^|[/\\])(?:\.gitignore|watch\.json)$/.test(path));
@@ -127,7 +127,7 @@ export function useWorkspaceWatcher() {
         logTreeDiagnostic("refresh-directories", { root, directories });
         for (const directory of directories) {
           if (disposed || useWorkspaceStore.getState().rootPath !== root) break;
-          await state.loadDirectory(directory, false, true, true);
+          await state.loadDirectory(directory, false, true);
           logTreeDiagnostic("directory-refreshed", { root, directory });
         }
       } catch (error) { console.error(error); }

@@ -53,7 +53,7 @@ export function useTreeOpenState(
     const visit = (nodes: FileTreeEntry[]) => {
       for (const node of nodes) {
         if (!openState[pathKey(node.id)] || node.missing || !node.children) continue;
-        void loadDirectory(node.id);
+        if (node.directoryReadState !== "failed") void loadDirectory(node.id);
         visit(node.children);
       }
     };
@@ -64,11 +64,17 @@ export function useTreeOpenState(
     initialOpenState: openState,
     onToggle: (id: string) => {
       if (!rootPath || !treeRef.current) return;
+      const tree = treeRef.current;
+      const open = tree.isOpen(id);
       if (treeDiagnosticsEnabled()) {
         logTreeDiagnostic("toggle", { root: rootPath, mode, id,
-          open: treeRef.current.isOpen(id), stack: new Error().stack });
+          open, stack: new Error().stack });
       }
-      useWorkspaceStore.getState().setTreeNodeOpen(rootPath, mode, id, treeRef.current.isOpen(id));
+      useWorkspaceStore.getState().setTreeNodeOpen(rootPath, mode, id, open);
+      if (mode === "physical" && open) {
+        const node = tree.get(id)?.data;
+        if (node?.directoryReadState === "failed") void loadDirectory(node.id);
+      }
     },
   };
 }
