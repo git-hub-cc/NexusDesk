@@ -27,8 +27,15 @@ function Write-InstallLog([string]$message) {
 function Invoke-WinGet([string[]]$arguments) {
     # Windows PowerShell 5.1 会把重定向的原生标准错误包装成错误记录。
     $ErrorActionPreference = 'Continue'
-    $output = & $winget @arguments 2>&1
-    $exitCode = $LASTEXITCODE
+    $previousEncoding = [Console]::OutputEncoding
+    try {
+        # WinGet 输出 UTF-8，PowerShell 按控制台输出编码解码。
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $output = & $winget @arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    } finally {
+        [Console]::OutputEncoding = $previousEncoding
+    }
     foreach ($line in $output) { Write-InstallLog ([string]$line) }
     return $exitCode
 }
