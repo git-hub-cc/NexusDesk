@@ -1,368 +1,202 @@
-import React from "react";
+import React from 'react';
 import {
   AbsoluteFill,
+  Easing,
   interpolate,
-  spring,
+  Sequence,
   useCurrentFrame,
   useVideoConfig,
-} from "remotion";
-const C = {
-  blue: "#4285F4",
-  red: "#EA4335",
-  yellow: "#FBBC04",
-  green: "#34A853",
-  ink: "#202124",
-  muted: "#5F6368",
-  paper: "#F8F9FA",
-};
-const features = [
-  [
-    "01",
-    "代码，尽在掌控",
-    "编辑器 · 文件管理 · 终端",
-    "Compose with clarity",
-    C.blue,
-  ],
-  [
-    "02",
-    "一个工作台，多种创作",
-    "浏览器 · 音乐 · 视频",
-    "Make room for every idea",
-    C.red,
-  ],
-  [
-    "03",
-    "本地优先，专注流畅",
-    "语音识别 · 桌面集成",
-    "Your tools, in one place",
-    C.green,
-  ],
-];
-const layers = [
-  ...features.flatMap(([num, title, tag, english, color], i) =>
-    [
-      ["tag", "分类", tag, 15, 700, color],
-      ["title", "主标题", title, 67, 650, C.ink],
-      ["subtitle", "副标题", english, 21, 400, C.muted],
-    ].map(([key, label, text, fontSize, fontWeight, color]) => ({
-      id: num + "-" + key,
-      label: num + " " + label,
-      text,
-      fontSize,
-      fontWeight,
-      color,
-      from: i * 150,
-      end: (i + 1) * 150,
-    })),
-  ),
-  ...[
-    ["header", "页眉", "A DESKTOP WORKSPACE, REIMAGINED", 14, 400, C.muted, 0],
-    [
-      "footer",
-      "页脚",
-      "NEXUSDESK / BUILT FOR YOUR FLOW",
-      12,
-      400,
-      "#80868b",
-      0,
-    ],
-    ["brand", "品牌", "NexusDesk", 27, 650, C.ink, 0],
-    ["window", "窗口标题", "NexusDesk — 工作台", 13, 400, C.muted, 0, 450],
-    ["end-title", "片尾标题", "Make space to make.", 78, 650, C.ink, 450],
-    [
-      "end-subtitle",
-      "片尾副标题",
-      "NexusDesk · 让灵感与工具，在同一处相遇",
-      25,
-      400,
-      C.muted,
-      450,
-    ],
-    ["end-brand", "片尾品牌", "NexusDesk", 27, 650, C.ink, 450],
-    ["end-tag", "片尾标语", "你的创作工作台", 16, 400, C.muted, 450],
-  ].map(([id, label, text, fontSize, fontWeight, color, from, end = 600]) => ({
-    id,
-    label,
-    text,
-    fontSize,
-    fontWeight,
-    color,
-    from,
-    end,
-  })),
-];
-const Overrides = React.createContext({});
-function Copy({ id, style, children }) {
-  const patch = React.useContext(Overrides)[id];
-  const layer = layers.find((item) => item.id === id);
-  const { text, fontSize, fontWeight, color } = { ...layer, ...patch };
+} from 'remotion';
+import './promo.css';
+
+function reveal(frame, start = 0) {
+  return interpolate(frame, [start, start + 18], [0, 1], {
+    easing: Easing.out(Easing.cubic),
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+}
+
+function Rise({ delay = 0, children }) {
+  const progress = reveal(useCurrentFrame(), delay);
   return (
-    <div
-      data-nexus-text={id}
-      style={{
-        ...style,
-        fontSize,
-        fontWeight,
-        color,
-        translate: `${patch?.x ?? 0}px ${patch?.y ?? 0}px`,
-        whiteSpace: "pre-wrap",
-        overflowWrap: "anywhere",
-      }}
-    >
-      <span data-nexus-bounds="">
-        {children && text === layer.text && !patch?.color
-          ? children
-          : text || "\u200b"}
-      </span>
+    <div style={{ opacity: progress, transform: `translateY(${(1 - progress) * 24}px)` }}>
+      {children}
     </div>
   );
 }
-function Wordmark({ id = "brand" }) {
+
+function Brand() {
+  return <div className="brand"><span className="logo" />NexusDesk</div>;
+}
+
+function Intro() {
   return (
-    <Copy id={id} style={{ letterSpacing: -1.2 }}>
-      <span style={{ color: C.blue }}>N</span>exusDesk
-    </Copy>
+    <>
+      <Rise><Brand /></Rise>
+      <Rise delay={8}><h1>让工作，<br /><em>自成一体。</em></h1></Rise>
+      <Rise delay={20}><p>代码、文件、网页和文档，尽在同一工作区。</p></Rise>
+    </>
   );
 }
-function Window({ frame }) {
+
+function LogicalDemo() {
+  const groups = [
+    ['项目资料', '需求说明.md', '发布计划.md'],
+    ['常用文档', '接口手册.pdf', '使用指南.md'],
+    ['灵感收集', '界面草稿.png', '想法笔记.md'],
+  ];
   return (
-    <div
-      style={{
-        width: 790,
-        height: 470,
-        background: "#fff",
-        borderRadius: 22,
-        boxShadow: "0 28px 90px #20212424",
-        overflow: "hidden",
-        border: "1px solid #e8eaed",
-        transform: `translateY(${interpolate(frame, [0, 90], [45, 0], { extrapolateRight: "clamp" })}px)`,
-      }}
-    >
-      <div
-        style={{
-          height: 46,
-          background: "#f8f9fa",
-          borderBottom: "1px solid #e8eaed",
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: "0 18px",
-        }}
-      >
-        {[C.red, C.yellow, C.green].map((x) => (
-          <i
-            key={x}
-            style={{ width: 9, height: 9, borderRadius: 9, background: x }}
-          />
-        ))}
-        <Copy id="window" style={{ marginLeft: 14 }} />
-      </div>
-      <div style={{ display: "flex", height: "calc(100% - 46px)" }}>
-        <div
-          style={{
-            width: 58,
-            background: "#f8f9fa",
-            borderRight: "1px solid #eee",
-            padding: 18,
-            color: C.blue,
-            fontSize: 20,
-          }}
-        >
-          ▣<br />
-          <br />⌕<br />
-          <br />♫<br />
-          <br />▤
-        </div>
-        <div
-          style={{
-            width: 190,
-            padding: 18,
-            borderRight: "1px solid #eee",
-            fontSize: 13,
-            color: C.muted,
-            lineHeight: 2.2,
-          }}
-        >
-          工作区
-          <br />⌄ 项目文件
-          <br />　 src
-          <br />
-          　　App.jsx
-          <br />
-          　　App.css
-          <br />　 package.json
-          <br />　 README.md
-        </div>
-        <div
-          style={{
-            padding: 25,
-            flex: 1,
-            fontFamily: "monospace",
-            fontSize: 14,
-            lineHeight: 2,
-            color: C.muted,
-          }}
-        >
-          <b style={{ color: C.ink }}>App.jsx</b>
-          <br />
-          <span style={{ color: C.blue }}>import</span> React{" "}
-          <span style={{ color: C.blue }}>from</span> 'react';
-          <br />
-          <br />
-          <span style={{ color: C.red }}>function</span> Workspace() {"{"}
-          <br />　<span style={{ color: C.blue }}>return</span> (<br />
-          　　&lt;Studio tools={["code", "media"]} /&gt;
-          <br />
-          　);
-          <br />
-          {"}"}
-          <br />
-          <br />
-          <span style={{ color: C.green }}>
-            // Everything you need, together.
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-export function Promo({ overrides = {} }) {
-  const f = useCurrentFrame(),
-    { fps } = useVideoConfig();
-  const scene = Math.floor(f / 150),
-    p = (f % 150) / 150;
-  const enter = spring({ frame: f % 150, fps, config: { damping: 18 } });
-  return (
-    <Overrides.Provider value={overrides}>
-      <AbsoluteFill
-        style={{
-          background: C.paper,
-          color: C.ink,
-          fontFamily: "Arial, sans-serif",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            opacity: 0.45,
-            backgroundImage: "radial-gradient(#dadce0 1px,transparent 1px)",
-            backgroundSize: "28px 28px",
-          }}
-        />
-        <div style={{ position: "absolute", top: 52, left: 86 }}>
-          <Wordmark />
-        </div>
-        <Copy
-          id="header"
-          style={{ position: "absolute", right: 88, top: 62, letterSpacing: 2 }}
-        />
-        {scene < 3 ? (
-          <>
-            <div
-              style={{
-                position: "absolute",
-                left: 110,
-                top: 260,
-                width: 670,
-                opacity: enter,
-                transform: `translateY(${(1 - enter) * 32}px)`,
-              }}
-            >
-              <Copy
-                id={features[scene][0] + "-tag"}
-                style={{ letterSpacing: 2, marginBottom: 26 }}
-              />
-              <Copy
-                id={features[scene][0] + "-title"}
-                style={{ letterSpacing: -3, lineHeight: 1.12 }}
-              />
-              <Copy
-                id={features[scene][0] + "-subtitle"}
-                style={{ marginTop: 24 }}
-              />
-              <div style={{ display: "flex", gap: 8, marginTop: 40 }}>
-                {[C.blue, C.red, C.yellow, C.green].map((c, i) => (
-                  <div
-                    key={c}
-                    style={{
-                      height: 5,
-                      width: interpolate(p, [0, 0.5, 1], [30, 58, 30]),
-                      borderRadius: 8,
-                      background: c,
-                    }}
-                  />
-                ))}
-              </div>
+    <div className="demo-body logical">
+      <div className="pane-label">项目文件</div>
+      <div className="pane-label">逻辑分区</div>
+      <div className="file-list">
+        {[['docs/', '需求说明.md', '接口手册.pdf'], ['notes/', '发布计划.md', '想法笔记.md'], ['design/', '界面草稿.png', '使用指南.md']].map(
+          ([folder, ...files]) => (
+            <div className="folder" key={folder}>
+              <strong>{folder}</strong>
+              {files.map((file) => <div key={file}>{file}</div>)}
             </div>
-            <div
-              style={{
-                position: "absolute",
-                right: 90,
-                top: 290,
-                transform: `scale(${0.9 + enter * 0.1})`,
-              }}
-            >
-              <Window frame={f % 150} />
-            </div>
-          </>
-        ) : (
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Copy id="end-title" style={{ letterSpacing: -4 }}>
-              Make space to <span style={{ color: C.blue }}>make</span>.
-            </Copy>
-            <Copy id="end-subtitle" style={{ marginTop: 25 }} />
-            <div
-              style={{
-                marginTop: 55,
-                display: "flex",
-                alignItems: "center",
-                gap: 14,
-              }}
-            >
-              <Wordmark id="end-brand" />
-              <span style={{ color: "#dadce0" }}>·</span>
-              <Copy id="end-tag" />
-            </div>
-          </div>
+          ),
         )}
-        <div
-          style={{
-            position: "absolute",
-            bottom: 44,
-            left: 88,
-            right: 88,
-            height: 1,
-            background: "#dadce0",
-          }}
-        />
-        <Copy
-          id="footer"
-          style={{ position: "absolute", bottom: 20, left: 88 }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            bottom: 20,
-            right: 88,
-            fontSize: 12,
-            color: "#80868b",
-          }}
-        >
-          0{Math.min(scene + 1, 4)} — 04
-        </div>
-      </AbsoluteFill>
-    </Overrides.Provider>
+      </div>
+      <div className="group-list">
+        {groups.map(([name, ...files], index) => (
+          <Rise key={name} delay={16 + index * 13}>
+            <div className="group"><strong>{name}</strong><span>{files.join('  ·  ')}</span></div>
+          </Rise>
+        ))}
+      </div>
+    </div>
   );
 }
-Promo.textLayers = layers;
+
+function BrowserDemo() {
+  const frame = useCurrentFrame();
+  const steps = ['打开 NexusDesk 官网', '进入安装指南', '查看 Windows 安装版本'];
+  const activeStep = Math.min(steps.length - 1, Math.floor(Math.max(0, frame - 20) / 28));
+  const location = activeStep === 0 ? '/' : '/docs/guide/installation/';
+  return (
+    <div className="demo-body browser">
+      <div className="browser-page">
+        <div className="address">git-hub-cc.github.io/NexusDesk{location}</div>
+        <div className="page-content">
+          <small>NexusDesk 官方文档</small>
+          <h3>{activeStep === 0 ? '让工作，自成一体。' : '安装指南'}</h3>
+          <p>{activeStep === 0 ? '面向日常开发与资料整理的 Windows 桌面工作台。' : '选择适合你的 Windows 安装版本。'}</p>
+          {activeStep === 2 && <div className="versions">基础版 · 模型版 · 联机安装版 · 完整版</div>}
+        </div>
+      </div>
+      <div className="browser-steps">
+        <strong>Codex</strong>
+        <p>帮我找到 Windows 安装版本。</p>
+        {steps.map((step, index) => (
+          <div className={index === activeStep ? 'active-step' : ''} key={step}>
+            <span>{index < activeStep ? '✓' : '·'}</span>{step}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GraphDemo() {
+  const frame = useCurrentFrame();
+  const branches = ['准备内容', '检查功能', '发布资料'];
+  return (
+    <div className="demo-body graph">
+      <div className="graph-root">发布计划</div>
+      <span className="graph-stem" style={{ opacity: reveal(frame, 12) }} />
+      <div className="graph-branches">
+        {branches.map((label, index) => (
+          <div className="graph-row" key={label} style={{ opacity: reveal(frame, 16 + index * 12) }}>
+            <span className="graph-line" />
+            <span className="graph-node">{label}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Feature({ label, title, detail, Demo }) {
+  return (
+    <div className="feature">
+      <div className="feature-copy">
+        <Rise><span className="feature-label">{label}</span></Rise>
+        <Rise delay={7}><h2>{title}</h2></Rise>
+        <Rise delay={13}><p>{detail}</p></Rise>
+      </div>
+      <Rise delay={5}>
+        <div className="window">
+          <div className="titlebar"><span className="logo" /><span>NexusDesk / {label}</span><span>—　□　×</span></div>
+          <Demo />
+        </div>
+      </Rise>
+    </div>
+  );
+}
+
+function End() {
+  return (
+    <>
+      <Rise><Brand /></Rise>
+      <Rise delay={8}><h2>你的工具，<em>你的工作流。</em></h2></Rise>
+      <Rise delay={16}>
+        <p className="download">下载 Windows 版</p>
+        <p className="url">git-hub-cc.github.io/NexusDesk/</p>
+      </Rise>
+    </>
+  );
+}
+
+const scenes = [
+  { name: '开场', frames: 120, tone: 'blue', Content: Intro },
+  {
+    name: '逻辑分区', frames: 150, tone: 'purple', Content: Feature,
+    props: { label: '逻辑分区', title: '资料归于一处', detail: '按任务归类文件，保留原有文件位置。', Demo: LogicalDemo },
+  },
+  {
+    name: 'Codex 控制网页', frames: 180, tone: 'blue', Content: Feature,
+    props: { label: 'Codex 控制网页', title: '描述任务，看到每一步', detail: '在工作台里查看 Codex 如何导航、点击和输入。', Demo: BrowserDemo },
+  },
+  {
+    name: '图谱分区', frames: 150, tone: 'green', Content: Feature,
+    props: { label: '图谱分区', title: '把计划梳理成图', detail: '用思维导图展开层级，看清任务之间的关系。', Demo: GraphDemo },
+  },
+  { name: '下载入口', frames: 150, tone: 'blue', Content: End },
+];
+
+export const promoFrames = scenes.reduce((total, { frames }) => total + frames, 0);
+
+function Scene({ tone, Content, props, isLast }) {
+  const frame = useCurrentFrame();
+  const { durationInFrames } = useVideoConfig();
+  const opacity = isLast ? 1 : interpolate(
+    frame, [durationInFrames - 9, durationInFrames - 1], [1, 0],
+    { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
+  );
+  return (
+    <AbsoluteFill className={`scene ${tone}`} style={{ opacity }}>
+      <div className="scene-glow" />
+      <div className="scene-content"><Content {...props} /></div>
+    </AbsoluteFill>
+  );
+}
+
+export function Promo() {
+  let from = 0;
+  return (
+    <AbsoluteFill className="promo">
+      {scenes.map(({ name, frames, ...scene }, index) => {
+        const start = from;
+        from += frames;
+        return (
+          <Sequence key={name} name={name} from={start} durationInFrames={frames}>
+            <Scene {...scene} isLast={index === scenes.length - 1} />
+          </Sequence>
+        );
+      })}
+    </AbsoluteFill>
+  );
+}

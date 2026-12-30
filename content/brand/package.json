@@ -1,1 +1,24 @@
-{"name":"nexusdesk-promo","private":true,"type":"module","scripts":{"studio:timeline":"node studio-timeline.mjs","studio":"remotion studio src/index.jsx","render":"remotion render src/index.jsx NexusDeskPromo out/nexusdesk-promo.mp4","render:gpu":"node render-gpu.mjs"},"dependencies":{"@remotion/cli":"^4.0.552","react":"^19.2.0","react-dom":"^19.2.0","remotion":"^4.0.552"},"devDependencies":{"@remotion/player":"^4.0.552","esbuild":"^0.28.2","mp4-muxer":"^5.2.2","playwright-core":"^1.66.1"}}
+{
+  "name": "nexusdesk-promo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "build": "remotion bundle src/index.jsx --out-dir=node_modules/.cache/nexusdesk-promo",
+    "render": "remotion render src/index.jsx NexusDeskPromo out/nexusdesk-promo.mp4 --codec=h264"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.552",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.552"
+  },
+  "devDependencies": {
+    "@babel/parser": "^7.29.0",
+    "@remotion/player": "4.0.552",
+    "esbuild": "0.28.1"
+  },
+  "allowScripts": {
+    "esbuild": true
+  }
+}
