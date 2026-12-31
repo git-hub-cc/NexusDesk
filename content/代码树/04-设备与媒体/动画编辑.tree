@@ -90,3 +90,9 @@
       等长数组和同键对象递归比较，跳过未变化值，按源码偏移返回编辑列表
       源码解析失败时返回空编辑列表
     回归检查·裁剪后检查首帧与源码偏移，再用无效 JSON 确认没有局部写入
+  现有流程·配置并取消视频导出
+    预览选定合成，校验起止帧后选择 MP4 输出路径，提交尺寸、帧率、码率和编码模式 // [RemotionEditor.tsx](../../../src/components/editor/remotion/RemotionEditor.tsx)
+    同一路径已有导出任务时拒绝重复提交，订阅当前任务进度并发送取消请求 // [service.ts](../../../src/components/editor/remotion/service.ts)
+    校验导出范围和尺寸，渲染并检查帧数及音轨时长后才将结果移至目标路径 // [render.mjs](../../../src-tauri/src/commands/remotion/render.mjs)
+    取消或失败时关闭浏览器并清理临时渲染目录，完成后显示导出结果
+    回归检查·检查标准、软件和可用 GPU 编码模式；中途取消后确认任务结束且临时目录清理，再重试导出

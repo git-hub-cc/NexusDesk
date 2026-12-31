@@ -103,3 +103,18 @@
     已暂存后又修改的路径通过 gitApi.stageMany 再次暂存 // [api.ts](../../../src/utils/api.ts)
     合并中调用 finishMerge，普通提交调用 commit // [GitPanel.tsx](../../../src/components/git/GitPanel.tsx)
     回归检查·对比暂存后继续编辑与外部取消暂存两种情况，核对最终提交内容
+  现有流程·合并冲突并标记已解决
+    用共同基线对照本地和远程改动，整份采用一侧或编辑结果区 // [MergeConflictEditor.tsx](../../../src/components/editor/git/MergeConflictEditor.tsx)
+    保存时先解析工作区路径并写入结果，再调用 resolveConflict 标记解决，两步成功才提示完成 // [api.ts](../../../src/utils/api.ts)
+      后端确认该路径仍有冲突且工作区文件存在，再把文件加入索引并写回 // [git.rs](../../../src-tauri/src/core/git.rs)
+    回归检查·写入失败时仍有冲突，标记失败时核对已写文件与暂存区，确认结果后重试
+  现有流程·从提交历史恢复文件
+    在原文件的差异页选取可恢复的版本，读取指定提交的文本和编码 // [GitHistoryDialog.tsx](../../../src/components/editor/git/GitHistoryDialog.tsx)
+    先等待本地修改保存，再读取磁盘快照和历史文本，按版本写回，成功后同步编辑器 // [workspaceStore.ts](../../../src/stores/workspaceStore.ts)
+      保存、读取或版本校验失败时显示操作错误，不用历史文本更新标签
+    回归检查·切到其他文件时禁止恢复，模拟外部改写后核对本地内容，成功时核对提交编号及覆盖前的本地历史
+  现有流程·刷新远程 Git 状态
+    已配置远程且无进行中的操作时执行 fetch，随后启动历史刷新，并行读取状态和落后提交数 // [GitPanel.tsx](../../../src/components/git/GitPanel.tsx)
+      历史和状态各自按请求序号与面板挂载状态过滤旧结果
+      远程刷新返回的落后数和提示只检查面板是否挂载，未按上述序号过滤
+    回归检查·交错完成两次刷新，分别核对文件列表、提交历史和落后数，获取失败后重试

@@ -114,3 +114,17 @@
       取消旧路径的延迟保存，映射标签，通知文件移动并刷新父目录和逻辑树
     重放成功才转移栈记录，失败时保留进度 // [fileOperationHistory.ts](../../../src/features/files/utils/fileOperationHistory.ts)
     回归检查·打开被引用的文件后改名再撤销，核对标签、引用、目录和重做状态
+  现有流程·从本地历史恢复文本
+    选中版本并加载对比后点击恢复，重新读取该版本内容 // [LocalHistoryDialog.tsx](../../../src/components/editor/history/LocalHistoryDialog.tsx)
+    restoreLocalVersion 等待挂起的写入完成，再按当前磁盘版本和源编码写入快照 // [workspaceStore.ts](../../../src/stores/workspaceStore.ts)
+      写入成功后同步保存缓存和两栏同路径的普通标签，清除脏标记，保留修订及差异视图
+      刷新逻辑树并重载历史，失败时对话框显示错误
+    回归检查·恢复前修改文件，核对磁盘和两栏内容一致，模拟版本冲突时确认缓冲区未被历史文本替换
+  现有流程·批量粘贴文件并处理同名冲突
+    物理树逐项处理系统剪贴板路径，剪切走移动，其余走复制 // [PhysicalTree.tsx](../../../src/components/explorer/PhysicalTree.tsx)
+      同名目录可合并，文件可跳过或覆盖，全部选项只随当前源路径的重试传递
+      取消或出错时停止后续传输，剪切按剪贴板序号回写尚未返回成功的路径
+    复制后重载目标目录，不登记撤销，普通移动按组记录 // [workspaceStore.ts](../../../src/stores/workspaceStore.ts)
+      已移动部分条目后返回错误，或移动使用合并、覆盖、跳过选项时清空操作历史
+      后续项未移动就失败时，组内已记录的步骤仍可逆序撤销，重试从未完成步骤继续 // [fileOperationHistory.ts](../../../src/features/files/utils/fileOperationHistory.ts)
+    回归检查·第二项取消和目录内部分移动失败分别核对磁盘、剪贴板及撤销范围

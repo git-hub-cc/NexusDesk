@@ -94,3 +94,16 @@
     等待待写文件与全局设置，移交待打开文件和起始页网址 // [openProject.ts](../../../src/features/workspace/utils/openProject.ts)
       新窗口请求另启实例，当前窗口切换走实例切换路径
     回归检查·在数据库有未保存修改时取消一次再保存切换，核对目标项目和初始标签
+  现有流程·连接 SFTP 并启动远程终端
+    提交主机、端口和用户名，按账号与服务器查找连接编号，首次连接生成新编号 // [SftpConnectDialog.tsx](../../../src/components/layout/SftpConnectDialog.tsx)
+      未信任时先显示 SSH 指纹，确认后携带指纹再次提交，关闭对话框则停在认证前
+      修改连接参数会清除待确认指纹，选择已保存的连接也需重新核对
+    setProject 打开该编号下的远程根目录，成功后保存连接资料和显示名称
+      用同一远程根目录创建 SSH 会话，展开侧栏和底部终端面板 // [terminalStore.ts](../../../src/stores/terminalStore.ts)
+    回归检查·取消指纹确认后核对原项目和终端，再连接两台服务器核对会话归属
+  现有流程·断开并重新连接 SFTP
+    从标题栏断开时，先提交编辑缓冲并等待写入和格式化完成 // [workspaceStore.ts](../../../src/stores/workspaceStore.ts)
+      写入失败或仍有未保存内容时定位失败标签并报错，保留连接供处理后重试
+    移除同一连接编号的终端、待保存记录和两栏远程标签，清空项目树后调用 close_remote
+      若关闭后端连接失败，界面已清理，标题栏显示错误 // [TitleBar.tsx](../../../src/components/layout/TitleBar.tsx)
+    回归检查·修复写入后断开，再从已保存的连接重连，核对复用编号、新终端和其他连接的会话

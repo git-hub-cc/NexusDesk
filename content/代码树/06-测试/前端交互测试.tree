@@ -40,7 +40,12 @@
     前端交互测试·workspaceFile // [workspaceFile.test.mjs](../../../tests/workspaceFile.test.mjs)
       分别打开预览文件、SVG 和不支持的本地二进制文件()
       断言预览跳过文本读取，SVG 可编辑，其余交给系统打开()
-      读取期间切换项目或取消操作，断言迟到结果不会打开标签()
+      已有用例·pending opens cannot cross project switches, even when returning to the original project
+        读取期间切换项目再切回，断言旧请求返回 false 且未打开标签()
+      已有用例·opening flushes editor buffers and preserves edits made while a disk read is pending
+        同一项目中读取前先刷新编辑缓冲，读取期间修改同一文件，断言打开时保留新文本和未保存标记()
+      已有用例·caller cancellation prevents opening after a pending read
+        调用方在读取返回前取消，断言返回 false 且未打开标签()
       用 Windows 别名跨栏打开同一文件，断言复用未保存内容()
     前端交互测试·workspacePanelSizing // [workspacePanelSizing.test.mjs](../../../tests/workspacePanelSizing.test.mjs)
       最小化再恢复窗口，拖动左右侧栏分隔条()

@@ -27,6 +27,9 @@
     gitStage // [gitStage.test.mjs](../../../tests/gitStage.test.mjs)
       批量选择含冲突的文件，断言先保存再一次提交非冲突项，失败仍刷新()
       将变更数从 1001 降到 1000，断言恢复行数统计()
+      已有用例·rapid changes use one mixed write and discard cancelled toggles
+        快速勾选后取消同一文件，断言不发起保存或暂存请求()
+        混合勾选和取消多个文件，断言只保存一次、提交一次并刷新，抵消项不进入请求且待处理队列清空()
     gitStatusSnapshot // [gitStatusSnapshot.test.mjs](../../../tests/gitStatusSnapshot.test.mjs)
       文件树和提交面板同时请求状态，扫描中再次修改文件()
       断言共享首次扫描且只补扫一次，所有调用方获得最新结果()
@@ -62,6 +65,12 @@
     功能集成测试·browserDownloads // [browserDownloads.test.mjs](../../../tests/browserDownloads.test.mjs)
       组合下载状态与文件类型并检查恢复操作()
       断言仅失败的扩展文件显示安装恢复入口()
+      已有用例·a late snapshot cannot overwrite newer progress or a completed download
+        先合并较新进度和完成状态，再交付旧版本快照，断言旧快照无法覆盖状态()
+      已有用例·a one MB download closes after snapshot reconciliation when its completion event is lost
+        两个组件实例共享订阅和快照读取，不派发完成事件，断言轮询发现完成后两个实例均收起()
+      已有用例·polling tracks the initial active download and recovers missed events while idle
+        模拟订阅失败，断言初始活动下载按 500 毫秒轮询，完成后切换到 5 秒并能显示遗漏的失败记录()
     功能集成测试·browserExtensions // [browserExtensions.test.mjs](../../../tests/browserExtensions.test.mjs)
       从原生扩展请求打开设置和后台链接()
       断言设置在工作区打开，后台链接进入来源栏且焦点不变()

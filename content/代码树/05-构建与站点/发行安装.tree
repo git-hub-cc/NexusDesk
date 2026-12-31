@@ -85,3 +85,12 @@
       逐版叠加配置执行构建，按应用版本和类型收集 NSIS 安装包
     安装 full 版时逐包执行离线安装，处理退出码并清理临时包 // [installer-full-hooks.nsh](../../../src-tauri/installer-full-hooks.nsh)
     回归检查·分开检查默认版本清单、离线包缺失提示及各版本产物名称
+  现有流程·安装后验收、切换版本并卸载
+    发布工作流在干净 Windows runner 上静默安装 base、models，再覆盖安装 base // [release.yml](../../../.github/workflows/release.yml)
+    每次检查退出码、卸载注册表中的版本发布者和产品名、安装目录及主程序
+    base 版要求安装目录没有 ONNX 文件，models 版要求 OCR 和语音资源共四个 ONNX 文件
+    最后静默卸载并确认注册表项和主程序都已移除。online 和 full 的安装结果需单独验收
+    models、online 和 full 都带 OCR 与语音模型，online 在安装后经 WinGet 获取功能依赖，full 在安装前执行内置离线软件包 // [package-windows.mjs](../../../scripts/package-windows.mjs)
+    在线依赖失败时主程序仍保留，按安装器提示在软件管理中重试失败项，可查看 %TEMP% 下的 NexusDesk-online-software.log // [installer-online-hooks.nsh](../../../src-tauri/installer-online-hooks.nsh)
+    覆盖安装重点检查已安装版本迁移和版本专属清理，卸载重点检查应用文件及仍指向本程序的协议注册项 // [installer-hooks.nsh](../../../src-tauri/installer-hooks.nsh) [installer-base-hooks.nsh](../../../src-tauri/installer-base-hooks.nsh)
+    回归检查·分别记录四种版本资源预期、在线依赖重试结果、覆盖安装遗留文件和卸载后协议注册状态

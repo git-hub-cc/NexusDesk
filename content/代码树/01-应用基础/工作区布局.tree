@@ -122,3 +122,9 @@
     按项目路径区分状态，快照的变更仅保留在内存 // [uiPersistence.ts](../../../src/utils/uiPersistence.ts)
     数值越界或字段类型不匹配时保留默认值 // [layoutStore.ts](../../../src/stores/layoutStore.ts)
     回归检查·分别调整两个项目的面板，再切换项目检查尺寸和可见性
+  现有流程·切换底部面板宽度
+    活动栏选择与左侧面板等宽或占满宽度，同时退出设置 // [ActivityBar.tsx](../../../src/components/layout/ActivityBar.tsx)
+    再次点击已显示的模式会隐藏面板，切到等宽模式会同时打开左栏 // [layoutStore.ts](../../../src/stores/layoutStore.ts)
+    等宽且左栏可见时跟踪左栏宽度，仅在左栏底部留出空间 // [Workspace.tsx](../../../src/components/layout/Workspace.tsx)
+      隐藏左栏后底部面板占满宽度，重新显示左栏后恢复等宽
+    回归检查·拖动左栏边界再隐藏和恢复左栏，核对编辑区和底部面板没有重叠

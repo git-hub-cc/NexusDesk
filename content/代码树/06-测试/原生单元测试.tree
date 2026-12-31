@@ -1,4 +1,24 @@
 原生单元测试
+  专项用例·默认忽略 // [专项入口](../../../scripts/check-optional.mjs) [测试计划](../../../TEST_PLAN.md)
+    性能测量·npm run test:performance，可追加 -- --release 对照发布构建
+      profile_pin_pixels // [贴图测量](../../../src-tauri/tests/unit/commands/native_capture/pin_position_tests.rs)
+      save_cost_samples // [保存测量](../../../src-tauri/tests/unit/core/text_file/tests.rs)
+      在同一台空闲机器记录耗时，用例通过表示测量完成
+    Android 真机·npm run test:android // [设备用例](../../../src-tauri/tests/unit/commands/android_mirror/tests.rs)
+      用 NEXUSDESK_MIRROR_TEST_SERIAL 指定 ADB 已授权设备，准备项目使用的 ADB 和 scrcpy 服务端
+      file_transfers_round_trip_binary_directories_and_special_names
+      installed_scrcpy_streams_h264_and_pcm_and_releases_its_forward
+    语音识别·npm run test:stt // [识别用例](../../../src-tauri/tests/unit/commands/stt_cmds/tests.rs)
+      hardware_transcription
+      默认模型目录为 src-tauri/resources/stt-model，可用 NEXUSDESK_STT_MODEL 覆盖，目录须含 model.int8.onnx 和 tokens.txt
+      NEXUSDESK_STT_AUDIO 指定 16 kHz 单声道小端 float32 样例，NEXUSDESK_STT_EXPECT 提供非空预期文字
+    LibreOffice 转换·npm run test:libreoffice // [转换用例](../../../src-tauri/tests/unit/commands/document_cmds/tests.rs)
+      libreoffice_converts_legacy_documents_through_modern_formats
+      本机须能找到 LibreOffice，缺失时用例失败，确认输出列出该用例且通过数为 1
+    结果判定
+      性能、Android 和语音由专项脚本筛选，命令成功且每个指定用例均通过才算通过
+      缺少真机序列号、语音样例或预期文字、模型文件时报告 BLOCKED 并退出 2，进入用例后的执行错误按失败记录
+      取消克隆和 ADB 启动各有依赖父测试的忽略用例，由父测试在独立进程调用 // [克隆测试](../../../src-tauri/tests/unit/clone_service/tests.rs) [ADB 测试](../../../src-tauri/tests/unit/commands/adb_runtime/tests.rs)
   原生单元测试·文件系统
     原生单元测试·file_drag_virtual // [tests.rs](../../../src-tauri/tests/unit/commands/file_drag_virtual/tests.rs)
       模拟虚拟文件拖入 Windows 外壳目录并保持读取流打开()

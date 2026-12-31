@@ -41,3 +41,11 @@
       行定位失败时回滚，界面保留待保存修改
     离开时由 confirmDatabaseChanges 处理忙碌、保存、放弃或取消 // [databaseEditor.ts](../../../src/features/database/utils/databaseEditor.ts)
     回归检查·两个连接修改同一表，旧页保存失败后检查外部数据和本地草稿
+  现有流程·切换到 SQL 会话并执行单条语句
+    有表格草稿时先确认保存或放弃，取消或保存失败则保留原表和草稿 // [DatabaseEditor.tsx](../../../src/components/editor/database/DatabaseEditor.tsx)
+    会话未变才切换视图，执行按钮或非输入法组合状态下的 Ctrl+Enter 提交整个输入框
+      空白或请求进行中不执行，返回时核对会话编号，成功后更新结果并重新读取表名
+    后端拒绝多条语句和只读会话中的写入 // [database_cmds.rs](../../../src-tauri/src/commands/database/database_cmds.rs)
+      查询超过 1000 行只显示前 1000 行并提示截断，带返回行的写操作继续执行到结束
+      自动提交模式下普通增删改立即落盘，无返回列时显示影响条数，无需再保存表格草稿
+    回归检查·取消切换后继续编辑，分别执行多条语句、超长查询和单条更新，重新打开表核对已提交修改

@@ -67,6 +67,12 @@
     deploy-pages // [deploy-pages.yml](../../../.github/workflows/deploy-pages.yml)
       配置Pages部署地址并构建站点()
       若 事件为拉取请求则跳过部署，否则上传静态产物并发布到GitHub Pages
+  现有流程·新增文档并发布到站点
+    在content/docs下新增Markdown并填写title、description，按需设置navTitle、group、order、featured和已登记的icon // [content.config.ts](../../website/src/content.config.ts)
+    文档id由相对文件路径产生；除index外生成静态路由，导航按功能分组并按order排序，页面标识匹配的演示组件才会插入 // [[...id].astro](../../website/src/pages/docs/%5B...id%5D.astro)
+    构建先准备图标等静态资源、运行Astro类型检查和静态构建，再生成Pagefind索引，最后检查部署子路径、内部链接、资源文件及章节锚点 // [package.json](../../website/package.json) [check-links.mjs](../../website/scripts/check-links.mjs)
+    推送满足工作流路径条件的变更后构建Pages；拉取请求只构建检查，不执行部署；成功的非PR运行上传并发布静态产物 // [deploy-pages.yml](../../../.github/workflows/deploy-pages.yml)
+    回归检查·确认新文档出现在目标分组和顺序位置，可通过路由打开且Pagefind可检索，链接检查通过后再核对Pages发布结果
   变更示例·新增文档页面
     建议查看 内容集合 → 页面路由 → 搜索导航
     需确认 构建后的链接和搜索结果能否打开新页面？

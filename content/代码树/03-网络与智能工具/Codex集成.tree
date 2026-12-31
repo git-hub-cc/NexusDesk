@@ -83,3 +83,18 @@ Codex集成
       按轮次关联工具调用和结果，为截断或未确认的响应添加提示
     接收 Markdown 正文和警告列表 // [codexExport.ts](../../../src/features/codex/utils/codexExport.ts)
     回归检查·混合完整请求与缺档请求导出，核对轮次、正文和警告归属
+  现有流程·按超时或累计错误切换备用组
+    在 Codex 设置中分别启用超时和错误降级，切换当前组需重启 Codex，备用组修改从下一次请求生效 // [CodexSettings.tsx](../../../src/components/layout/CodexSettings.tsx)
+    受管的 Responses 请求先走当前组，再按列表顺序尝试模型、地址和密钥齐全的备用组 // [codex_proxy.rs](../../../src-tauri/src/commands/codex/codex_proxy.rs)
+      超时覆盖连接、响应头和首块正文，启用超时降级时直接换组并清零计数
+      启用错误降级时，HTTP 4xx、5xx 和未直接切组的上游错误从第一次起累计，未达上限等 200 毫秒重试本组
+      达到上限换组并重新计数，最后一组直接返回响应或失败原因
+      首块等待期间检测到停滞先在本组重试一次，已向客户端返回正文后不再换组
+    回归检查·同时开启两项，分别模拟首块超时、连续错误和正文中途断开，核对请求去向与次数
+  现有流程·启动并绑定 Codex 网页会话
+    开启网页会话浏览器 MCP 后显示专用按钮，保存后回读开关，使用前需安装 Node.js 22 或更高版本 // [CodexSettings.tsx](../../../src/components/layout/CodexSettings.tsx)
+    点击打开 Codex 并打开新网页时重读开关，创建带唯一地址的自动化标签，等待视图就绪后为本次启动配置 MCP // [BottomPanel.tsx](../../../src/components/layout/BottomPanel.tsx)
+      打开网页或配置失败时在终端面板提示，切换开关不会重新绑定已启动的会话
+    按初始地址唯一定位网页，导航或刷新沿用绑定，切换活动标签不改变操作目标 // [codex_browser_mcp.mjs](../../../src-tauri/src/commands/codex/codex_browser_mcp.mjs)
+      关闭网页或连接断开时待处理调用失败，需再次点击按钮创建会话
+    回归检查·启动后切换标签并刷新绑定页，核对操作目标，关闭绑定页后确认旧会话无法接管其他网页

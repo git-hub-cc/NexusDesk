@@ -135,3 +135,9 @@
       选择时回传动作，按 Escape 关闭 // [native-menu.html](../../../src/native-menu.html)
     忽略其他请求的事件，菜单关闭后由触发端尝试恢复焦点 // [nativePopup.ts](../../../src/utils/nativePopup.ts)
     回归检查·连续打开两个菜单，确认前一次关闭不会执行后一次动作
+  现有流程·确认数据库未保存的修改
+    编辑器忙时阻止离开，没有修改时直接放行 // [databaseEditor.ts](../../../src/features/database/utils/databaseEditor.ts)
+    有修改时将保存、放弃修改和取消请求加入队列，默认选择取消 // [dialogs.ts](../../../src/utils/dialogs.ts)
+    只显示队首请求，选择后移除该请求并返回对应结果 // [AppDialog.tsx](../../../src/components/AppDialog.tsx)
+      保存时按保存结果决定是否放行，放弃时丢弃修改，取消时保留修改并停止离开
+    回归检查·连续弹出两个确认框，核对第一个选择不会代替第二次确认

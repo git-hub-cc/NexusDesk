@@ -70,3 +70,9 @@
       编辑器文本优先于磁盘内容，版本和覆盖文本都未变化时复用缓存
       单个文件更新失败时移除该项并汇总错误
     验证同名计数、反向路径和移除后的结果 // [索引测试](../../../src-tauri/tests/unit/commands/graph_index/tests.rs) [共享查询](../../../tests/graphData.test.mjs)
+  现有流程·通过右键菜单修改树节点和子树
+    普通树按节点源码行号读取所在栏的最新标签内容，通过 updateTabContent 回写，反向树不执行修改 // [TreeGraphPreview.tsx](../../../src/components/editor/graph/TreeGraphPreview.tsx)
+      新增子节点或粘贴到节点时插在子树末尾，优先沿用首个子节点缩进，否则按制表符或两个空格缩进 // [treeGraph.ts](../../../src/features/graph/utils/treeGraph.ts)
+      剪切先把整棵子树存入树内剪贴板，再删除源节点及后代，粘贴按目标层级重建名称和备注
+      编辑备注将换行转为空格，清空则移除备注及其中的链接，直接删除节点也会删除后代
+    回归检查·取消新增和备注编辑后逐行核对缩进与链接，跨层粘贴后打开关联文件，删除时确认相邻分支仍在

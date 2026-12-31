@@ -52,3 +52,9 @@
       已复制时隐藏提示，否则展示识别文字和手动复制入口
       只为可重试的错误提供重试按钮，卸载时取消订阅
     回归检查·分别检查自动复制成功、手动复制和不可重试错误下的按钮状态
+  现有流程·使用截图快捷键和管理贴图
+    通过全局 Alt+A 启动截图，按 Shift 在十六进制和十进制色值间切换，按 C 复制指针处色值并退出
+    完成选区后按 Ctrl+S 保存截图，按 Esc 取消截图 // [shortcuts.md](../../docs/guide/shortcuts.md)
+    F3 将选区复制并新增置顶贴图，可重复创建多张；拖动贴图调整位置 // [capture_service.rs](../../../src-tauri/src/capture_service.rs)
+    贴图获得焦点时 Ctrl+S 另存 WebP，Esc 关闭当前贴图；关闭时释放对应图片缓存 // [native_capture.rs](../../../src-tauri/src/commands/capture/native_capture.rs)
+    回归检查·检查截图取消不创建贴图、F3 可连续创建、贴图另存及 Esc 只关闭当前贴图

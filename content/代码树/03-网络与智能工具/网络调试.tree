@@ -75,3 +75,19 @@
       分块读取响应，超过上限时停止并返回截断标记
     显示状态和响应预览，取消时携带对应请求标识 // [HttpEditor.tsx](../../../src/components/editor/http/HttpEditor.tsx)
     回归检查·分别触发主动取消和超限截断，核对状态、正文范围与下一次请求
+  现有流程·粘贴 cURL 并转换为请求
+    HTTP 编辑器粘贴时先尝试转换，再按请求标题、方法或单独网址判断如何插入 // [CodeMirrorEditor.tsx](../../../src/components/editor/code/CodeMirrorEditor.tsx)
+      解析地址、请求头和数据，未指定方法时有数据用 POST，否则用 GET // [curlToHttp.ts](../../../src/features/http/utils/curlToHttp.ts)
+      缺少参数、地址重复或选项不支持时返回空结果，粘贴逻辑沿用原文，普通无效命令按文本粘贴
+    回归检查·依次粘贴带请求头和数据的命令、缺少地址的命令，核对转换结果与原文
+  现有流程·读取附件并上传文件
+    发送时传入请求正文、源文件路径、图片数量和单文件大小上限 // [HttpEditor.tsx](../../../src/components/editor/http/HttpEditor.tsx)
+    后端识别 multipart 表单中带文件名和内容类型的文件段，解析小于号后的路径并用文件字节替换引用 // [http_cmds.rs](../../../src-tauri/src/commands/http/http_cmds.rs)
+      本地读取限时 5 秒，SFTP 读取限时 30 秒，超限、不可读或连接未初始化时中止组装
+      编辑器按请求标识显示失败原因并结束加载，修正引用或恢复连接后可再次发送
+    回归检查·先引用不存在的附件，再修正路径重发，核对服务端仅收到成功组装的文件
+  现有流程·提取流式文本并检查截断图片
+    提取模板用 {{content}} 指定路径，按 SSE、完整 JSON 或逐行 JSON 解析，跳过结束标记和损坏记录 // [httpStreamExtraction.ts](../../../src/features/http/utils/httpStreamExtraction.ts)
+      按顺序拼接命中的字符串，无文本时区分模板为空、模板错误和未匹配，未匹配时显示节点数 // [HttpEditor.tsx](../../../src/components/editor/http/HttpEditor.tsx)
+    完整图片可预览并保存，响应截断时显示截断提示，禁用图片保存并以二进制大小代替图片预览
+    回归检查·对同一响应更换错误路径和正确路径，再调整响应上限，核对文本、图片预览和保存按钮

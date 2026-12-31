@@ -25,3 +25,9 @@
     注册合成时使用累计帧数和固定帧率 // [index.jsx](../../brand/src/index.jsx)
     场景内按局部帧号和延迟计算文案与画面过渡 // [promo.jsx](../../brand/src/promo.jsx)
     回归检查·修改中间场景时长后逐帧检查前后接缝与片尾最后一帧
+  现有流程·预览并渲染宣传片
+    在 content/brand 目录运行 npm run studio 打开 Remotion 预览，核对场景顺序、文案和界面画面 // [package.json](../../brand/package.json)
+    promo.jsx汇总各场景帧数得到promoFrames；index.jsx以1920×1080、30 fps注册NexusDeskPromo合成
+    在同一目录运行 npm run render，以 H.264 编码将 NexusDeskPromo 渲染到 out/nexusdesk-promo.mp4
+    当前合成共 750 帧，按 30 fps 播放为 25 秒。核对第 0 帧、场景接缝和最后一帧 749 // [promo.jsx](../../brand/src/promo.jsx)
+    回归检查·预览与导出均核对场景区间；导出文件存在且时长和片尾画面符合合成设置

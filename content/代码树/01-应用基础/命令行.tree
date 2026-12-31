@@ -94,3 +94,9 @@
       桌面交互按模块找处理器，成功或异常都按请求编号调用 cli_reply // [desktopCli.ts](../../../src/utils/desktopCli.ts)
       后台任务按编号记录进度，等待超时后仍可继续查询 // [runtime.rs](../../../src-tauri/src/cli/runtime.rs)
     回归检查·区分等待超时、任务取消和执行失败，核对再次查询的任务编号
+  现有流程·跟踪并取消后台任务
+    用 job --action list 按状态筛选任务，按 jobId 用 get 读取快照 // [runtime.rs](../../../src-tauri/src/cli/runtime.rs)
+    events 只返回序号大于 after 的事件，仍有下一页时用 nextCursor 继续读取
+    cancel 向未结束任务发送取消信号并返回当前快照
+      用 wait 核对最终状态，超时返回任务快照，可继续等待同一编号
+    回归检查·任务完成后再次取消，确认原结果不变，翻页读取事件时序号不重复

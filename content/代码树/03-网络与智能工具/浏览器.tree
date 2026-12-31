@@ -126,3 +126,24 @@
       打开超时则报告失败，结束时移除登记和计时器
     按活动状态、尺寸、全屏和遮挡情况判断可见性 // [browserVisibility.ts](../../../src/features/browser/utils/browserVisibility.ts)
     回归检查·打开网页后立即切换标签并弹出菜单，核对焦点、遮挡与恢复显示
+  现有流程·取消下载并核对完成状态
+    下载面板按记录标识提交取消请求，查看对应任务的状态和错误 // [BrowserDownloads.tsx](../../../src/components/editor/browser/BrowserDownloads.tsx)
+    后端按标识查找取消操作，通知托管任务或取消原生下载，成功后发布已取消状态 // [browser_downloads.rs](../../../src-tauri/src/commands/browser/browser_downloads.rs)
+      取消前刷新进度，已结束或原生任务已收齐字节时跳过取消，避免删除正在收尾的文件
+      原生下载收到完成事件即标为完成，中断则显示原因码并提示重新打开链接
+      缺少完成事件时，在进度更新中检查是否无中断、总量已知且大于零、接收量已达总量
+      Windows 上还须能独占打开目标文件且文件长度等于总量，单凭进度达到百分之百无法确认完成
+    回归检查·并发下载时取消一项，另一个任务模拟缺少完成事件，分别核对文件被占用与释放后的进度更新
+  现有流程·从商店安装扩展并处理失败
+    Windows 上从 Chrome 或 Edge 商店详情页触发安装，页面脚本将来源交给浏览器 // [browser_extensions.js](../../../src-tauri/src/commands/browser/browser_extensions.js)
+    后端校验来源、下载安装包并安装，按网页标签通知进度，操作结束时解除重复安装限制 // [browser_extensions.rs](../../../src-tauri/src/commands/browser/browser_extensions.rs)
+      保存配置页索引失败时扩展可能已经安装，先刷新列表核实
+    面板只处理当前网页的安装事件，成功刷新列表，失败解除忙碌并显示原因 // [BrowserExtensions.tsx](../../../src/components/editor/browser/BrowserExtensions.tsx)
+      安装包下载失败可回商店再次触发安装，面板中的重试按钮只重新准备扩展视图 // [BrowserEditor.tsx](../../../src/components/editor/browser/BrowserEditor.tsx)
+    回归检查·断网安装后恢复网络，从商店重试，核对当前项目列表与其他网页的提示
+  现有流程·导入与导出密码 CSV
+    密码面板开始操作时清空旧提示并锁定按钮，结束时解除锁定 // [BrowserPasswords.tsx](../../../src/components/editor/browser/BrowserPasswords.tsx)
+      导入取消选文件则直接返回，选定文件后合并记录并显示导入、更新和跳过数量，通知网页重新填充后延时关闭
+      导出先确认明文风险，拒绝或取消保存路径均不写文件，成功后显示导出数量
+      取消时面板保持打开，命令失败显示错误，可重新选择文件
+    回归检查·依次取消导入、拒绝明文确认、取消保存，核对原记录和目标目录，再用测试数据完成导入导出

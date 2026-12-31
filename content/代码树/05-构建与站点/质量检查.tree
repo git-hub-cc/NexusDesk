@@ -9,6 +9,8 @@
       按环境执行原生拖放与撤销，重启后核对项目内容和分屏尺寸()
     check-optional // [check-optional.mjs](../../../scripts/check-optional.mjs)
       按性能、安卓或语音套件选择用例并校验参数()
+      性能套件运行固定像素和保存成本用例，可附加--release；安卓套件要求已授权设备序列号
+      语音套件要求模型文件、16 kHz单声道f32le音频样例及预期文字；LibreOffice转换用例需本机已安装LibreOffice
       若 缺少设备序列号、模型、样例或预期文字则报告阻塞并返回2
       串行执行选中的忽略用例，核对退出码、通过总数和每条用例名称()
   主题检查
@@ -50,3 +52,10 @@
     启用原生拖放检查时换算屏幕位置，分步移动并确保异常时释放鼠标 // [drag-desktop.ps1](../../../scripts/drag-desktop.ps1)
     核对撤销和重启后的项目内容与分屏尺寸 // [check-desktop.mjs](../../../scripts/check-desktop.mjs)
     回归检查·记录环境是否执行了原生拖放，单独核对重启后的持久化结果
+  现有流程·选择专项检查并判定结果
+    按目标选择performance、android或stt套件，性能发布构建可追加--release // [check-optional.mjs](../../../scripts/check-optional.mjs)
+    Android先准备已授权设备并设置NEXUSDESK_MIRROR_TEST_SERIAL；语音设置模型目录、样例路径和NEXUSDESK_STT_EXPECT
+    前置资源未满足时输出BLOCKED并以2退出，补齐前置条件后重跑；这属于阻塞，不计作测试失败或通过
+    用例执行非零退出或通过数、用例名不匹配时判为失败；全部指定用例输出ok且计数正确才判为通过
+    LibreOffice旧格式转换测试通过run-rust-tests单独选择，要求本机安装LibreOffice；它不属于check-optional套件 // [document tests](../../../src-tauri/tests/unit/commands/document_cmds/tests.rs)
+    回归检查·记录套件、设备或资源条件、阻塞/失败/通过状态及逐条用例结果

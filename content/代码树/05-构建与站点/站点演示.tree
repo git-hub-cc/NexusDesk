@@ -90,3 +90,8 @@
       暂停时记录已播放时长，继续时从断点计时，重播时归零
       播放结束或切换页面前清除计时器
     回归检查·暂停后等待再继续，检查进度没有跳过停留时间，重播回到起点
+  现有流程·从文档标识定位演示并检查清理
+    文档详情路由通过entry.id匹配预览组件，例如features/browser对应BrowserWorkspacePreview；没有匹配项时不插入预览 // [[...id].astro](../../website/src/pages/docs/%5B...id%5D.astro)
+    首页推荐卡将文档的 icon 传入 FeatureScene，按图标标识选择场景，未知标识保留空场景 // [index.astro](../../website/src/pages/index.astro) [FeatureScene.astro](../../website/src/components/FeatureScene.astro)
+    浏览器预览在 prefers-reduced-motion 下直接呈现终态，在 pagehide 时清除计时器。共享播放逻辑在 astro:before-swap 时清除计时器 // [BrowserWorkspacePreview.astro](../../website/src/components/BrowserWorkspacePreview.astro) [preview-demo.ts](../../website/src/lib/preview-demo.ts)
+    回归检查·核对已映射和未知标识、减少动态效果终态，以及离开页面后旧计时器不再触发更新

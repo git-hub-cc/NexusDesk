@@ -63,6 +63,14 @@
       定位Java和安卓编译工具，在临时目录逐个编译目标源码()
       收集类文件并调用D8生成最低API为33的DEX文件()
       全部成功后复制产物，退出时恢复编码并核对临时目录后清理()
+  现有流程·启动桌面开发环境并生成安卓DEX
+    npm run tauri:dev 先准备项目 Rust 工具链环境，再附加 OCR 配置启动 Tauri CLI，启动错误返回 1，运行结束透传退出码 // [tauri-dev.mjs](../../../scripts/tauri-dev.mjs)
+    Tauri 通过 beforeDevCommand 启动 npm run dev，等待 Vite 在 127.0.0.1:1420 就绪，再编译并启动桌面应用。工具链解析、开发服务或原生编译失败时无法完成启动 // [tauri.conf.json](../../../src-tauri/tauri.conf.json)
+    安卓DEX生成需JDK 21、Android API 36的android.jar和Build Tools 36.0.0的D8；缺失时立即报错
+    依次用javac编译三个Java目标，再以D8的min-api 33生成DEX；任一编译失败会中止且不进入后续目标
+    三个目标全部生成后才复制DEX到src-tauri/android；最后恢复控制台编码并清理已核验的临时目录 // [build-android-dex.ps1](../../../scripts/build-android-dex.ps1)
+    DEX 是独立生成步骤。Rust 编译时嵌入已有 DEX，缺少嵌入文件会阻断原生编译 // [android_mirror.rs](../../../src-tauri/src/commands/android/android_mirror.rs) [android_tab_audio.rs](../../../src-tauri/src/commands/android/android_tab_audio.rs)
+    回归检查·分别验证开发启动失败和 DEX 生成失败，并在成功生成后核对三个产物
   变更示例·调整工具链版本
     建议查看 类型检查 → 应用构建 → 原生构建
     需确认 本地和发布环境使用的版本是否一致？

@@ -75,3 +75,15 @@
       逐层加载物理目录，跳过加载失败项，展开状态改变后保存
     收到定位请求时展开父级并选中目标 // [PhysicalTree.tsx](../../../src/components/explorer/PhysicalTree.tsx)
     回归检查·删除上次展开的一个子目录再打开项目，检查其他分支仍能展开
+  现有流程·将物理文件拖入逻辑分类并取消关联
+    拖到分类或其子项时解析路径，名称以数字开头需确认，取消则不提交 // [LogicalTree.tsx](../../../src/components/explorer/LogicalTree.tsx)
+    等待挂起的写入完成，项目未变才设置分类引用并刷新逻辑树 // [workspaceStore.ts](../../../src/stores/workspaceStore.ts)
+      确认取消关联后按路径和分类删除引用及副本记录，保留物理文件 // [fs_cmds.rs](../../../src-tauri/src/commands/files/fs_cmds.rs)
+      同时登记隐藏项，必要时用空分类覆盖旧文档元数据，树显示与定位按路径和分类过滤 // [fileTree.ts](../../../src/features/files/utils/fileTree.ts)
+    回归检查·重新加载后核对其他分类和磁盘原文，再拖入原分类核对隐藏标记解除
+  现有流程·按分类全局搜索并定位命中
+    选择逻辑分类时收集未缺失的子项路径作为搜索范围 // [LogicalTree.tsx](../../../src/components/explorer/LogicalTree.tsx)
+    未指定选择时取分区内未缺失的文件，空范围不发起普通搜索 // [SearchEverywhere.tsx](../../../src/components/search/SearchEverywhere.tsx)
+      更换关键词或范围时取消旧请求并忽略迟到结果
+      打开命中时校验项目，存在匹配起止位置才向当前焦点栏发送 editorJump，打开异常时触发目录定位
+    回归检查·两个分类含同一关键词，快速切换后核对结果路径和选区，只有文件名命中时核对打开的标签

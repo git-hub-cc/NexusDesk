@@ -20,6 +20,15 @@
     host // [host.json](../../../src-tauri/tests/host.json)
       逐项读取源文件、模块名、作用域、测试路径和平台标记()
       按作用域在测试宿主中挂载模块，仅限 Windows 的条目追加平台条件()
+    定向运行 // [宿主生成与参数转发](../../../scripts/run-rust-tests.mjs)
+      从 host.json 的 source 查找挂载位置，按 scope 和 module 定位测试模块，integration 字段指向对应集成目标
+      常规集成目标从 src-tauri/tests 下的文件名确定，例如 db.rs 对应 --test db
+      脚本在 src-tauri/target/test-host/project/src-tauri 生成宿主，并将参数转发给 Cargo
+      示例·npm run test:rust -- --test browser_native -- --list
+        在 Windows 从列表确认名称，再用 npm run test:rust -- --test browser_native stale_layout_cannot_reshow_a_tab_or_replace_the_other_pane -- --exact
+      结果判定·确认目标用例实际执行并通过，0 个用例需排查平台条件或名称
+        browser_native.rs 的整个目标受 Windows 条件控制，其他平台记录为平台跳过
+        若目标可用且未筛选的列表有用例，定向命令执行 0 个用例时核对完整名称与筛选参数
   集成用例
     原生集成测试·browser_native // [browser_native.rs](../../../src-tauri/tests/browser_native.rs)
       切换标签和分栏后重放旧布局，断言旧标签不再显示且另一栏未被替换()

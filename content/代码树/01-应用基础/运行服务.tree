@@ -74,3 +74,10 @@
     注册 write_console_logs 供前端提交批次 // [lib.rs](../../../src-tauri/src/lib.rs)
     区分控制台与原生日志，跨日或追加超限时切换文件 // [logging.rs](../../../src-tauri/src/logging.rs)
     回归检查·在轮转边界连续写入两批日志，核对来源和旧文件内容
+  现有流程·对照窗口与网页内存记录
+    APP_DEBUG 启用时在全局配置加载后引入前端诊断模块 // [main.tsx](../../../src/main.tsx)
+      桌面端在启动、标签变化和每隔 15 秒记录窗口、标签及可用的堆内存指标 // [memoryDiagnostics.ts](../../../src/utils/memoryDiagnostics.ts)
+    启用 debug_assertions 的原生构建启动独立采样 // [lib.rs](../../../src-tauri/src/lib.rs)
+      统计进程内存，仅向可见的浏览器网页视图注入采样脚本 // [memory_diagnostics.rs](../../../src-tauri/src/memory_diagnostics.rs)
+      返回媒体元素总数和最多 16 项明细 // [memory_diagnostics.js](../../../src-tauri/src/memory_diagnostics.js)
+    回归检查·切换网页可见性并增删标签，按窗口和采样时间核对两类记录

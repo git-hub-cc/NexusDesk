@@ -61,3 +61,17 @@
       局部变化时按变更映射选区和滚动位置
       应用同步变更时排除撤销历史
     回归检查·在选区前插入文本后再重载短文件，检查光标范围和撤销结果
+  现有流程·从 Java 符号跳转到定义
+    在项目内的 Java 文件按 Ctrl 单击符号，先记录源位置，方法调用优先查方法，再结合导入查类型 // [javaDefinition.ts](../../../src/components/editor/code/javaDefinition.ts)
+      在原栏打开目标，方法定位到定义行，类型定位到首行，记录目标位置并发送 editorJump
+      未命中直接返回，查询异常记入控制台
+    回归检查·跳转后后退再前进核对行号，找不到定义时核对原文、选区和编辑焦点
+  现有流程·逐级扩展选区
+    Ctrl+W 通过 Mod-w 处理各个选区 // [CodeMirrorEditor.tsx](../../../src/components/editor/code/CodeMirrorEditor.tsx)
+      选取能包住原选区的最小更大范围，成对边界同时纳入，保留选择方向并滚动到选区 // [expandSelection.ts](../../../src/components/editor/code/expandSelection.ts)
+    回归检查·反向选中括号内的词并连续扩展，核对边界和方向，全选后再次触发不改变文本
+  现有流程·格式化选区或全文
+    Ctrl+Alt+L 取得当前标签与编辑视图，按扩展名和主选区请求格式化 // [CodeMirrorEditor.tsx](../../../src/components/editor/code/CodeMirrorEditor.tsx)
+      无选区时处理全文，工作线程失败时尝试在主线程格式化 // [formatCode.ts](../../../src/components/editor/code/formatCode.ts)
+      仅在原标签、视图和文档仍有效且可写、未组合输入时替换差异区间，独立记录撤销
+    回归检查·不支持的类型显示格式化失败，核对原文、选区和焦点，等待时继续输入确认旧结果未覆盖新内容

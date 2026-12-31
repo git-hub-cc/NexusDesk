@@ -132,3 +132,10 @@
       安卓来源执行设备内复制，本地来源逐项上传
     修改后刷新受影响目录，展开时按需加载子项 // [AndroidFileManager.tsx](../../../src/components/editor/android/AndroidFileManager.tsx)
     回归检查·同时选择父目录和子文件再粘贴，切换设备后核对没有重复项或旧列表
+  现有流程·连接设备并恢复无线投屏
+    刷新设备列表，按 USB 或无线方式选择可用设备；未授权时提示在手机确认调试授权 // [AndroidMirrorPanel.tsx](../../../src/components/editor/android/AndroidMirrorPanel.tsx)
+    记住 Wi-Fi 手机时保存端点和硬件序列号，恢复时核对设备身份，可手动重连或忘记记录
+    建立视频、控制和音频会话；投屏窗口跨窗格移动时保留连接与解码器 // [AndroidMirrorWorkspace.tsx](../../../src/components/editor/android/AndroidMirrorWorkspace.tsx)
+    设备消失、传输标识变化或授权失效时提示重连，停止会话并关闭音频，清理后回到空闲状态
+      仅报告 offline 或版本未知时继续等待视频通道状态，通道中断时也会停止会话
+    回归检查·分别检查 USB、无线、未授权设备和已记住设备恢复；投屏中拔线后确认旧画面与音频会话清理
