@@ -8,7 +8,7 @@ import { initializeNavigationSync } from "./navigationSync";
 import { NavigationSiteDialog } from "./NavigationSiteDialog";
 import { NavigationSiteIcon } from "./NavigationSiteIcon";
 import { useNavigationNewTab } from "./useNavigationNewTab";
-import { parseSearchConfig, type SearchConfig } from "./searchConfig";
+import { parseSearchConfig, searchEngineUrl, type SearchConfig } from "./searchConfig";
 
 const navIconButtonClass = "inline-flex size-[30px] shrink-0 items-center justify-center rounded-sm";
 const navIconButtonIdleClass = "text-nav-muted hover:bg-nav-accent/10 hover:text-nav-accent";
@@ -98,9 +98,8 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
 
   const submitSearch = (event: FormEvent, newTab = navigationNewTab) => {
     event.preventDefault();
-    if (!query.trim() || !engines.length) return;
     engines.filter(({ index }) => selectedEngines.includes(index)).forEach(({ engine }, index) => {
-      onNavigate(engine.url.replace("%s", encodeURIComponent(query.trim())), newTab || index > 0);
+      onNavigate(searchEngineUrl(engine, query), newTab || index > 0);
     });
   };
 
@@ -159,7 +158,7 @@ export function NavigationHome({ onNavigate }: { onNavigate: (url: string, newTa
               <Search size={14} className="shrink-0 opacity-60" />
               <input aria-label="搜索" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
                 if (event.key === "Enter" && event.ctrlKey && !event.nativeEvent.isComposing) submitSearch(event, true);
-              }} placeholder="搜索网络内容..." className="min-w-0 flex-1 bg-transparent text-ui-title outline-none" />
+              }} placeholder="输入关键词搜索，留空打开默认页面" className="min-w-0 flex-1 bg-transparent text-ui-title outline-none" />
               <button type="submit" aria-label="开始搜索" title="搜索（Ctrl+点击或 Ctrl+Enter 在新标签页打开）" onClick={event => {
                 if (event.ctrlKey) submitSearch(event, true);
               }} className={`${navIconButtonClass} ${navIconButtonIdleClass}`}><ExternalLink size={14} /></button>

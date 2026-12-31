@@ -1,7 +1,7 @@
 import { isRecord } from "../../utils/jsonTypes";
 
 type SearchCategory = { label: string; value: string };
-type SearchEngine = { name: string; url: string; proxy?: boolean; desc?: string };
+type SearchEngine = { name: string; url: string; defaultUrl?: string; proxy?: boolean; desc?: string };
 export type SearchConfig = { categories: SearchCategory[]; engines: Record<string, SearchEngine[]> };
 
 function isSearchCategory(value: unknown): value is SearchCategory {
@@ -10,8 +10,15 @@ function isSearchCategory(value: unknown): value is SearchCategory {
 
 function isSearchEngine(value: unknown): value is SearchEngine {
   return isRecord(value) && typeof value.name === "string" && typeof value.url === "string"
+    && (value.defaultUrl === undefined || typeof value.defaultUrl === "string")
     && (value.proxy === undefined || typeof value.proxy === "boolean")
     && (value.desc === undefined || typeof value.desc === "string");
+}
+
+export function searchEngineUrl(engine: SearchEngine, query: string): string {
+  const keyword = query.trim();
+  if (keyword) return engine.url.replace("%s", encodeURIComponent(keyword));
+  return engine.defaultUrl || new URL("/", engine.url).href;
 }
 
 export function parseSearchConfig(value: unknown): SearchConfig {
