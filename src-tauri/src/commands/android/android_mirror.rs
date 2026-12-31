@@ -1361,6 +1361,21 @@ impl Session {
         Ok(())
     }
 
+    /// 检查 scrcpy 控制通道是否仍可写。重置视频是 scrcpy 支持的幂等请求，
+    /// 也能在画面静止时促使设备重新发送关键帧。
+    fn probe_control(&self) -> Result<(), String> {
+        let _guard = self.lifecycle.lock().unwrap();
+        if self.stopped.load(Ordering::Acquire) {
+            return Err("投屏已断开".into());
+        }
+        let mut control = self.control.lock().unwrap();
+        let stream = control.as_mut().ok_or("控制连接已关闭")?;
+        stream
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .map_err(|error| error.to_string())?;
+        stream.write_all(&[17]).map_err(|error| error.to_string())
+    }
+
     fn refresh_display_wake(
         &self,
         wake: &mut DisplayWakeState,
@@ -2905,6 +2920,7 @@ pub async fn mirror_probe(
         if output_with_timeout(command, Duration::from_secs(2))? != "nexusdesk" {
             return Err("设备未返回探测响应".into());
         }
+        session.probe_control()?;
         if session.stopped.load(Ordering::Acquire) {
             return Err("投屏已断开".into());
         }

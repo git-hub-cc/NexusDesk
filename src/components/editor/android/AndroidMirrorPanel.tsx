@@ -150,6 +150,8 @@ type MirrorTransfer = {
   lastProbeAt: number;
   probePending: boolean;
   probeFailures: number;
+  recoveryPendingAt: number;
+  recoveryFailures: number;
   lastResponseAt: number;
   refreshAt: number;
 };
@@ -914,7 +916,8 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     }
     const transfer: MirrorTransfer = {
       ready: false, visibleSince: performance.now(), lastPacketAt: 0, lastFrameAt: 0,
-      lastProbeAt: 0, probePending: false, probeFailures: 0, lastResponseAt: 0, refreshAt: 0,
+      lastProbeAt: 0, probePending: false, probeFailures: 0, recoveryPendingAt: 0, recoveryFailures: 0,
+      lastResponseAt: 0, refreshAt: 0,
     };
     const current: Connection = { audioGeneration: 0, id, serial, transportId: currentDevice?.transport_id, decoder, worker, initialPageTracker, config: new Uint8Array(), waiting: true, ended: false, queue: Promise.resolve(), statsTimer: 0, transfer };
     connection.current = current;
@@ -933,17 +936,26 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
       if (visible.current && decode) recordVideoActivity(transfer, receiveStats.packets - receiveStats.config, decode.drawn);
       if (visible.current && transfer.ready) {
         const frameAge = now - Math.max(transfer.lastFrameAt, transfer.visibleSince);
-        if (frameAge >= mirrorIdleMs && !transfer.probePending && now - transfer.lastProbeAt >= mirrorProbeIntervalMs) {
+        if (transfer.recoveryPendingAt && now - transfer.recoveryPendingAt >= mirrorRefreshTimeoutMs) {
+          transfer.recoveryFailures++;
+          transfer.recoveryPendingAt = 0;
+        }
+        if (frameAge >= mirrorIdleMs && !transfer.recoveryPendingAt && !transfer.probePending
+          && now - transfer.lastProbeAt >= mirrorProbeIntervalMs) {
           transfer.lastProbeAt = now;
           transfer.probePending = true;
+          transfer.recoveryPendingAt = now;
           void invoke("mirror_probe", { id }).then(() => {
             transfer.lastResponseAt = performance.now();
             transfer.probeFailures = 0;
             if (connection.current === current && visible.current) setVideoActivity(transfer.lastResponseAt);
-          }).catch(() => { transfer.probeFailures++; }).finally(() => { transfer.probePending = false; });
+          }).catch(() => {
+            transfer.probeFailures++;
+            transfer.recoveryPendingAt = 0;
+          }).finally(() => { transfer.probePending = false; });
         }
-        if (transfer.probeFailures >= 3 && frameAge >= mirrorIdleMs) {
-          fail("设备连接无响应，请检查 USB 或 Wi-Fi 后重新连接投屏。");
+        if ((transfer.probeFailures >= 3 || transfer.recoveryFailures >= 3) && frameAge >= mirrorIdleMs) {
+          fail("投屏控制或画面恢复无响应，请检查 USB 或 Wi-Fi 后重新连接投屏。");
           return;
         }
         else if (transfer.refreshAt) {
@@ -1182,6 +1194,8 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     if (packets) {
       transfer.lastPacketAt = now;
       transfer.probeFailures = 0;
+      transfer.recoveryFailures = 0;
+      transfer.recoveryPendingAt = 0;
       setVideoActivity(now);
     }
     if (drawn) {

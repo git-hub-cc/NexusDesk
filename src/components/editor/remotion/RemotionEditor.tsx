@@ -66,6 +66,9 @@ export function RemotionEditor({
   const [url, setUrl] = useState("");
   const [items, setItems] = useState<Info[]>([]);
   const [error, setError] = useState("");
+  const [startupError, setStartupError] = useState("");
+  const [installing, setInstalling] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [zoom, setZoom] = useState(50);
   const [height, setHeight] = useState(58);
@@ -221,12 +224,16 @@ export function RemotionEditor({
       .then(([id, ready]) => {
         if (disposed) return stop(id);
         key = id;
+        setReloading(false);
         setEntries(ready.entries ?? []);
         setActiveEntry(ready.entry ?? "");
         setUrl(ready.url);
       })
       .catch((reason) => {
-        if (!disposed) setError(String(reason));
+        if (!disposed) {
+          setReloading(false);
+          setStartupError(String(reason));
+        }
       });
     return () => {
       disposed = true;
@@ -236,6 +243,28 @@ export function RemotionEditor({
       if (key) releaseService(tab.path, api, () => stop(key));
     };
   }, [running, tab.path, restart, entry]);
+
+  function reloadPreview() {
+    setStartupError("");
+    setError("");
+    setItems([]);
+    setProjectVersion("");
+    setUrl("");
+    setRestart((n) => n + 1);
+  }
+
+  async function installAndReload() {
+    setInstalling(true);
+    try {
+      await invoke("remotion_install", { path: tab.path });
+      setReloading(true);
+      reloadPreview();
+    } catch (reason) {
+      setStartupError(String(reason));
+    } finally {
+      setInstalling(false);
+    }
+  }
 
   useEffect(() => {
     const api = service.current;
@@ -967,9 +996,10 @@ export function RemotionEditor({
       <div className="workspace-toolbar flex gap-2 px-2 overflow-x-auto">
         <strong>Remotion</strong>
         {nativeProject && entries.length > 1 && (
-          <select className="ide-control" aria-label="Remotion 入口" value={activeEntry}
+          <select className="ide-control" aria-label="Remotion 入口" value={activeEntry} disabled={installing}
             onChange={(event) => {
               localStorage.setItem(entryKey, event.target.value);
+              setStartupError("");
               setError("");
               setProjectVersion("");
               setItems([]);
@@ -1018,9 +1048,11 @@ export function RemotionEditor({
           ))}
         {running && (
           <button
-            disabled={!!progress}
+            disabled={!!progress || installing}
             onClick={() => {
               setPreviewState("stopped");
+              setStartupError("");
+              setReloading(false);
               setItems([]);
               setUrl("");
               setPlaying(false);
@@ -1034,17 +1066,30 @@ export function RemotionEditor({
       {error && (
         <div role="alert" className="text-ide-status-yellow px-2 select-text overflow-auto">
           {error}
-          {nativeProject && (
-            <button onClick={() => {
-              localStorage.removeItem(entryKey);
-              setEntry(undefined);
-              setError("");
-              setItems([]);
-              setProjectVersion("");
-              setUrl("");
-              setRestart((n) => n + 1);
-            }}>重试</button>
-          )}
+        </div>
+      )}
+      {(installing || reloading) && (
+        <div role="status" className="px-2">
+          {installing ? "正在项目目录运行 npm i…" : "依赖安装完成，正在重新加载预览…"}
+        </div>
+      )}
+      {startupError && (
+        <div className="px-2 select-text overflow-auto">
+          <div role="alert" className="text-ide-status-yellow whitespace-pre-wrap">{startupError}</div>
+          <div className="flex flex-wrap gap-2">
+            {!tab.readOnly && (
+              <button className="ide-button" disabled={installing} onClick={() => void installAndReload()}>
+                安装依赖并重新加载
+              </button>
+            )}
+            {nativeProject && (
+              <button className="ide-button" disabled={installing} onClick={() => {
+                localStorage.removeItem(entryKey);
+                setEntry(undefined);
+                reloadPreview();
+              }}>重试</button>
+            )}
+          </div>
         </div>
       )}
       {canInitialize ? (
