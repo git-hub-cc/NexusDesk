@@ -1,0 +1,54 @@
+截图识别
+  截图服务
+    截图识别·capture_service // [capture_service.rs](../../../src-tauri/src/capture_service.rs)
+      区分宿主进程和截图服务进程并确定通信目录()
+      尝试连接服务，按连接状态启动或重连()
+      发送截图请求并将选区和状态事件转交目标窗口()
+      服务循环检查宿主是否仍在运行，宿主退出时结束服务()
+    capture_cmds // [capture_cmds.rs](../../../src-tauri/src/commands/capture/capture_cmds.rs)
+      启动截图并按用户操作保存、贴图、识别或取消选区()
+      若 截图识别正在运行则发送忙碌提示
+      准备模型并报告进度，识别选区后尝试复制文字()
+      完成时发送文本和复制状态，失败时报告能否重试
+      重试时取回保留的截图并重新执行识别()
+    capture模块 // [mod.rs](../../../src-tauri/src/commands/capture/mod.rs)
+      公开截图命令，供应用内部调用原生截图模块()
+      在模块内部管理OCR模型准备逻辑()
+  原生标注
+    native_capture // [native_capture.rs](../../../src-tauri/src/commands/capture/native_capture.rs)
+      根据显示器工作区和缩放配置截图覆盖窗口()
+      按光标位置定位窗口，拖动时调整选区和控制点()
+      绘制放大镜、工具栏及标注草稿，支持提交与撤销()
+      从选区生成图像并执行保存或贴图，取消时关闭覆盖层()
+    mark // [mark.rs](../../../src-tauri/src/commands/capture/native_capture/mark.rs)
+      根据起点、形状和画笔参数创建标注()
+      指针移动时追加笔迹或更新图形终点()
+      分段计算扫描范围，按像素中心到线段的距离绘制圆角笔画()
+  识别模型
+    截图识别·ocr // [ocr.rs](../../../src-tauri/src/core/ocr.rs)
+      加载文字检测、方向分类、文字识别模型和字典()
+      检测文字轮廓并拟合、扩张有方向的边框()
+      裁剪文字区域并按方向分类结果校正图像()
+      对识别输出执行CTC去重和字典映射，返回文字与位置()
+    ocr_models // [ocr_models.rs](../../../src-tauri/src/commands/capture/ocr_models.rs)
+      若 内置模型和字典齐全则直接返回资源目录
+      按版本检查缓存文件大小与SHA-256摘要()
+      逐个下载缺失或损坏的文件，按累计字节报告进度()
+      校验通过后提交临时文件，失败时返回错误
+  识别状态
+    ScreenshotOcrStatus // [ScreenshotOcrStatus.tsx](../../../src/components/layout/ScreenshotOcrStatus.tsx)
+      订阅截图识别状态和忙碌事件()
+      按阶段显示准备、下载百分比或识别提示()
+      若 结果已复制则隐藏提示，否则显示文字和手动复制入口
+      仅在错误允许重试时显示重试按钮，卸载时取消订阅
+  变更示例·新增识别入口
+    建议查看 截图服务 → 识别模型 → 识别状态
+    需确认 模型缺失和用户取消时能否恢复界面并保留原图？
+    截图识别·关联模块 // [文档预览](../02-%E9%A1%B9%E7%9B%AE%E4%B8%8E%E7%BC%96%E8%BE%91/%E6%96%87%E6%A1%A3%E9%A2%84%E8%A7%88.tree) [发行安装](../05-%E6%9E%84%E5%BB%BA%E4%B8%8E%E7%AB%99%E7%82%B9/%E5%8F%91%E8%A1%8C%E5%AE%89%E8%A3%85.tree)
+    截图识别·回归参考 // [ocr](../../../src-tauri/tests/unit/core/ocr/tests.rs)
+  现有流程·显示识别进度并处理复制结果
+    向目标窗口转发截图选区与状态事件 // [capture_service.rs](../../../src-tauri/src/capture_service.rs)
+    订阅识别状态和忙碌事件，按阶段展示准备、下载或识别提示 // [ScreenshotOcrStatus.tsx](../../../src/components/layout/ScreenshotOcrStatus.tsx)
+      已复制时隐藏提示，否则展示识别文字和手动复制入口
+      只为可重试的错误提供重试按钮，卸载时取消订阅
+    回归检查·分别检查自动复制成功、手动复制和不可重试错误下的按钮状态

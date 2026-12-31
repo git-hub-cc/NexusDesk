@@ -1,0 +1,137 @@
+界面基础
+  全局样式
+    界面基础·base // [base.css](../../../src/base.css)
+      载入基础样式与默认主题变量()
+      按主题标识覆盖颜色变量()
+      若 系统启用强制颜色
+        应用高对比度规则()
+    界面基础·App // [App.css](../../../src/App.css)
+      导入基础主题与工具类()
+      按组件状态匹配样式()
+      若 侧栏宽度不超过225像素
+        隐藏模式标签()
+      若 用户偏好减少动效
+        关闭歌词行过渡()
+  弹窗
+    AppDialog // [AppDialog.tsx](../../../src/components/AppDialog.tsx)
+      请求 ← 对话队列首项
+      若 无请求则不渲染
+      展示请求标题与可用操作()
+      选择操作后移除队首()
+      若 选择备选操作
+        执行备选回调()
+      否则返回 是否确认
+    DialogShell // [DialogShell.tsx](../../../src/components/DialogShell.tsx)
+      打开时保存原焦点()
+      聚焦可用的默认操作()
+      按Tab或方向键时循环切换操作()
+      关闭时
+        若 原控件仍挂载则恢复焦点
+        否则尝试聚焦备用控件()
+    dialogs // [dialogs.ts](../../../src/utils/dialogs.ts)
+      将提示或确认请求加入队尾()
+      若 请求处理数据库未保存修改
+        默认操作 ← 取消
+        返回 等待选择(保存,放弃,取消)
+      普通确认返回布尔结果()
+  菜单
+    contextMenu // [contextMenu.ts](../../../src/utils/contextMenu.ts)
+      若 按下菜单键或Shift加F10
+        读取目标元素边界()
+        按目标位置派发上下文菜单事件()
+    界面基础·nativeMenu // [nativeMenu.tsx](../../../src/utils/nativeMenu.tsx)
+      识别右键菜单与下拉菜单触发方式()
+      记录触发元素与弹出坐标()
+      生成菜单项并绑定动作()
+      菜单关闭时尝试恢复触发元素焦点()
+    nativeDropdownMenu // [nativeDropdownMenu.ts](../../../src/utils/nativeDropdownMenu.ts)
+      复用 nativeMenu 的触发器与内容组件
+      根组件 ← DropdownRoot
+      导出菜单项与分隔符()
+    nativePopup // [nativePopup.ts](../../../src/utils/nativePopup.ts)
+      提取主题变量与样式()
+      使用临时影子树测量菜单高度()
+      屏幕坐标 ← 窗口位置 + 局部坐标 × 缩放因子
+      注册动作与关闭监听(请求编号)
+      调用 native_menu_open()
+      忽略其他请求的菜单事件()
+    menu_cmds // [menu_cmds.rs](../../../src-tauri/src/commands/desktop/menu_cmds.rs)
+      预创建并复用菜单窗口()
+      打开时关联所属窗口与请求编号()
+      按屏幕边界调整菜单位置()
+      若 为被动菜单
+        显示菜单且不抢焦点()
+      关闭时隐藏窗口并通知所属页面()
+  菜单模板
+    界面基础·native-menu.html // [native-menu.html](../../../src/native-menu.html)
+      接收菜单内容与请求标识()
+      若 更新建议列表
+        保留滚动位置并替换建议项()
+      若 交互菜单
+        聚焦首个可用按钮()
+        方向键切换选项与子菜单()
+        按Escape关闭菜单()
+      回传所选动作与尺寸变化()
+    界面基础·native-menu.css // [native-menu.css](../../../src/native-menu.css)
+      应用菜单主题与布局()
+      按悬停或禁用状态设置菜单项样式()
+      根据展开状态显示子菜单()
+  操作反馈
+    OperationProgress // [OperationProgress.tsx](../../../src/components/OperationProgress.tsx)
+      起点 ← 外部开始时间或首次挂载时间
+      每100毫秒
+        已等待时间 ← 当前时间 − 起点
+      卸载时清除进度计时器()
+    OperationTime // [OperationTime.tsx](../../../src/components/OperationTime.tsx)
+      展示操作时间与命令详情()
+      复制时写入系统剪贴板()
+      按Escape时隐藏详情浮层()
+    useTransientFeedback // [useTransientFeedback.ts](../../../src/hooks/useTransientFeedback.ts)
+      按作用域保存短时反馈()
+      若 存在反馈
+        两秒后清空反馈()
+      反馈变化时取消旧计时器()
+  视口测量
+    elementSize // [elementSize.ts](../../../src/utils/elementSize.ts)
+      绑定元素尺寸观察器()
+      若 启用立即测量
+        读取当前边界并回调()
+      返回 断开观察函数
+    useElementSize // [useElementSize.ts](../../../src/hooks/useElementSize.ts)
+      合并同帧内的尺寸通知()
+      若 宽高任一非正
+        保留上次有效尺寸()
+      否则若 宽高发生变化
+        更新尺寸状态()
+      卸载时断开观察并取消待处理帧()
+    useHorizontalOverflow // [useHorizontalOverflow.ts](../../../src/hooks/useHorizontalOverflow.ts)
+      监听元素及父容器尺寸变化()
+      监听内容变动()
+      横向溢出 ← 滚动宽度 > 可视宽度 + 1像素
+    useVirtualList // [useVirtualList.ts](../../../src/hooks/useVirtualList.ts)
+      总高度 ← 行数 × 行高
+      滚动时按动画帧更新视口()
+      起始行 ← 取大值(0,向下取整(顶部÷行高) − 6)
+      结束行 ← 取小值(行数,向上取整(底部÷行高) + 6)
+      定位指定行时滚动至可见范围()
+  资源识别
+    assets // [assets.ts](../../../src/utils/assets.ts)
+      扩展名 ← 提取后缀并转小写()
+      按扩展名判断资源类型与预览能力()
+      若 二进制资源或非SVG图像
+        禁止按文本读取()
+      若 资源地址为相对路径
+        拼接笔记所在目录()
+      转换本地图片地址供页面使用()
+  变更示例·新增菜单操作
+    建议查看 菜单 → 菜单模板 → 操作反馈
+    需确认 键盘选择和取消后焦点回到哪里？
+    界面基础·关联模块 // [工作区布局](%E5%B7%A5%E4%BD%9C%E5%8C%BA%E5%B8%83%E5%B1%80.tree)
+    界面基础·回归参考 // [nativeMenu](../../../tests/nativeMenu.test.mjs) [focusPolicy](../../../tests/focusPolicy.test.mjs)
+  现有流程·打开原生菜单并回传选择
+    记录触发元素、坐标和可执行动作 // [nativeMenu.tsx](../../../src/utils/nativeMenu.tsx)
+    测量菜单并换算屏幕坐标，按请求编号监听动作与关闭事件 // [nativePopup.ts](../../../src/utils/nativePopup.ts)
+    native_menu_open 关联所属窗口，按屏幕边界调整位置 // [menu_cmds.rs](../../../src-tauri/src/commands/desktop/menu_cmds.rs)
+      选择时回传动作，按 Escape 关闭 // [native-menu.html](../../../src/native-menu.html)
+    忽略其他请求的事件，菜单关闭后由触发端尝试恢复焦点 // [nativePopup.ts](../../../src/utils/nativePopup.ts)
+    回归检查·连续打开两个菜单，确认前一次关闭不会执行后一次动作

@@ -1,0 +1,92 @@
+动画编辑
+  编辑面板
+    RemotionEditor // [RemotionEditor.tsx](../../../src/components/editor/remotion/RemotionEditor.tsx)
+      识别工程清单或时间轴文件，启动服务并选择预览入口()
+      接收预览消息并同步播放帧、选中图层与画布尺寸()
+      拖动片段或文字时预览位置，操作结束后提交修改并记录撤销信息
+      按编辑模式更新源码或时间轴，导出时订阅任务进度()
+    NativeRows // [NativeRows.tsx](../../../src/components/editor/remotion/NativeRows.tsx)
+      按源码层级展开或折叠轨道，选中预览文字时定位对应行()
+      若 只读或正在写入则跳过修改
+      请求生成字段或文字补丁，核对编辑器内容仍与补丁源文一致
+      校验通过后替换指定范围并定位源码()
+    Properties // [Properties.tsx](../../../src/components/editor/remotion/Properties.tsx)
+      根据选中片段和图层显示可编辑属性()
+      切换图层时读取对应文本、颜色和位置()
+      将输入变化交给属性更新回调并在编辑结束时提交()
+  时间轴
+    timeline // [timeline.ts](../../../src/components/editor/remotion/timeline.ts)
+      解析项目并校验图层和样式，计算时间轴总帧数()
+      按当前帧筛选可见图层并计算文本移动的吸附位置()
+      按播放头拆分片段，裁剪时调整边界和素材偏移()
+      移动多选片段时统一计算吸附偏移并应用到各片段()
+  源码管理
+    source // [source.ts](../../../src/components/editor/remotion/source.ts)
+      解析JSON语法树，解析失败则返回空编辑列表
+      若 尚无时间轴则插入第一条时间轴
+      递归比较等长数组和同键对象，跳过未变化的值
+      按原缩进生成局部替换并按源码偏移升序返回()
+  编辑样式
+    动画编辑·编辑样式·remotion // [remotion.css](../../../src/components/editor/remotion/remotion.css)
+      布局时间标尺、轨道和片段边缘的拖动手柄()
+      按素材类型和选中状态区分片段样式()
+      设置浮动属性面板及表单控件的布局()
+  工程服务
+    service // [service.ts](../../../src/components/editor/remotion/service.ts)
+      合并依赖项检查Remotion工程标识，启动服务并建立事件通道()
+      按请求标识分派进度、结果或错误，服务关闭时结束全部等待请求
+      若 同一路径已有导出任务则拒绝重复提交
+      向订阅者广播进度，取消时发送停止请求，结束时清理任务()
+    动画编辑·工程服务·remotion // [remotion.rs](../../../src-tauri/src/commands/remotion.rs)
+      校验入口路径并确认工程根目录包含package.json()
+      启动子进程并等待本地预览地址，失败时返回启动错误
+      按服务标识转发请求，将进程输出解析为前端事件()
+      停止时移除服务记录并关闭对应进程()
+    project // [project.mjs](../../../src-tauri/src/commands/remotion/project.mjs)
+      优先从studio脚本及其他工程脚本提取Remotion入口()
+      过滤不存在或扩展名不支持的文件，命中时去重返回
+      否则按常见入口名与脚本扩展名组合查找现有文件()
+    server // [server.mjs](../../../src-tauri/src/commands/remotion/server.mjs)
+      加载工程依赖并解析候选入口，启动本地预览服务()
+      构建播放器与项目资源，热更新时共享React和Remotion上下文()
+      按请求动作分派源码分析、素材检查、渲染或取消操作()
+      按请求标识回传结果或错误()
+  媒体素材
+    media // [media.mjs](../../../src-tauri/src/commands/remotion/media.mjs)
+      检查素材扩展名，已在public目录内的文件直接返回相对路径
+      将外部素材导入工程并校验解析后的路径仍位于public内()
+      探测媒体类型、时长及音频信息并生成预览()
+      复用检查结果，缓存达到64项时移除最早一项
+  原生预览
+    native // [native.mjs](../../../src-tauri/src/commands/remotion/native.mjs)
+      解析工程源码并索引组件、引用和延迟加载入口()
+      遍历组合及嵌套序列，记录层级、起止帧和源码位置()
+      标记动态表达式并提取可编辑字段与文字节点()
+      为预览文字附加定位标识，供编辑器关联源码()
+    动画编辑·preview // [preview.jsx](../../../src-tauri/src/commands/remotion/preview.jsx)
+      按项目模式装载组合或时间轴场景()
+      同步播放、定位和轨道静音状态，按当前帧绘制可见内容()
+      测量文字边界并向编辑器回报位置与播放状态()
+      项目更新时替换预览内容并报告加载错误()
+  渲染编码
+    render // [render.mjs](../../../src-tauri/src/commands/remotion/render.mjs)
+      校验MP4输出路径和偶数宽高，防止覆盖输入素材()
+      准备工程快照，按轨道静音、独奏和片段音量筛选混音输入()
+      按模式调用标准渲染、GPU编码或逐帧绘制，持续检查取消信号
+      按目标时长混合音轨并封装输出，校验成片参数()
+    encode // [encode.jsx](../../../src-tauri/src/commands/remotion/encode.jsx)
+      检查画布绘制能力与视频编码配置，不支持时报告错误
+      逐帧等待布局和绘制完成，将画布帧送入编码器()
+      若 编码队列超过4帧则等待队列消化，每10帧报告进度
+      排空编码器并核对实际输出帧数，完成MP4封装()
+  变更示例·增加时间轴属性
+    建议查看 时间轴 → 源码管理 → 原生预览
+    需确认 写回前原文已变化时是否中止，预览和渲染是否一致？
+    动画编辑·关联模块 // [媒体处理](%E5%AA%92%E4%BD%93%E5%A4%84%E7%90%86.tree) [代码编辑](../02-%E9%A1%B9%E7%9B%AE%E4%B8%8E%E7%BC%96%E8%BE%91/%E4%BB%A3%E7%A0%81%E7%BC%96%E8%BE%91.tree)
+    动画编辑·回归参考 // [remotion](../../../tests/remotion.test.mjs) [remotion-native](../../../tests/remotion-native.test.mjs)
+  现有流程·调整片段并生成源码修改
+    裁剪时同时调整片段边界与素材偏移，多选移动时共享吸附偏移 // [timeline.ts](../../../src/components/editor/remotion/timeline.ts)
+    解析 JSON 语法树并比较修改前后的时间轴 // [source.ts](../../../src/components/editor/remotion/source.ts)
+      等长数组和同键对象递归比较，跳过未变化值，按源码偏移返回编辑列表
+      源码解析失败时返回空编辑列表
+    回归检查·裁剪后检查首帧与源码偏移，再用无效 JSON 确认没有局部写入

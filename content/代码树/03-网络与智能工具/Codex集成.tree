@@ -1,0 +1,85 @@
+Codex集成
+  运行配置
+    CodexSettings // [CodexSettings.tsx](../../../src/components/layout/CodexSettings.tsx)
+      加载模型、连接配置组与换行快捷键()
+      按用户选择调整活动配置和备用组优先级()
+      校验错误次数、响应超时与流式重试阈值()
+      切换浏览器联动后回读持久化值并检查是否一致()
+    Codex集成·codex_settings // [codex_settings.rs](../../../src-tauri/src/commands/codex/codex_settings.rs)
+      读取配置与认证文件，合并服务商和路由设置()
+      若 模型为空或代理地址无效则拒绝保存
+      更新接口地址、认证信息、信任模式与换行设置()
+      启用浏览器联动时检查Node.js版本，低于22则返回错误
+    config // [config.toml](../../../src-tauri/resources/codex-config/config.toml)
+      指定默认模型、推理强度与服务商()
+      为自定义服务商设置接口地址与Responses协议()
+      配置凭据存储、沙箱、项目可信范围与终端界面选项()
+    codex模块 // [mod.rs](../../../src-tauri/src/commands/codex/mod.rs)
+      公开配置与代理模块(codex_settings, codex_proxy)
+      公开导出与诊断模块(codex_export, codex_diagnostics)
+  浏览器联动
+    useCodexBrowserMcp // [useCodexBrowserMcp.ts](../../../src/hooks/useCodexBrowserMcp.ts)
+      读取浏览器联动开关与提示词的全局偏好()
+      统一提示词换行并替换其余控制字符()
+      若 清理后为空则返回默认提示词
+    codex_browser_mcp // [codex_browser_mcp.mjs](../../../src-tauri/src/commands/codex/codex_browser_mcp.mjs)
+      连接本次指定的网页目标并监听网络事件()
+      接收MCP初始化、工具列表与调用请求()
+      仅在绑定页执行导航、快照、截图或脚本操作()
+      按请求标识查询连接建立后记录的网络响应()
+  代理服务
+    Codex集成·codexProxy // [codexProxy.ts](../../../src/features/codex/utils/codexProxy.ts)
+      先订阅代理批次，在初始快照到达前暂存事件()
+      加载快照后处理暂存批次，忽略游标未前进的更新
+      按请求标识合并记录，查看归档时再读取报文详情
+      停止时注销监听并清空缓存()
+    Codex集成·codex_proxy // [codex_proxy.rs](../../../src-tauri/src/commands/codex/codex_proxy.rs)
+      启动或复用本地代理，校验上游并构造转发请求()
+      按当前配置发送请求并记录每次尝试()
+      若 启用超时降级且等待超时则切换下一组
+      若 启用错误降级且累计达到上限则切换下一组
+      若 已无可用配置则返回失败记录
+      按启用的阈值监测连续心跳和无输出时长()
+      转发响应并发布采集批次，归档请求与响应详情()
+  代码审查
+    codexReview // [codexReview.ts](../../../src/features/codex/utils/codexReview.ts)
+      若 未保存提示词或仍使用旧默认值则返回含提交标识的新默认值
+      将旧占位符{{}}全部替换为{{commitId}}并返回()
+    Codex集成·codexCommitMessage // [codexCommitMessage.ts](../../../src/features/codex/utils/codexCommitMessage.ts)
+      以仓库根目录为键缓存提交说明草稿()
+      编辑时请求后端保存，失败则记录警告
+      收到外部草稿时更新缓存并广播变更()
+      根据实际Git目录拼接nexusdesk_commit_msg.txt路径()
+  会话导出
+    Codex集成·codexExport // [codexExport.ts](../../../src/features/codex/utils/codexExport.ts)
+      收集请求列表与按请求标识索引的操作详情()
+      调用后端导出命令(codex_export_markdown)
+      返回 Markdown正文与警告列表
+    codex_export // [codex_export.rs](../../../src-tauri/src/commands/codex/codex_export.rs)
+      尝试补读已归档报文，记录无法读取的条目()
+      解析输入输出并关联工具调用与结果()
+      按会话轮次渲染消息、网络耗时和诊断信息()
+      对截断、失败、传输中或未确认的响应附加提示()
+  回放诊断
+    Codex集成·codexReplayViewport // [codexReplayViewport.ts](../../../src/features/terminal/utils/codexReplayViewport.ts)
+      同步输出开始时记录视口位置与可见行文本锚点()
+      检测当前帧是否清除了回滚缓冲区()
+      若 回放结束且普通缓冲区已有历史则查找唯一匹配的锚点
+      按锚点行偏移计算目标位置并限制在可滚动范围内()
+      若 目标有效且位置变化则滚动到目标行
+    Codex集成·codex_diagnostics // [codex_diagnostics.rs](../../../src-tauri/src/commands/codex/codex_diagnostics.rs)
+      将诊断事件与请求采集记录入队()
+      提取请求和响应摘要并写入诊断日志()
+      按请求标识读取归档详情()
+      导出时筛选匹配会话的文件并写入诊断包()
+  变更示例·增加会话导出内容
+    建议查看 会话导出 → 回放诊断
+    需确认 缺少附件时如何提示，导出是否排除凭据？
+    Codex集成·关联模块 // [文件管理](../02-%E9%A1%B9%E7%9B%AE%E4%B8%8E%E7%BC%96%E8%BE%91/%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86.tree)
+    Codex集成·回归参考 // [codexExport](../../../tests/codexExport.test.mjs) [codexExportButton](../../../tests/codexExportButton.test.mjs) [codex_export.rs](../../../src-tauri/src/commands/codex/codex_export.rs)
+  现有流程·导出会话并标注缺失报文
+    按请求标识汇总操作详情，与请求列表一起提交给 codex_export_markdown // [codexExport.ts](../../../src/features/codex/utils/codexExport.ts)
+    补读归档报文，条目缺失或损坏时记录警告并保留其他请求 // [codex_export.rs](../../../src-tauri/src/commands/codex/codex_export.rs)
+      按轮次关联工具调用和结果，为截断或未确认的响应添加提示
+    接收 Markdown 正文和警告列表 // [codexExport.ts](../../../src/features/codex/utils/codexExport.ts)
+    回归检查·混合完整请求与缺档请求导出，核对轮次、正文和警告归属

@@ -1,0 +1,105 @@
+版本控制
+  仓库面板
+    GitPanel // [GitPanel.tsx](../../../src/components/git/GitPanel.tsx)
+      读取当前仓库状态与提交历史()
+      按暂存状态和冲突情况展示变更()
+      处理批量暂存、提交与远程同步请求()
+      若 操作期间收到刷新请求则延后刷新()
+      按关键词过滤提交列表()
+    GitSettings // [GitSettings.tsx](../../../src/components/layout/GitSettings.tsx)
+      按项目生成设置草稿键()
+      等待上次保存完成后读取仓库配置()
+      编辑设置时自动保存到当前仓库()
+  变更目录
+    版本控制·GitFileTree.tsx // [GitFileTree.tsx](../../../src/components/git/GitFileTree.tsx)
+      按路径构建变更树并汇总可操作文件()
+      根据子项计算目录的全选与半选状态()
+      切换勾选时收集符合条件的目标路径()
+    版本控制·gitFileTree.ts // [gitFileTree.ts](../../../src/features/git/utils/gitFileTree.ts)
+      遍历 变更文件
+        按路径分段并复用已建立的目录节点()
+        追加文件叶节点()
+      递归汇总各级目录的文件统计()
+    版本控制·gitTreeLocation // [gitTreeLocation.ts](../../../src/features/git/utils/gitTreeLocation.ts)
+      若 路径在项目外则返回范围外状态
+      逐层读取目录并匹配路径片段()
+      若 请求已失效或目录不可读则返回对应状态
+      若 命中文件则返回文件及父目录
+      否则 返回缺失状态和最近匹配目录
+  差异视图
+    GitDiffEditor // [GitDiffEditor.tsx](../../../src/components/editor/git/GitDiffEditor.tsx)
+      计算各差异块高度与左右偏移()
+      选择差异块时定位两侧对应区域()
+      按方向查找上一处或下一处变更()
+    DiffOverview // [DiffOverview.tsx](../../../src/components/editor/git/DiffOverview.tsx)
+      按新增、删除、修改类型绘制位置标记()
+      突出当前标记并将点击序号交给定位回调()
+    GitComparison // [GitComparison.tsx](../../../src/components/editor/git/GitComparison.tsx)
+      按历史、暂存或工作区模式加载差异()
+      根据只读条件选择差异视图或可编辑快照()
+      若 导航越过当前文件边界
+        等待待写入内容落盘并查询相邻文本变更()
+        若 导航请求仍有效则切换文件()
+    GitImageDiffEditor // [GitImageDiffEditor.tsx](../../../src/components/editor/git/GitImageDiffEditor.tsx)
+      加载两侧图像字节并根据扩展名选择媒体类型()
+      若 某侧存在图像则创建预览地址()
+      并排展示版本并在清理时释放地址()
+  差异编辑
+    EditableGitDiff // [EditableGitDiff.tsx](../../../src/components/editor/git/EditableGitDiff.tsx)
+      加载基准文本与当前快照并创建两侧编辑器()
+      右侧文本变化时重新比较两侧内容()
+      若 比较结果仍有效则更新行标记与行内高亮()
+      将修改传给上层并显示保存状态()
+    MergeConflictEditor // [MergeConflictEditor.tsx](../../../src/components/editor/git/MergeConflictEditor.tsx)
+      对照共同基准识别本地与远端修改()
+      按用户选择更新合并结果()
+      保存时解析工作树文件路径并写入结果()
+      写入成功后标记冲突已解决()
+    useDiffSplit // [useDiffSplit.tsx](../../../src/components/editor/git/useDiffSplit.tsx)
+      读取布局中的差异分栏比例()
+      复用编辑器分隔条处理拖动并回写比例()
+      返回 容器引用、左右宽度样式与拖动控件
+  差异模型
+    gitDiff // [gitDiff.ts](../../../src/features/git/utils/gitDiff.ts)
+      按变更块对齐删除行与新增行()
+      限制单块及整份模型的计算量()
+      对已配对的行计算字符匹配与行内变化范围()
+    diff_model // [diff_model.rs](../../../src-tauri/src/core/git/diff_model.rs)
+      比较两份文本并按连续变化生成差异块()
+      按比较模式读取工作树与索引快照()
+      处理工作树与暂存区的联合保存()
+  历史回退
+    GitHistoryDialog // [GitHistoryDialog.tsx](../../../src/components/editor/git/GitHistoryDialog.tsx)
+      按文件路径加载历史并显示选中版本差异()
+      若 恢复文件则读取该版本文本并调用本地恢复流程()
+      若 撤销提交则先请求确认()
+        若 已推送则再次确认强制更新远程分支()
+    revert_history // [revert_history.rs](../../../src-tauri/src/core/git/revert_history.rs)
+      回退前记录HEAD、索引和工作树状态()
+      保存受影响文件的备份与回退记录()
+      撤销或重做前核对当前状态与预期状态()
+      若 状态匹配则恢复对应版本并更新记录()
+  仓库操作
+    版本控制·git // [git.rs](../../../src-tauri/src/core/git.rs)
+      打开或初始化仓库并读取状态快照()
+      按文件更新暂存区并创建提交()
+      执行获取、拉取或推送并处理合并状态()
+      若 存在冲突则提供各版本内容供处理
+    git_cmds // [git_cmds.rs](../../../src-tauri/src/commands/git/git_cmds.rs)
+      解析仓库地址并校验克隆主机()
+      按请求编号登记克隆与取消操作()
+      将状态、历史、差异及合并请求转交仓库实现()
+      返回 操作结果或错误
+    git模块 // [mod.rs](../../../src-tauri/src/commands/git/mod.rs)
+      导出仓库操作命令(git_cmds)
+  变更示例·扩展暂存与提交
+    建议查看 仓库面板 → 变更目录 → 仓库操作
+    需确认 未保存、部分暂存和冲突文件能否保持选择范围？
+    版本控制·关联模块 // [代码编辑](%E4%BB%A3%E7%A0%81%E7%BC%96%E8%BE%91.tree) [文件管理](%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86.tree)
+    版本控制·回归参考 // [gitStage](../../../tests/gitStage.test.mjs) [gitCommit](../../../tests/gitCommit.test.mjs) [gitDiffConflict](../../../tests/gitDiffConflict.test.mjs)
+  现有流程·提交前复核暂存区
+    记录所选暂存路径，提交前重新核对文件状态 // [GitPanel.tsx](../../../src/components/git/GitPanel.tsx)
+      暂存选择已变化时提示刷新并中止提交
+    已暂存后又修改的路径通过 gitApi.stageMany 再次暂存 // [api.ts](../../../src/utils/api.ts)
+    合并中调用 finishMerge，普通提交调用 commit // [GitPanel.tsx](../../../src/components/git/GitPanel.tsx)
+    回归检查·对比暂存后继续编辑与外部取消暂存两种情况，核对最终提交内容

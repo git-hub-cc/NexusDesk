@@ -1,0 +1,75 @@
+构建工具
+  前端依赖
+    构建工具·package // [package.json](../../../package.json)
+      声明Node版本、应用依赖和开发工具()
+      将开发、构建、检查、测试与Windows打包命令映射到对应脚本()
+  类型检查
+    构建工具·tsconfig // [tsconfig.json](../../../tsconfig.json)
+      按打包器规则解析模块，将@路径映射到src目录()
+      严格检查类型、未使用的声明和分支贯穿，仅检查源文件并引用Node配置()
+    tsconfig.node // [tsconfig.node.json](../../../tsconfig.node.json)
+      启用复合项目和ES模块解析()
+      将Vite配置文件纳入独立的类型检查范围()
+    vite-env.d // [vite-env.d.ts](../../../src/vite-env.d.ts)
+      引入Vite客户端与SVG组件类型()
+      为环境变量APP_DEBUG声明只读布尔类型()
+  代码规范
+    eslint.config // [eslint.config.js](../../../eslint.config.js)
+      按文件路径区分Node、浏览器和工作线程全局变量()
+      对前端源码应用TypeScript和React Hooks规则，跳过配置中排除的文件()
+  样式编译
+    tailwind.config // [tailwind.config.js](../../../tailwind.config.js)
+      将界面颜色、圆角、字体和阴影映射到主题变量()
+      扩展导航和状态配色，使工具类随主题变化()
+    postcss.config // [postcss.config.js](../../../postcss.config.js)
+      注册Tailwind的PostCSS插件()
+      编译样式表中的Tailwind指令并生成对应样式()
+  应用构建
+    vite.config // [vite.config.ts](../../../vite.config.ts)
+      启用React和SVG组件支持，配置源码别名()
+      分别构建主页面和原生菜单页面()
+      开发时固定使用1420端口，忽略原生目录变动并按主机配置热更新()
+    构建工具·应用构建·build // [build.mjs](../../../scripts/build.mjs)
+      定位TypeScript和Vite入口，先执行类型检查()
+      若 类型检查失败则返回退出码并跳过构建
+      将额外参数传给Vite执行生产构建并返回执行状态()
+    tauri-dev // [tauri-dev.mjs](../../../scripts/tauri-dev.mjs)
+      加载项目Rust环境，附加OCR资源配置并透传开发参数()
+      启动Tauri开发进程，报告启动错误或返回子进程退出码()
+  原生构建
+    构建工具·Cargo.toml // [Cargo.toml](../../../src-tauri/Cargo.toml)
+      声明应用包、原生库、功能开关和构建依赖()
+      按目标平台选择依赖并分别配置开发和发布构建参数()
+    构建工具·原生构建·build // [build.rs](../../../src-tauri/build.rs)
+      监听图标变化，Windows构建时准备语音和ConPTY运行文件()
+      若 使用MSVC则按测试宿主标志选择清单链接范围
+      生成Tauri资源，测试宿主避免重复嵌入应用清单()
+    构建工具·cargo.mjs // [cargo.mjs](../../../scripts/cargo.mjs)
+      在项目工具链环境中执行Cargo并透传命令行参数()
+      继承终端输入输出并返回执行状态()
+  工具链
+    构建工具·rust-toolchain.toml // [rust-toolchain.toml](../../../rust-toolchain.toml)
+      固定Rust版本为1.100.1并选择最小安装配置()
+      额外安装rustfmt和Clippy组件()
+    构建工具·rust-toolchain.mjs // [rust-toolchain.mjs](../../../scripts/rust-toolchain.mjs)
+      读取工具链版本，通过rustup查找对应Cargo，定位失败则报错
+      优先使用该版本的工具目录，设置编译器和文档生成器路径()
+      按版本隔离构建缓存，向各脚本返回统一环境()
+    clean-rust // [clean-rust.mjs](../../../scripts/clean-rust.mjs)
+      检查目标目录名称和真实路径，拒绝当前工具链缓存及目录链接()
+      计算候选目录大小，默认仅预览，指定--apply时才删除
+  安卓编译
+    build-android-dex // [build-android-dex.ps1](../../../scripts/build-android-dex.ps1)
+      定位Java和安卓编译工具，在临时目录逐个编译目标源码()
+      收集类文件并调用D8生成最低API为33的DEX文件()
+      全部成功后复制产物，退出时恢复编码并核对临时目录后清理()
+  变更示例·调整工具链版本
+    建议查看 类型检查 → 应用构建 → 原生构建
+    需确认 本地和发布环境使用的版本是否一致？
+    构建工具·关联模块 // [质量检查](%E8%B4%A8%E9%87%8F%E6%A3%80%E6%9F%A5.tree) [发行安装](%E5%8F%91%E8%A1%8C%E5%AE%89%E8%A3%85.tree)
+    构建工具·回归参考 // [rustToolchain](../../../tests/rustToolchain.test.mjs)
+  现有流程·执行前端生产构建
+    定位 TypeScript 和 Vite 入口，先执行类型检查 // [build.mjs](../../../scripts/build.mjs)
+      类型检查失败则返回退出码并跳过打包
+    检查通过后由构建脚本传递额外参数并启动 Vite，使用项目配置打包 // [vite.config.ts](../../../vite.config.ts)
+    回归检查·分别检查类型错误与打包错误的退出状态，确认失败阶段

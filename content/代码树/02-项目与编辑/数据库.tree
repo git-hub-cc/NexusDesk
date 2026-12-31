@@ -1,0 +1,43 @@
+数据库
+  编辑界面
+    数据库·DatabaseEditor.tsx // [DatabaseEditor.tsx](../../../src/components/editor/database/DatabaseEditor.tsx)
+      打开数据库会话并载入表清单()
+      按所选表和页码读取列定义、记录与版本()
+      若 可编辑则暂存单元格变更、新增行与删除键()
+      保存时提交版本和待处理变更()
+      若 保存失败则保留修改并提示原因
+      关闭时释放会话()
+    数据库·databaseEditor.ts // [databaseEditor.ts](../../../src/features/database/utils/databaseEditor.ts)
+      按窗格和标签登记编辑器操作()
+      若 编辑器忙则阻止离开
+      若 无修改则允许离开
+      按用户选择返回保存结果、放弃修改或取消离开()
+  数据访问
+    数据库·db // [db.rs](../../../src-tauri/src/core/db.rs)
+      初始化全局设置库与项目索引表()
+      读写全局值并通知设置变更()
+      按路径更新文件元数据与链接()
+      解析逻辑目录并关联实际文件()
+    database_cmds // [database_cmds.rs](../../../src-tauri/src/commands/database/database_cmds.rs)
+      按窗口管理SQLite会话并强制快照只读()
+      分页读取记录并生成行标识与版本()
+      若 保存表格变更
+        检查写权限、数据版本及行标识()
+        在事务内处理删除、修改与插入()
+        若 目标记录已变化或无法唯一定位则回滚
+      若 执行SQL则限制为单条语句并返回结果或影响行数()
+    database模块 // [mod.rs](../../../src-tauri/src/commands/database/mod.rs)
+      导出数据库会话与查询命令(database_cmds)
+  变更示例·增加数据编辑操作
+    建议查看 编辑界面 → 数据访问
+    需确认 只读数据库或写入失败时界面是否误报成功？
+    数据库·关联模块 // [文件管理](%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86.tree)
+    数据库·回归参考 // [database_cmds.rs](../../../src-tauri/src/commands/database/database_cmds.rs) [索引库测试](../../../src-tauri/tests/db.rs)
+  现有流程·保存表格修改并处理并发冲突
+    暂存编辑、新增和删除，提交时携带读页版本 // [DatabaseEditor.tsx](../../../src/components/editor/database/DatabaseEditor.tsx)
+    database_save 传递会话、表名、版本、行修改、新增行和删除键 // [databaseEditor.ts](../../../src/features/database/utils/databaseEditor.ts)
+    save_rows 在事务内核对版本并应用修改 // [database_cmds.rs](../../../src-tauri/src/commands/database/database_cmds.rs)
+      版本结合 SQLite 的 data_version 和会话修订号，版本不符则拒绝保存
+      行定位失败时回滚，界面保留待保存修改
+    离开时由 confirmDatabaseChanges 处理忙碌、保存、放弃或取消 // [databaseEditor.ts](../../../src/features/database/utils/databaseEditor.ts)
+    回归检查·两个连接修改同一表，旧页保存失败后检查外部数据和本地草稿

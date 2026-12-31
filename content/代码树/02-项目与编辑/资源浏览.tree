@@ -1,0 +1,77 @@
+资源浏览
+  目录结构
+    PhysicalTree // [PhysicalTree.tsx](../../../src/components/explorer/PhysicalTree.tsx)
+      载入项目根目录并区分空目录与读取失败()
+      展开目录时按需加载子节点()
+      按定位信号展开父级并选中目标()
+      将新建、复制、移动与拖放请求交给工作区处理()
+    LogicalTree // [LogicalTree.tsx](../../../src/components/explorer/LogicalTree.tsx)
+      读取分类树并过滤当前分类隐藏的文件()
+      按活动标签路径找到对应分类节点()
+      处理分类创建、节点移动与关联文件拖入()
+      变更后刷新逻辑树()
+    fileTree // [fileTree.ts](../../../src/features/files/utils/fileTree.ts)
+      遍历 分类及其后代
+        若 条目缺失或在本分类隐藏则跳过
+        若 叶节点路径匹配则返回分类标识与文件路径组成的节点键
+        否则 递归查找子节点()
+  图标外观
+    FileIcon // [FileIcon.tsx](../../../src/components/explorer/FileIcon.tsx)
+      将文件名转为小写并提取扩展名()
+      按名称或类型选择图标，未匹配时使用默认图标()
+    资源浏览·fileTreeAppearance // [fileTreeAppearance.ts](../../../src/features/files/utils/fileTreeAppearance.ts)
+      规范化变更路径并按优先级保留状态()
+      若 已忽略则仅标记当前路径
+      否则 向父目录汇总直到项目根目录()
+      若 状态为未修改则省略高亮
+  树形交互
+    资源浏览·treeInteraction // [treeInteraction.ts](../../../src/components/explorer/treeInteraction.ts)
+      若 按住Ctrl或Meta则切换多选项
+      若 按住Shift则连续选择
+      普通点击时聚焦可见行并选中节点()
+      避免连击重复切换目录，仅激活未缺失的文件()
+    useTreeOpenState // [useTreeOpenState.ts](../../../src/components/explorer/useTreeOpenState.ts)
+      按项目键和树类型读取展开状态()
+      逐层加载已展开的物理目录并跳过读取失败项()
+      切换节点时保存最新展开状态()
+    useTreeSpeedSearch // [useTreeSpeedSearch.tsx](../../../src/components/explorer/useTreeSpeedSearch.tsx)
+      接收键盘输入并按名称查找匹配位置()
+      汇总候选节点并定位当前匹配项()
+      按键切换候选或退出快速搜索()
+  缓存诊断
+    资源浏览·treeFileCache // [treeFileCache.ts](../../../src/features/files/utils/treeFileCache.ts)
+      若 路径键命中缓存则返回文本
+      若 同路径正在读取则复用请求
+      仅在请求仍有效时写入缓存()
+      目录失效时同时清除后代缓存与在途请求关联()
+    资源浏览·treeDiagnostics // [treeDiagnostics.ts](../../../src/features/files/utils/treeDiagnostics.ts)
+      若 未启用树诊断则返回
+      记录项目、模式、焦点与已保存的展开状态()
+      对照可见节点和实际渲染行，各采样最多200项()
+  全局搜索
+    SearchEverywhere // [SearchEverywhere.tsx](../../../src/components/search/SearchEverywhere.tsx)
+      按当前分区与选择范围确定搜索路径()
+      若 搜索最近文件则按路径过滤历史列表
+      否则 延迟发起搜索并取消旧请求()
+      若 项目与请求仍有效则展示结果并支持打开定位()
+    HighlightedText // [HighlightedText.tsx](../../../src/components/search/HighlightedText.tsx)
+      若 已提供匹配区间则优先采用
+      否则 按正则、全词与大小写选项构造表达式()
+      跳过无效表达式及零长度匹配()
+      交替输出普通文本与高亮片段()
+    资源浏览·search // [search.rs](../../../src-tauri/src/core/search.rs)
+      构造匹配器并遍历指定搜索范围()
+      跳过.git目录并检查取消信号()
+      匹配文件名、路径和可读文本内容()
+      提取命中摘要并将字节位置换算为编辑器偏移()
+  变更示例·增加目录树操作
+    建议查看 目录结构 → 树形交互 → 缓存诊断
+    需确认 刷新或移动后选择、展开状态与真实路径是否一致？
+    资源浏览·关联模块 // [文件管理](%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86.tree)
+    资源浏览·回归参考 // [treeInteraction](../../../tests/treeInteraction.test.mjs) [treeOpenState](../../../tests/treeOpenState.test.mjs) [fs.rs](../../../src-tauri/src/core/fs.rs)
+  现有流程·重新打开项目并恢复物理目录树
+    读取根目录，分别展示空目录和读取失败 // [PhysicalTree.tsx](../../../src/components/explorer/PhysicalTree.tsx)
+    按项目和树类型读取已展开节点 // [useTreeOpenState.ts](../../../src/components/explorer/useTreeOpenState.ts)
+      逐层加载物理目录，跳过加载失败项，展开状态改变后保存
+    收到定位请求时展开父级并选中目标 // [PhysicalTree.tsx](../../../src/components/explorer/PhysicalTree.tsx)
+    回归检查·删除上次展开的一个子目录再打开项目，检查其他分支仍能展开

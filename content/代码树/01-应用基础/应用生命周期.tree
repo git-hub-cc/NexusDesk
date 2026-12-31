@@ -1,0 +1,157 @@
+应用生命周期
+  页面入口
+    应用生命周期·index // [index.html](../../../index.html)
+      创建挂载点(root)
+      加载模块(src/main.tsx)
+    应用生命周期·页面入口·main // [main.tsx](../../../src/main.tsx)
+      等待 initializeGlobalSettings()
+      若 主题有效
+        应用已保存主题()
+      若 安卓应用窗口
+        挂载安卓窗口并返回()
+      若 全局语音窗口
+        挂载语音输入并返回()
+      若 桌面主流程
+        安装重启监听()
+        若 启动普通项目窗口
+          处理浏览器清理阻塞()
+          同步浏览器主题()
+        关闭前
+          若 数据库变更未确认
+            取消关闭()
+          等待 文件写入与设置保存()
+          若 关闭非快照窗口
+            关闭投屏窗口()
+      挂载应用与错误边界()
+    应用生命周期·App // [App.tsx](../../../src/App.tsx)
+      注册工作区监听与快捷键()
+      启动项目 ← 读取启动参数()
+      若 恢复远程项目
+        重新连接远程目录()
+      尝试打开项目与初始标签()
+      若 远程项目打开失败
+        关闭远程连接()
+      启动完成后
+        调度窗口显示()
+        校验并打开启动网址()
+        若 主窗口且非快照
+          监听项目文件打开事件()
+  桌面入口
+    应用生命周期·桌面入口·main // [main.rs](../../../src-tauri/src/main.rs)
+      退出码 ← cli_entry()
+      若 退出码存在
+        退出进程(退出码)
+      若 未进入命令行模式
+        运行桌面应用()
+    lib // [lib.rs](../../../src-tauri/src/lib.rs)
+      若 命中独立服务参数
+        进入对应服务流程()
+      若 进入桌面运行模式
+        配置插件与全局快捷键()
+        注册共享状态与命令处理器()
+        若 快照窗口请求未获准的命令
+          拒绝命令并提示只读限制()
+        初始化项目窗口与后台服务()
+        处理窗口和应用事件()
+    state // [state.rs](../../../src-tauri/src/state.rs)
+      数据库连接 ← 共享互斥锁(可选连接)
+    应用生命周期·profiles // [profiles.rs](../../../src-tauri/src/profiles.rs)
+      实例键 ← 项目路径哈希或启动器标识
+      若 Windows已有项目实例
+        激活已有窗口并转交文件()
+      若 需要创建项目实例
+        分配项目配置目录()
+        标记项目窗口()
+      按用途隔离网页数据目录()
+  窗口管理
+    应用生命周期·windowStartup // [windowStartup.ts](../../../src/utils/windowStartup.ts)
+      并行等待(两次动画帧,200毫秒超时)
+      首个回调触发时
+        取消剩余帧与计时器()
+        显示原生窗口一次()
+      卸载时取消显示任务()
+    useWindowDrag // [useWindowDrag.ts](../../../src/utils/useWindowDrag.ts)
+      按下指针时记录起点()
+      若 移动达到5像素且允许拖动
+        启动原生窗口拖动()
+      拖动后拦截误点击()
+    应用生命周期·applicationRestart // [applicationRestart.ts](../../../src/utils/applicationRestart.ts)
+      若 已在重启
+        拒绝重复请求()
+      待确认窗口 ← 枚举其他窗口()
+      广播重启准备请求(请求编号)
+      等待同编号响应(最多60秒)
+      若 有窗口拒绝或超时或本窗口准备失败
+        取消重启并释放准备状态()
+      否则若 出现新窗口
+        中止本次重启()
+      若 所有窗口就绪且窗口集合未增加
+        调用 browser_restart_application()
+    应用生命周期·focusPolicy // [focusPolicy.ts](../../../src/utils/focusPolicy.ts)
+      识别输入控件与显式焦点目标()
+      若 焦点在对话框内
+        遵循对话框焦点范围()
+      过滤不允许的焦点转移()
+  事件处理
+    useShortcuts // [useShortcuts.ts](../../../src/hooks/useShortcuts.ts)
+      若 输入法正在组字
+        跳过快捷键处理()
+      若 连按两次Shift
+        触发全局搜索()
+      若 按下主修饰键与S
+        执行保存()
+      若 按下Alt与左右方向键
+        循环切换活动标签()
+    useFileDrop // [useFileDrop.ts](../../../src/hooks/useFileDrop.ts)
+      若 非桌面环境或快照
+        跳过文件拖放监听()
+      按落点分派图谱与终端拖放()
+      遍历 普通落点的文件路径
+        若 工作区为远程目录
+          上传文件并刷新目录()
+        若 工作区为本地目录
+          区分目录与普通文件()
+      若 包含项目目录
+        携带文件列表打开项目()
+      若 仅拖入普通文件
+        逐个打开文件并汇总错误()
+    AppErrorBoundary // [AppErrorBoundary.tsx](../../../src/components/AppErrorBoundary.tsx)
+      捕获组件渲染异常()
+      若 应用级异常
+        显示恢复界面与重启入口()
+      若 异常限于面板
+        显示局部面板错误()
+  命令注册
+    commands模块 // [mod.rs](../../../src-tauri/src/commands/mod.rs)
+      导出各领域命令模块()
+      定义原生控件配色常量()
+  接口封装
+    api // [api.ts](../../../src/utils/api.ts)
+      按业务域封装原生命令调用()
+      读取文本快照时
+        若 编码识别失败
+          返回 编码错误标记
+      查询仓库状态时
+        若 已有请求
+          复用进行中的请求()
+        若 查询期间版本变化
+          重新获取状态快照()
+      图谱文件变化后通知刷新()
+    jsonTypes // [jsonTypes.ts](../../../src/utils/jsonTypes.ts)
+      稳定序列化时
+        递归排序对象键()
+      解析拖放路径时
+        若 JSON值为字符串数组
+          返回 路径列表
+        否则返回 未定义
+  变更示例·增加桌面命令
+    建议查看 命令注册 → 接口封装 → 事件处理
+    需确认 启动未完成或窗口重建时是否重复注册和监听？
+    应用生命周期·关联模块 // [运行服务](%E8%BF%90%E8%A1%8C%E6%9C%8D%E5%8A%A1.tree)
+    应用生命周期·回归参考 // [windowStartup](../../../tests/windowStartup.test.cjs) [lifecycle](../../../src-tauri/tests/unit/lib/lifecycle_tests.rs)
+  现有流程·启动项目并显示主窗口
+    桌面模式注册共享状态、命令和窗口事件，快照窗口限制可用命令 // [lib.rs](../../../src-tauri/src/lib.rs)
+    读取启动参数并恢复项目与初始标签 // [App.tsx](../../../src/App.tsx)
+      远程连接建立后若打开项目失败则关闭连接
+    scheduleWindowReveal 等待两帧或超时，先完成的一方取消另一方 // [windowStartup.ts](../../../src/utils/windowStartup.ts)
+    回归检查·启动后立即卸载时核对显示任务已取消，正常启动只显示一次

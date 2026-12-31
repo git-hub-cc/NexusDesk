@@ -1,0 +1,81 @@
+智能对话
+  对话窗口
+    ChatEditor // [ChatEditor.tsx](../../../src/components/chat/ChatEditor.tsx)
+      恢复会话历史与草稿，接收文字、引用文件和图片()
+      若 正在请求、导入图片或配置未就绪则停止发送
+      等待配置保存完成，若 为图片模式则提交生成或编辑请求并返回
+      订阅本次请求的增量与错误事件，准备请求()
+      从最近40条消息构造上下文，按需补充图片摘要()
+      按帧合并增量并忽略已取消或已过期的回复()
+      若 未收到有效回复且草稿未再编辑则恢复输入
+      按选定回复保存会话快照或创建分支()
+    ChatPromptDialog // [ChatPromptDialog.tsx](../../../src/components/chat/ChatPromptDialog.tsx)
+      读取名称和内容均非空的提示词()
+      按斜杠命令筛选并载入选中项()
+      若 新名称与其他条目冲突则提示重名
+      保存或删除后刷新全局设置并通知编辑器()
+    useChatAutoScroll // [useChatAutoScroll.ts](../../../src/components/chat/useChatAutoScroll.ts)
+      若 用户向上滚动则停止跟随
+      若 向下滚动至距底部32像素内则恢复跟随
+      内容或容器尺寸变化时仅在跟随状态滚到底部()
+      点击跳转按钮时恢复跟随并立即定位到底部()
+  消息呈现
+    智能对话·ChatMarkdown // [ChatMarkdown.tsx](../../../src/components/chat/ChatMarkdown.tsx)
+      按GitHub风格解析Markdown并跳过原始HTML()
+      为代码块显示语言与折叠开关()
+      复制代码后短暂显示操作结果()
+    ReplyCopyButton // [ReplyCopyButton.tsx](../../../src/components/chat/ReplyCopyButton.tsx)
+      若 正在复制则忽略重复操作
+      若 目标为图片则调用后端复制图片，否则写入剪贴板文本
+      显示复制结果并在卸载时清理计时器()
+  图像摘要
+    imageSummary // [imageSummary.ts](../../../src/components/chat/imageSummary.ts)
+      生成独立请求标识并订阅增量和错误事件()
+      发送图片与中文摘要提示，累积返回文本()
+      若 流报错或摘要为空则抛出错误
+      返回 去除首尾空白后最多1600个字符
+      无论成功与否都解除监听并取消残余请求()
+    智能对话·chat_images // [chat_images.rs](../../../src-tauri/src/commands/chat/chat_images.rs)
+      根据是否有参考图选择生成或编辑接口()
+      编辑时读取并校验参考图，构造多部分表单()
+      从响应中提取Base64图片或有效图片地址()
+      若 没有可用图片则返回错误
+      复制时读取图片数据并写入系统剪贴板()
+  请求设置
+    ChatRequestSettings // [ChatRequestSettings.tsx](../../../src/components/chat/ChatRequestSettings.tsx)
+      按文字或图片模式显示当前配置组()
+      区分Codex共享配置与自定义连接参数()
+      按模式更新模型或图片选项并显示配置问题()
+    useChatSettings // [useChatSettings.ts](../../../src/components/chat/useChatSettings.ts)
+      加载文字与图片配置组并监听Codex设置变更()
+      若 活动配置已不存在则切回Codex并保存
+      按模式新增、切换、上移或删除配置组()
+      合并连续编辑并在发送请求前写完待保存配置()
+    智能对话·chat_settings // [chat_settings.rs](../../../src-tauri/src/commands/chat/chat_settings.rs)
+      读取设置文件，若 文件不存在则使用默认设置
+      保存前检查配置标识非空、不重复且不占用保留值
+      原子写入配置文件()
+      若 选择Codex则读取共享配置，否则按模式查找并校验自定义连接
+  对话服务
+    chat模块 // [mod.rs](../../../src-tauri/src/commands/chat/mod.rs)
+      公开对话命令与图片处理模块(chat_cmds, chat_images)
+      公开配置读写与解析模块(chat_settings)
+    chat_cmds // [chat_cmds.rs](../../../src-tauri/src/commands/chat/chat_cmds.rs)
+      按请求标识登记取消信号并解析服务配置()
+      按协议选择responses或chat/completions端点与消息字段()
+      若 接口返回失败状态则向本次请求发送错误事件
+      缓冲分块数据，逐条解析SSE并发送文本增量()
+      若 收到[DONE]则结束读取，流结束时处理尾部数据
+      请求结束后清理登记并通知前端()
+  变更示例·新增消息类型
+    建议查看 对话窗口 → 消息呈现 → 对话服务
+    需确认 流式返回中断或切换会话时草稿和滚动位置如何处理？
+    智能对话·关联模块 // [偏好设置](../01-%E5%BA%94%E7%94%A8%E5%9F%BA%E7%A1%80/%E5%81%8F%E5%A5%BD%E8%AE%BE%E7%BD%AE.tree)
+    智能对话·回归参考 // [chatComposer](../../../tests/chatComposer.test.mjs) [chatMarkdown](../../../tests/chatMarkdown.test.mjs) [chatAutoScroll](../../../tests/chatAutoScroll.test.mjs)
+  现有流程·发送文本并中止流式回复
+    检查请求、图片导入和配置状态，等待配置写入后订阅本次事件 // [ChatEditor.tsx](../../../src/components/chat/ChatEditor.tsx)
+    按请求标识登记取消信号，解析事件流并发送增量 // [chat_cmds.rs](../../../src-tauri/src/commands/chat/chat_cmds.rs)
+      结束时处理尾部数据并清理登记，接口失败时通知对应请求
+    按帧合并内容，忽略取消或过期的回复 // [ChatEditor.tsx](../../../src/components/chat/ChatEditor.tsx)
+      未收到有效回复且用户没有再编辑时恢复输入
+    回归检查·取消后立即输入新内容，核对迟到的回复与旧草稿均未覆盖新输入

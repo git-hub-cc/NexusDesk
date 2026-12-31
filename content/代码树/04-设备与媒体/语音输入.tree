@@ -1,0 +1,56 @@
+语音输入
+  全局输入
+    GlobalSpeechInput // [GlobalSpeechInput.tsx](../../../src/components/GlobalSpeechInput.tsx)
+      创建关闭时完成转写的语音输入面板()
+      将识别文本交给系统粘贴命令()
+      若 自动填入失败则提示文本已复制到剪贴板
+      面板关闭时销毁当前窗口()
+    speech_input // [speech_input.rs](../../../src-tauri/src/speech_input.rs)
+      定义全局语音输入窗口标识为 nexusdesk-speech
+    speechTarget // [speechTarget.ts](../../../src/features/speech/utils/speechTarget.ts)
+      记录当前目标为指定窗格的编辑器、终端或Git输入区()
+      读取时返回最近设置的目标，清除后返回空
+  识别偏好
+    SpeechRecognitionSettings // [SpeechRecognitionSettings.tsx](../../../src/components/layout/SpeechRecognitionSettings.tsx)
+      读取识别偏好并显示模型、语言及采集选项()
+      更新数值设置时校验输入并保存偏好()
+    语音输入·speechPreferences // [speechPreferences.ts](../../../src/features/speech/utils/speechPreferences.ts)
+      从本地存储读取麦克风标识，未设置时使用空值
+      解析识别设置并将旧模型迁移到SenseVoice Small()
+      保留支持的语言和降噪偏好，限制数值范围
+      若 解析失败则返回默认设置
+  音频采集
+    语音输入·speechMicrophone // [speechMicrophone.ts](../../../src/features/speech/utils/speechMicrophone.ts)
+      枚举音频输入设备并按选择请求麦克风()
+      尝试恢复音频上下文并检查运行状态()
+      区分指定设备不可用和其他启动错误并生成提示()
+    语音输入·speechBuffer // [speechBuffer.ts](../../../src/components/editor/speech/speechBuffer.ts)
+      若 已有活动会话则拒绝重复占用
+      按16千赫采样率追加数据，超过24秒容量则返回失败
+      每次按顺序取出最多12秒采样，将未读部分放回队首
+      并发调用复用正在执行的任务，仅允许所属会话释放占用
+  语音转写
+    SpeechToText // [SpeechToText.tsx](../../../src/components/editor/speech/SpeechToText.tsx)
+      获取会话并准备识别模型和麦克风()
+      采集时将样本写入缓冲区，按语音停顿或分段条件触发转写
+      发生采集故障时尝试恢复设备，失败则显示错误
+      暂停时保留会话，结束时释放麦克风并处理剩余采样
+      提交识别文本并清理会话资源()
+    语音输入·stt_cmds // [stt_cmds.rs](../../../src-tauri/src/commands/speech/stt_cmds.rs)
+      检查模型文件并按需下载，报告准备进度()
+      按模型加载或复用引擎并规范化语言参数()
+      校验采样数据，在识别过程中检查取消状态()
+      按过滤设置处理识别文本并返回结果()
+    speech模块 // [mod.rs](../../../src-tauri/src/commands/speech/mod.rs)
+      公开语音识别命令模块stt_cmds()
+  变更示例·增加录音结束方式
+    建议查看 全局输入 → 音频采集 → 语音转写
+    需确认 重复停止或麦克风断开时能否避免重复提交？
+    语音输入·关联模块 // [命令行](../01-%E5%BA%94%E7%94%A8%E5%9F%BA%E7%A1%80/%E5%91%BD%E4%BB%A4%E8%A1%8C.tree) [偏好设置](../01-%E5%BA%94%E7%94%A8%E5%9F%BA%E7%A1%80/%E5%81%8F%E5%A5%BD%E8%AE%BE%E7%BD%AE.tree)
+    语音输入·回归参考 // [speechFinish](../../../tests/speechFinish.test.mjs) [speechMicrophone](../../../tests/speechMicrophone.test.mjs)
+  现有流程·关闭全局输入面板并填入文字
+    以关闭时完成转写的方式挂载 SpeechToText // [GlobalSpeechInput.tsx](../../../src/components/GlobalSpeechInput.tsx)
+    处理音频与转写结果，将识别文本交给调用方 // [SpeechToText.tsx](../../../src/components/editor/speech/SpeechToText.tsx)
+    通过 paste_text 请求系统粘贴，自动填入失败时提示已复制 // [GlobalSpeechInput.tsx](../../../src/components/GlobalSpeechInput.tsx)
+      面板关闭后销毁当前窗口
+    回归检查·在可编辑控件和无法自动填入的目标上分别检查文字、提示与窗口清理

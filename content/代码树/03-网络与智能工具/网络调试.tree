@@ -1,0 +1,77 @@
+网络调试
+  请求编辑
+    HttpEditor // [HttpEditor.tsx](../../../src/components/editor/http/HttpEditor.tsx)
+      按###拆分请求并记录起始行与名称()
+      解析方法、网址和请求头，空行后收集正文
+      若 缺少方法或网址则跳过该段
+      发送选中请求并显示耗时、状态与响应预览()
+      若 用户取消则按请求标识通知后端
+    网络调试·curlToHttp // [curlToHttp.ts](../../../src/features/http/utils/curlToHttp.ts)
+      参数 ← 按引号、转义与续行拆分命令()
+      若 不是curl、含命令替换或存在未知选项则返回空
+      校验单个HTTP或HTTPS地址、方法与请求头()
+      若 有数据且未指定内容类型则补充表单类型
+      返回 请求行、请求头与用&拼接的数据
+  请求执行
+    http模块 // [mod.rs](../../../src-tauri/src/commands/http/mod.rs)
+      公开请求命令模块(http_cmds)
+      通过该模块提供发送与取消入口()
+    http_cmds // [http_cmds.rs](../../../src-tauri/src/commands/http/http_cmds.rs)
+      若 超时或响应大小上限非正则返回错误
+      按请求标识登记取消通道()
+      若 正文引用附件则限量读取本地或SFTP文件
+      构造请求并等待响应或取消信号()
+      分块读取响应，超过上限则标记截断并停止
+      返回 状态码、响应头、正文与截断标记
+  响应解析
+    网络调试·httpResponsePreview // [httpResponsePreview.ts](../../../src/features/http/utils/httpResponsePreview.ts)
+      查找连续至少512个Base64候选字符()
+      保留首尾各64个字符并记录省略区间()
+      复制时将选区两端映射回原文偏移()
+      若 选区边界落在省略标记内则扩至原区间边界
+    网络调试·httpStreamExtraction // [httpStreamExtraction.ts](../../../src/features/http/utils/httpStreamExtraction.ts)
+      递归收集JSON模板中{{content}}所在路径()
+      按SSE事件、完整JSON或逐行JSON拆分响应()
+      跳过空记录、[DONE]与解析失败的记录
+      按路径拼接字符串并返回命中次数()
+      独立扫描解码后的网址，去重并按扩展名分类
+    网络调试·httpBase64Extraction // [httpBase64Extraction.ts](../../../src/features/http/utils/httpBase64Extraction.ts)
+      还原Unicode转义与转义斜杠()
+      逐个匹配含Base64载荷的data地址()
+      若 长度或填充不合法则跳过
+      按完整地址去重并按媒体类型区分图像、视频、音频与文件()
+  网络监控
+    网络调试·NetworkMonitor.tsx // [NetworkMonitor.tsx](../../../src/components/NetworkMonitor.tsx)
+      订阅请求更新并汇总关联操作()
+      显示状态、收发字节、耗时与流状态()
+      选择记录时展示请求与响应详情()
+      按用户操作复制报文、导出记录或清空列表()
+    网络调试·networkMonitor.ts // [networkMonitor.ts](../../../src/features/network/utils/networkMonitor.ts)
+      定义请求记录(标识, 方法, 地址, 开始时间, 耗时)
+      记录状态码、收发字节与双向报文()
+      可选记录采集来源、重试序号、流状态与归档错误()
+  消息检查
+    NetworkInspector // [NetworkInspector.tsx](../../../src/components/NetworkInspector.tsx)
+      读取操作详情与请求、响应报文()
+      按消息类型生成字段列表和内容卡片()
+      将文本、结构化内容与工具调用分区显示()
+    网络调试·NetworkMessage // [NetworkMessage.tsx](../../../src/components/NetworkMessage.tsx)
+      尝试将报文解析为JSON()
+      若 解析失败则显示原文
+      递归呈现对象与数组，按节点切换展开状态()
+    网络调试·networkInspection // [networkInspection.ts](../../../src/features/network/utils/networkInspection.ts)
+      解析请求输入与响应条目并建立调用标识索引()
+      按工具结果标识与输入前缀匹配后续请求()
+      将关联记录归入同一操作()
+      按选中记录提取可读消息与操作详情()
+  变更示例·新增响应展示方式
+    建议查看 请求执行 → 响应解析 → 消息检查
+    需确认 分块未结束、内容损坏或取消时是否误判为完整响应？
+    网络调试·关联模块 // [代码编辑](../02-%E9%A1%B9%E7%9B%AE%E4%B8%8E%E7%BC%96%E8%BE%91/%E4%BB%A3%E7%A0%81%E7%BC%96%E8%BE%91.tree)
+    网络调试·回归参考 // [httpResponsePreview](../../../tests/httpResponsePreview.test.mjs) [httpStreamExtraction](../../../tests/httpStreamExtraction.test.mjs)
+  现有流程·发送选中请求并限制响应大小
+    从当前请求段解析方法、地址、头和正文，缺少方法或地址则跳过 // [HttpEditor.tsx](../../../src/components/editor/http/HttpEditor.tsx)
+    检查超时与大小上限，按请求标识登记取消通道 // [http_cmds.rs](../../../src-tauri/src/commands/http/http_cmds.rs)
+      分块读取响应，超过上限时停止并返回截断标记
+    显示状态和响应预览，取消时携带对应请求标识 // [HttpEditor.tsx](../../../src/components/editor/http/HttpEditor.tsx)
+    回归检查·分别触发主动取消和超限截断，核对状态、正文范围与下一次请求

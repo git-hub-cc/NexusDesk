@@ -1,0 +1,72 @@
+图谱关联
+  树图预览
+    TreeGraphPreview // [TreeGraphPreview.tsx](../../../src/components/editor/graph/TreeGraphPreview.tsx)
+      遍历 树节点并生成图节点、连线与标签()
+      若 节点关联文件则生成文件卡片()
+      按定位请求跳转到图节点或源码位置()
+      处理子树复制与粘贴()
+    图谱关联·treeGraph // [treeGraph.ts](../../../src/features/graph/utils/treeGraph.ts)
+      按缩进确定目标行与子树结束位置()
+      若 修改节点则保留对应缩进与换行符()
+      若 提取子树则递归查找目标并返回后代()
+      按可用宽度适配标签()
+  关联视图
+    GraphView // [GraphView.tsx](../../../src/components/relations/GraphView.tsx)
+      加载分类和当前分区的文件关联()
+      若 收到定位信号则查找节点路径并选中()
+      若 拖入文件则过滤已有链接并生成新增项()
+      更新关联后刷新视图()
+    RelationalView // [RelationalView.tsx](../../../src/components/relations/RelationalView.tsx)
+      从当前窗格取得活动标签与项目根目录()
+      若 当前视图不支持关联则跳过查询
+      按活动文件和索引修订更新关联列表()
+    RelatedFileCard // [RelatedFileCard.tsx](../../../src/components/relations/RelatedFileCard.tsx)
+      从路径提取文件名与相对位置()
+      展示关联目标并响应打开操作()
+  图谱数据
+    useGraphData // [useGraphData.ts](../../../src/hooks/useGraphData.ts)
+      汇总左右窗格中已打开的.tree文本作为覆盖内容()
+      串行查询图谱索引(项目根目录, 覆盖内容, 可选节点名)
+      若 索引、链接或树文本变化则延迟40毫秒刷新()
+      若 反向查询期间切换项目则拒绝结果
+      最后一个订阅者退出时解除监听()
+    图谱关联·graphData // [graphData.ts](../../../src/features/graph/utils/graphData.ts)
+      创建共享快照与订阅集合()
+      刷新时记录项目根目录与请求标记()
+      若 请求已失效或项目已切换则丢弃结果
+      发布分类、节点计数与错误信息()
+  索引服务
+    graph模块 // [mod.rs](../../../src-tauri/src/commands/graph/mod.rs)
+      导出分类操作命令(graph_cmds)
+      导出索引查询服务(graph_index)
+    图谱关联·graph_cmds // [graph_cmds.rs](../../../src-tauri/src/commands/graph/graph_cmds.rs)
+      读取分类及其关联文件()
+      按操作创建或编辑分类、添加、移动或移除文件关联()
+      提供图谱同步数据()
+    图谱关联·graph_index // [graph_index.rs](../../../src-tauri/src/commands/graph/graph_index.rs)
+      刷新项目索引并解析树文件()
+      移除失效记录并更新变化节点()
+      使用编辑器文本覆盖磁盘版本参与查询()
+      若 指定节点名则构建反向树()
+      返回 分类与节点统计快照
+  变更示例·扩展树节点操作
+    建议查看 树图预览 → 图谱数据 → 索引服务
+    需确认 同名节点、未保存文本和删除文件如何影响反向树？
+    图谱关联·关联模块 // [文件管理](%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86.tree) [代码编辑](%E4%BB%A3%E7%A0%81%E7%BC%96%E8%BE%91.tree)
+    图谱关联·回归参考 // [treeGraph](../../../tests/treeGraph.test.mjs) [graphData](../../../tests/graphData.test.mjs) [graph_index](../../../src-tauri/tests/unit/commands/graph_index/tests.rs)
+  现有流程·从树节点打开关联文件
+    TreeGraphPreview 按路径和文本请求解析 // [预览](../../../src/components/editor/graph/TreeGraphPreview.tsx)
+      仅普通树且文本含左方括号时发起请求
+      路径或内容不再匹配时忽略旧结果
+    fsApi.parseTreeFileLinks 调用 parse_tree_file_links // [接口](../../../src/utils/api.ts) [命令](../../../src-tauri/src/commands/files/fs_cmds.rs)
+      tree_file_links 逐行解析链接并保留源码行号 // [解析](../../../src-tauri/src/core/fs.rs)
+      节点标题去掉双斜线后的注释，文件列表仍保留注释内的链接
+    预览按行号绑定文件卡片，解析失败时清空链接并记录错误
+    验证预览和工作区索引指向同一文件 // [链接测试](../../../src-tauri/tests/unit/core/fs/markdown_link_tests.rs)
+  现有流程·按节点名查询反向树
+    useGraphData 汇总左右窗格文本并排队查询 // [查询入口](../../../src/hooks/useGraphData.ts)
+    fsApi.queryGraphIndex 调用 query_graph_index // [接口](../../../src/utils/api.ts) [索引](../../../src-tauri/src/commands/graph/graph_index.rs)
+      切换根目录时重置索引，只遍历分类中未标为缺失的文件
+      编辑器文本优先于磁盘内容，版本和覆盖文本都未变化时复用缓存
+      单个文件更新失败时移除该项并汇总错误
+    验证同名计数、反向路径和移除后的结果 // [索引测试](../../../src-tauri/tests/unit/commands/graph_index/tests.rs) [共享查询](../../../tests/graphData.test.mjs)

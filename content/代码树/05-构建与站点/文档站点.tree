@@ -1,0 +1,80 @@
+文档站点
+  站点配置
+    文档站点·package // [package.json](../../website/package.json)
+      开发前准备静态资源并启动本地Astro服务()
+      构建时依次准备资源、检查类型、生成静态页面、建立Pagefind索引并检查链接()
+    astro.config // [astro.config.mjs](../../website/astro.config.mjs)
+      从环境变量读取站点地址和部署子路径，缺省时使用项目Pages地址()
+      输出带末尾斜杠的静态路由，为Markdown代码块启用深色高亮()
+    文档站点·tsconfig // [tsconfig.json](../../website/tsconfig.json)
+      继承Astro严格类型配置并包含生成的类型声明()
+      排除构建产物目录dist()
+    Prettier // [.prettierrc.json](../../website/.prettierrc.json)
+      加载Astro格式化插件并使用单引号()
+      为astro文件指定专用解析器()
+  内容集合
+    content.config // [content.config.ts](../../website/src/content.config.ts)
+      递归加载文档目录中的Markdown文件()
+      校验标题、描述、分组及图标名称，补齐排序、推荐标记和图标默认值()
+      收集首页展示字段并注册documents集合()
+  页面路由
+    文档站点·index // [index.astro](../../website/src/pages/index.astro)
+      读取并渲染首页文档，按顺序整理推荐功能()
+      组合工作台预览、功能场景和下载入口()
+    文档路由 // [[...id].astro](../../website/src/pages/docs/%5B...id%5D.astro)
+      为首页以外的文档生成静态路径，按分组和顺序计算上一篇与下一篇()
+      渲染正文并提取二三级标题生成目录()
+      按文档标识插入对应演示，生成源文件链接时单独处理更新记录()
+    404 // [404.astro](../../website/src/pages/404.astro)
+      显示页面未找到提示，提供首页和快速开始入口()
+    文档站点·Base // [Base.astro](../../website/src/layouts/Base.astro)
+      按页面参数生成标题、描述和规范网址()
+      加载全局样式，组合站点导航、搜索弹窗与页面内容()
+  搜索导航
+    SearchDialog // [SearchDialog.astro](../../website/src/components/SearchDialog.astro)
+      点击搜索入口或按Ctrl或Command加K打开弹窗()
+      输入变化时递增查询序号，延迟加载Pagefind并检索关键词()
+      取前八条结果，若查询序号已过期则丢弃返回值
+      显示标题和摘要，区分无结果与检索失败状态()
+    文档站点·paths // [paths.ts](../../website/src/lib/paths.ts)
+      统一部署路径末尾的斜杠，移除文档标识末尾的/index后拼接地址()
+      提供仓库地址供导航和源码链接复用()
+  图标组件
+    Icon // [Icon.astro](../../website/src/components/Icon.astro)
+      按名称查找内置路径或工作台图标，未知名称则报错
+      按尺寸和描边参数绘制路径或引用SVG符号()
+    icons // [icons.ts](../../website/src/lib/icons.ts)
+      维护内置图标路径与工作台图标名称列表()
+      导出图标名称类型供组件约束参数()
+    WorkspaceIcon // [WorkspaceIcon.astro](../../website/src/components/WorkspaceIcon.astro)
+      接收工作台图标名称和尺寸，未指定尺寸时使用14()
+      复用通用图标组件并统一描边宽度()
+  页面样式
+    global // [global.css](../../website/src/styles/global.css)
+      定义配色、字体、间距与页面布局()
+      根据屏幕宽度调整导航、首页展示和文档栏位()
+    prose // [prose.css](../../website/src/styles/prose.css)
+      设置正文标题、段落、列表及链接的排版()
+      为代码块、表格和图片设置展示与溢出规则()
+  站点发布
+    check-links // [check-links.mjs](../../website/scripts/check-links.mjs)
+      递归扫描生成页面中的链接和资源地址，跳过外部目标()
+      核对部署子路径、目标文件和章节锚点()
+      若 存在错误则汇总来源页面和无效地址并以失败状态退出
+    prepare-assets // [prepare-assets.mjs](../../website/scripts/prepare-assets.mjs)
+      复制应用标志和文档附件到公共目录()
+      读取图标名称，合并Lucide图标与项目自定义SVG并写入工作台图标文件()
+    deploy-pages // [deploy-pages.yml](../../../.github/workflows/deploy-pages.yml)
+      配置Pages部署地址并构建站点()
+      若 事件为拉取请求则跳过部署，否则上传静态产物并发布到GitHub Pages
+  变更示例·新增文档页面
+    建议查看 内容集合 → 页面路由 → 搜索导航
+    需确认 构建后的链接和搜索结果能否打开新页面？
+    文档站点·关联模块 // [站点演示](%E7%AB%99%E7%82%B9%E6%BC%94%E7%A4%BA.tree)
+    文档站点·回归参考 // [check-links](../../website/scripts/check-links.mjs)
+  现有流程·检索文档并丢弃过期结果
+    在页面布局中挂载搜索弹窗 // [Base.astro](../../website/src/layouts/Base.astro)
+    点击或快捷键打开搜索，输入变化时更新查询序号 // [SearchDialog.astro](../../website/src/components/SearchDialog.astro)
+      延迟加载 Pagefind，旧序号的结果直接丢弃
+      展示前八条结果，分别处理空结果与检索失败
+    回归检查·连续输入两个关键词，让首次请求后返回，核对列表仍属于第二次输入

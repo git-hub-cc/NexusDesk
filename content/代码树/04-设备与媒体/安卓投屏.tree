@@ -1,0 +1,134 @@
+安卓投屏
+  设备连接
+    AndroidConnectionSettings // [AndroidConnectionSettings.tsx](../../../src/components/layout/AndroidConnectionSettings.tsx)
+      刷新设备列表并标明未授权、版本过低或版本未知的设备()
+      若 已打开投屏页则在投屏页选择和刷新设备
+      保存提醒音量并按终端标签、倒数行号和正则表达式配置提醒()
+    安卓投屏·adb_runtime // [adb_runtime.rs](../../../src-tauri/src/commands/android/adb_runtime.rs)
+      优先使用已配置的ADB服务地址()
+      若 本地服务已就绪则复用，否则启动并等待响应
+      记录自启动进程句柄和无线端点，重启后尝试恢复连接
+      关闭时仅终止由应用启动的服务进程()
+    android模块 // [mod.rs](../../../src-tauri/src/commands/android/mod.rs)
+      公开投屏和标签音频命令，供应用内部调用显示器常亮模块()
+  投屏工作区
+    AndroidMirrorWorkspace // [AndroidMirrorWorkspace.tsx](../../../src/components/editor/android/AndroidMirrorWorkspace.tsx)
+      将投屏组件保持在固定父节点下并跟踪标签所在窗格()
+      监听容器尺寸与位置变化，在动画帧中对齐目标区域()
+      跨窗格移动时保留连接和解码器，关闭标签时解除监听
+    AndroidMirrorPanel // [AndroidMirrorPanel.tsx](../../../src/components/editor/android/AndroidMirrorPanel.tsx)
+      选择USB或无线设备，连接后启动视频接收和音频路由()
+      按画面尺寸映射指针坐标并转发触控、按键与剪贴板内容()
+      切换可见性时同步会话显示状态，副屏输入前记录页面基准
+      分别处理投屏启动失败和音频故障，断开时停止会话并释放资源
+    mirrorInitialPage // [mirrorInitialPage.ts](../../../src/components/editor/android/mirrorInitialPage.ts)
+      在首页输入前将画面采样为48×64像素并记录原始尺寸()
+      输入后1.5秒内检测是否离开首页，按120毫秒间隔采样
+      逐个比较4×4像素区域，任一区域达到8个变化像素则判为不匹配
+      页面状态变化时通知调用方，重置时清空基准和计时器
+  应用窗口
+    AndroidAppManager // [AndroidAppManager.tsx](../../../src/components/editor/android/AndroidAppManager.tsx)
+      按设备序列号加载应用并按关键词筛选()
+      对所选应用执行启动、强行停止或卸载操作()
+      操作期间限制重复提交，结束后更新状态或显示错误
+    AndroidRecentApps // [AndroidRecentApps.tsx](../../../src/components/editor/android/AndroidRecentApps.tsx)
+      面板可见且设备就绪时加载最近应用，忽略过期响应
+      定期查询已打开的应用窗口，跳过重叠请求
+      按应用和用户打开或关闭窗口，遇到副屏限制时提示用户
+      操作完成后同步窗口列表并处理手机主屏显示结果()
+    android_app_windows // [android_app_windows.rs](../../../src-tauri/src/commands/android/android_app_windows.rs)
+      解析最近任务，保留应用顺序、包名和安卓用户标识()
+      查找启动入口并为目标应用准备独立显示窗口()
+      启动期间检查取消状态并核对焦点应用、用户和显示器()
+      检测受保护窗口，记录副屏限制并处理启动失败或窗口关闭()
+  文件传输
+    安卓投屏·AndroidFileManager // [AndroidFileManager.tsx](../../../src/components/editor/android/AndroidFileManager.tsx)
+      按当前设备和目录加载文件树，忽略已失效的目录响应
+      处理多选、拖放、复制粘贴、重命名和删除操作()
+      修改后刷新受影响目录，展开时按需加载子项
+      按文件类型打开预览，关闭或请求失效时释放媒体缓存
+    安卓投屏·androidTransfer // [androidTransfer.ts](../../../src/features/android/utils/androidTransfer.ts)
+      过滤重复路径及已选目录下的子项()
+      复制时记录安卓文件列表，粘贴时判断剪贴板来源()
+      安卓来源执行设备内复制，本地来源逐项上传
+      下载时按顶层路径传输并汇总结果()
+  视频通道
+    安卓投屏·android_mirror // [android_mirror.rs](../../../src-tauri/src/commands/android/android_mirror.rs)
+      校验设备版本并查找ADB及scrcpy服务文件()
+      分配会话，启动设备端服务并连接视频、音频和控制通道()
+      读取视频包并附加发送时间，按会话转发控制消息()
+      按可见性及电源设置更新常亮请求，停止时恢复屏幕并清理端口转发()
+    安卓投屏·mirror_video_socket // [mirror_video_socket.rs](../../../src-tauri/src/commands/android/mirror_video_socket.rs)
+      绑定本地套接字并校验连接请求路径()
+      按帧数、字节数和等待时间限制队列，丢弃积压帧()
+      按需先发送解码配置，再发送视频帧并等待接收确认
+      若 通道进入回退状态则交由备用路径发送
+    androidMirror.worker // [androidMirror.worker.js](../../../src/workers/androidMirror.worker.js)
+      接收视频包并从配置数据解析H.264编码参数()
+      若 数据过期或解码队列过载则重置解码器并等待关键帧
+      等待期间跳过非关键帧，不可见时释放输出帧
+      绘制到离屏画布，首帧或尺寸改变时通知主线程()
+    mirrorVideoMetrics // [mirrorVideoMetrics.ts](../../../src/components/editor/android/mirrorVideoMetrics.ts)
+      校验12字节包头、有效载荷长度及可选的8字节发送时间()
+      提取配置标记、关键帧标记和时间戳()
+      按时间戳关联提交与输出，记录解码、绘制和过载恢复耗时()
+      汇总样本数、95分位和最大值后重置统计()
+  屏幕控制
+    mirror_display_power // [mirror_display_power.rs](../../../src-tauri/src/commands/android/mirror_display_power.rs)
+      在Windows创建电源请求并设置显示器常亮标志()
+      若 创建或设置失败则返回错误
+      会话释放时清除常亮请求并回收句柄，失败时记录警告
+    mirror_gesture // [mirror_gesture.rs](../../../src-tauri/src/commands/android/mirror_gesture.rs)
+      根据画面尺寸、方向和手势类型规划起点与终点()
+      限制滑动范围并保留方向和时序，跳过仅有一个像素的移动轴
+      连续点击复用同一位置，拖动时从按下位置滑向画面边缘
+  投屏音频
+    mirrorAudio // [mirrorAudio.ts](../../../src/components/editor/android/mirrorAudio.ts)
+      接收48千赫双声道有符号16位小端PCM采样()
+      将交错采样转换为左右声道并按音频时钟排队播放()
+      若 通信停顿后积压过多则丢弃过期音频
+    MirrorAppAudio // [MirrorAppAudio.java](../../../src-tauri/android/MirrorAppAudio.java)
+      按应用UID创建采集与静音混音规则()
+      启动录音，将选中音频发往桌面，持续读取并丢弃静音通道数据
+      监听控制连接并原地更新应用匹配规则()
+      连接结束时释放录音资源()
+  标签音频
+    androidTabAudioStore // [androidTabAudioStore.ts](../../../src/stores/androidTabAudioStore.ts)
+      跟踪已连接设备并登记标签音源和投屏音频控制器()
+      串行执行输出切换，避免同一设备的音频路由冲突()
+      启动手机播放前暂停冲突音源，失败时尝试恢复先前播放状态
+      停止时清除标签播放记录并恢复相应音频路由()
+    android_tab_audio // [android_tab_audio.rs](../../../src-tauri/src/commands/android/android_tab_audio.rs)
+      按窗口和设备建立手机播放器并登记会话()
+      音乐播放时缓存曲目并转发播放控制，网页播放时接收采样流
+      在停止或窗口关闭时断开采集并释放播放器()
+    browser_tab_audio // [browser_tab_audio.js](../../../src-tauri/src/commands/android/browser_tab_audio.js)
+      扫描页面及可访问子框架中正在播放的媒体元素()
+      捕获音轨并在收到非静音采样后才切换输出()
+      将采样发送到桌面端，媒体源变化时移除旧采集
+      停止时恢复原静音状态并断开音频节点()
+    TabAudio // [TabAudio.java](../../../src-tauri/android/TabAudio.java)
+      查找手机内置扬声器并设置首选输出()
+      按播放模式接收实时采样或用MediaPlayer加载音乐()
+      处理播放、暂停和定位指令，回报进度及结束状态
+      播放结束或连接断开时释放音频资源()
+  提示音
+    androidAlertStore // [androidAlertStore.ts](../../../src/stores/androidAlertStore.ts)
+      保存目标设备、提醒规则及音量设置()
+      从终端底部定位指定行并拼接自动换行的文本()
+      优先使用试听音量，将有效值限制在1%至100%并调用手机播放命令()
+    AlertSound // [AlertSound.java](../../../src-tauri/android/AlertSound.java)
+      读取提示音文件并解码为音频采样()
+      按指定增益配置播放音量并通过手机音频输出播放()
+      播放完成后释放音频资源，异常时报告失败
+  变更示例·扩展设备文件拖放
+    建议查看 设备连接 → 文件传输
+    需确认 传输中设备断开时如何清理进度和临时文件？
+    安卓投屏·关联模块 // [文件管理](../02-%E9%A1%B9%E7%9B%AE%E4%B8%8E%E7%BC%96%E8%BE%91/%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86.tree)
+    安卓投屏·回归参考 // [androidFileManager](../../../tests/androidFileManager.test.mjs) [androidTransfer](../../../tests/androidTransfer.test.mjs) [android_app_windows.rs](../../../src-tauri/src/commands/android/android_app_windows.rs) [android_mirror.rs](../../../src-tauri/src/commands/android/android_mirror.rs) [mirror_gesture.rs](../../../src-tauri/src/commands/android/mirror_gesture.rs)
+  现有流程·从剪贴板粘贴到设备目录
+    按当前设备和目录处理粘贴，目录响应失效时忽略 // [AndroidFileManager.tsx](../../../src/components/editor/android/AndroidFileManager.tsx)
+    过滤重复路径与已选目录下的子项，按剪贴板来源分派 // [androidTransfer.ts](../../../src/features/android/utils/androidTransfer.ts)
+      安卓来源执行设备内复制，本地来源逐项上传
+    修改后刷新受影响目录，展开时按需加载子项 // [AndroidFileManager.tsx](../../../src/components/editor/android/AndroidFileManager.tsx)
+    回归检查·同时选择父目录和子文件再粘贴，切换设备后核对没有重复项或旧列表

@@ -1,0 +1,116 @@
+文件管理
+  文件管理·文件系统
+    文件管理·fs // [fs.rs](../../../src-tauri/src/core/fs.rs)
+      浅层枚举目录并区分缺失、空目录和读取失败()
+      解码文本并提取Markdown和树文件链接()
+      若 路径移动则按新旧位置重新计算受影响的文档链接()
+    文件管理·fs_cmds // [fs_cmds.rs](../../../src-tauri/src/commands/files/fs_cmds.rs)
+      初始化项目数据库并同步指定范围的索引()
+      按请求返回目录、二进制数据或文本快照()
+      若 按快照保存则检查预期版本后写入()
+      为逻辑分类或图谱准备终端工作目录()
+    files模块 // [mod.rs](../../../src-tauri/src/commands/files/mod.rs)
+      导出文件系统命令(fs_cmds)
+      导出原生文件拖放命令(file_drag)
+  读写历史
+    文件管理·text_file // [text_file.rs](../../../src-tauri/src/core/text_file.rs)
+      识别字节序标记并解码文本()
+      若 编码无效或为UTF-32则返回错误
+      准备写入时检查只读属性并保留目标编码()
+      提交前复核文件状态，发生冲突则停止写入()
+    文件管理·local_history // [local_history.rs](../../../src-tauri/src/core/local_history.rs)
+      按文件路径读取最近历史版本()
+      观察磁盘内容并记录变化()
+      保存版本及补丁并清理过期记录()
+      按版本号还原对应文本()
+    LocalHistoryDialog // [LocalHistoryDialog.tsx](../../../src/components/editor/history/LocalHistoryDialog.tsx)
+      首次加载前等待待写入内容落盘()
+      选择版本时比较历史内容与磁盘快照()
+      若 请求已过期则忽略差异结果
+      执行恢复后重新加载版本列表()
+    文件管理·fileOperationHistory // [fileOperationHistory.ts](../../../src/features/files/utils/fileOperationHistory.ts)
+      若 切换项目则清空撤销与重做栈
+      记录新操作时清空重做栈()
+      组合操作按逆序撤销、正序重做()
+      若 重放成功则将操作移至另一侧栈
+      否则 保留栈记录与已完成的步骤进度
+  路径处理
+    文件管理·paths // [paths.ts](../../../src/utils/paths.ts)
+      规范化路径并生成比较键()
+      识别盘符根目录与共享根目录()
+      按路径边界判断相同或包含关系()
+      为同名文件生成可区分的显示标题()
+    path_operations // [path_operations.rs](../../../src-tauri/src/core/path_operations.rs)
+      生成规范路径键并检测范围重叠()
+      写入期间登记占用范围并使重叠扫描失效()
+      若 扫描仍有效则应用结果
+      操作结束时释放登记()
+    文件管理·linkDirectoryTarget // [linkDirectoryTarget.ts](../../../src/features/files/utils/linkDirectoryTarget.ts)
+      登记目录元素与打开回调()
+      拖动悬停时查找目标行并延迟展开()
+      若 目标变化或拖动结束则取消旧计时器()
+  新建重命名
+    CreateNameDialog // [CreateNameDialog.tsx](../../../src/components/explorer/CreateNameDialog.tsx)
+      聚焦名称输入框并按需选中主文件名()
+      若 正在提交则忽略重复请求
+      校验名称后调用创建回调()
+      若 失败则显示原因并允许更正
+    RenameFileDialog // [RenameFileDialog.tsx](../../../src/components/explorer/RenameFileDialog.tsx)
+      以原文件名打开名称对话框()
+      若 名称未变则返回
+      若 操作忙或项目已切换则拒绝提交
+      重命名并记录操作历史，仍在原项目时提示索引待更新()
+  删除保护
+    useDeleteConfirmation // [useDeleteConfirmation.tsx](../../../src/components/explorer/useDeleteConfirmation.tsx)
+      接收删除请求并显示确认对话框()
+      按用户选择结束等待并返回确认结果()
+      若 删除受阻则展示阻止原因()
+    文件管理·delete_guard // [delete_guard.rs](../../../src-tauri/src/core/delete_guard.rs)
+      若 目标不是目录或为符号链接则跳过递归
+      遍历 目录树中的条目
+        在Windows上检查删除权限与占用情况()
+        若 读取或检查失败则在删除前中止
+  文件拖放
+    FileTreeDragImage // [FileTreeDragImage.tsx](../../../src/components/explorer/FileTreeDragImage.tsx)
+      提取可见条目标题及剩余数量()
+      挂载拖动预览并设置拖动图像()
+      需要原生预览时将样式与内容绘制到画布()
+    fileDrag // [fileDrag.ts](../../../src/components/explorer/fileDrag.ts)
+      识别物理文件、关联文件与多选路径()
+      合并并去重拖动条目()
+      按来源准备本地或安卓拖动数据与预览()
+    file_drag // [file_drag.rs](../../../src-tauri/src/commands/files/file_drag.rs)
+      根据路径与来源创建原生拖放数据对象()
+      附加自定义格式及可选预览图()
+      在窗口内启动原生拖放()
+    文件管理·file_drag_virtual // [file_drag_virtual.rs](../../../src-tauri/src/commands/files/file_drag_virtual.rs)
+      为虚拟文件生成描述符列表()
+      若 接收方请求文件内容
+        按索引打开对应数据流并返回()
+  剪贴板
+    clipboard模块 // [mod.rs](../../../src-tauri/src/commands/clipboard/mod.rs)
+      导出剪贴板命令(clipboard_cmds)
+      在限定作用域内提供Windows实现(clipboard_windows)
+    文件管理·clipboard_cmds // [clipboard_cmds.rs](../../../src-tauri/src/commands/clipboard/clipboard_cmds.rs)
+      按请求读写剪贴板文本或文件列表()
+      处理文本粘贴并监听桌面剪贴板变化()
+    文件管理·clipboard_windows // [clipboard_windows.rs](../../../src-tauri/src/commands/clipboard/clipboard_windows.rs)
+      注册剪贴板格式并准备写入数据()
+      将图像编码为DIBV5并写入指定格式()
+      操作结束时释放剪贴板资源()
+  变更示例·扩展重命名行为
+    建议查看 新建重命名 → 路径处理 → 读写历史
+    需确认 重名、撤销及跨目录移动时文档链接是否仍指向原文件？
+    文件管理·关联模块 // [资源浏览](%E8%B5%84%E6%BA%90%E6%B5%8F%E8%A7%88.tree) [标记文档](%E6%A0%87%E8%AE%B0%E6%96%87%E6%A1%A3.tree) [图谱关联](%E5%9B%BE%E8%B0%B1%E5%85%B3%E8%81%94.tree)
+    文件管理·回归参考 // [fileOperationHistory](../../../tests/fileOperationHistory.test.mjs) [path_remap](../../../src-tauri/tests/unit/commands/fs_cmds/path_remap_tests.rs) [markdown_link](../../../src-tauri/tests/unit/core/fs/markdown_link_tests.rs)
+  现有流程·重命名后同步标签、目录和历史
+    名称不变时直接返回，忙碌或项目切换时拒绝提交 // [RenameFileDialog.tsx](../../../src/components/explorer/RenameFileDialog.tsx)
+    renamePhysicalEntry 复用 movePhysicalEntry，等待待写入任务并复核项目版本 // [workspaceStore.ts](../../../src/stores/workspaceStore.ts)
+    fsApi.renameEntry 将源路径、新名称与选项交给 rename_entry // [api.ts](../../../src/utils/api.ts)
+      远程结果是目标路径，本地结果还包含移动明细、链接警告和索引状态 // [fs_cmds.rs](../../../src-tauri/src/commands/files/fs_cmds.rs)
+    若返回时项目已切换，跳过当前工作区的历史和标签更新 // [workspaceStore.ts](../../../src/stores/workspaceStore.ts)
+      无成功项且有错误时直接抛出，部分成功则清空历史并在刷新后报告错误
+      链接或索引警告单独提示，正常改名且路径键变化时登记逆向与正向操作
+      取消旧路径的延迟保存，映射标签，通知文件移动并刷新父目录和逻辑树
+    重放成功才转移栈记录，失败时保留进度 // [fileOperationHistory.ts](../../../src/features/files/utils/fileOperationHistory.ts)
+    回归检查·打开被引用的文件后改名再撤销，核对标签、引用、目录和重做状态

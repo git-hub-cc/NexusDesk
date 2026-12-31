@@ -1,0 +1,96 @@
+项目管理
+  项目创建
+    CreateProjectDialog // [CreateProjectDialog.tsx](../../../src/components/layout/CreateProjectDialog.tsx)
+      读取默认保存位置并允许选择父目录()
+      校验项目名称并拼接目标路径()
+      若 校验通过则调用创建回调(目标路径)
+      若 创建失败则显示错误并恢复输入
+    项目管理·project_cmds // [project_cmds.rs](../../../src-tauri/src/commands/projects/project_cmds.rs)
+      解析启动参数、已保存项目和待打开文件()
+      根据请求打开独立实例或切换项目实例()
+      向目标实例移交待打开的文件与地址()
+      关闭时记录项目路径()
+    projects模块 // [mod.rs](../../../src-tauri/src/commands/projects/mod.rs)
+      导出项目实例命令(project_cmds)
+      导出远程连接与快照命令(remote_cmds, snapshot_cmds)
+  项目克隆
+    CloneProjectDialog // [CloneProjectDialog.tsx](../../../src/components/layout/CloneProjectDialog.tsx)
+      读取保存位置及仓库平台设置()
+      按平台查询仓库或从输入地址推导项目名()
+      校验目标路径并分配克隆请求编号()
+      若 用户取消则按编号请求停止克隆()
+    项目管理·clone_service // [clone_service.rs](../../../src-tauri/src/clone_service.rs)
+      启动独立克隆进程并传入仓库与目标信息()
+      工作进程执行仓库克隆()
+      等待结束期间检查取消信号()
+      若 已取消则终止子进程，否则检查退出状态
+  项目定位
+    openProject // [openProject.ts](../../../src/features/workspace/utils/openProject.ts)
+      若 桌面端要求远程项目新开窗口则启动独立实例并返回
+      若 非桌面端、快照或远程路径则在工作区设置项目并返回
+      若 当前窗口切换到不同项目且数据库修改未获确认则中止
+      等待文件与全局设置写入完成()
+      若 请求新窗口则打开独立实例
+      否则 移交待打开文件和起始页网址并切换实例()
+    projectLocation // [projectLocation.ts](../../../src/features/workspace/utils/projectLocation.ts)
+      读取本地存储中的项目保存位置()
+      若 未设置或读取失败则返回桌面目录
+      记住非空路径，存储不可用时保持对话框可用()
+    project_file_message // [project_file_message.rs](../../../src-tauri/src/project_file_message.rs)
+      在Windows窗口安装消息接收处理器()
+      向目标窗口发送文件路径并接收打开请求()
+      若 投递失败则显示错误提示
+  远程连接
+    SftpConnectDialog // [SftpConnectDialog.tsx](../../../src/components/layout/SftpConnectDialog.tsx)
+      校验主机、端口与用户名并请求连接()
+      若 主机尚未受信任则显示指纹并等待确认
+      打开远程项目目录并保存连接信息()
+      启动远程终端，发生异常时关闭连接并显示错误()
+    remote // [remote.ts](../../../src/features/workspace/utils/remote.ts)
+      从SFTP地址拆分连接标识和远程路径()
+      若 参数中无远程路径则调用原生命令
+      若 为本地上传则复用相同目标的在途请求()
+      将文件操作映射为远程命令并返回结果()
+    remote_cmds // [remote_cmds.rs](../../../src-tauri/src/commands/projects/remote_cmds.rs)
+      建立远程连接并返回主机指纹与主目录()
+      将文件操作转交对应连接的工作线程()
+      处理远程终端启动、输入、缩放与关闭()
+      按请求重新连接或释放连接资源()
+  项目快照
+    snapshot // [snapshot.ts](../../../src/features/workspace/utils/snapshot.ts)
+      提交标识 ← 读取窗口地址中的snapshot参数()
+      返回 是否存在非空提交标识
+    项目管理·snapshot_cmds // [snapshot_cmds.rs](../../../src-tauri/src/commands/projects/snapshot_cmds.rs)
+      校验提交标识并解析目标提交()
+      在项目快照目录创建分离HEAD的Git工作树()
+      打开快照窗口并按允许列表限制命令()
+      清理时移除临时工作树()
+  工作区状态
+    workspaceStore // [workspaceStore.ts](../../../src/stores/workspaceStore.ts)
+      按项目管理最近记录、固定标签与窗格会话()
+      汇总编辑器待同步内容并跟踪写入及格式化任务()
+      切换项目前检查数据库修改并处理待写入内容()
+      维护物理目录、逻辑分类与索引修订状态()
+    useWorkspaceWatcher // [useWorkspaceWatcher.ts](../../../src/hooks/useWorkspaceWatcher.ts)
+      合并文件事件并刷新已打开的外部变更文件()
+      每批最多刷新4个受影响的已加载目录()
+      若 事件溢出或规则变化则全量同步项目索引
+      否则 仅同步受影响的外部路径()
+      若 索引变化且项目仍有效则重新加载逻辑树()
+    项目管理·workspaceFile // [workspaceFile.ts](../../../src/features/workspace/utils/workspaceFile.ts)
+      检查目标类型并拒绝不支持的远程预览()
+      若 已打开的标签有内容则复用内容、版本与编码
+      否则 若 为可编辑文本则读取内容与版本快照()
+      异步读取后复核项目、请求与最新标签列表()
+      在目标窗格打开或激活文件()
+  变更示例·新增项目打开方式
+    建议查看 项目定位 → 工作区状态
+    需确认 快速切换项目时旧请求会不会覆盖当前项目？
+    项目管理·关联模块 // [工作区布局](../01-%E5%BA%94%E7%94%A8%E5%9F%BA%E7%A1%80/%E5%B7%A5%E4%BD%9C%E5%8C%BA%E5%B8%83%E5%B1%80.tree) [文件管理](%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86.tree)
+    项目管理·回归参考 // [recentProjects](../../../tests/recentProjects.test.mjs) [remoteWorkspace](../../../tests/remoteWorkspace.test.cjs)
+  现有流程·在当前窗口切换本地项目
+    先区分远程、快照和非桌面分支，再处理本地桌面项目 // [openProject.ts](../../../src/features/workspace/utils/openProject.ts)
+    同窗切换不同项目时调用 confirmOpenDatabaseChanges 确认数据库修改，取消则留在原项目 // [workspaceStore.ts](../../../src/stores/workspaceStore.ts)
+    等待待写文件与全局设置，移交待打开文件和起始页网址 // [openProject.ts](../../../src/features/workspace/utils/openProject.ts)
+      新窗口请求另启实例，当前窗口切换走实例切换路径
+    回归检查·在数据库有未保存修改时取消一次再保存切换，核对目标项目和初始标签

@@ -1,0 +1,87 @@
+发行安装
+  自动发布
+    release // [release.yml](../../../.github/workflows/release.yml)
+      检测版本号变化并确定发布标签()
+      校验安装脚本，解析外部软件版本并缓存已验证的下载文件()
+      构建四种安装包，归档软件来源和安装产物()
+      静默安装、切换版本并卸载，验证通过后发布到GitHub并按条件提交WinGet更新()
+    package-windows // [package-windows.mjs](../../../scripts/package-windows.mjs)
+      未指定版本时选择base、models和online，拒绝未知版本并去重()
+      若 包含full则检查软件目录并预制离线安装包
+      逐版叠加配置，非base版按文件大小检查并补齐语音模型和词表()
+      运行Tauri构建，将最新NSIS安装包按应用版本和版本类型复制到release目录()
+  基础配置
+    tauri.conf // [tauri.conf.json](../../../src-tauri/tauri.conf.json)
+      配置开发服务器、前端构建命令和主窗口初始属性()
+      声明媒体和文本文件关联，打包运行库、图标及许可文件()
+      默认使用简体中文NSIS模板按计算机安装()
+    tauri.base.conf // [tauri.base.conf.json](../../../src-tauri/tauri.base.conf.json)
+      选择基础版安装钩子，切换到基础版时清理随包模型()
+    tauri.windows.conf // [tauri.windows.conf.json](../../../src-tauri/tauri.windows.conf.json)
+      将当前架构的ConPTY和OpenConsole映射到运行目录()
+      随包附带ConPTY许可文件()
+    default // [default.json](../../../src-tauri/capabilities/default.json)
+      匹配主窗口、语音窗口、安卓应用窗口和项目窗口标签()
+      授予路径打开、对话框、全局快捷键及窗口管理权限()
+  版本配置
+    tauri.full.conf // [tauri.full.conf.json](../../../src-tauri/tauri.full.conf.json)
+      在模型配置之上选用完整版离线软件安装钩子()
+    tauri.online.conf // [tauri.online.conf.json](../../../src-tauri/tauri.online.conf.json)
+      在模型配置之上选用在线版WinGet安装钩子()
+    tauri.model.conf // [tauri.model.conf.json](../../../src-tauri/tauri.model.conf.json)
+      将量化模型和词表映射到指定修订号的SenseVoice目录()
+    tauri.ocr.conf // [tauri.ocr.conf.json](../../../src-tauri/tauri.ocr.conf.json)
+      将OCR资源目录中的文件打包到应用识别资源目录()
+  运行依赖
+    ensure-vc-runtime // [ensure-vc-runtime.ps1](../../../src-tauri/ensure-vc-runtime.ps1)
+      按目标架构查询注册表，运行库版本和文件满足要求时直接返回()
+      下载并验证微软安装程序签名，按检测结果安装或修复()
+      返回成功、需要重启或安装失败的退出码()
+    download-full-software // [download-full-software.mjs](../../../scripts/download-full-software.mjs)
+      解析软件清单并选择匹配架构和格式的安装包()
+      若 仅解析版本则输出下载信息并结束
+      按SHA-256验证缓存或下载文件，提取所需目录并记录来源()
+    prepare-full-software // [prepare-full-software.ps1](../../../scripts/prepare-full-software.ps1)
+      逐个压缩便携软件目录，单独复制唯一的LibreOffice安装包()
+      计算文件摘要并生成软件清单，若总大小超过1400 MiB则终止打包
+  软件安装
+    install-full-software // [install-full-software.ps1](../../../src-tauri/install-full-software.ps1)
+      检查软件清单、系统安装状态和内置程序文件()
+      按软件类型部署便携包或调用LibreOffice安装程序()
+      汇总安装状态并向安装钩子返回退出码()
+    install-online-software // [install-online-software.ps1](../../../src-tauri/install-online-software.ps1)
+      定位WinGet并逐项安装功能依赖，记录执行日志()
+      收集失败软件并写入报告，记录是否需要重启()
+  安装模板
+    发行安装·installer.nsi // [installer.nsi](../../../src-tauri/installer.nsi)
+      初始化安装界面，检测已有版本并处理升级或卸载选择()
+      在复制应用文件前后执行安装钩子，写入快捷方式和卸载信息()
+      卸载时移除应用文件并执行卸载钩子()
+    发行安装·installer.wxs // [installer.wxs](../../../src-tauri/installer.wxs)
+      按WiX模板声明产品、安装目录和升级规则()
+      将应用文件、资源和快捷方式编入安装组件及功能()
+  安装钩子
+    installer-hooks // [installer-hooks.nsh](../../../src-tauri/installer-hooks.nsh)
+      安装前检查VC运行库并迁移旧版，失败则中止，需重启则设置标志()
+      安装后执行版本专属操作并注册浏览器及HTTP和HTTPS协议()
+      卸载时移除注册信息，仅清理仍指向本程序的协议命令()
+    installer-base-hooks // [installer-base-hooks.nsh](../../../src-tauri/installer-base-hooks.nsh)
+      删除指定OCR模型、字典和随包语音模型文件()
+      尝试移除已清空的资源和模型目录()
+    installer-full-hooks // [installer-full-hooks.nsh](../../../src-tauri/installer-full-hooks.nsh)
+      安装前释放软件清单和安装脚本，逐包调用离线安装流程()
+      处理脚本退出码并清理临时安装包()
+    installer-online-hooks // [installer-online-hooks.nsh](../../../src-tauri/installer-online-hooks.nsh)
+      安装后执行在线安装脚本，按退出码标记重启()
+      若 依赖安装失败则保留主程序并提示失败项和重试入口
+  变更示例·新增可选安装内容
+    建议查看 版本配置 → 运行依赖 → 安装钩子
+    需确认 在线、完整及离线安装时资源缺失如何处理？
+    发行安装·关联模块 // [构建工具](%E6%9E%84%E5%BB%BA%E5%B7%A5%E5%85%B7.tree)
+    发行安装·回归参考 // [fullSoftwareInstaller](../../../tests/fullSoftwareInstaller.test.mjs) [onlineSoftwareInstaller](../../../tests/onlineSoftwareInstaller.test.mjs)
+  现有流程·选择 Windows 安装版本并收集产物
+    校验并去重版本，默认构建 base、models 和 online // [package-windows.mjs](../../../scripts/package-windows.mjs)
+      选择 full 时先校验软件目录并准备离线包，非 base 版本检查模型及词表
+      逐版叠加配置执行构建，按应用版本和类型收集 NSIS 安装包
+    安装 full 版时逐包执行离线安装，处理退出码并清理临时包 // [installer-full-hooks.nsh](../../../src-tauri/installer-full-hooks.nsh)
+    回归检查·分开检查默认版本清单、离线包缺失提示及各版本产物名称

@@ -1,0 +1,128 @@
+浏览器
+  浏览工作区
+    BrowserEditor // [BrowserEditor.tsx](../../../src/components/editor/browser/BrowserEditor.tsx)
+      若 标签从未激活且当前不可见则暂不创建视图
+      按标签地址选择内置页面、导航首页或原生网页()
+      校验输入地址并在导航时更新标签与历史记录()
+      切换历史项时激活对应视图，开始新导航时清理前进分支
+      根据加载结果更新标题、错误状态与窗口布局()
+    BrowserToolbar // [BrowserToolbar.tsx](../../../src/components/editor/browser/BrowserToolbar.tsx)
+      提交地址栏时将当前输入交给导航处理器()
+      若 非输入法组字状态下按Escape则还原当前地址并全选
+      按历史状态启用前进、后退与刷新按钮()
+      转交首页、书签、密码与扩展操作()
+    BrowserSettings // [BrowserSettings.tsx](../../../src/components/layout/BrowserSettings.tsx)
+      读取下载线程数、开发者工具和导航新标签偏好()
+      若 线程数不是1至16之间的整数则使用4
+      保存偏好并按开关更新开发者工具设置()
+  窗口调度
+    浏览器·browserPool // [browserPool.ts](../../../src/features/browser/utils/browserPool.ts)
+      创建会话标识并通知后端清理旧网页()
+      用窗口名、会话标识和随机标识生成新视图标签()
+      按标签页登记焦点偏好与打开回调()
+      若 15秒内未完成则报告超时
+      结束时移除登记并清除计时器()
+    browserVisibility // [browserVisibility.ts](../../../src/features/browser/utils/browserVisibility.ts)
+      查找实际可见的对话框、菜单、拖动层与全屏遮罩()
+      若 标签未激活或宽高非正则标记不可见
+      若 文档全屏或存在遮挡则记录隐藏原因
+      返回 可见性、判定原因与文档隐藏状态
+    browser_layout_state // [browser_layout_state.rs](../../../src-tauri/src/commands/browser/browser_layout_state.rs)
+      若 版本号不高于该视图已处理版本则忽略
+      若 视图不活动或不可见则释放它占用的窗格
+      若 版本号不高于目标窗格版本则忽略
+      替换左侧或右侧窗格的当前视图并返回需隐藏的旧视图()
+    浏览器·browser_native // [browser_native.rs](../../../src-tauri/src/commands/browser/browser_native.rs)
+      定位Windows原生子窗口与WebView2控制器()
+      隐藏时按场景处理音频并尝试挂起视图()
+      显示时恢复视图与原有静音状态()
+      监听弹窗关闭并清理关联状态()
+  书签链接
+    BrowserBookmarks // [BrowserBookmarks.tsx](../../../src/components/editor/browser/BrowserBookmarks.tsx)
+      加载导航数据并订阅书签变化()
+      若 正在打开书签编辑器则忽略重复操作
+      打开时按当前网址查找最新书签()
+      保存或删除前重新读取导航数据并写回变更()
+    browser_links // [browser_links.js](../../../src-tauri/src/commands/browser/browser_links.js)
+      忽略已处理的点击、下载链接和不支持的协议()
+      识别新窗口目标、搜索结果与带修饰键的点击()
+      按点击类型交给应用新标签入口或浏览器窗口处理()
+  下载管理
+    浏览器·BrowserDownloads // [BrowserDownloads.tsx](../../../src/components/editor/browser/BrowserDownloads.tsx)
+      订阅下载事件并在窗口重新聚焦时同步记录()
+      按下载标识合并记录，忽略旧版本或重复版本
+      显示进度、大小、失败原因与取消入口()
+      若 下载由进行中变为完成则按时间间隔限制自动打开目录
+    浏览器·browser_downloads // [browser_downloads.rs](../../../src-tauri/src/commands/browser/browser_downloads.rs)
+      监听原生下载并登记进度与取消操作()
+      若 满足并行条件则划分字节区间并校验分段响应
+      持续汇总接收字节，跟踪原生或并行下载状态()
+      完成或中断时更新记录并移除取消操作()
+  扩展管理
+    浏览器·BrowserExtensions // [BrowserExtensions.tsx](../../../src/components/editor/browser/BrowserExtensions.tsx)
+      若 不是Windows环境则隐藏扩展入口
+      面板打开且视图就绪时刷新列表，忽略过期结果
+      按当前视图标签接收安装事件并在完成后刷新()
+      处理打开扩展页与移除请求，失败时显示原因()
+    浏览器·browser_extensions.rs // [browser_extensions.rs](../../../src-tauri/src/commands/browser/browser_extensions.rs)
+      校验网页标签与所属窗口()
+      枚举已安装扩展并解析可打开的扩展页面()
+      按请求安装扩展或打开指定页面()
+      若 目标为不可移除的内置扩展则拒绝删除
+    浏览器·browser_extensions.js // [browser_extensions.js](../../../src-tauri/src/commands/browser/browser_extensions.js)
+      若 不是顶层HTTPS扩展商店页面则退出
+      识别Edge或Chrome商店的详情页与可用安装按钮()
+      从页面定位扩展标识并转交安装请求()
+  表单填充
+    BrowserPasswords // [BrowserPasswords.tsx](../../../src/components/editor/browser/BrowserPasswords.tsx)
+      选择CSV文件并调用导入命令()
+      显示导入、更新与跳过数量并触发重新填充()
+      若 用户未确认明文导出风险则取消导出
+      选择保存位置并报告导出数量()
+    浏览器·browser_passwords // [browser_passwords.rs](../../../src-tauri/src/commands/browser/browser_passwords.rs)
+      校验密码库管理请求是否来自可信本地视图()
+      导入时限制CSV大小，解析行并合并已有条目
+      加密保存密码库，填充时只选取当前来源的条目
+      核对页面来源后处理登录信息暂存与提交()
+    browser_autofill // [browser_autofill.js](../../../src-tauri/src/commands/browser/browser_autofill.js)
+      若 页面来源不匹配或不是顶层页面则退出
+      扫描可见登录字段并跳过设置新密码的表单()
+      若 账号唯一或已匹配则填充空字段，否则提供账号选择
+      监听表单变化与用户交互，延迟重新扫描()
+  页面集成
+    browser_adguard_probe // [browser_adguard_probe.js](../../../src-tauri/src/commands/browser/browser_adguard_probe.js)
+      若 不在顶层或探测已启动则退出
+      向扩展后台查询过滤引擎初始化状态()
+      若 已就绪则跳转至就绪通知地址
+      否则在10秒期限内每隔100毫秒重试
+    browser_gemini // [browser_gemini.js](../../../src-tauri/src/commands/browser/browser_gemini.js)
+      若 不是Gemini顶层页面或提示词为空则退出
+      等待编辑器可见且可输入()
+      尝试插入提示词，失败时使用备用写入方式()
+    browser_video_progress // [browser_video_progress.js](../../../src-tauri/src/commands/browser/browser_video_progress.js)
+      从YouTube观看页提取视频标识并绑定播放器()
+      若 正在播放广告或视频标识不匹配则跳过恢复
+      首次就绪时恢复有效进度并按视频标识保存播放位置()
+      若 播放结束或剩余不足2秒则删除进度
+  浏览命令
+    browser模块 // [mod.rs](../../../src-tauri/src/commands/browser/mod.rs)
+      公开浏览命令、下载、扩展与密码模块()
+      在模块内部维护布局状态()
+      仅在Windows上引入原生视图控制模块()
+    浏览器·browser_cmds // [browser_cmds.rs](../../../src-tauri/src/commands/browser/browser_cmds.rs)
+      开始会话并清理旧的子视图与弹窗()
+      校验会话、目标地址与代理配置后创建网页视图()
+      注册导航、加载结果、标题与全屏事件监听()
+      按布局版本处理窗格切换、位置与显隐请求()
+      执行导航和历史操作，关闭时释放页面状态()
+  变更示例·增加标签页行为
+    建议查看 浏览工作区 → 窗口调度 → 浏览命令
+    需确认 隐藏、复用和关闭窗口后事件是否发给正确标签？
+    浏览器·关联模块 // [工作区布局](../01-%E5%BA%94%E7%94%A8%E5%9F%BA%E7%A1%80/%E5%B7%A5%E4%BD%9C%E5%8C%BA%E5%B8%83%E5%B1%80.tree)
+    浏览器·回归参考 // [browserLifecycle](../../../tests/browserLifecycle.test.mjs) [browserPool](../../../tests/browserPool.test.mjs)
+  现有流程·创建网页视图并切换标签
+    未激活且不可见的初始标签暂不创建视图，按地址区分内置页面和原生网页 // [BrowserEditor.tsx](../../../src/components/editor/browser/BrowserEditor.tsx)
+    为原生视图生成标签并登记打开回调与焦点偏好 // [browserPool.ts](../../../src/features/browser/utils/browserPool.ts)
+      打开超时则报告失败，结束时移除登记和计时器
+    按活动状态、尺寸、全屏和遮挡情况判断可见性 // [browserVisibility.ts](../../../src/features/browser/utils/browserVisibility.ts)
+    回归检查·打开网页后立即切换标签并弹出菜单，核对焦点、遮挡与恢复显示

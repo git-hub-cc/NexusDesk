@@ -1,0 +1,74 @@
+网址导航
+  导航首页
+    NavigationHome // [NavigationHome.tsx](../../../src/components/navigation/NavigationHome.tsx)
+      加载导航数据与搜索配置并订阅同步结果()
+      若 加载期间发生本地编辑则保留本地改动
+      若 查询为空或未选引擎则跳过搜索
+      逐个用编码后的查询替换%s，第二个起在新标签打开
+      仅允许编辑自定义分类，删除站点前请求确认()
+    navigationEvents // [navigationEvents.ts](../../../src/components/navigation/navigationEvents.ts)
+      订阅导航数据变更并转交事件详情()
+      发起加载或收到变更时递增版本号()
+      若 已销毁或加载版本落后则丢弃返回值
+    useNavigationNewTab // [useNavigationNewTab.ts](../../../src/components/navigation/useNavigationNewTab.ts)
+      读取全局偏好(nexusdesk.browser.navigationNewTab)
+      仅当值为布尔真时启用新标签打开
+  站点编辑
+    NavigationSiteDialog // [NavigationSiteDialog.tsx](../../../src/components/navigation/NavigationSiteDialog.tsx)
+      若 正在保存或上传则忽略重复提交
+      校验非空名称与HTTP或HTTPS站点地址()
+      若 上传图标则校验图片格式与512 KiB上限
+      保存规范化地址、图标、描述与代理选项()
+    NavigationSiteIcon // [NavigationSiteIcon.tsx](../../../src/components/navigation/NavigationSiteIcon.tsx)
+      若 图标来自精灵图则按坐标显示对应区域
+      若 是内嵌图片则直接加载
+      若 是桌面端远程图标则进入可视区域后按地址复用请求
+      若 加载失败则显示默认图标
+  站点数据
+    navigationData // [navigationData.ts](../../../src/components/navigation/navigationData.ts)
+      尝试解析本地分类和站点()
+      若 本地数据有效则将我的导航置顶、调整服务分类顺序并补齐站点标识
+      否则加载内置数据，按分类标识合并并在分类内去重
+      保存时写入本地设置并广播变更()
+    01资源 // [01资源.json](../../../src/assets/navigation/data/01%E8%B5%84%E6%BA%90.json)
+      读取资源分类标识、名称与站点列表()
+      按原顺序提供教育等资源链接及图标信息()
+    02服务 // [02服务.json](../../../src/assets/navigation/data/02%E6%9C%8D%E5%8A%A1.json)
+      读取服务分类标识、名称与站点列表()
+      按原顺序提供文件传输与格式转换等服务入口()
+  搜索引擎
+    searchConfig // [searchConfig.ts](../../../src/components/navigation/searchConfig.ts)
+      校验分类数组及各项的标签和值()
+      逐组校验引擎列表与引擎字段()
+      若 结构无效则抛出配置错误
+      返回 分类列表与引擎映射
+    00engines // [00engines.json](../../../src/assets/navigation/data/00engines.json)
+      按显示顺序提供搜索分类标签与分类值()
+      按分类值提供引擎名称与查询地址模板()
+  导航同步
+    NavigationSyncSettings // [NavigationSyncSettings.tsx](../../../src/components/navigation/NavigationSyncSettings.tsx)
+      读取连接状态与已选同步内容()
+      按用户选择切换服务商、连接或断开同步()
+      显示同步状态与错误信息()
+    网址导航·navigationSync // [navigationSync.ts](../../../src/components/navigation/navigationSync.ts)
+      按同步选项将导航、逻辑分区与图谱任务串行入队()
+      同步前记录本地快照并跳过未变化的常规推送()
+      若 同步期间本地导航已变化则保留新修改并安排再次同步
+      否则合并云端我的导航与本地其他分类，更新代理偏好和快照
+      按同步项目记录错误并通知订阅者()
+    navigation_cmds // [navigation_cmds.rs](../../../src-tauri/src/commands/desktop/navigation_cmds.rs)
+      校验调用窗口和图标地址()
+      若 协议、响应类型或声明大小不符合要求则返回空
+      分块读取并检查累计大小，必要时识别ICO文件头
+      返回 带媒体类型的内嵌图标地址
+  变更示例·增加站点字段
+    建议查看 站点编辑 → 站点数据 → 导航同步
+    需确认 旧数据缺少字段或同步冲突时如何保留本地编辑？
+    网址导航·关联模块 // [浏览器](%E6%B5%8F%E8%A7%88%E5%99%A8.tree) [偏好设置](../01-%E5%BA%94%E7%94%A8%E5%9F%BA%E7%A1%80/%E5%81%8F%E5%A5%BD%E8%AE%BE%E7%BD%AE.tree)
+    网址导航·回归参考 // [navigation](../../../tests/navigation.test.mjs) [navigationSync](../../../tests/navigationSync.test.mjs)
+  现有流程·保存站点并通知其他页面
+    保存或上传期间忽略重复提交，要求非空名称与 HTTP 或 HTTPS 地址 // [NavigationSiteDialog.tsx](../../../src/components/navigation/NavigationSiteDialog.tsx)
+      上传图标时校验格式和大小，提交规范化地址与站点选项
+    保存本地设置并广播变更，读取时补齐标识和调整分类顺序 // [navigationData.ts](../../../src/components/navigation/navigationData.ts)
+      本地数据不可用时按分类合并内置数据并去重
+    回归检查·两个导航页同时打开，编辑站点后核对另一页和重启后的结果

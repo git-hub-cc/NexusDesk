@@ -1,0 +1,95 @@
+偏好设置
+  设置页面
+    SettingsPage // [SettingsPage.tsx](../../../src/components/layout/SettingsPage.tsx)
+      渲染设置标题与说明()
+      插入当前设置项()
+      转交页面按键事件()
+    BasicSettings // [BasicSettings.tsx](../../../src/components/layout/BasicSettings.tsx)
+      读取已保存主题与调试开关()
+      选择主题时更新页面属性并保存()
+      切换调试模式时写入调试偏好()
+    SoftwareSettings // [SoftwareSettings.tsx](../../../src/components/layout/SoftwareSettings.tsx)
+      载入软件状态与安装来源()
+      按关键字检索已安装及可用软件()
+      若 已选中可操作软件
+        执行所选安装或卸载操作()
+        刷新软件状态并报告失败项()
+  自动保存
+    useSettingsAutosave // [useSettingsAutosave.ts](../../../src/utils/useSettingsAutosave.ts)
+      若 未启用自动保存则跳过
+      若 启用草稿则暂存序列化值
+      默认延迟500毫秒提交最新变更()
+      同一设置键按队列串行写入()
+      若 成功且草稿仍匹配
+        清除已提交草稿()
+      若 写入失败
+        保留草稿并显示保存错误()
+    usePersistentState // [usePersistentState.ts](../../../src/hooks/usePersistentState.ts)
+      订阅持久化状态变更()
+      若 解码失败则使用初始值
+      新值 ← 直接赋值或调用更新函数(当前值)
+      按作用域写入全局偏好或项目状态()
+    偏好设置·uiPersistence // [uiPersistence.ts](../../../src/utils/uiPersistence.ts)
+      存储键 ← 项目路径键 + 状态分类
+      读取时优先解析待写入值()
+      写入时缓存序列化值()
+      若 为快照则仅保留内存状态
+      若 允许持久化界面状态
+        延迟300毫秒批量写入()
+        首笔变更最多等待两秒()
+  全局配置
+    偏好设置·globalSettings // [globalSettings.ts](../../../src/utils/globalSettings.ts)
+      加载全局设置并建立变更监听()
+      更新缓存并排队记录旧值与新值()
+      遍历 待写入记录
+        若 保存成功
+          接收后端合并结果()
+        若 可重试失败
+          指数退避重试(最多间隔30秒)
+      刷新时跳过未提交或读取期间变更的键()
+    global_setting_keys // [global_setting_keys.json](../../../src-tauri/src/commands/settings/global_setting_keys.json)
+      精确匹配集合 ← keys
+      前缀匹配集合 ← prefixes
+    偏好设置·settings_cmds // [settings_cmds.rs](../../../src-tauri/src/commands/settings/settings_cmds.rs)
+      若 设置键不在允许范围则拒绝
+      规范化最近项目路径并去重()
+      合并已有值与提交变更()
+      若 修改调试模式或开发工具开关
+        联动更新对应开关()
+      持久化全局设置并监听外部修改()
+    settings模块 // [mod.rs](../../../src-tauri/src/commands/settings/mod.rs)
+      导出本地设置命令(settings_cmds)
+      导出云同步命令(cloud_sync)
+  云端同步
+    偏好设置·cloud_sync // [cloud_sync.rs](../../../src-tauri/src/commands/settings/cloud_sync.rs)
+      按平台选择仓库接口()
+      校验仓库连接与访问配置()
+      读取云端数据与同步基准()
+      按同步类型合并导航或分区数据()
+      跟踪本地新增与删除项()
+      写回合并结果()
+  软件管理
+    software_manager // [software_manager.rs](../../../src-tauri/src/commands/desktop/software_manager.rs)
+      枚举预装软件与系统软件包()
+      解析WinGet查询结果()
+      校验软件包标识与安装来源()
+      若 命中系统保护清单
+        阻止卸载受保护软件()
+      按操作类型执行安装或卸载并限制等待时间()
+    outdatedSoftware // [outdatedSoftware.ts](../../../src/utils/outdatedSoftware.ts)
+      若 版本缺失则不提示
+      遍历 已确认失效的软件版本
+        若 标识忽略大小写相同且版本精确匹配
+          返回 对应过期提示
+      未命中则不提示
+  变更示例·新增设置项
+    建议查看 设置页面 → 自动保存 → 全局配置
+    需确认 写入失败后草稿是否保留，重启和云端同步如何处理？
+    偏好设置·关联模块 // [应用生命周期](%E5%BA%94%E7%94%A8%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F.tree)
+    偏好设置·回归参考 // [globalSettings](../../../tests/globalSettings.test.cjs) [persistentState](../../../tests/persistentState.test.mjs) [原生单元测试·settings_cmds](../../../src-tauri/tests/unit/commands/settings_cmds/tests.rs) [software_manager.rs](../../../src-tauri/src/commands/desktop/software_manager.rs)
+  现有流程·写入全局偏好并接收外部更新
+    更新本地缓存，按键记录旧值和新值并排队提交 // [globalSettings.ts](../../../src/utils/globalSettings.ts)
+    按精确键或前缀校验后合并已有设置并持久化 // [settings_cmds.rs](../../../src-tauri/src/commands/settings/settings_cmds.rs)
+      新键若未命中允许范围，后端拒绝写入 // [global_setting_keys.json](../../../src-tauri/src/commands/settings/global_setting_keys.json)
+    可重试错误按退避间隔重试，刷新跳过未提交或读取期间变化的键 // [globalSettings.ts](../../../src/utils/globalSettings.ts)
+    回归检查·连续修改同一项并触发外部刷新，核对最新输入和最终落盘值

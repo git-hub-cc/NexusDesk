@@ -1,0 +1,124 @@
+工作区布局
+  窗口标题
+    WindowTitleBar // [WindowTitleBar.tsx](../../../src/components/layout/WindowTitleBar.tsx)
+      同步设备连接状态()
+      若 编辑器全屏
+        显示退出全屏按钮()
+      若 使用常规窗口模式
+        显示窗口标题与系统控制按钮()
+    TitleBar // [TitleBar.tsx](../../../src/components/layout/TitleBar.tsx)
+      生成项目名称与首字标识()
+      刷新最近项目列表()
+      按用户选择打开或创建或克隆项目()
+  面板布局
+    Workspace // [Workspace.tsx](../../../src/components/layout/Workspace.tsx)
+      根据面板可见性组合工作区()
+      若 正在调整面板
+        更新面板尺寸与拖动状态()
+      若 标签拖放结束
+        按目标分组更新标签布局()
+      若 全屏
+        隐藏底部面板()
+    ActivityBar // [ActivityBar.tsx](../../../src/components/layout/ActivityBar.tsx)
+      若 点击当前活动工具
+        切换对应面板可见性()
+      若 点击其他工具
+        激活所选工具面板()
+      同步语音状态与插入目标()
+    Sidebar // [Sidebar.tsx](../../../src/components/layout/Sidebar.tsx)
+      根据侧栏模式渲染文件树或版本面板()
+      定位当前文件时
+        解析活动标签对应路径()
+      拖入模式按钮时判断拖放类型()
+    工作区布局·BottomPanel // [BottomPanel.tsx](../../../src/components/layout/BottomPanel.tsx)
+      按会话目录生成标签()
+      选择底部工具或终端会话()
+      拖动会话时限制横向范围()
+    PanelMinimizeButton // [PanelMinimizeButton.tsx](../../../src/components/layout/PanelMinimizeButton.tsx)
+      可见性字段 ← 查询面板配置(面板)
+      布局状态[可见性字段] ← 假
+  布局状态
+    layoutStore // [layoutStore.ts](../../../src/stores/layoutStore.ts)
+      默认布局 ← 提取非函数状态()
+      项目布局 ← readUI(项目根目录,布局)
+      遍历 默认布局字段
+        若 字段类型匹配且数值字段在0与100之间
+          采用已保存值()
+        否则保留默认值()
+      写回布局状态()
+    工作区布局·workspacePanelSizing // [workspacePanelSizing.ts](../../../src/features/workspace/utils/workspacePanelSizing.ts)
+      可用宽度 ← 分组宽度 − 拖柄宽度
+      若 可用宽度大于零
+        最小占比 ← 取小值(最小像素宽度÷可用宽度,1÷面板数)
+      若 可用宽度非正
+        最小占比 ← 1÷面板数
+      侧栏默认占比 ← 限制范围(默认占比,最小占比,80%)
+  编辑分组
+    EditorGroupPanel // [EditorGroupPanel.tsx](../../../src/components/editor/shared/EditorGroupPanel.tsx)
+      活动标签 ← 读取分组当前标签()
+      按标签类型挂载编辑视图()
+      若 可编辑文件发生保存冲突
+        等待选择(比较差异,载入磁盘版本,覆盖保存)
+        处理冲突期间禁用重复操作()
+    EditorTabs // [EditorTabs.tsx](../../../src/components/editor/shared/EditorTabs.tsx)
+      遍历 分组标签
+        显示文件名与保存状态()
+        若 为投屏标签
+          提供设备音频切换()
+      响应标签激活与排序操作()
+    useEditorSplit // [useEditorSplit.tsx](../../../src/components/editor/shared/useEditorSplit.tsx)
+      若 分栏位置无效
+        位置 ← 50%
+      源码占比 ← 限制范围(位置,20%,80%)
+      源码宽度 ← (容器宽度 − 4像素) × 源码占比
+      移动分隔条时重新计算位置()
+  显示模式
+    EditorModeButtons // [EditorModeButtons.tsx](../../../src/components/editor/shared/EditorModeButtons.tsx)
+      模式列表 ← [源码,预览,双栏]
+      若 禁用双栏
+        移除双栏选项()
+      选中时调用 onChange(模式)
+    useEditorFullscreen // [useEditorFullscreen.ts](../../../src/hooks/useEditorFullscreen.ts)
+      若 网页或投屏或浏览器占用全屏
+        优先退出对应全屏()
+      否则若 进入编辑器全屏
+        保存窗口全屏与最大化状态()
+        设置原生全屏()
+      若 正在退出编辑器全屏
+        还原进入前窗口状态()
+      按页面可见性串行更新常亮请求()
+    editor_display_power // [editor_display_power.rs](../../../src-tauri/src/commands/desktop/editor_display_power.rs)
+      按窗口标识维护常亮锁()
+      若 禁用常亮或窗口最小化
+        释放当前窗口常亮锁()
+      否则若 尚未持锁
+        申请显示器常亮锁()
+      关闭窗口时移除锁记录()
+  格式状态
+    FileFormatStatusBar // [FileFormatStatusBar.tsx](../../../src/components/editor/shared/FileFormatStatusBar.tsx)
+      读取当前标签编码与换行格式()
+      按所选菜单操作
+        重新按指定编码载入文件()
+        切换保存编码或换行符()
+    工作区布局·lineEndings // [lineEndings.ts](../../../src/utils/lineEndings.ts)
+      原格式 ← 扫描换行符(旧文本)
+      若 无换行或仅LF
+        返回 规范化文本
+      若 原格式统一
+        返回 转换换行符(新文本,原格式)
+      若 规范化内容未变
+        返回 原始文本
+      按编辑事务映射未改动的换行位置()
+      新增换行沿用首个原始换行符()
+  变更示例·新增可折叠面板
+    建议查看 面板布局 → 布局状态 → 显示模式
+    需确认 窗口缩小、全屏退出和重开项目后尺寸是否有效？
+    工作区布局·关联模块 // [偏好设置](%E5%81%8F%E5%A5%BD%E8%AE%BE%E7%BD%AE.tree)
+    工作区布局·回归参考 // [bottomPanel](../../../tests/bottomPanel.test.mjs) [workspacePanelSizing](../../../tests/workspacePanelSizing.test.mjs)
+  现有流程·切换工具面板并恢复布局
+    再点当前工具切换可见性，选择其他工具则激活对应面板 // [ActivityBar.tsx](../../../src/components/layout/ActivityBar.tsx)
+    根据可见性组合面板，进入全屏时隐藏底部面板 // [Workspace.tsx](../../../src/components/layout/Workspace.tsx)
+    恢复项目布局时按默认字段逐项校验 // [layoutStore.ts](../../../src/stores/layoutStore.ts)
+    按项目路径区分状态，快照的变更仅保留在内存 // [uiPersistence.ts](../../../src/utils/uiPersistence.ts)
+    数值越界或字段类型不匹配时保留默认值 // [layoutStore.ts](../../../src/stores/layoutStore.ts)
+    回归检查·分别调整两个项目的面板，再切换项目检查尺寸和可见性

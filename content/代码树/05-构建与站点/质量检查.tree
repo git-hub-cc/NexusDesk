@@ -1,0 +1,52 @@
+质量检查
+  专项检查
+    check-cli // [check-cli.mjs](../../../scripts/check-cli.mjs)
+      逐项执行根命令、模块和操作帮助，核对输出()
+      检查命令行返回格式和错误码，分别报告两组检查结果()
+    check-desktop // [check-desktop.mjs](../../../scripts/check-desktop.mjs)
+      启动桌面应用并等待临时项目加载，记录启动耗时()
+      验证中文路径保存、外部修改冲突、文件操作、分屏和搜索()
+      按环境执行原生拖放与撤销，重启后核对项目内容和分屏尺寸()
+    check-optional // [check-optional.mjs](../../../scripts/check-optional.mjs)
+      按性能、安卓或语音套件选择用例并校验参数()
+      若 缺少设备序列号、模型、样例或预期文字则报告阻塞并返回2
+      串行执行选中的忽略用例，核对退出码、通过总数和每条用例名称()
+  主题检查
+    check-theme-contrast // [check-theme-contrast.mjs](../../../scripts/check-theme-contrast.mjs)
+      逐主题解析颜色变量，发现循环引用或无效色值则报错
+      计算前景和背景的相对亮度及对比度()
+      若 任一组低于4.5比1则报告配色并失败，否则输出最低对比度
+  原生检查
+    lint-rust // [lint-rust.mjs](../../../scripts/lint-rust.mjs)
+      使用项目工具链和锁定依赖运行Clippy()
+      覆盖工作区全部目标与功能，透传额外参数并返回检查状态()
+    run-rust-tests // [run-rust-tests.mjs](../../../scripts/run-rust-tests.mjs)
+      在独立目录准备测试宿主，根据映射表接入单元测试和集成测试()
+      若 指定--generate-only则生成宿主后结束
+      Windows下配置专用运行脚本，执行Cargo测试并返回退出码()
+    run-windows-rust-binary // [run-windows-rust-binary.mjs](../../../scripts/run-windows-rust-binary.mjs)
+      解析待运行程序路径并定位运行库资源()
+      若 目标文件缺失或内容不同则复制到程序目录
+      透传参数启动程序并返回退出码()
+  桌面拖动
+    drag-desktop // [drag-desktop.ps1](../../../scripts/drag-desktop.ps1)
+      将窗口内的拖动坐标换算为屏幕位置并移动到起点()
+      按下鼠标左键后分24步移动到终点，即使发生异常也释放左键()
+  源码汇总
+    01合并文件名 // [01合并文件名.py](../../../01%E5%90%88%E5%B9%B6%E6%96%87%E4%BB%B6%E5%90%8D.py)
+      递归遍历工作目录并跳过排除目录()
+      按相对路径深度缩进目录和文件，跳过自身与输出文件并写入path.md()
+    02合并文件 // [02合并文件.py](../../../02%E5%90%88%E5%B9%B6%E6%96%87%E4%BB%B6.py)
+      按目录、文件名和扩展名筛选源码，单个文件超过2000行时警告并截断()
+      按内容选择代码围栏长度，生成索引和正文并写入res.md()
+      将最近一次提交导出到patch.md，读取、写入或导出失败时返回错误()
+  变更示例·增加桌面回归检查
+    建议查看 专项检查 → 桌面拖动
+    需确认 失败是否返回非零退出码并清理临时状态？
+    质量检查·关联模块 // [构建工具](%E6%9E%84%E5%BB%BA%E5%B7%A5%E5%85%B7.tree) [测试支撑](../06-%E6%B5%8B%E8%AF%95/%E6%B5%8B%E8%AF%95%E6%94%AF%E6%92%91.tree)
+    验证方式 手动复现上述场景并记录结果
+  现有流程·运行桌面拖放与重启回归
+    启动临时项目并检查文件操作、分屏与搜索 // [check-desktop.mjs](../../../scripts/check-desktop.mjs)
+    启用原生拖放检查时换算屏幕位置，分步移动并确保异常时释放鼠标 // [drag-desktop.ps1](../../../scripts/drag-desktop.ps1)
+    核对撤销和重启后的项目内容与分屏尺寸 // [check-desktop.mjs](../../../scripts/check-desktop.mjs)
+    回归检查·记录环境是否执行了原生拖放，单独核对重启后的持久化结果

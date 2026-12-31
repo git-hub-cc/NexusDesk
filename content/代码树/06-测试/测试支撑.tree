@@ -1,0 +1,20 @@
+测试支撑
+  加载工具
+    loadRemote // [loadRemote.cjs](../../../tests/helpers/loadRemote.cjs)
+      读取 remote.ts 并转译为面向 ES2020 的 CommonJS 模块()
+      在独立上下文中注入模拟 invoke，遇到未声明依赖则抛错()
+      执行转译代码并返回模块导出对象()
+    loadSource // [loadSource.mjs](../../../tests/helpers/loadSource.mjs)
+      读取指定 TypeScript 源文件并转译为 ES2022 目标的 ES 模块()
+      按依赖映射替换导入路径，未命中时保留原路径()
+      将代码编码为 Base64 数据地址，供路径、资源和媒体请求测试导入()
+  样本数据
+    gdstudio-crc32-20261026 // [gdstudio-crc32-20261026.js](../../../tests/fixtures/gdstudio-crc32-20261026.js)
+      读取固定版本脚本作为模拟脚本请求的默认响应()
+      加载测试工作线程代码并核对固定搜索和播放用例的输出()
+    gdstudio-crc32-20261130 // [gdstudio-crc32-20261130.js](../../../tests/fixtures/gdstudio-crc32-20261130.js)
+      将脚本与录制样本中的版本、主机名配对加载()
+      使用样本的编码名称和时间戳回放请求，断言输出与录制值一致()
+    gdstudio-search-20261201 // [gdstudio-search-20261201.json](../../../tests/fixtures/gdstudio-search-20261201.json)
+      解析样本中的原始名称、编码名称、时间戳和预期签名()
+      核对请求中名称的编码形式及解码结果，断言重新编码的对照输入与样本输出不同()

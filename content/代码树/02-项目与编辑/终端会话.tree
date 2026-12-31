@@ -1,0 +1,76 @@
+终端会话
+  会话面板
+    TerminalSession // [TerminalSession.tsx](../../../src/components/layout/TerminalSession.tsx)
+      创建终端视图并应用主题()
+      按会话连接本地或远程终端()
+      转发键盘输入、剪贴板与文件拖放事件()
+      写入输出批次后确认已解析数量()
+      卸载时清理监听与视图()
+    TerminalSettings // [TerminalSettings.tsx](../../../src/components/layout/TerminalSettings.tsx)
+      读取终端配置列表及历史提示透明度()
+      编辑配置名称、命令与图标()
+      将配置变更写回终端状态()
+    terminalStore // [terminalStore.ts](../../../src/stores/terminalStore.ts)
+      根据配置和工作目录判断是否为远程会话()
+      若 为本地会话则先检查启动命令()
+      若 检查失败则记录启动错误并返回
+      创建会话并维护活动会话与焦点请求()
+  目录切换
+    终端会话·terminalCwd // [terminalCwd.ts](../../../src/features/terminal/utils/terminalCwd.ts)
+      解析OSC 7传入的文件地址()
+      若 地址无效或协议不是file则忽略
+      解码路径并按平台还原盘符或共享目录()
+    categoryTerminal // [categoryTerminal.ts](../../../src/components/explorer/categoryTerminal.ts)
+      工作目录 ← 准备分类沙箱(项目, 分类, 分区)
+      若 已切换项目则返回
+      使用Shell配置在沙箱中创建会话()
+      若 成功则打开底部终端面板
+  交互记录
+    终端会话·terminalHistory // [terminalHistory.ts](../../../src/features/terminal/utils/terminalHistory.ts)
+      仅从已识别的Shell提示符提取输入()
+      若 查询不足两个字符则返回空列表
+      按前缀、连续子串、顺序匹配依次排序()
+      同级优先间隔小且较新的命令，最多返回8条
+    终端会话·terminalLinks // [terminalLinks.ts](../../../src/features/terminal/utils/terminalLinks.ts)
+      拼接终端缓冲区中的折行与路径片段()
+      将匹配范围映射到终端行列()
+      结合当前工作目录解析目标文件路径()
+  终端拖放
+    terminalDrop // [terminalDrop.ts](../../../src/features/terminal/utils/terminalDrop.ts)
+      校验路径列表并去重()
+      若 为远程文件则检查连接标识是否匹配
+      若 本地文件拖入远程会话则拒绝
+      按Shell类型引用路径并用空格连接()
+    terminal_drop // [terminal_drop.rs](../../../src-tauri/src/commands/terminal/terminal_drop.rs)
+      为终端所在WebView启用原生文件拖放()
+      接收拖入数据并向目标窗口发送原生拖放事件()
+  输出显示
+    resizeWindowsShellPrompt // [resizeWindowsShellPrompt.ts](../../../src/features/terminal/utils/resizeWindowsShellPrompt.ts)
+      读取缓冲区、光标与提示符所在行()
+      按单元格宽度和屏幕填充计算折行位置()
+      调整尺寸时重排光标行并校正位置()
+    终端会话·terminal_output // [terminal_output.rs](../../../src-tauri/src/commands/terminal/terminal_output.rs)
+      按8 KiB读取输出并放入有界队列()
+      以64 KiB或8毫秒为目标合并批次()
+      若 未确认批次达到4个则等待前端确认
+      结束前等待剩余批次解析完成()
+  进程控制
+    终端会话·terminal_cmds // [terminal_cmds.rs](../../../src-tauri/src/commands/terminal/terminal_cmds.rs)
+      解析并校验启动命令与工作目录()
+      创建伪终端并登记进程和输出通道()
+      按会话处理输入、尺寸变化与关闭请求()
+      进程退出时清理会话并释放资源()
+    terminal模块 // [mod.rs](../../../src-tauri/src/commands/terminal/mod.rs)
+      导出会话控制命令(terminal_cmds)
+      导出文件拖放与输出确认接口(terminal_drop, terminal_output)
+  变更示例·增加启动目录来源
+    建议查看 会话面板 → 目录切换 → 进程控制
+    需确认 目录失效或切换项目时旧会话是否受影响？
+    终端会话·关联模块 // [项目管理](%E9%A1%B9%E7%9B%AE%E7%AE%A1%E7%90%86.tree) [文件管理](%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86.tree)
+    终端会话·回归参考 // [terminalCwd](../../../tests/terminalCwd.test.cjs) [terminalStartup](../../../tests/terminalStartup.test.cjs)
+  现有流程·接收终端输出并识别目录
+    按会话连接本地或远程终端，分批写入输出 // [TerminalSession.tsx](../../../src/components/layout/TerminalSession.tsx)
+    解析 OSC 7 的文件地址，忽略无效地址或非 file 协议 // [terminalCwd.ts](../../../src/features/terminal/utils/terminalCwd.ts)
+      解码路径并按平台还原盘符或共享目录
+    输出批次写入后确认已解析数量，卸载时清理监听和视图 // [TerminalSession.tsx](../../../src/components/layout/TerminalSession.tsx)
+    回归检查·在两个会话交替切换目录，核对带空格的路径与无效地址处理

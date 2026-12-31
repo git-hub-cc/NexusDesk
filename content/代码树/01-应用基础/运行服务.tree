@@ -1,0 +1,76 @@
+运行服务
+  核心模块
+    core模块 // [mod.rs](../../../src-tauri/src/core/mod.rs)
+      导出数据库与文件系统模块()
+      导出版本控制与本地历史模块()
+      导出进程与沙箱及搜索识别模块()
+    process // [process.rs](../../../src-tauri/src/core/process.rs)
+      命令 ← 创建进程命令(程序路径)
+      若 运行于Windows
+        设置无控制台窗口标志()
+      若 需要异步执行
+        转换为异步进程命令()
+      返回 命令
+    运行服务·sandbox // [sandbox.rs](../../../src-tauri/src/core/sandbox.rs)
+      沙箱目录 ← 项目路径哈希 + 安全分类名
+      读取旧链接清单()
+      遍历 待链接资源
+        若 源路径包含沙箱目录
+          拒绝循环链接()
+        若 链接名被普通文件占用
+          返回 入口冲突错误
+        若 现有链接目标不同
+          解除旧链接()
+        补建缺失的资源链接()
+      移除清单内失效链接并保存新清单()
+  日志
+    运行服务·logging.ts // [logging.ts](../../../src/utils/logging.ts)
+      若 处于桌面环境
+        格式化控制台参数与异常堆栈()
+        若 日志队列已达1000条
+          移除最早日志()
+        截取消息前65536个字符并入队()
+        延迟250毫秒批量提交日志()
+        若 已有提交任务则复用该任务
+    运行服务·logging.rs // [logging.rs](../../../src-tauri/src/logging.rs)
+      按日期创建日志目录()
+      区分控制台与Rust日志流()
+      若 日期改变或追加后超过10MiB
+        切换到新日志文件()
+      写入格式化日志行()
+  内存诊断
+    memoryDiagnostics // [memoryDiagnostics.ts](../../../src/utils/memoryDiagnostics.ts)
+      记录窗口标识与标签列表()
+      若 左右分组标签序列变化
+        采集标签变更快照()
+      每15秒记录页面内存快照()
+    运行服务·memory_diagnostics.rs // [memory_diagnostics.rs](../../../src-tauri/src/memory_diagnostics.rs)
+      每15秒采样一次
+        收集应用进程及子进程内存()
+        遍历 浏览器网页视图
+          若 视图可见
+            执行页面采样脚本()
+        记录采样结果或异常()
+    运行服务·memory_diagnostics.js // [memory_diagnostics.js](../../../src-tauri/src/memory_diagnostics.js)
+      读取页面可见性与堆内存用量()
+      媒体列表 ← 查询音频与视频元素()
+      遍历 前16个媒体元素
+        采集播放状态与缓冲范围()
+        读取画面尺寸与丢帧统计()
+      返回 页面指标与媒体总数及明细
+  桌面集成
+    desktop模块 // [mod.rs](../../../src-tauri/src/commands/desktop/mod.rs)
+      导出编辑器常亮控制()
+      导出原生菜单与导航命令()
+      导出软件管理接口()
+  变更示例·扩展诊断记录
+    建议查看 日志 → 内存诊断 → 桌面集成
+    需确认 调试关闭时是否停止采集，日志是否包含敏感数据？
+    运行服务·关联模块 // [偏好设置](%E5%81%8F%E5%A5%BD%E8%AE%BE%E7%BD%AE.tree)
+    运行服务·回归参考 // [前端交互测试·logging](../../../tests/logging.test.mjs) [原生单元测试·logging](../../../src-tauri/tests/unit/logging/tests.rs)
+  现有流程·批量写入控制台日志
+    桌面端格式化消息和堆栈，队列满时淘汰最早记录 // [logging.ts](../../../src/utils/logging.ts)
+      延迟提交，已有提交任务时复用该任务
+    注册 write_console_logs 供前端提交批次 // [lib.rs](../../../src-tauri/src/lib.rs)
+    区分控制台与原生日志，跨日或追加超限时切换文件 // [logging.rs](../../../src-tauri/src/logging.rs)
+    回归检查·在轮转边界连续写入两批日志，核对来源和旧文件内容

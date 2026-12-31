@@ -1,0 +1,64 @@
+标记文档
+  编辑视图
+    MarkdownEditor // [MarkdownEditor.tsx](../../../src/components/editor/markdown/MarkdownEditor.tsx)
+      将当前源码交给render_markdown渲染()
+      解析预览内的本地链接与媒体资源()
+      若 链接带片段则打开目标文档并定位标题()
+      记录媒体进度并在预览隐藏时暂停播放()
+    HtmlEditor // [HtmlEditor.tsx](../../../src/components/editor/markdown/HtmlEditor.tsx)
+      确定预览根目录并生成请求编号()
+      传入文件路径和当前内容启动HTML预览()
+      取得地址后加载预览页面()
+      请求失效时按编号停止预览()
+  表格插入
+    InsertTableDialog // [InsertTableDialog.tsx](../../../src/components/editor/markdown/InsertTableDialog.tsx)
+      初始行列数 ← 3行3列
+      限制行数和列数各为1至100()
+      提交时调用插入回调并关闭对话框()
+  预览定位
+    previewPositions // [previewPositions.ts](../../../src/components/editor/markdown/previewPositions.ts)
+      位置键 ← 项目根目录、窗格与预览标识
+      若 无项目则跳过读写
+      若 横纵偏移均为有限非负数则恢复位置
+      滚动位置按键写入界面状态()
+    标记文档·markdown_preview // [markdown_preview.rs](../../../src-tauri/src/commands/documents/markdown_preview.rs)
+      逐行识别段落、列表、引用、表格与代码块()
+      遇到块边界时输出已收集的内容()
+      处理行内标记、引用链接与高亮()
+      检查链接地址和图片属性并转义文本()
+  文件链接
+    dragLink // [dragLink.ts](../../../src/components/editor/markdown/dragLink.ts)
+      登记可作为拖放目标的编辑器()
+      根据指针位置识别标题并高亮目标()
+      计算两份笔记之间的相对路径()
+      绘制拖动连线并在结束时清除提示()
+    markdownSourceLinks // [markdownSourceLinks.ts](../../../src/components/editor/markdown/markdownSourceLinks.ts)
+      解析指针所在行的链接及其范围()
+      按修饰键状态更新悬停标记()
+      点击有效目标时转交链接打开操作()
+    标记文档·markdownFileLink // [markdownFileLink.ts](../../../src/features/markdown/utils/markdownFileLink.ts)
+      按来源文件目录解析相对地址()
+      区分网络共享路径与Windows盘符路径()
+      将解析后的文件交给工作区打开()
+  双向链接
+    标记文档·wikiLink // [wikiLink.ts](../../../src/components/editor/markdown/wikiLink.ts)
+      若 选区位于完整双括号链接内
+        返回 整段范围与原有别名
+      若 刚输入双左括号则返回新建范围
+      补全时计算光标两侧的路径范围并纳入已有闭括号()
+    wikiLinkCompletion // [wikiLinkCompletion.ts](../../../src/components/editor/markdown/wikiLinkCompletion.ts)
+      若 只读、有选区或缺少项目路径则跳过
+      递归枚举项目文件并跳过读取失败的子目录()
+      若 请求取消、源文件变化或项目切换则丢弃结果
+      按相对路径生成候选及插入文本()
+  变更示例·新增链接语法
+    建议查看 编辑视图 → 文件链接 → 双向链接
+    需确认 含空格和锚点的路径能否预览、定位和随文件移动？
+    标记文档·关联模块 // [文件管理](%E6%96%87%E4%BB%B6%E7%AE%A1%E7%90%86.tree) [图谱关联](%E5%9B%BE%E8%B0%B1%E5%85%B3%E8%81%94.tree)
+    标记文档·回归参考 // [markdownFileLink](../../../tests/markdownFileLink.test.mjs) [wikiLink](../../../tests/wikiLink.test.cjs) [markdown_link](../../../src-tauri/tests/unit/core/fs/markdown_link_tests.rs) [markdown_preview.rs](../../../src-tauri/src/commands/documents/markdown_preview.rs)
+  现有流程·补全双括号链接
+    只读、有选区或缺少项目路径时跳过补全 // [wikiLinkCompletion.ts](../../../src/components/editor/markdown/wikiLinkCompletion.ts)
+    确定光标两侧的替换范围并计入已有闭括号 // [wikiLink.ts](../../../src/components/editor/markdown/wikiLink.ts)
+    递归枚举项目文件，跳过读取失败的目录 // [wikiLinkCompletion.ts](../../../src/components/editor/markdown/wikiLinkCompletion.ts)
+      取消请求、切换项目或源文件变化时丢弃结果，否则按相对路径生成候选
+    回归检查·在已有闭括号内补全同名文件，检查相对路径与括号数量

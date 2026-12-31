@@ -1,0 +1,63 @@
+代码编辑
+  编辑内核
+    CodeMirrorEditor // [CodeMirrorEditor.tsx](../../../src/components/editor/code/CodeMirrorEditor.tsx)
+      创建编辑视图并按文件路径加载语言扩展()
+      监听 文档与选区变化
+        若 非外部同步则提交编辑内容()
+        保存当前窗格的光标位置()
+      卸载时释放编辑视图()
+    syncEditorContent // [syncEditorContent.ts](../../../src/components/editor/code/syncEditorContent.ts)
+      若 文本相同则返回
+      变更集 ← 计算新旧文本差异()
+      若 重新加载或整篇替换
+        将原选区限制在新文档长度内()
+      否则 按变更集映射选区与滚动位置()
+      同步期间应用变更且不计入撤销历史()
+  语法高亮
+    syntaxHighlight // [syntaxHighlight.ts](../../../src/components/editor/code/syntaxHighlight.ts)
+      按文件名或扩展名匹配语言()
+      若 为HTTP请求文件
+        标记请求方法、地址、描述与请求头()
+        按当前输入提供补全候选()
+      返回 对应语言扩展
+    qmlLanguage // [qmlLanguage.ts](../../../src/components/editor/code/qmlLanguage.ts)
+      复制JavaScript词法状态()
+      逐个读取字符串、关键字和类型名()
+      按QML语法修正标记样式()
+  定义跳转
+    javaDefinition // [javaDefinition.ts](../../../src/components/editor/code/javaDefinition.ts)
+      符号 ← 提取点击位置的Java标识符()
+      若 像方法调用则遍历源码查找方法声明()
+      若 未找到方法则按类型名与导入包查找文件()
+      若 找到目标则在当前窗格打开并定位()
+  选区扩展
+    代码编辑·expandSelection // [expandSelection.ts](../../../src/components/editor/code/expandSelection.ts)
+      遍历 当前选区
+        收集匹配括号及文本边界候选()
+        选择包住原选区且范围更大的候选()
+      合并更新各选区()
+  代码格式化
+    代码编辑·formatCode // [formatCode.ts](../../../src/components/editor/code/formatCode.ts)
+      记录原文与选区并检查扩展名()
+      若 类型不支持则报告错误
+      优先交给Worker格式化()
+      若 Worker不可用或调用失败则在主线程重试()
+      若 请求过期、文档已变、只读、正在输入法组字或结果未变则返回
+      跳过相同前后缀，仅替换变化区间并单独记录撤销步骤()
+    formatter.worker // [formatter.worker.js](../../../src/workers/formatter.worker.js)
+      接收 请求编号、源码、扩展名与选区
+      若 为HTTP或REST则分段格式化JSON请求体()
+      否则 调用对应Prettier解析器()
+      按请求编号回传结果或错误()
+  变更示例·支持新语言
+    建议查看 编辑内核 → 语法高亮 → 代码格式化
+    需确认 解析失败时能否保留原文、选区和换行符？
+    代码编辑·关联模块 // [工作区布局](../01-%E5%BA%94%E7%94%A8%E5%9F%BA%E7%A1%80/%E5%B7%A5%E4%BD%9C%E5%8C%BA%E5%B8%83%E5%B1%80.tree)
+    代码编辑·回归参考 // [qmlHighlight](../../../tests/qmlHighlight.test.mjs) [formatCode](../../../tests/formatCode.test.mjs) [lineEndings](../../../tests/lineEndings.test.mjs)
+  现有流程·同步外部文本并保持选区
+    取标签最新内容，重新加载时显式传入重载标记 // [CodeMirrorEditor.tsx](../../../src/components/editor/code/CodeMirrorEditor.tsx)
+    syncEditorContent 跳过相同文本，计算新旧内容差异 // [syncEditorContent.ts](../../../src/components/editor/code/syncEditorContent.ts)
+      重载或整篇替换时将原选区限制在新文档内
+      局部变化时按变更映射选区和滚动位置
+      应用同步变更时排除撤销历史
+    回归检查·在选区前插入文本后再重载短文件，检查光标范围和撤销结果

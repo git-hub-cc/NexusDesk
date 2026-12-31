@@ -1,0 +1,77 @@
+媒体处理
+  媒体导入
+    mediaImport // [mediaImport.ts](../../../src/features/media/utils/mediaImport.ts)
+      按音乐或视频类型设置多选文件过滤器()
+      若 用户取消或未选择文件则返回空
+      提交路径列表并汇总导入、跳过、封面和错误数量()
+    媒体处理·media_import // [media_import.rs](../../../src-tauri/src/commands/media/media_import.rs)
+      逐个校验文件类型并查找同名封面()
+      尝试创建目标文件，已存在时避免覆盖
+      按媒体类型处理音乐元数据或视频封面()
+      记录单项错误并继续处理余下文件()
+    douyin_resolver // [douyin_resolver.js](../../../src-tauri/src/commands/media/douyin_resolver.js)
+      从分享地址提取目标视频标识()
+      检查页面数据中的视频条目并核对标识()
+      提取匹配条目的播放地址与标题()
+  预览服务
+    media模块 // [mod.rs](../../../src-tauri/src/commands/media/mod.rs)
+      公开媒体导入、HTML预览和视频命令模块()
+    preview_cmds // [preview_cmds.rs](../../../src-tauri/src/commands/media/preview_cmds.rs)
+      校验任务标识及入口文件所属的根目录()
+      启动本地服务，仅接受GET和HEAD请求
+      解码并规范化路径，拒绝访问根目录外的文件
+      入口使用编辑内容，其他资源从磁盘读取，HEAD只返回响应头
+      停止时按任务标识注销服务()
+  图像编辑
+    ImageEditor // [ImageEditor.tsx](../../../src/components/editor/media/ImageEditor.tsx)
+      加载图片并根据视口计算初始缩放比例()
+      将指针位置映射到图像坐标，绘制标注草稿()
+      提交修改时记录历史，撤销或重做时恢复画布
+      旋转或调整尺寸后更新草稿并按保存操作写回()
+    SvgEditor // [SvgEditor.tsx](../../../src/components/editor/media/SvgEditor.tsx)
+      按显示模式切换源码编辑与图像预览()
+      仅在标签激活且显示源码时启用代码导航
+      预览时将当前标签内容传给图像编辑器()
+    媒体处理·imagePreview // [imagePreview.ts](../../../src/features/media/utils/imagePreview.ts)
+      若 图片或可用区域任一尺寸非正则返回1
+      适配比例 = 最小值(可用宽度 / 图宽, 可用高度 / 图高)
+      返回 最小值(适配比例, 最大值(1, 100 / 图片短边))
+  音频预览
+    AudioTabPreview // [AudioTabPreview.tsx](../../../src/components/editor/media/AudioTabPreview.tsx)
+      首次激活标签时创建音频节点和Plyr播放器()
+      元数据加载完成后显示控件，读取失败时显示错误
+      激活时处理播放请求，失活时暂停
+      路径变化或卸载时移除监听并销毁旧播放器()
+  播放请求
+    mediaPlaybackRequest // [mediaPlaybackRequest.ts](../../../src/stores/mediaPlaybackRequest.ts)
+      若 缺少媒体节点或播放请求则返回
+      在微任务中检查节点仍已挂载且请求仍是当前请求()
+      先清空请求再尝试播放，忽略播放被拒绝的错误
+  视频播放
+    VideoEditor // [VideoEditor.tsx](../../../src/components/video/VideoEditor.tsx)
+      刷新本地视频列表并定位当前播放项()
+      选择视频时加载播放源并绑定播放器快捷键()
+      按操作导入、重命名或删除文件并刷新列表()
+      提交下载任务，显示进度并允许取消()
+    videoCli // [videoCli.ts](../../../src/features/video/utils/videoCli.ts)
+      按标签标识登记播放器，卸载时移除登记
+      若 请求枚举播放器则返回视频标签及可用状态
+      找不到目标播放器时返回错误，否则转交控制请求
+      等待元数据时监听中止信号，结束后清理监听()
+    媒体处理·video_cmds // [video_cmds.rs](../../../src-tauri/src/commands/media/video_cmds.rs)
+      扫描视频目录并关联已有封面()
+      检查下载与转码工具，按输入类型解析视频地址()
+      按任务标识跟踪下载或MKV转换并报告进度()
+      预览需要转换时调用FFmpeg生成兼容文件()
+      收到取消请求时终止对应任务并清理登记()
+  变更示例·扩展播放入口
+    建议查看 媒体导入 → 播放请求 → 视频播放
+    需确认 重复打开和切换标签后播放进度归属哪个文件？
+    媒体处理·关联模块 // [命令行](../01-%E5%BA%94%E7%94%A8%E5%9F%BA%E7%A1%80/%E5%91%BD%E4%BB%A4%E8%A1%8C.tree)
+    媒体处理·回归参考 // [videoProgress](../../../tests/videoProgress.test.mjs) [videoWorkspace](../../../tests/videoWorkspace.test.mjs)
+  现有流程·激活音频标签并消费播放请求
+    读取播放请求并交给预览组件 // [EditorGroupPanel.tsx](../../../src/components/editor/shared/EditorGroupPanel.tsx)
+    活动标签调用 playRequestedMedia // [AudioTabPreview.tsx](../../../src/components/editor/media/AudioTabPreview.tsx)
+    在微任务中复核节点仍挂载且请求仍有效 // [mediaPlaybackRequest.ts](../../../src/stores/mediaPlaybackRequest.ts)
+      先清空请求再尝试播放，忽略播放被拒绝的错误
+    回归检查·快速切换两个音频标签，核对旧请求不会触发新标签重复播放

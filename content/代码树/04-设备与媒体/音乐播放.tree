@@ -1,0 +1,62 @@
+音乐播放
+  播放界面
+    MusicEditor // [MusicEditor.tsx](../../../src/components/music/MusicEditor.tsx)
+      加载本地曲库，按关键词分页搜索在线歌曲()
+      按来源选择本地文件或解析在线播放地址()
+      根据输出设备启动本机或手机播放并同步进度()
+      切歌时按列表、单曲或随机模式选择下一首()
+      导入或下载完成后刷新曲库，编辑歌单时保存变更()
+    musicCli // [musicCli.ts](../../../src/features/music/utils/musicCli.ts)
+      按标签标识登记播放器并在卸载时注销()
+      若 查询播放器则汇总左右窗格的音乐标签和挂载状态
+      若 在线搜索则每页取30首，遇到验证要求时返回访问受限
+      若 控制目标未挂载则返回未找到，否则转交播放请求
+  播放列表
+    音乐播放·musicPlaylist // [musicPlaylist.ts](../../../src/features/music/utils/musicPlaylist.ts)
+      按歌曲标识建立索引，保存歌单内曲目的标题、歌手、专辑和时长()
+      按歌单顺序查找本地曲目，缺失时用历史信息生成无路径占位项
+      移除曲目时同时删除对应标识和元数据()
+  歌词副歌
+    音乐播放·musicChorus // [musicChorus.ts](../../../src/features/music/utils/musicChorus.ts)
+      若 标识不是纯数字则返回空
+      命中缓存时复用请求并移至队尾，达到128项时淘汰最旧项
+      校验副歌起止时间，请求失败时移除对应缓存以便重试
+      将毫秒换算为秒并按歌曲时长截断终点，区间为空则返回空
+    音乐播放·musicLyrics // [musicLyrics.ts](../../../src/features/music/utils/musicLyrics.ts)
+      读取全局时间偏移并逐行提取时间标签()
+      为同一行的每个时间标签生成独立记录()
+      若 存在定时歌词则按时间排序，否则返回纯文本行
+      返回 播放位置之前或正好命中的最后一行索引，无匹配时返回-1
+    音乐播放·music_lyrics // [music_lyrics.rs](../../../src-tauri/src/commands/music/music_lyrics.rs)
+      校验歌曲标识并按歌曲加锁，合并并发读取()
+      优先复用本地记录，缺失时请求歌词并解析响应()
+      区分成功、空歌词和失败，将记录写入临时文件后替换缓存
+      加载曲库时在后台逐首补齐历史记录()
+  音乐来源
+    音乐播放·gdMusic // [gdMusic.ts](../../../src/features/music/utils/gdMusic.ts)
+      准备服务请求并按关键词和偏移量搜索歌曲()
+      解析曲目列表及播放资源，返回可用播放地址()
+      若 服务要求验证则向调用方报告验证状态
+    gd_music_resource // [gd_music_resource.js](../../../src-tauri/src/commands/browser/gd_music_resource.js)
+      若 页面来源不符或仍在加载则返回空
+      首次轮询时登记请求并发起限时20秒的同源访问()
+      等待期间返回空，完成时返回状态和可用正文或错误并删除记录()
+  播放命令
+    music模块 // [mod.rs](../../../src-tauri/src/commands/music/mod.rs)
+      公开音乐命令模块，内部加载歌词缓存模块()
+    音乐播放·music_cmds // [music_cmds.rs](../../../src-tauri/src/commands/music/music_cmds.rs)
+      扫描本地曲库并读取歌曲、封面和歌单信息()
+      修改歌单时加锁并写回更新后的列表()
+      下载前查找已有曲目，按需恢复元数据或保存音频与封面()
+      按歌曲标识提供歌词和副歌查询()
+  变更示例·扩展队列操作
+    建议查看 播放界面 → 播放列表 → 播放命令
+    需确认 删除当前曲目或移除最后一项后选中项是否有效？
+    音乐播放·关联模块 // [命令行](../01-%E5%BA%94%E7%94%A8%E5%9F%BA%E7%A1%80/%E5%91%BD%E4%BB%A4%E8%A1%8C.tree)
+    音乐播放·回归参考 // [musicPlaylist](../../../tests/musicPlaylist.test.mjs) [原生单元测试·music_cmds](../../../src-tauri/tests/unit/commands/music_cmds/tests.rs)
+  现有流程·恢复含缺失曲目的歌单
+    加载本地曲库，编辑歌单时保存变更 // [MusicEditor.tsx](../../../src/components/music/MusicEditor.tsx)
+    按歌曲标识建立索引，依歌单顺序匹配本地曲目 // [musicPlaylist.ts](../../../src/features/music/utils/musicPlaylist.ts)
+      缺失时用历史元数据生成无路径占位项
+      移除曲目时同时删除标识和对应元数据
+    回归检查·从歌单中移除缺失项再重新加载，核对其余曲目顺序与信息
