@@ -58,6 +58,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
     const { confirmDelete, showDeletionBlocked, confirmationDialog } = useDeleteConfirmation(rootPath, () => treeContainerRef.current);
   const treeStatuses = useWorkspaceStore(state => state.treeStatuses);
   const fileTreeData = useWorkspaceStore(state => state.fileTreeData);
+  const rootDirectoryReadState = useWorkspaceStore(state => state.rootDirectoryReadState);
   const openTab = useWorkspaceStore(state => state.openTab);
   const movePhysicalEntry = useWorkspaceStore(state => state.movePhysicalEntry);
   const copyFileToPhysical = useWorkspaceStore(state => state.copyFileToPhysical);
@@ -820,6 +821,13 @@ export const PhysicalTree: React.FC = React.memo(() => {
                 <button type="button" aria-label="关闭定位提示" className="ide-compact-icon-button hover:text-ide-text-on-accent"
                     onClick={() => setLocateNotice(null)}><X size={14} /></button>
             </div>}
+            {rootDirectoryReadState && <div className="flex items-center justify-between gap-2 border-b border-ide-panel-border p-2 text-ui-sm/4">
+                <span role="status" className="text-ide-status-red">
+                    {rootDirectoryReadState === "missing" ? "工作区目录已移除" : "无法读取工作区目录"}
+                </span>
+                <button type="button" className="ide-button ide-button-secondary shrink-0 rounded-sm px-2 py-1"
+                    onClick={() => void loadDirectory(rootPath, false, true)}>重试</button>
+            </div>}
             <div ref={containerRef} className="relative flex-1 w-full p-1 overflow-hidden">
                 {speedSearch.searchBox}
                 {fileTreeData && fileTreeData.length > 0 ? (
@@ -893,7 +901,7 @@ export const PhysicalTree: React.FC = React.memo(() => {
                         </Tree>
                         </PhysicalNodeContext.Provider>
                     )
-                ) : (
+                ) : !rootDirectoryReadState && (
                     <div className="p-4 text-ui-sm/4 text-ide-text-muted text-center">目录为空</div>
                 )}
                 {pathCopied.visible && <div role="status" className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-sm bg-ide-panel-bg px-3 py-2 text-ui-sm/4 text-ide-status-green">已复制远程路径</div>}

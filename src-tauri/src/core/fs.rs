@@ -36,39 +36,49 @@ pub struct TransferOptions {
     pub skip_paths: Vec<String>,
 }
 
-pub fn read_dir_shallow<P: AsRef<Path>>(path: P) -> std::io::Result<Vec<FileNode>> {
-    let mut nodes = Vec::new();
-    let entries = fs::read_dir(path)?;
+pub fn read_dir_shallow(path: impl AsRef<Path>) -> std::io::Result<Vec<FileNode>> {
+    read_directory_nodes(path.as_ref(), false)
+}
 
-    for entry in entries {
+pub fn read_dir_shallow_partial(path: &Path) -> std::io::Result<Vec<FileNode>> {
+    read_directory_nodes(path, true)
+}
+
+fn read_directory_nodes(path: &Path, allow_partial: bool) -> std::io::Result<Vec<FileNode>> {
+    let entries = fs::read_dir(path)?.map(|entry| {
         let entry = entry?;
-        let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        let id = path.to_string_lossy().to_string();
+        if name == ".git" || name.starts_with(".nexusdesk-save-") {
+            return Ok(None);
+        }
         let file_type = entry.file_type()?;
         // 不跟随链接，包括 Windows 目录联接。
         if file_type.is_symlink() {
-            continue;
+            return Ok(None);
         }
         let is_dir = file_type.is_dir();
-
-        if name == ".git" || name.starts_with(".nexusdesk-save-") {
-            continue;
-        }
-
-        let mut node = FileNode {
-            id,
+        Ok(Some(FileNode {
+            id: entry.path().to_string_lossy().into_owned(),
             name,
-            children: None,
+            children: is_dir.then(Vec::new),
             is_leaf: !is_dir,
             missing: false,
-        };
+        }))
+    });
+    collect_directory_nodes(entries, allow_partial)
+}
 
-        if is_dir {
-            node.children = Some(Vec::new());
+fn collect_directory_nodes(
+    entries: impl Iterator<Item = std::io::Result<Option<FileNode>>>,
+    allow_partial: bool,
+) -> std::io::Result<Vec<FileNode>> {
+    let mut nodes = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(Some(node)) => nodes.push(node),
+            Err(error) if !allow_partial => return Err(error),
+            _ => {}
         }
-
-        nodes.push(node);
     }
 
     nodes.sort_by(|a, b| {
@@ -82,6 +92,78 @@ pub fn read_dir_shallow<P: AsRef<Path>>(path: P) -> std::io::Result<Vec<FileNode
     });
 
     Ok(nodes)
+}
+
+pub fn read_dir_if_present(path: &Path) -> std::io::Result<Option<Vec<FileNode>>> {
+    match read_dir_shallow(path) {
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && matches!(path.try_exists(), Ok(false)) =>
+        {
+            Ok(None)
+        }
+        result => result.map(Some),
+    }
+}
+
+#[cfg(test)]
+mod directory_listing_tests {
+    use super::{FileNode, collect_directory_nodes, read_dir_if_present};
+    use std::fs;
+    use std::io;
+
+    #[test]
+    fn partial_listing_keeps_entries_before_and_after_an_error() {
+        let entries = || {
+            [
+                Ok(Some(FileNode {
+                    id: "first.txt".into(),
+                    name: "first.txt".into(),
+                    children: None,
+                    is_leaf: true,
+                    missing: false,
+                })),
+                Err(io::ErrorKind::PermissionDenied.into()),
+                Ok(Some(FileNode {
+                    id: "last.txt".into(),
+                    name: "last.txt".into(),
+                    children: None,
+                    is_leaf: true,
+                    missing: false,
+                })),
+            ]
+            .into_iter()
+        };
+        let nodes = collect_directory_nodes(entries(), true).unwrap();
+        assert_eq!(
+            nodes
+                .iter()
+                .map(|node| node.name.as_str())
+                .collect::<Vec<_>>(),
+            ["first.txt", "last.txt"]
+        );
+        assert_eq!(
+            collect_directory_nodes(entries(), false)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+    }
+
+    #[test]
+    fn root_listing_distinguishes_missing_empty_and_unreadable_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("workspace");
+        assert!(read_dir_if_present(&root).unwrap().is_none());
+        fs::create_dir(&root).unwrap();
+        assert!(read_dir_if_present(&root).unwrap().unwrap().is_empty());
+        let file = root.join("file.txt");
+        fs::write(&file, "").unwrap();
+        assert_eq!(read_dir_if_present(&root).unwrap().unwrap().len(), 1);
+        assert!(read_dir_if_present(&file).is_err());
+        fs::rename(&root, temp.path().join("moved")).unwrap();
+        assert!(read_dir_if_present(&root).unwrap().is_none());
+    }
 }
 
 pub fn read_markdown_file<P: AsRef<Path>>(path: P) -> Result<String, String> {

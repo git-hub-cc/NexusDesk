@@ -467,12 +467,12 @@ function invalidateProjectRequests() {
   return ++projectVersion;
 }
 
-function invalidateDirectorySubtree(version: number, path: string) {
+function invalidateDirectorySubtree(version: number, path: string, keepRootRequest = false) {
   const key = `${version}:false:${pathKey(path)}`;
   const prefix = key.endsWith("/") ? key : `${key}/`;
   for (const cache of [loadedDirectories, directoryRequests, directoryFollowups]) {
     for (const candidate of cache.keys()) {
-      if (candidate === key || candidate.startsWith(prefix)) cache.delete(candidate);
+      if (candidate === key ? !keepRootRequest : candidate.startsWith(prefix)) cache.delete(candidate);
     }
   }
 }
@@ -567,6 +567,7 @@ interface WorkspaceState {
   searchScopePath: string | null;
   setSearchScopePath: (path: string | null) => void;
   fileTreeData: FileTreeEntry[];
+  rootDirectoryReadState: "missing" | "failed" | null;
   treeStatuses: Record<string, TreeFileStatus>;
   refreshTreeStatuses: () => Promise<void>;
   logicalTreeData: FileTreeEntry[];
@@ -828,12 +829,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set(state => {
           const leftTabs = state.leftTabs.filter(tab => !tab.path.startsWith(prefix));
           const rightTabs = state.rightTabs.filter(tab => !tab.path.startsWith(prefix));
-          return { rootPath: null, watchedRootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
+          return { rootPath: null, watchedRootPath: null, remoteLabel: null, fileTreeData: [], rootDirectoryReadState: null, treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
             ...resolveSplitMode(state.isSplitMode, leftTabs, rightTabs, leftTabs[leftTabs.length - 1]?.id ?? null, rightTabs[rightTabs.length - 1]?.id ?? null, state.focusedPane, null) };
         });
         await tauriInvoke("close_remote", { id });
       },
       fileTreeData: [],
+      rootDirectoryReadState: null,
       treeStatuses: {},
       refreshTreeStatuses: async () => {
         const root = get().rootPath;
@@ -1005,36 +1007,51 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return followup;
         }
         if (!refresh && loadedDirectories.has(key)) return;
+        const { rootPath, fileTreeData } = get();
+        const isRoot = !logical && !!rootPath && samePath(path, rootPath);
         if (!logical) {
-          const { rootPath, fileTreeData } = get();
-          if (!rootPath || (!samePath(path, rootPath) && !hasPhysicalDirectory(fileTreeData, path))) return;
+          if (!rootPath || (!isRoot && !hasPhysicalDirectory(fileTreeData, path))) return;
         }
         const isCurrent = () => version === projectVersion && directoryRequests.get(key) === request;
         const request: Promise<TreeLocationEntry[] | undefined> = Promise.resolve().then(async () => {
           try {
             if (!isCurrent()) return;
-            const entries = await fsApi.readDirectory(path);
-            const children = logical ? entries : normalizePhysicalEntries(entries);
+            const entries = await (isRoot ? fsApi.readWorkspaceRoot(path) : fsApi.readDirectory(path));
             if (!isCurrent()) return;
-            const onRemove = logical ? undefined : (removed: string) => invalidateDirectorySubtree(version, removed);
             const state = get();
+            if (entries === null) {
+              loadedDirectories.delete(key);
+              if (state.rootDirectoryReadState !== "missing") {
+                // 保留根目录本次刷新及已排队的重试，丢弃旧目录下的请求。
+                invalidateDirectorySubtree(version, path, true);
+                set({ fileTreeData: [], rootDirectoryReadState: "missing" });
+              }
+              return;
+            }
+            const children = logical ? entries : normalizePhysicalEntries(entries);
+            const onRemove = logical ? undefined : (removed: string) => invalidateDirectorySubtree(version, removed);
             const previous = logical ? state.logicalTreeData : state.fileTreeData;
             const directoryReadState = !logical && !children.length ? "empty" : undefined;
-            const next = !logical && samePath(path, state.rootPath ?? "")
+            const next = isRoot
               ? preserveLoadedChildren(previous, children, onRemove)
               : updateDirectory(previous, path, node => {
                 const updated = preserveLoadedChildren(node.children ?? [], children, onRemove);
                 return updated === node.children && directoryReadState === node.directoryReadState
                   ? node : { ...node, children: updated, directoryReadState };
               });
-            if (next && next !== previous) set(logical ? { logicalTreeData: next } : { fileTreeData: next });
+            if (next && (next !== previous || (isRoot && state.rootDirectoryReadState !== null))) {
+              set(logical ? { logicalTreeData: next } : isRoot
+                ? { fileTreeData: next, rootDirectoryReadState: null } : { fileTreeData: next });
+            }
             if (next && isCurrent()) loadedDirectories.add(key);
             return children;
           } catch (error) {
             if (!isCurrent()) return;
             loadedDirectories.delete(key);
             console.error("Failed to load directory:", path, error);
-            if (!logical) {
+            if (isRoot) {
+              if (get().rootDirectoryReadState !== "failed") set({ rootDirectoryReadState: "failed" });
+            } else if (!logical) {
               const { fileTreeData } = get();
               const next = updateDirectory(fileTreeData, path, node => node.directoryReadState === "failed"
                 ? node : { ...node, directoryReadState: "failed" });
@@ -1060,7 +1077,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
         invalidateProjectRequests();
         set({
-          rootPath: null, watchedRootPath: null, remoteLabel: null, fileTreeData: [], treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
+          rootPath: null, watchedRootPath: null, remoteLabel: null, fileTreeData: [], rootDirectoryReadState: null, treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [],
           searchScopePath: null, partitionSearchPaths: null, sidebarMode: "physical", pinnedTabsRestored: false,
           leftTabs: [], rightTabs: [], activeLeftTabId: null, activeRightTabId: null,
           focusedPane: "left", isSplitMode: false, navHistory: [], navIndex: -1,
@@ -1123,7 +1140,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             } else {
               tabs = resolveTabTitles(state.leftTabs, state.rightTabs, path);
             }
-            return { ...tabs, projectPinnedTabs, projectSessions, pinnedTabsRestored: switching ? false : state.pinnedTabsRestored, rootPath: path, watchedRootPath: null, searchScopePath: null, partitionSearchPaths: null, remoteLabel: isRemotePath(path) ? (settingsStorage.getItem(`sftp-label:${remotePath(path).id}`) || remotePath(path).id) : null, sidebarMode: "physical", fileTreeData: treeData, treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [], recentProjects: newRecent,
+            return { ...tabs, projectPinnedTabs, projectSessions, pinnedTabsRestored: switching ? false : state.pinnedTabsRestored, rootPath: path, watchedRootPath: null, searchScopePath: null, partitionSearchPaths: null, remoteLabel: isRemotePath(path) ? (settingsStorage.getItem(`sftp-label:${remotePath(path).id}`) || remotePath(path).id) : null, sidebarMode: "physical", fileTreeData: treeData, rootDirectoryReadState: null, treeStatuses: {}, logicalTreeData: [], hiddenLogicalFiles: [], recentProjects: newRecent,
               ...(switching && { locateSignal: 0, locatePath: null, locateGitFile: null, locateSidebarMode: null }) };
           });
 

@@ -190,6 +190,8 @@ export const fsApi = {
     syncProjectIndex: (path: string, paths?: string[]): Promise<boolean> => invoke("sync_project_index", { path, paths }),
 
     readDirectory: (path: string, automatic = false): Promise<FileTreeEntry[]> => invoke("read_directory", { path, automatic }),
+    readWorkspaceRoot: (path: string): Promise<FileTreeEntry[] | null> =>
+        isRemotePath(path) ? fsApi.readDirectory(path) : invoke("read_workspace_root", { path }),
 
     desktopDirectory: async (): Promise<string> => join(await homeDir(), "Desktop"),
     openFolderDialog: async (defaultPath?: string): Promise<string | null> => {

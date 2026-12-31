@@ -62,6 +62,7 @@ globalThis.__saveTest = { buildTreeStatuses, gitApi, fileOperationHistory: { sel
   writeFileSnapshot: async (path, content, version) => ({ logicalChanged: await write(path, content, version), version: `version:${content}` }),
   touchFile: async () => {},
   readDirectory: async path => [{ id: `${path}/child.txt`, name: 'child.txt' }],
+  readWorkspaceRoot: path => globalThis.__saveTest.fsApi.readDirectory(path),
 } };
 const source = pathDeclarations + readFileSync(new URL("../src/stores/workspaceStore.ts", import.meta.url), "utf8")
   .replace(/^import .*;$/gm, "");
@@ -1095,6 +1096,64 @@ test("failed directory refresh preserves children and retries until a successful
     assert.equal(await load(directory.id), undefined);
   } finally {
     api.readDirectory = originalRead;
+    store.setState(previous, true);
+  }
+});
+
+test("workspace root refresh keeps transient failures and invalidates deleted descendants", async t => {
+  const previous = store.getState();
+  const api = globalThis.__saveTest.fsApi;
+  const root = "C:/workspace-root-retry";
+  const directory = { id: root + "/Folder", name: "Folder", isLeaf: false, children: [] };
+  const oldFile = { id: directory.id + "/old.txt", name: "old.txt", isLeaf: true };
+  const newFile = { id: directory.id + "/new.txt", name: "new.txt", isLeaf: true };
+  const load = previous.loadDirectory;
+  let reads = 0;
+  let readRootResult = async () => { throw new Error("permission denied"); };
+  let releaseStale;
+  let releaseMissing;
+  t.mock.method(console, "error", () => {});
+  const readRoot = t.mock.method(api, "readWorkspaceRoot", () => readRootResult());
+  t.mock.method(api, "readDirectory", async () => {
+    reads++;
+    if (reads === 1) return [oldFile];
+    if (reads === 2) return new Promise(resolve => { releaseStale = resolve; });
+    return [newFile];
+  });
+  try {
+    store.setState({ rootPath: root, fileTreeData: [directory], rootDirectoryReadState: null });
+    await load(directory.id);
+    const before = store.getState().fileTreeData;
+    await load(root, false, true);
+    assert.strictEqual(store.getState().fileTreeData, before);
+    assert.equal(store.getState().rootDirectoryReadState, "failed");
+    readRootResult = async () => [directory];
+    await load(root, false, true);
+    assert.strictEqual(store.getState().fileTreeData, before);
+    assert.equal(store.getState().rootDirectoryReadState, null);
+
+    const stale = load(directory.id, false, true);
+    const staleFollowup = load(directory.id, false, true);
+    readRootResult = () => new Promise(resolve => { releaseMissing = resolve; });
+    const missing = load(root, false, true);
+    const recreated = load(root, false, true);
+    await Promise.resolve();
+    readRootResult = async () => [directory];
+    releaseMissing(null);
+    await missing;
+    assert.deepEqual(store.getState().fileTreeData, []);
+    assert.equal(store.getState().rootDirectoryReadState, "missing");
+
+    await recreated;
+    assert.equal(store.getState().rootDirectoryReadState, null);
+    assert.deepEqual(await load(directory.id), [newFile]);
+    releaseStale([oldFile]);
+    assert.equal(await stale, undefined);
+    assert.equal(await staleFollowup, undefined);
+    assert.deepEqual(store.getState().fileTreeData[0].children, [newFile]);
+    assert.equal(readRoot.mock.callCount(), 4);
+    assert.equal(reads, 3);
+  } finally {
     store.setState(previous, true);
   }
 });

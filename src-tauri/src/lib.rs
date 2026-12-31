@@ -536,6 +536,7 @@ pub fn run() {
             commands::files::fs_cmds::get_file_links,
             commands::files::fs_cmds::parse_tree_file_links,
             commands::files::fs_cmds::read_directory,
+            commands::files::fs_cmds::read_workspace_root,
             commands::files::fs_cmds::sync_project_index,
             commands::files::fs_cmds::get_logical_tree,
             commands::files::fs_cmds::get_logical_sync_data,

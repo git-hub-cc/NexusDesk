@@ -366,7 +366,7 @@ pub fn read_logical_tree(conn: &Connection) -> Result<Vec<FileNode>> {
 
 pub fn resolve_logical_tree(mut nodes: Vec<FileNode>) -> Vec<FileNode> {
     fn read_directory(path: &std::path::Path) -> Vec<FileNode> {
-        let mut nodes = crate::core::fs::read_dir_shallow(path).unwrap_or_default();
+        let mut nodes = crate::core::fs::read_dir_shallow_partial(path).unwrap_or_default();
         for node in &mut nodes {
             if !node.is_leaf {
                 node.children = Some(read_directory(std::path::Path::new(&node.id)));
