@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as DropdownMenu from "@/utils/nativeDropdownMenu";
-import { ArrowLeft, House, Square, Power, RefreshCw, Usb, Maximize, FolderOpen, History, Package, Wifi, Plug, Unplug, Move, X } from "lucide-react";
+import { ArrowLeft, House, Square, Power, RefreshCw, Usb, Maximize, FolderOpen, History, Package, Wifi, Plug, Unplug, Move, Pin, X } from "lucide-react";
 import { PanelErrorBoundary } from "@/components/AppErrorBoundary";
 import { refreshAndroidDevices, refreshMirrorAudioRoute, registerMirrorAudio, restoreMirrorAudio, toggleMirrorPhoneAudio, useAndroidTabAudioStore, watchAndroidDevices, type AndroidDevice, type MirrorAudioMode, type MirrorAudioRoute } from "@/stores/androidTabAudioStore";
 import { MirrorAudio } from "./mirrorAudio";
@@ -265,6 +265,8 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   const [nativePageChanged, setNativePageChanged] = useState(false);
   const secondaryInputRevision = useRef(0);
   const [fullscreen, setFullscreen] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [changingAlwaysOnTop, setChangingAlwaysOnTop] = useState(false);
   const [fullscreenHint, setFullscreenHint] = useState(false);
   const [swipeMode, setSwipeMode] = useState(false);
   const gesture = useRef<Gesture | null>(null);
@@ -666,6 +668,31 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     return () => window.removeEventListener(EXIT_MIRROR_FULLSCREEN, exit);
   }, []);
   const toggleFullscreen = () => setMirrorFullscreen(!fullscreenRequested.current);
+
+  useEffect(() => {
+    if (!secondary) return;
+    let cancelled = false;
+    void getCurrentWindow().isAlwaysOnTop().then(value => {
+      if (!cancelled) setAlwaysOnTop(value);
+    }).catch(reason => {
+      if (!cancelled) setError(`读取窗口置顶状态失败：${String(reason)}`);
+    });
+    return () => { cancelled = true; };
+  }, [secondary]);
+
+  const toggleAlwaysOnTop = async () => {
+    if (changingAlwaysOnTop) return;
+    setChangingAlwaysOnTop(true);
+    try {
+      const nextValue = !alwaysOnTop;
+      await getCurrentWindow().setAlwaysOnTop(nextValue);
+      setAlwaysOnTop(nextValue);
+    } catch (reason) {
+      setError(`切换窗口置顶失败：${String(reason)}`);
+    } finally {
+      setChangingAlwaysOnTop(false);
+    }
+  };
   useEffect(() => {
     setFullscreenHint(fullscreen);
     if (!fullscreen) return;
@@ -1679,6 +1706,9 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         </button>
 
         <button aria-label="投屏全屏" title="投屏全屏（Esc 退出）" disabled={!connected} onClick={toggleFullscreen}><Maximize size={14} /></button>
+        {secondary && <button type="button" aria-label={alwaysOnTop ? "取消窗口置顶" : "窗口置顶"}
+          aria-pressed={alwaysOnTop} title={alwaysOnTop ? "取消窗口置顶" : "窗口置顶"}
+          disabled={changingAlwaysOnTop} onClick={() => void toggleAlwaysOnTop()}><Pin size={14} aria-hidden="true" /></button>}
         {!secondary && <>
           <button aria-label="文件管理" title="文件管理" aria-pressed={filesOpen === true} disabled={!deviceReady} onClick={() => { setFilesOpen(open => !open); setAppsOpen(minimizeSidebar); setRecentsOpen(minimizeSidebar); }}><FolderOpen size={14} aria-hidden="true" /></button>
           <button aria-label="应用管理" title="应用管理" aria-pressed={appsOpen === true} disabled={!deviceReady} onClick={() => { setAppsOpen(open => !open); setFilesOpen(minimizeSidebar); setRecentsOpen(minimizeSidebar); }}><Package size={14} aria-hidden="true" /></button>
