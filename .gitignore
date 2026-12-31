@@ -1,6 +1,7 @@
 node_modules
 dist
 release
+.idea
 /.release-tools
 /src-tauri/resources/software/
 /src-tauri/resources/full-installers/
