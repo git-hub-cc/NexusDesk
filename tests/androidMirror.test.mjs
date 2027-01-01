@@ -51,8 +51,11 @@ test("moving the mirror tab across panes preserves its React key and inactive ta
   assert.equal(panel(), undefined);
 });
 
-class MirrorElement {
-  constructor(closest = () => null) { this.closest = closest; }
+class MirrorElement extends EventTarget {
+  constructor(closest = () => null) {
+    super();
+    this.closest = closest;
+  }
 }
 
 function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudioStart = ({ events }) => events.onmessage("ready"), toggleScreenPower = () => {}, delayedStart = false, delayedStop = false, delayedAudioClose = false, delayedScreenOff = false, delayedKey = false, controlledTimeouts = false, discover = () => [{ serial: "phone", status: "device", model: "Phone" }], initiallyFullscreen = false, initiallyMaximized = false, recentAppsInvoke, hasSecondary = () => false, runGesture = () => "completed", rememberedWifi } = {}) {
@@ -71,8 +74,11 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
     },
     fullscreen: initiallyFullscreen,
     maximized: initiallyMaximized,
+    alwaysOnTop: false,
     async isFullscreen() { return this.fullscreen; },
     async isMaximized() { return this.maximized; },
+    async isAlwaysOnTop() { return this.alwaysOnTop; },
+    async setAlwaysOnTop(value) { this.alwaysOnTop = value; },
     async maximize() { this.maximized = true; },
     async unmaximize() { this.maximized = false; },
     async toggleMaximize() { this.maximized = !this.maximized; },
@@ -204,7 +210,7 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
     return createMirrorInitialPageTracker;
   `)(document, bindings.setTimeout ?? setTimeout, bindings.clearTimeout ?? clearTimeout);
   bindings.useGlobalPreference = (key, normalize) => bindings.useState(normalize(key === "nexusdesk.android.rememberedWifi" ? rememberedWifi : undefined));
-  for (const name of ["ArrowLeft", "Crosshair", "Move", "Plug", "Unplug", "Usb", "Wifi", "X", "House", "Square", "Power", "RefreshCw", "Maximize", "Minimize", "FolderOpen", "History", "Package", "Volume2", "VolumeX", "PanelErrorBoundary", "AndroidFileManager", "AndroidAppManager", "AndroidRecentApps"]) bindings[name] = name;
+  for (const name of ["ArrowLeft", "Crosshair", "Move", "Plug", "Unplug", "Usb", "Wifi", "X", "House", "Square", "Power", "RefreshCw", "Maximize", "Minimize", "Pin", "FolderOpen", "History", "Package", "Volume2", "VolumeX", "PanelErrorBoundary", "AndroidFileManager", "AndroidAppManager", "AndroidRecentApps"]) bindings[name] = name;
   bindings.DropdownMenu = Object.fromEntries(["Root", "Trigger", "Portal", "Content", "Item"].map(name => [name, `DropdownMenu.${name}`]));
   bindings.localStorage = { getItem: () => null };
   const Component = new Function(...Object.keys(bindings), `${compile("../src/components/editor/android/AndroidMirrorPanel.tsx")}\nreturn AndroidMirrorPanel;`)(...Object.values(bindings));

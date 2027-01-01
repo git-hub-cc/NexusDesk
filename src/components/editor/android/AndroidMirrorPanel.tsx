@@ -1521,39 +1521,45 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   setMirrorFullscreenRef.current = setMirrorFullscreen;
   startPointerGestureRef.current = startPointerGesture;
   handleGestureShortcutRef.current = handleGestureShortcut;
-  const handleWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
-    if (!connected || !visible.current || event.ctrlKey || event.metaKey) return;
-    event.preventDefault();
-    mousePosition.current = { clientX: event.clientX, clientY: event.clientY };
-    const session = connection.current;
-    if (!session || session.ended) return;
-    if (wheelStopTimer.current !== null) window.clearTimeout(wheelStopTimer.current);
-    const generation = wheelGeneration.current;
-    wheelStopTimer.current = window.setTimeout(() => {
-      wheelGeneration.current++;
-      wheelDelta.current = 0;
-      wheelStopTimer.current = null;
-    }, 120);
-    const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
-      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.currentTarget.clientHeight : 1;
-    wheelDelta.current += event.deltaY * scale;
-    const action = wheelDelta.current < 0 ? "down" : "up";
-    const count = Math.floor(Math.abs(wheelDelta.current) / 80);
-    if (!count) return;
-    wheelDelta.current %= 80;
-    wheelGestureQueue.current = wheelGestureQueue.current.then(async () => {
-      for (let index = 0; index < count; index++) {
-        while (gesture.current?.connection === session) {
-          await new Promise(resolve => setTimeout(resolve, 16));
+  useEffect(() => {
+    const element = canvas.current;
+    if (!connected || !element) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (!visible.current || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      mousePosition.current = { clientX: event.clientX, clientY: event.clientY };
+      const session = connection.current;
+      if (!session || session.ended) return;
+      if (wheelStopTimer.current !== null) window.clearTimeout(wheelStopTimer.current);
+      const generation = wheelGeneration.current;
+      wheelStopTimer.current = window.setTimeout(() => {
+        wheelGeneration.current++;
+        wheelDelta.current = 0;
+        wheelStopTimer.current = null;
+      }, 120);
+      const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? element.clientHeight : 1;
+      wheelDelta.current += event.deltaY * scale;
+      const action = wheelDelta.current < 0 ? "down" : "up";
+      const count = Math.floor(Math.abs(wheelDelta.current) / 80);
+      if (!count) return;
+      wheelDelta.current %= 80;
+      wheelGestureQueue.current = wheelGestureQueue.current.then(async () => {
+        for (let index = 0; index < count; index++) {
+          while (gesture.current?.connection === session) {
+            await new Promise(resolve => setTimeout(resolve, 16));
+          }
+          if (wheelGeneration.current !== generation || !visible.current
+            || connection.current !== session || session.ended) return;
+          await startPointerGestureRef.current(action);
         }
-        if (wheelGeneration.current !== generation || !visible.current
-          || connection.current !== session || session.ended) return;
-        await startPointerGestureRef.current(action);
-      }
-    }).catch(reason => {
-      console.warn("[android-mirror] wheel gesture failed", reason);
-    });
-  };
+      }).catch(reason => {
+        console.warn("[android-mirror] wheel gesture failed", reason);
+      });
+    };
+    element.addEventListener("wheel", handleWheel, { passive: false });
+    return () => element.removeEventListener("wheel", handleWheel);
+  }, [connected]);
   useEffect(() => () => {
     if (wheelStopTimer.current !== null) window.clearTimeout(wheelStopTimer.current);
   }, []);
@@ -1750,7 +1756,6 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
           aspectRatio: dimensions.width ? `${dimensions.width}/${dimensions.height}` : undefined,
         }}
         onContextMenu={e => e.preventDefault()}
-        onWheel={handleWheel}
         onPointerDown={e => {
           if (!connected || pointer.current !== null || (e.button !== 0 && e.button !== 2)) return;
           e.preventDefault(); e.currentTarget.focus();
