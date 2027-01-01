@@ -231,7 +231,7 @@ export interface GitStagedStats { additions: number; deletions: number; binary: 
 export interface GitLogEntry { id: string; parents: string[]; message: string; author: string; time: number; refs: string[]; pushed: boolean; recoveryPatch: boolean; isHead: boolean }
 export interface GitRevisionChange { path: string; status: string }
 export interface GitSettings { remote: string; token: string }
-export interface CodexApiProfile { id: string; name: string; model: string; proxyUrl: string; apiKey?: string | null; apiKeyConfigured?: boolean; apiKeySourceIds?: string[] }
+export interface CodexApiProfile { id: string; name: string; model: string; models?: string[]; proxyUrl: string; apiKey?: string | null; apiKeyConfigured?: boolean; apiKeySourceIds?: string[] }
 export interface CodexRouting { profiles: CodexApiProfile[]; activeProfileId: string; timeoutFallback: boolean; timeoutSeconds: number; pingRetryEnabled: boolean; pingRetryLimit: number; idleRetryEnabled: boolean; idleRetrySeconds: number; errorFallback: boolean; errorLimit: number; useWebscoutSearch: boolean; imagegenTrust: boolean }
 export type CodexNewlineShortcut = "shift-enter" | "alt-enter";
 export interface CodexSettings extends CodexRouting { wireApi: string; model: string; proxyUrl: string; apiKeyConfigured: boolean; imagegenProxyUrl: string; imagegenApiKeyConfigured: boolean; trustMode: boolean; showTooltips: boolean; newlineShortcut: CodexNewlineShortcut | null; checkForUpdateOnStartup: boolean }

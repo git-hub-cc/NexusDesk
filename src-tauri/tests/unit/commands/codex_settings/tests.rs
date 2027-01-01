@@ -93,6 +93,31 @@ fn routing_migrates_old_settings_and_keeps_keys_by_id() {
 }
 
 #[test]
+fn routing_preserves_models_when_switching_and_round_tripping() {
+    let mut routing: ApiRouting = serde_json::from_value(serde_json::json!({
+        "activeProfileId": "legacy",
+        "profiles": [
+            { "id": "legacy", "name": "Legacy", "model": " model-a ", "proxyUrl": "" },
+            { "id": "other", "name": "Other", "model": "", "models": ["model-c"], "proxyUrl": "" }
+        ]
+    }))
+    .unwrap();
+    merge_routing(&mut routing, &ApiRouting::default()).unwrap();
+    assert_eq!(routing.profiles[0].models, ["model-a"]);
+    assert_eq!(routing.profiles[1].model, "");
+
+    routing.profiles[0].models.extend([" model-b ".into(), "".into(), "model-a".into()]);
+    routing.profiles[0].model = "model-b".into();
+    merge_routing(&mut routing, &ApiRouting::default()).unwrap();
+
+    let saved = serde_json::to_value(&routing).unwrap();
+    let restored: ApiRouting = serde_json::from_value(saved).unwrap();
+    assert_eq!(restored.profiles[0].model, "model-b");
+    assert_eq!(restored.profiles[0].models, ["model-a", "model-b"]);
+    assert_eq!(restored.profiles[1].models, ["model-c"]);
+}
+
+#[test]
 fn reads_oauth_access_token_and_account_id() {
     let auth = serde_json::json!({
         "tokens": { "access_token": "oauth-token", "account_id": "acct_123" }

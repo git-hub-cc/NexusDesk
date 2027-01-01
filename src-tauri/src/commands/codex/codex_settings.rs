@@ -8,6 +8,7 @@ use std::{
 };
 
 static SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
+const DEFAULT_PROFILE_ID: &str = "nexusdesk-default";
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -116,12 +117,28 @@ pub(super) struct ApiProfile {
     pub id: String,
     pub name: String,
     pub model: String,
+    #[serde(default)]
+    pub(super) models: Vec<String>,
     pub proxy_url: String,
     pub api_key: Option<String>,
     #[serde(default)]
     pub api_key_configured: bool,
     #[serde(default, skip_serializing)]
     pub(super) api_key_source_ids: Vec<String>,
+}
+
+impl ApiProfile {
+    fn normalize_models(&mut self) {
+        self.model = self.model.trim().to_owned();
+        let mut seen = std::collections::HashSet::new();
+        self.models.retain_mut(|model| {
+            *model = model.trim().to_owned();
+            !model.is_empty() && seen.insert(model.clone())
+        });
+        if !self.model.is_empty() && seen.insert(self.model.clone()) {
+            self.models.push(self.model.clone());
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -194,7 +211,7 @@ fn merge_routing(routing: &mut ApiRouting, previous: &ApiRouting) -> Result<(), 
         if profile.id.is_empty() || !ids.insert(profile.id.clone()) {
             return Err("配置组标识重复或为空".into());
         }
-        profile.model = profile.model.trim().to_owned();
+        profile.normalize_models();
         profile.proxy_url = normalize_base_url(&profile.proxy_url);
         profile.api_key = profile
             .api_key
@@ -517,14 +534,10 @@ fn update_base_url(config: &mut toml::Value, value: &str) -> Result<(), String> 
 #[tauri::command]
 pub fn codex_settings_read() -> Result<CodexSettings, String> {
     let mut routing = api_routing()?;
-    for profile in &mut routing.profiles {
-        profile.api_key_configured = profile.api_key.is_some();
-        profile.api_key = None;
-    }
     let dir = codex_dir()?;
     let path = dir.join("config.toml");
     let mut config = read_config(&path)?;
-    // 仅首次初始化没有有效提供方的配置；已有配置只写入版本标记，不改动其数据。
+    // 仅首次初始化尚未配置模型或提供方的文件；已有配置只更新版本标记。
     let provider = config
         .get("model_provider")
         .and_then(toml::Value::as_str)
@@ -544,7 +557,8 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
                         .is_some_and(|value| !value.trim().is_empty())
                 })
             });
-    let valid_config = !provider.is_empty() || has_base_url;
+    let has_model = non_empty_config_model(&config).is_some();
+    let valid_config = !provider.is_empty() || has_base_url || has_model;
     let source = fs::read_to_string(&path).unwrap_or_default();
     let marker = format!("# NexusDesk version: {}", env!("CARGO_PKG_VERSION"));
     let current_marker = source.lines().next().unwrap_or_default();
@@ -589,6 +603,24 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
     let auth = read_json(&dir.join("auth.json"))?;
     let (api_key, _) = auth_credentials(&auth);
     let api_key_configured = api_key.is_some();
+    let model = non_empty_config_model(&config)
+        .unwrap_or_default()
+        .to_owned();
+    if routing.profiles.is_empty() {
+        routing.active_profile_id = DEFAULT_PROFILE_ID.into();
+        routing.profiles.push(ApiProfile {
+            id: DEFAULT_PROFILE_ID.into(),
+            name: "默认配置".into(),
+            model: model.clone(),
+            proxy_url: proxy_url.clone(),
+            api_key: non_empty_string(auth.get("OPENAI_API_KEY")),
+            ..Default::default()
+        });
+    }
+    for profile in &mut routing.profiles {
+        profile.normalize_models();
+        profile.api_key_configured = profile.api_key.take().is_some();
+    }
     let env = shell_environment(&config);
     Ok(CodexSettings {
         wire_api: config
@@ -608,11 +640,7 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
         idle_retry_seconds: routing.idle_retry_seconds,
         error_fallback: routing.error_fallback,
         error_limit: routing.error_limit,
-        model: config
-            .get("model")
-            .and_then(toml::Value::as_str)
-            .unwrap_or("")
-            .to_owned(),
+        model,
         proxy_url,
         api_key_configured,
         imagegen_proxy_url: env
@@ -641,13 +669,29 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
     })
 }
 
+fn non_empty_config_model(config: &toml::Value) -> Option<&str> {
+    config
+        .get("model")
+        .and_then(toml::Value::as_str)
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+}
+
 #[tauri::command]
 pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> {
     let _write_guard = SETTINGS_WRITE_LOCK
         .lock()
         .map_err(|error| format!("无法锁定 Codex 配置：{error}"))?;
     let dir = codex_dir()?;
-    let previous = api_routing()?;
+    let mut previous = api_routing()?;
+    if previous.profiles.is_empty() && !input.routing.profiles.is_empty() {
+        let auth = read_json(&dir.join("auth.json"))?;
+        previous.profiles.push(ApiProfile {
+            id: DEFAULT_PROFILE_ID.into(),
+            api_key: non_empty_string(auth.get("OPENAI_API_KEY")),
+            ..Default::default()
+        });
+    }
     merge_routing(&mut input.routing, &previous)?;
     if let Some(profile) = input
         .routing

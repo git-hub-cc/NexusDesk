@@ -3,7 +3,8 @@ import { useEditorSplit } from "../shared/useEditorSplit";
 import { useTransientFeedback } from "@/hooks/useTransientFeedback";
 import { EditorModeButtons } from "../shared/EditorModeButtons";
 import { settingsStorage } from "@/utils/globalSettings";
-import { memo, useEffect, useRef, useState, useMemo } from "react";
+import { showError } from "@/utils/dialogs";
+import { memo, useEffect, useRef, useState, useMemo, type MouseEvent } from "react";
 import { Play, Square, Clock, HardDrive, Globe, AlertTriangle, LoaderCircle, Check, Download } from "lucide-react";
 import { useWorkspaceStore, type Tab } from "@/stores/workspaceStore";
 import { CodeMirrorEditor } from "../code/CodeMirrorEditor";
@@ -250,8 +251,21 @@ const HttpRequestProgress = ({ startedAt }: { startedAt: number }) => {
   );
 };
 
-const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: string }) => {
+const HttpDebugger = memo(({ content, filePath, pane }: { content: string; filePath: string; pane: "left" | "right" }) => {
   const requests = useMemo(() => parseHttpFile(content), [content]);
+  const openResponseUrl = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || (event.button !== 0 && event.button !== 1)) return;
+    event.preventDefault();
+    try {
+      const url = new URL(event.currentTarget.href);
+      const state = useWorkspaceStore.getState();
+      const id = `browser:${crypto.randomUUID()}`;
+      state.openTab({ id, path: id, title: url.hostname, browser: { root: state.rootPath ?? "", url: url.href } }, { pane });
+    } catch (error) {
+      void showError(`打开链接失败：${String(error)}`);
+    }
+  };
+
   const readLimit = (name: string, fallback: number) => {
     const value = Number(settingsStorage.getItem(`nexusdesk.http.limits.${name}`));
     return Number.isSafeInteger(value) && value > 0 && Number.isSafeInteger(value * 1024 * 1024) ? value : fallback;
@@ -511,7 +525,9 @@ const HttpDebugger = memo(({ content, filePath }: { content: string; filePath: s
                             {extractedUrls.map(({ url, kind }, index) => <figure key={url} className="min-w-0">
                               {kind === "image" && <img src={url} alt={`Image ${index + 1}`} referrerPolicy="no-referrer" className="max-w-full h-auto" />}
                               {kind === "video" && <video src={url} controls preload="metadata" className="max-w-full h-auto" />}
-                              <figcaption className="mt-1 text-ui-sm/4 text-ide-accent break-all"><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></figcaption>
+                              <figcaption className="mt-1 text-ui-sm/4 text-ide-accent break-all">
+                                <a href={url} onClick={openResponseUrl} onAuxClick={openResponseUrl}>{url}</a>
+                              </figcaption>
                             </figure>)}
                             {!extractedUrls.length && <p className="text-ui-sm/4 text-ide-text-secondary">未识别到 URL。</p>}
 
@@ -589,7 +605,7 @@ export function HttpEditor({ tab, pane, active }: { tab: Tab; pane: "left" | "ri
         {mode === "split" && splitHandle}
         {mode !== "source" && (
           <div className={`ide-content-surface min-w-0 overflow-hidden ${mode === "split" ? "flex-1" : "w-full"}`} tabIndex={0}>
-            <HttpDebugger key={tab.path} filePath={tab.path} content={tab.content ?? ""} />
+            <HttpDebugger key={tab.path} filePath={tab.path} content={tab.content ?? ""} pane={pane} />
           </div>
         )}
       </div>

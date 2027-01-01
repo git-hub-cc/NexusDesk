@@ -12,6 +12,8 @@ const DRAFT_KEY = "nexusdesk.settingsDraft:codex";
 function isCodexProfile(value: unknown): value is CodexApiProfile {
   return isRecord(value) && typeof value.id === "string" && typeof value.name === "string"
     && typeof value.model === "string" && typeof value.proxyUrl === "string"
+    && (value.models === undefined
+      || (Array.isArray(value.models) && value.models.every(model => typeof model === "string")))
     && (value.apiKey == null || typeof value.apiKey === "string")
     && (value.apiKeyConfigured === undefined || typeof value.apiKeyConfigured === "boolean")
     && (value.apiKeySourceIds === undefined
@@ -21,7 +23,8 @@ function isCodexProfile(value: unknown): value is CodexApiProfile {
 function restoreSettings(settings: CodexSettings, draft: Record<string, unknown>): CodexSettings {
   return {
     ...settings,
-    profiles: Array.isArray(draft.profiles) && draft.profiles.every(isCodexProfile) ? draft.profiles : settings.profiles,
+    profiles: Array.isArray(draft.profiles) && draft.profiles.length > 0 && draft.profiles.every(isCodexProfile)
+      ? draft.profiles : settings.profiles,
     activeProfileId: typeof draft.activeProfileId === "string" ? draft.activeProfileId : settings.activeProfileId,
     timeoutFallback: typeof draft.timeoutFallback === "boolean" ? draft.timeoutFallback : settings.timeoutFallback,
     timeoutSeconds: typeof draft.timeoutSeconds === "number" && Number.isFinite(draft.timeoutSeconds)
@@ -57,7 +60,8 @@ export function CodexSettings() {
   const [errorFallback, setErrorFallback] = useState(false);
   const [errorLimit, setErrorLimit] = useState(3);
   const selected = profiles.find(profile => profile.id === activeProfileId);
-  const model = selected?.model ?? "";
+  const model = selected?.model.trim() ?? "";
+  const models = [...new Set([...(selected?.models ?? []), model].map(value => value.trim()).filter(Boolean))];
   const proxyUrl = selected?.proxyUrl ?? "";
   const apiKey = selected?.apiKey ?? "";
   const apiKeyConfigured = selected?.apiKeyConfigured ?? false;
@@ -169,7 +173,30 @@ export function CodexSettings() {
         </div>
       </div>
       <label className="grid gap-1">配置名称<input className={inputClass} value={selected?.name ?? ""} onChange={event => updateProfile({ name: event.target.value })} /></label>
-      <label className="grid gap-1">模型<input className={inputClass} value={model} onChange={event => updateProfile({ model: event.target.value })} placeholder="例如 gpt-5-codex" spellCheck={false} /></label>
+      <div className="grid gap-2">
+        <label className="grid gap-1">
+          <span className="flex flex-wrap items-baseline gap-x-2">当前模型<span className="text-ui-sm/4 text-ide-text-secondary">新开的 Codex 会话生效</span></span>
+          <select className={inputClass} value={model} onChange={event => updateProfile({ model: event.target.value, models })}>
+            <option value="">使用默认模型</option>
+            {models.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+        <form key={activeProfileId} className="flex flex-wrap items-end gap-3" onSubmit={event => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const name = String(new FormData(form).get("model") ?? "").trim();
+          if (!name) return;
+          updateProfile({ model: name, models: models.includes(name) ? models : [...models, name] });
+          form.reset();
+        }}>
+          <label className="grid flex-1 gap-1">模型名称<input name="model" className={inputClass} placeholder="例如 gpt-5-codex" required spellCheck={false} /></label>
+          <button type="submit" className="rounded-sm ide-button ide-button-secondary px-3 py-1.5">添加模型</button>
+          <button type="button" disabled={!model} className="rounded-sm ide-button ide-button-secondary px-3 py-1.5" onClick={() => {
+            const remaining = models.filter(name => name !== model);
+            updateProfile({ models: remaining, model: remaining[0] ?? "" });
+          }}>删除当前模型</button>
+        </form>
+      </div>
       {renderConnection({
         prefix: "", url: proxyUrl, key: apiKey, keyConfigured: apiKeyConfigured,
         setUrl: value => updateProfile({ proxyUrl: value }),
