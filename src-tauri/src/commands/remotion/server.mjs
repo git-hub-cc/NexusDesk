@@ -132,7 +132,6 @@ async function start() {
     jsx: 'automatic',
     outdir: 'preview',
     logLevel: 'silent',
-    define: {'process.env.NODE_ENV': '"production"'},
     loader: Object.fromEntries(
       ['png', 'jpg', 'webp', 'gif', 'svg', 'woff', 'woff2', 'ttf', 'mp3', 'mp4', 'webm', 'wav', 'jpeg'].map((x) => [
         '.' + x,
@@ -166,10 +165,14 @@ async function start() {
   } catch {
     refresh = '';
   }
-  const runtime = await build({
+  // 项目和播放器共享 React，因此两者必须使用相同的构建模式。
+  const previewOptions = {
     ...options,
+    define: {'process.env.NODE_ENV': JSON.stringify(refresh ? 'development' : 'production')},
+  };
+  const runtime = await build({
+    ...previewOptions,
     banner: {js: refresh},
-    define: refresh ? {'process.env.NODE_ENV': '"development"'} : options.define,
     stdin: {contents: scripts.preview, resolveDir: process.cwd(), loader: 'jsx'},
   });
   files.set('/runtime.js', runtime.outputFiles[0].contents);
@@ -185,7 +188,7 @@ async function start() {
     }
   }
   const watcher = await context({
-    ...options,
+    ...previewOptions,
     metafile: true,
     loader: {...options.loader, '.js': 'jsx'},
     entryPoints: {project: entry},

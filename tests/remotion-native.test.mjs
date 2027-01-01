@@ -157,9 +157,12 @@ test('原生预览按画面位置区分同名文字并支持双击编辑宣传�
     writeFileSync(resolve(dir, 'package.json'), '{"scripts":{"studio":"remotion studio index.jsx"}}');
     writeFileSync(entry, [
       "import {registerRoot, Composition, Sequence} from 'remotion';",
+      "import {renderToString} from 'react-dom/server';",
       "import {Promo, promoFrames} from './promo.jsx';",
       'const Scene = () => <Sequence><div>标题</div><div>{"标题"}</div></Sequence>;',
-      'registerRoot(() => <><Composition id="A" component={Scene} durationInFrames={30} fps={30} width={320} height={180}/>',
+      'const PreviewProbe = () => <span />;',
+      'const calculateMetadata = () => ({props: {markup: renderToString(<PreviewProbe />)}});',
+      'registerRoot(() => <><Composition id="A" component={Scene} durationInFrames={30} fps={30} width={320} height={180} calculateMetadata={calculateMetadata}/>',
       '<Composition id="NexusDeskPromo" component={Promo} durationInFrames={promoFrames} fps={30} width={1920} height={1080}/></>);',
     ].join('\n'));
     const read = (file) => readFileSync(resolve('src-tauri/src/commands/remotion', file), 'utf8');
@@ -190,7 +193,10 @@ test('原生预览按画面位置区分同名文字并支持双击编辑宣传�
     const send = (data) => page.evaluate((message) => {
       document.querySelector('iframe').contentWindow.postMessage(message, '*');
     }, data);
-    const version = await (await page.waitForFunction(() => window.events.find((event) => event.items)?.projectVersion)).jsonValue();
+    const initial = await (await page.waitForFunction(() => window.events.find((event) => event.items || event.error))).jsonValue();
+    assert.ok(initial.items, initial.error);
+    assert.equal(initial.items.find(({id}) => id === 'A').props.markup, '<span></span>');
+    const version = initial.projectVersion;
     await send({nativeComposition: 'A'});
     const {rows, revision} = await request({action: 'analyze', id: 'A', duration: 30, version});
     const [, second] = rows.filter((row) => row.text?.id);
@@ -223,7 +229,7 @@ test('原生预览按画面位置区分同名文字并支持双击编辑宣传�
       window.events.find((event) => event.items && event.projectVersion !== previous)?.projectVersion, version)).jsonValue();
     const id = 'NexusDeskPromo';
     const analyzed = await request({action: 'analyze', id, version: currentVersion, duration: 750});
-    const [textId, location] = Object.entries(analyzed.texts).find(([, text]) => text.value === '让工作，');
+    const [textId, location] = Object.entries(analyzed.texts).find(([, text]) => text.value === '让工作，666');
     assert.equal(location.path, promo);
     assert.ok(!analyzed.rows.some((row) => row.text?.id === textId));
     await send({nativeComposition: id, restore: {frame: 45}});
