@@ -416,6 +416,7 @@ fn session(owner: &str) -> Arc<Session> {
         video: Mutex::new(None),
         audio_session: Mutex::new(None),
         control: Mutex::new(None),
+        screen_timeout_before_mirror: Mutex::new(None),
         stopped: AtomicBool::new(false),
         restore_screen: AtomicBool::new(false),
         visible: AtomicBool::new(true),
@@ -573,6 +574,7 @@ fn installed_scrcpy_streams_h264_and_pcm_and_releases_its_forward() {
         serial,
         ..Arc::try_unwrap(session("smoke-test")).ok().unwrap()
     });
+    let original_timeout = read_screen_off_timeout(&session.serial).unwrap();
     let (sender, receiver) = std::sync::mpsc::channel();
     let saw_config = Arc::new(AtomicBool::new(false));
     let config = saw_config.clone();
@@ -620,9 +622,18 @@ fn installed_scrcpy_streams_h264_and_pcm_and_releases_its_forward() {
     } else {
         None
     };
+    let active_timeout = read_screen_off_timeout(&session.serial);
     let port = session.port.lock().unwrap().clone();
     session.stop();
     started.unwrap();
+    assert_eq!(
+        active_timeout.unwrap(),
+        MIRROR_SCREEN_OFF_TIMEOUT_MS.to_string()
+    );
+    assert_eq!(
+        read_screen_off_timeout(&session.serial).unwrap(),
+        original_timeout
+    );
     assert!(
         saw_config.load(Ordering::Acquire),
         "No H.264 config received"

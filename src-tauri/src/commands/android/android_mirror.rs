@@ -478,6 +478,7 @@ struct Session {
     video: Mutex<Option<TcpStream>>,
     audio_session: Mutex<Option<AudioSession>>,
     control: Mutex<Option<TcpStream>>,
+    screen_timeout_before_mirror: Mutex<Option<String>>,
     stopped: AtomicBool,
     restore_screen: AtomicBool,
     visible: AtomicBool,
@@ -547,6 +548,18 @@ fn android_sdk_directories() -> Vec<PathBuf> {
 
 const MIN_ANDROID_SDK: u32 = 33;
 const MIRROR_MAX_SIZES: [u32; 3] = [720, 1080, 1440];
+const MIRROR_SCREEN_OFF_TIMEOUT_MS: i32 = i32::MAX;
+
+fn screen_off_timeout_setting(serial: &str, operation: &[&str]) -> Result<String, String> {
+    let mut command = adb();
+    command.args(["-s", serial, "shell", "settings"]);
+    command.args(operation);
+    output_with_timeout(command, Duration::from_secs(2))
+}
+
+fn read_screen_off_timeout(serial: &str) -> Result<String, String> {
+    screen_off_timeout_setting(serial, &["get", "system", "screen_off_timeout"])
+}
 
 fn android_sdk(serial: &str) -> Result<u32, String> {
     let mut command = adb();
@@ -1342,6 +1355,21 @@ impl Session {
         Ok(())
     }
 
+    fn restore_screen_timeout(&self, original: &str) -> Result<(), String> {
+        let current = read_screen_off_timeout(&self.serial)?;
+        if current == original || current.parse() != Ok(MIRROR_SCREEN_OFF_TIMEOUT_MS) {
+            return Ok(());
+        }
+        // 只在会话设置的值仍生效时补写原值。
+        let operation = if original == "null" {
+            &["delete", "system", "screen_off_timeout"][..]
+        } else {
+            &["put", "system", "screen_off_timeout", original][..]
+        };
+        screen_off_timeout_setting(&self.serial, operation)?;
+        Ok(())
+    }
+
     fn write_control(&self, data: &[u8]) -> Result<(), String> {
         let _guard = self.lifecycle.lock().unwrap();
         if self.stopped.load(Ordering::Acquire) {
@@ -1409,12 +1437,30 @@ impl Session {
             }
         }
         if let Some(mut child) = self.child.lock().unwrap().take() {
-            if let Err(error) = child.kill() {
-                log::warn!(target: "android_mirror", "stop child kill id={} error={error}", self.id);
+            // 先让 scrcpy 响应套接字关闭并清理设备设置，再强制结束无响应的进程。
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) if !self.secondary && Instant::now() < deadline => {
+                        thread::sleep(Duration::from_millis(25));
+                    }
+                    _ => {
+                        if let Err(error) = child.kill() {
+                            log::warn!(target: "android_mirror", "stop child kill id={} error={error}", self.id);
+                        }
+                        if let Err(error) = child.wait() {
+                            log::warn!(target: "android_mirror", "stop child wait id={} error={error}", self.id);
+                        }
+                        break;
+                    }
+                }
             }
-            if let Err(error) = child.wait() {
-                log::warn!(target: "android_mirror", "stop child wait id={} error={error}", self.id);
-            }
+        }
+        if let Some(original) = self.screen_timeout_before_mirror.lock().unwrap().take()
+            && let Err(error) = self.restore_screen_timeout(&original)
+        {
+            log::warn!(target: "android_mirror", "restore screen timeout failed id={} serial={} error={error}", self.id, self.serial);
         }
         if let Some(port) = self.port.lock().unwrap().take().filter(|_| cleanup_forward) {
             let mut command = adb();
@@ -1493,6 +1539,7 @@ impl MirrorState {
             video: Mutex::new(None),
             audio_session: Mutex::new(None),
             control: Mutex::new(None),
+            screen_timeout_before_mirror: Mutex::new(None),
             stopped: AtomicBool::new(false),
             restore_screen: AtomicBool::new(false),
             visible: AtomicBool::new(true),
@@ -2416,9 +2463,21 @@ fn start(
             &format!("max_size={max_size}"),
         ]);
         let (display_sender, display_receiver) = std::sync::mpsc::sync_channel(1);
-        if secondary.is_some() {
+        let original_screen_timeout = if secondary.is_some() {
             command.args(["new_display=", "vd_destroy_content=false"]);
-        }
+            None
+        } else {
+            match read_screen_off_timeout(&session.serial) {
+                Ok(original) if original == "null" || original.parse::<i32>().is_ok() => {
+                    command.arg(format!("screen_off_timeout={MIRROR_SCREEN_OFF_TIMEOUT_MS}"));
+                    Some(original)
+                }
+                result => {
+                    log::warn!(target: "android_mirror", "skip screen timeout override id={} serial={} original={result:?}", session.id, session.serial);
+                    None
+                }
+            }
+        };
         {
             log::info!(target: "android_mirror", "stage=launch-scrcpy serial={} port={port}", session.serial);
             let mut child = session.child.lock().unwrap();
@@ -2438,6 +2497,7 @@ fn start(
                 collect_server_logs(stderr, session.id.clone(), session.serial.clone(), "stderr", secondary.is_some().then_some(display_sender));
             }
             log::info!(target: "android_mirror", "server launched id={} serial={} child_pid={}", session.id, session.serial, process.id());
+            *session.screen_timeout_before_mirror.lock().unwrap() = original_screen_timeout;
             *child = Some(process);
         }
         let deadline = Instant::now() + Duration::from_secs(12);
