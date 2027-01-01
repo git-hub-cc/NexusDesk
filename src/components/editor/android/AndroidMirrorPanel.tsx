@@ -1522,10 +1522,12 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   startPointerGestureRef.current = startPointerGesture;
   handleGestureShortcutRef.current = handleGestureShortcut;
   useEffect(() => {
+    const stage = mirrorStage.current;
     const element = canvas.current;
-    if (!connected || !element) return;
+    if (!connected || !stage || !element) return;
     const handleWheel = (event: WheelEvent) => {
       if (!visible.current || event.ctrlKey || event.metaKey) return;
+      if (event.target !== stage && event.target !== element) return;
       event.preventDefault();
       mousePosition.current = { clientX: event.clientX, clientY: event.clientY };
       const session = connection.current;
@@ -1557,8 +1559,8 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
         console.warn("[android-mirror] wheel gesture failed", reason);
       });
     };
-    element.addEventListener("wheel", handleWheel, { passive: false });
-    return () => element.removeEventListener("wheel", handleWheel);
+    stage.addEventListener("wheel", handleWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", handleWheel);
   }, [connected]);
   useEffect(() => () => {
     if (wheelStopTimer.current !== null) window.clearTimeout(wheelStopTimer.current);
