@@ -1,6 +1,8 @@
-import { isValidElement, memo, useEffect, useId, useRef, useState, type ComponentProps } from "react";
+import { isValidElement, memo, useEffect, useId, useRef, useState, type ComponentProps, type MouseEvent } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
+import { showError } from "@/utils/dialogs";
 
 function CodeBlock({ children, className }: ComponentProps<"code">) {
   const [expanded, setExpanded] = useState(false);
@@ -41,6 +43,22 @@ const components: Components = {
   table: ({ children }) => <div className="chat-table-scroll"><table>{children}</table></div>,
 };
 
-export const ChatMarkdown = memo(function ChatMarkdown({ content }: { content: string }) {
-  return <div className="chat-markdown"><Markdown remarkPlugins={[remarkGfm]} components={components} skipHtml>{content}</Markdown></div>;
+export const ChatMarkdown = memo(function ChatMarkdown({ content, pane }: { content: string; pane: "left" | "right" }) {
+  const openLink = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || !(event.target instanceof Element)) return;
+    const href = event.target.closest("a")?.getAttribute("href");
+    if (!href || !/^https?:\/\//i.test(href)) return;
+
+    event.preventDefault();
+    try {
+      const url = new URL(href);
+      const state = useWorkspaceStore.getState();
+      const id = `browser:${crypto.randomUUID()}`;
+      state.openTab({ id, path: id, title: url.hostname, browser: { root: state.rootPath ?? "", url: url.href } }, { pane });
+    } catch (error) {
+      void showError(`打开链接失败：${String(error)}`);
+    }
+  };
+
+  return <div className="chat-markdown" onClick={openLink}><Markdown remarkPlugins={[remarkGfm]} components={components} skipHtml>{content}</Markdown></div>;
 });

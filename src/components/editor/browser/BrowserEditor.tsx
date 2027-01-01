@@ -102,7 +102,7 @@ export function BrowserEditor({ tab, pane, active }: { tab: Tab; pane: "left" | 
   if (!visited && !active) return null;
   if (tab.browser?.url === MUSIC_HOME) return <MusicEditor active={active} tabId={tab.id} />;
   if (tab.browser?.url === VIDEO_HOME) return <VideoEditor active={active} tabId={tab.id} />;
-  if (tab.browser?.url === CHAT_HOME) return <ChatEditor active={active} />;
+  if (tab.browser?.url === CHAT_HOME) return <ChatEditor active={active} pane={pane} />;
   return tab.browser?.url === BROWSER_HOME && !tab.browser.homeHistory
     ? <NavigationEditor tab={tab} pane={pane} active={active} />
     : <NativeBrowserEditor tab={tab} pane={pane} active={active} />;

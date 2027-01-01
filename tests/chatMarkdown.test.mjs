@@ -14,12 +14,26 @@ const code = ts.transpileModule(source, {
 }).outputText;
 const require = createRequire(import.meta.url);
 const exports = {};
-new Function("require", "exports", code)(name => {
+const openedTabs = [];
+const workspace = {
+  rootPath: "C:/project",
+  openTab: (tab, options) => openedTabs.push({ tab, options }),
+};
+class LinkTarget {
+  constructor(href) { this.href = href; }
+  closest(selector) {
+    assert.equal(selector, "a");
+    return { getAttribute: name => name === "href" ? this.href : null };
+  }
+}
+new Function("require", "exports", "Element", code)(name => {
   if (name === "react-markdown") return { __esModule: true, default: Markdown };
   if (name === "remark-gfm") return { __esModule: true, default: remarkGfm };
+  if (name === "@/stores/workspaceStore") return { useWorkspaceStore: { getState: () => workspace } };
+  if (name === "@/utils/dialogs") return { showError: assert.fail };
   return require(name);
-}, exports);
-const render = content => renderToStaticMarkup(React.createElement(exports.ChatMarkdown, { content }));
+}, exports, LinkTarget);
+const render = content => renderToStaticMarkup(React.createElement(exports.ChatMarkdown, { content, pane: "left" }));
 
 test("多个代码块各有复制按钮，行内代码不增加按钮", () => {
   const html = render("`inline`\n\n```js\nconst a = 1;\n```\n\n```\n中文\n```");
@@ -34,4 +48,24 @@ test("未闭合代码块和 GFM 表格可渲染，HTML 与危险链接不执行"
   const html = render("|a|b|\n|-|-|\n|1|2|\n\n<script>alert(1)</script>\n\n[x](javascript:alert%281%29)");
   assert.match(html, /<table>/);
   assert.doesNotMatch(html, /<script|href="javascript:/);
+});
+
+test("网页链接阻止默认导航并在对话所在分屏打开，邮件链接保留默认行为", () => {
+  const onClick = exports.ChatMarkdown.type({ content: "", pane: "right" }).props.onClick;
+  let prevented = false;
+  const preventDefault = () => { prevented = true; };
+  onClick({ target: new LinkTarget("mailto:user@example.com"), preventDefault });
+  assert.equal(prevented, false);
+  assert.equal(openedTabs.length, 0);
+
+  const url = "https://example.com/page?q=1#section";
+  onClick({ target: new LinkTarget(url), preventDefault });
+  assert.equal(prevented, true);
+  assert.equal(openedTabs.length, 1);
+  const [{ tab, options }] = openedTabs;
+  assert.match(tab.id, /^browser:/);
+  assert.equal(tab.path, tab.id);
+  assert.equal(tab.title, "example.com");
+  assert.deepEqual(tab.browser, { root: "C:/project", url });
+  assert.deepEqual(options, { pane: "right" });
 });
