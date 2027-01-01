@@ -128,6 +128,11 @@ pub(super) struct ApiProfile {
 }
 
 impl ApiProfile {
+    fn prepare_for_display(&mut self) {
+        self.normalize_models();
+        self.api_key_configured = self.api_key.take().is_some();
+    }
+
     fn normalize_models(&mut self) {
         self.model = self.model.trim().to_owned();
         let mut seen = std::collections::HashSet::new();
@@ -174,6 +179,17 @@ impl Default for ApiRouting {
             use_webscout_search: false,
             imagegen_trust: false,
         }
+    }
+}
+
+fn default_profile(model: &str, proxy_url: &str, auth: &JsonValue) -> ApiProfile {
+    ApiProfile {
+        id: DEFAULT_PROFILE_ID.into(),
+        name: "默认配置".into(),
+        model: model.into(),
+        proxy_url: proxy_url.into(),
+        api_key: non_empty_string(auth.get("OPENAI_API_KEY")),
+        ..Default::default()
     }
 }
 
@@ -608,18 +624,12 @@ pub fn codex_settings_read() -> Result<CodexSettings, String> {
         .to_owned();
     if routing.profiles.is_empty() {
         routing.active_profile_id = DEFAULT_PROFILE_ID.into();
-        routing.profiles.push(ApiProfile {
-            id: DEFAULT_PROFILE_ID.into(),
-            name: "默认配置".into(),
-            model: model.clone(),
-            proxy_url: proxy_url.clone(),
-            api_key: non_empty_string(auth.get("OPENAI_API_KEY")),
-            ..Default::default()
-        });
+        routing
+            .profiles
+            .push(default_profile(&model, &proxy_url, &auth));
     }
     for profile in &mut routing.profiles {
-        profile.normalize_models();
-        profile.api_key_configured = profile.api_key.take().is_some();
+        profile.prepare_for_display();
     }
     let env = shell_environment(&config);
     Ok(CodexSettings {
@@ -686,11 +696,7 @@ pub fn codex_settings_save(mut input: CodexSettingsInput) -> Result<(), String> 
     let mut previous = api_routing()?;
     if previous.profiles.is_empty() && !input.routing.profiles.is_empty() {
         let auth = read_json(&dir.join("auth.json"))?;
-        previous.profiles.push(ApiProfile {
-            id: DEFAULT_PROFILE_ID.into(),
-            api_key: non_empty_string(auth.get("OPENAI_API_KEY")),
-            ..Default::default()
-        });
+        previous.profiles.push(default_profile("", "", &auth));
     }
     merge_routing(&mut input.routing, &previous)?;
     if let Some(profile) = input

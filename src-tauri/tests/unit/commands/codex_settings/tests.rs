@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn model_only_config_keeps_the_default_profile_key_on_first_save() {
+    let config: toml::Value = "model = ' legacy '".parse().unwrap();
+    let auth = serde_json::json!({"OPENAI_API_KEY": "test-key"});
+    let model = non_empty_config_model(&config).unwrap();
+    assert_eq!(model, "legacy");
+    let mut profile = default_profile(model, "", &auth);
+    profile.prepare_for_display();
+    assert_eq!(profile.models, ["legacy"]);
+    assert!(profile.api_key_configured);
+    assert!(!serde_json::to_string(&profile).unwrap().contains("test-key"));
+
+    let previous = ApiRouting {
+        profiles: vec![default_profile("", "", &auth)],
+        ..Default::default()
+    };
+    profile.model = "next".into();
+    let mut input = ApiRouting {
+        active_profile_id: profile.id.clone(),
+        profiles: vec![profile],
+        ..Default::default()
+    };
+    merge_routing(&mut input, &previous).unwrap();
+    assert_eq!(input.profiles[0].api_key.as_deref(), Some("test-key"));
+    assert_eq!(input.profiles[0].models, ["legacy", "next"]);
+    assert_eq!(non_empty_config_model(&"model = ' '".parse().unwrap()), None);
+}
+
+#[test]
 fn defaults_to_shift_enter_and_respects_existing_newline_bindings() {
     let empty = toml::Value::Table(Default::default());
     assert!(matches!(

@@ -461,12 +461,6 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
     cancelGesture();
     const current = connection.current;
     connection.current = null;
-    wheelGeneration.current++;
-    wheelDelta.current = 0;
-    if (wheelStopTimer.current !== null) {
-      window.clearTimeout(wheelStopTimer.current);
-      wheelStopTimer.current = null;
-    }
     window.clearTimeout(pointer.current?.holdTimer);
     pointer.current = null;
     setSwipeMode(false);
@@ -1430,6 +1424,12 @@ export function AndroidMirrorPanel({ active, pane, tabOpen = true, onFullscreenC
   };
   const connected = status === "connected";
   const cancelGesture = () => {
+    wheelGeneration.current++;
+    wheelDelta.current = 0;
+    if (wheelStopTimer.current !== null) {
+      window.clearTimeout(wheelStopTimer.current);
+      wheelStopTimer.current = null;
+    }
     const current = gesture.current;
     if (!current || current.cancelled) return;
     current.cancelled = true;

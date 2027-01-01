@@ -45,7 +45,7 @@ const components: Components = {
 
 export const ChatMarkdown = memo(function ChatMarkdown({ content, pane }: { content: string; pane: "left" | "right" }) {
   const openLink = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || !(event.target instanceof Element)) return;
+    if (event.defaultPrevented || (event.button !== 0 && event.button !== 1) || !(event.target instanceof Element)) return;
     const href = event.target.closest("a")?.getAttribute("href");
     if (!href || !/^https?:\/\//i.test(href)) return;
 
@@ -60,5 +60,5 @@ export const ChatMarkdown = memo(function ChatMarkdown({ content, pane }: { cont
     }
   };
 
-  return <div className="chat-markdown" onClick={openLink}><Markdown remarkPlugins={[remarkGfm]} components={components} skipHtml>{content}</Markdown></div>;
+  return <div className="chat-markdown" onClick={openLink} onAuxClick={openLink}><Markdown remarkPlugins={[remarkGfm]} components={components} skipHtml>{content}</Markdown></div>;
 });

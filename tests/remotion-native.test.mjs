@@ -1,7 +1,7 @@
 /* global window, document */
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {createRequire} from 'node:module';
@@ -140,7 +140,9 @@ test('原生文字保留源码位置，区分同名文字，安全写回并拒�
   }
 });
 
-test('原生预览按画面位置区分同名文字并支持双击编辑宣传片混排标题', {
+for (const refresh of [true, false]) test(refresh
+  ? '开发模式原生预览按画面位置区分同名文字并支持双击编辑宣传片混排标题'
+  : '缺少 React Refresh 时播放器与项目统一回退生产模式并正确计算元数据', {
   skip: !process.env.REMOTION_EDGE_TEST,
   timeout: 30000,
 }, async () => {
@@ -149,6 +151,11 @@ test('原生预览按画面位置区分同名文字并支持双击编辑宣传�
   const dir = mkdtempSync(resolve(brand, '.native-preview-test-'));
   let child, browser;
   try {
+    if (!refresh) {
+      const plugin = resolve(dir, 'node_modules/react-refresh');
+      mkdirSync(plugin, {recursive: true});
+      writeFileSync(resolve(plugin, 'babel.js'), "throw Error('Refresh unavailable');");
+    }
     const entry = resolve(dir, 'index.jsx');
     const promo = resolve(dir, 'promo.jsx');
     for (const file of ['promo.jsx', 'promo.css']) {
@@ -161,7 +168,7 @@ test('原生预览按画面位置区分同名文字并支持双击编辑宣传�
       "import {Promo, promoFrames} from './promo.jsx';",
       'const Scene = () => <Sequence><div>标题</div><div>{"标题"}</div></Sequence>;',
       'const PreviewProbe = () => <span />;',
-      'const calculateMetadata = () => ({props: {markup: renderToString(<PreviewProbe />)}});',
+      'const calculateMetadata = () => ({props: {markup: renderToString(<PreviewProbe />), mode: process.env.NODE_ENV}});',
       'registerRoot(() => <><Composition id="A" component={Scene} durationInFrames={30} fps={30} width={320} height={180} calculateMetadata={calculateMetadata}/>',
       '<Composition id="NexusDeskPromo" component={Promo} durationInFrames={promoFrames} fps={30} width={1920} height={1080}/></>);',
     ].join('\n'));
@@ -195,7 +202,11 @@ test('原生预览按画面位置区分同名文字并支持双击编辑宣传�
     }, data);
     const initial = await (await page.waitForFunction(() => window.events.find((event) => event.items || event.error))).jsonValue();
     assert.ok(initial.items, initial.error);
-    assert.equal(initial.items.find(({id}) => id === 'A').props.markup, '<span></span>');
+    const props = initial.items.find(({id}) => id === 'A').props;
+    assert.equal(props.markup, '<span></span>');
+    assert.equal(props.mode, refresh ? 'development' : 'production');
+    assert.equal(await page.frames()[1].evaluate(() => Boolean(window.refresh)), refresh);
+    if (!refresh) return;
     const version = initial.projectVersion;
     await send({nativeComposition: 'A'});
     const {rows, revision} = await request({action: 'analyze', id: 'A', duration: 30, version});

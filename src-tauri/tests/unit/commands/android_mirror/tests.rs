@@ -2,6 +2,74 @@ use super::*;
 use std::{io::Cursor, net::TcpListener};
 
 #[test]
+fn screen_timeout_override_requires_a_readable_primary_display() {
+    let mut command = Command::new("adb");
+    let mut secondary = session("secondary");
+    Arc::get_mut(&mut secondary).unwrap().secondary = true;
+    let primary = session("primary");
+    assert_eq!(
+        configure_screen_timeout(&mut command, &secondary, |_| panic!()),
+        None
+    );
+    for result in [Err("offline".into()), Ok("invalid".into()), Ok("".into())] {
+        assert_eq!(
+            configure_screen_timeout(&mut command, &primary, |_| result),
+            None
+        );
+    }
+    assert_eq!(command.get_args().count(), 0);
+    for original in ["30000", "null"] {
+        let mut command = Command::new("adb");
+        let saved = configure_screen_timeout(&mut command, &primary, |serial| {
+            assert_eq!(serial, primary.serial);
+            Ok(original.into())
+        });
+        assert_eq!(saved.as_deref(), Some(original));
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            ["screen_off_timeout=2147483647"]
+        );
+    }
+}
+
+#[test]
+fn screen_timeout_restore_preserves_user_changes_and_unset_values() {
+    for (original, current, expected) in [
+        ("30000", "2147483647", Some("put system screen_off_timeout 30000")),
+        ("null", "2147483647", Some("delete system screen_off_timeout")),
+        ("30000", "60000", None),
+        ("30000", "30000", None),
+        ("2147483647", "2147483647", None),
+        ("30000", "invalid", None),
+    ] {
+        let mut calls = Vec::new();
+        restore_timeout_setting(original, |operation| {
+            calls.push(operation.join(" "));
+            Ok(current.into())
+        })
+        .unwrap();
+        assert_eq!(calls[0], "get system screen_off_timeout");
+        assert_eq!(calls.get(1).map(String::as_str), expected);
+        assert_eq!(calls.len(), 1 + usize::from(expected.is_some()));
+    }
+}
+
+#[test]
+fn screen_timeout_restore_reports_read_and_write_failures() {
+    for failure in ["get", "put", "delete"] {
+        let original = if failure == "delete" { "null" } else { "30000" };
+        let result = restore_timeout_setting(original, |operation| {
+            if operation[0] == failure {
+                Err("offline".into())
+            } else {
+                Ok("2147483647".into())
+            }
+        });
+        assert_eq!(result, Err("offline".into()));
+    }
+}
+
+#[test]
 fn secondary_mirrors_coexist_with_the_main_mirror_and_close_independently() {
     let state = MirrorState::default();
     let (main, _) = state.reserve("main", "primary", "phone".into(), false).unwrap();

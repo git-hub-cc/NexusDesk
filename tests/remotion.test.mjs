@@ -90,8 +90,26 @@ test(
     let child, browser;
     try {
       mkdirSync(resolve(cwd, 'src'));
-      for (const file of ['package.json', 'src/index.jsx', 'src/promo.jsx'])
-        copyFileSync(resolve(brand, file), resolve(cwd, file));
+      copyFileSync(resolve(brand, 'package.json'), resolve(cwd, 'package.json'));
+      copyFileSync(resolve(brand, 'src/promo.jsx'), resolve(cwd, 'src/brand.jsx'));
+      writeFileSync(resolve(cwd, 'src/promo.css'), '@import "../../src/promo.css";');
+      // 宣传片已改用原生文字，在测试入口单独保留可编辑图层的预览和导出回归。
+      writeFileSync(resolve(cwd, 'src/index.jsx'), [
+        "import {Composition, registerRoot} from 'remotion';",
+        "import {Promo} from './promo.jsx';",
+        "const Root = () => <Composition id='NexusDeskPromo' component={Promo}",
+        "  width={1920} height={1080} fps={30} durationInFrames={600}/>;",
+        "registerRoot(Root);",
+      ].join('\n'));
+      writeFileSync(resolve(cwd, 'src/promo.jsx'), [
+        "import {Promo as Brand} from './brand.jsx';",
+        "export function Promo({overrides}) {",
+        "  const {x=0, y=0, text, ...style} = overrides?.['01-title'] ?? {};",
+        "  return <><Brand/><div data-nexus-text='01-title' style={{position:'absolute',",
+        "    left:110+x, top:310+y, ...style}}>{text ?? '标题'}</div></>;",
+        "}",
+        "Promo.textLayers = [{id:'01-title', from:0, end:150}];",
+      ].join('\n'));
       const read = (file) => readFileSync(resolve('src-tauri/src/commands/remotion', file), 'utf8');
       child = spawn(process.execPath, ['--input-type=module', '-e', read('server.mjs')], {
         cwd,
@@ -105,10 +123,12 @@ test(
           preview: read('preview.jsx'),
           media: read('media.mjs'),
           render: read('render.mjs'),
-          encoder: readFileSync(resolve(brand, 'src/encode.jsx'), 'utf8'),
+          encoder: read('encode.jsx'),
+          project: read('project.mjs'),
         }) + '\n',
       );
-      const url = (await lines.next()).value;
+      const {url, entry} = JSON.parse((await lines.next()).value);
+      assert.equal(entry, 'src/index.jsx');
       assert.match(url, /^http:/);
       browser = await chromium.launch({channel: 'msedge'});
       const page = await browser.newPage();
@@ -244,7 +264,9 @@ test(
       );
       await receive('items');
       const parsed = await request({action: 'analyze', id: info.id, duration: 600});
-      const {patch} = await request({action: 'patch', revision: parsed.revision, index: 2, field: 'from', value: 7});
+      const index = parsed.rows.findIndex((row) => row.kind === 'Sequence' && row.fields.from === 5);
+      assert.ok(index >= 0, JSON.stringify(parsed.rows));
+      const {patch} = await request({action: 'patch', revision: parsed.revision, index, field: 'from', value: 7});
       assert.equal(patch.source.slice(patch.from, patch.to), '5');
       writeFileSync(source, patch.source.slice(0, patch.from) + patch.insert + patch.source.slice(patch.to));
       await receive('items');
@@ -347,7 +369,7 @@ test(
     } finally {
       child?.kill();
       await browser?.close();
-      rmSync(cwd, {recursive: true, force: true});
+      rmSync(cwd, {recursive: true, force: true, maxRetries: 5});
     }
   },
 );

@@ -111,8 +111,11 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
   };
   const panel = { async requestFullscreen() { throw new Error("DOM fullscreen must not be used by the mirror"); } };
   const drawnFrames = [];
+  const stage = Object.assign(new MirrorElement(), {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 560, height: 1000 }),
+  });
   const canvas = Object.assign(new MirrorElement(), {
-    width: 300, height: 150, tone: 0, focus() {}, setPointerCapture() {},
+    width: 300, height: 150, clientHeight: 960, tone: 0, focus() {}, setPointerCapture() {},
     getBoundingClientRect: () => ({ left: 10, top: 20, width: 540, height: 960 }),
     getContext: () => ({
       drawImage: frame => { canvas.tone = frame.tone ?? 0; canvas.detail = frame.detail; drawnFrames.push(frame); }, clearRect() {},
@@ -131,6 +134,7 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
   const hasAndroidMirrorTab = state => state.leftTabs.includes(mirrorTab) || state.rightTabs.includes(mirrorTab);
   const useWorkspaceStore = Object.assign(selector => selector(workspaceState), { getState: () => workspaceState });
   const bindings = {
+    WheelEvent: { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 },
     useAndroidTabAudioStore: Object.assign(selector => selector(audioState), {
       getState: () => audioState,
       setState: patch => Object.assign(audioState, typeof patch === "function" ? patch(audioState) : patch),
@@ -253,9 +257,12 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
     si = ri = ei = 0;
     const tree = Component({ active, pane, secondary, tabOpen });
     tree.props.ref.current = panel;
-    flatten(tree).find(node => node.type === "canvas").props.ref.current = canvas;
+    const nodes = flatten(tree);
+    const screen = nodes.find(node => node.type === "canvas");
+    screen.props.ref.current = canvas;
+    nodes.find(node => node.children.includes(screen)).props.ref.current = stage;
     runEffects(0, 100);
-    return flatten(tree);
+    return nodes;
   };
   const packet = (flags, bytes, sentAtMs) => {
     const buffer = new ArrayBuffer(12 + bytes.length + (sentAtMs === undefined ? 0 : 8));
@@ -267,6 +274,16 @@ function harness({ audioStart = () => {}, updateAudioApps = () => true, tabAudio
   };
   return { render, renderSettings, renderRecentApps, workspaceState, mirrorTab, audioState, startTabAudio: bindings.startAndroidTabAudio, stopTabAudio: bindings.stopAndroidTabAudio, calls, audioEvents, decoders, canvas, drawnFrames, releaseStart, releaseStop, releaseAudioClose, releaseScreenOff, releaseKey, packet, document, host, fullscreenCalls,
     refreshDevices: bindings.refreshAndroidDevices,
+    wheel(deltaY, { target = stage, clientX = 5, clientY = 260, ...extra } = {}) {
+      document.elementFromPoint = (x, y) => x === clientX && y === clientY ? target : null;
+      const event = Object.assign(new Event("wheel", { cancelable: true }), {
+        deltaY, deltaMode: 0, clientX, clientY, ...extra,
+      });
+      // Node 的 EventTarget 不支持冒泡，在容器派发时保留原始命中元素。
+      Object.defineProperty(event, "target", { value: target });
+      stage.dispatchEvent(event);
+      return event.defaultPrevented;
+    },
     deviceChange: (healthy = true) => deviceEvents?.onmessage(healthy),
     clipboardChange: text => { clipboardText = text; clipboardEvent?.(); },
     listConnectedDevices: bindings.listConnectedAndroidDevices,
@@ -592,6 +609,119 @@ async function swipeHarness(fullscreen = true, secondary) {
   };
   return h;
 }
+
+for (const fullscreen of [false, true]) test(`${fullscreen ? "fullscreen" : "windowed"} wheel swipes use the pointer on the canvas and the default center in the margins`, async () => {
+  const h = await swipeHarness(fullscreen);
+  try {
+    assert.equal(h.wheel(80, { target: h.canvas, clientX: 145 }), true);
+    await tick();
+    assert.deepEqual(h.gestures().map(({ gesture, center }) => ({ gesture, center })), [
+      { gesture: "up", center: { x: 0.25, y: 0.25 } },
+    ]);
+    await h.finishGesture();
+    assert.equal(h.wheel(-80), true);
+    await tick();
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["up", "down"]);
+    assert.equal(h.gestures()[1].center, undefined);
+    await h.finishGesture();
+  } finally { h.unmount(); await tick(); }
+});
+
+test("wheel events over controls or with zoom modifiers stay unhandled", async () => {
+  const h = await swipeHarness(false);
+  try {
+    assert.equal(h.wheel(80, { target: new MirrorElement() }), false);
+    assert.equal(h.wheel(80, { ctrlKey: true }), false);
+    assert.equal(h.wheel(80, { target: h.canvas, metaKey: true }), false);
+    await tick();
+    assert.deepEqual(h.gestures(), []);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("wheel deltas accumulate across units and reset after idle", async () => {
+  const h = await swipeHarness(false);
+  try {
+    h.wheel(79);
+    await h.runTimeouts(120);
+    h.wheel(4, { deltaMode: 1 });
+    await tick();
+    assert.deepEqual(h.gestures(), []);
+    h.wheel(16);
+    await tick();
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["up"]);
+    await h.finishGesture();
+  } finally { h.unmount(); await tick(); }
+});
+
+test("wheel swipes run one at a time and discard the remaining steps after idle", async () => {
+  const h = await swipeHarness(false);
+  try {
+    h.wheel(1, { deltaMode: 2 });
+    await tick();
+    assert.equal(h.gestures().length, 1);
+    await h.finishGesture();
+    assert.deepEqual(h.gestures().map(call => call.gesture), ["up", "up"]);
+    await h.runTimeouts(120);
+    await h.finishGesture();
+    assert.equal(h.gestures().length, 2);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("wheel deltas below the threshold do not carry over when the document is hidden", async () => {
+  const h = await swipeHarness(false);
+  try {
+    h.wheel(79);
+    h.visibility(true);
+    h.visibility(false);
+    h.wheel(1);
+    await tick();
+    assert.deepEqual(h.gestures(), []);
+  } finally { h.unmount(); await tick(); }
+});
+
+for (const reason of ["inactive", "disconnect"]) test(`wheel swipes drop queued input on ${reason}`, async () => {
+  const h = await swipeHarness(false);
+  try {
+    h.wheel(160);
+    await tick();
+    assert.equal(h.gestures().length, 1);
+    const [{ id, gestureId }] = h.gestures();
+    if (reason === "inactive") h.render(false);
+    else h.render().find(node => node.props["aria-label"] === "断开").props.onClick();
+    await tick();
+    if (reason === "disconnect") h.render();
+    assert.equal(h.wheel(80), false);
+    assert.deepEqual(h.cancellations(), [{ id, gestureId }]);
+    if (reason === "inactive") h.render();
+    await h.finishGesture();
+    assert.equal(h.gestures().length, 1);
+  } finally { h.unmount(); await tick(); }
+});
+
+test("重连后清除旧滚轮余量，单次滚动只触发新会话的一次手势", async () => {
+  const h = await swipeHarness(false);
+  try {
+    h.wheel(79);
+    h.render().find(node => node.props["aria-label"] === "断开").props.onClick();
+    await tick();
+    h.render();
+    await tick();
+    connect(h.render());
+    await tick();
+    h.decoders.at(-1).options.output({ displayWidth: 1080, displayHeight: 1920, close() {} });
+    h.render();
+    h.wheel(1);
+    await tick();
+    assert.deepEqual(h.gestures(), []);
+    h.wheel(79);
+    await tick();
+    const sessions = h.calls.filter(call => call.command === "mirror_start");
+    assert.equal(sessions.length, 2);
+    assert.equal(h.gestures()[0].id, sessions[1].args.id);
+    await h.finishGesture();
+    assert.equal(h.gestures().length, 1);
+  } finally { h.unmount(); await tick(); }
+});
 
 test("secondary back disables on the initial page and after restoring the app", async () => {
   const h = await swipeHarness(false, { serial: "secondary-phone", maxSize: 720 });

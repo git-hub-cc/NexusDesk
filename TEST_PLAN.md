@@ -164,6 +164,22 @@ npm run test:android
 
 Android 两项用例串行检查文件往返传输和 scrcpy 音视频流及端口释放。性能测量在同一台空闲机器上执行，记录各次输出，用例通过仅表示测量完成。
 
+### Android、Codex、链接和 Remotion 专项回归
+
+在仓库根目录运行。前两条离线命令使用模拟设备、配置和事件，不要求连接手机或登录账号。Android 真机另按上节执行，核对镜像期间的熄屏时间和关闭后的原始值。
+
+```powershell
+node --test tests/androidMirror.test.mjs tests/codexSettings.test.mjs tests/chatMarkdown.test.mjs tests/httpStreamExtraction.test.mjs
+npm run test:rust -- --lib -- android_mirror codex_settings
+```
+
+Remotion 的浏览器用例默认跳过。准备 Edge、FFmpeg 及品牌项目开发依赖（首次安装执行 `npm ci --prefix content/brand`）。在新的 PowerShell 会话运行以下命令，核对开发模式、缺少 React Refresh 时的生产模式、热更新、文字编辑、媒体分析、导出与取消。记录实际编码路径，回退软件编码时不能将 GPU 编码标为通过。
+
+```powershell
+$env:REMOTION_EDGE_TEST = '1'
+node --test tests/remotion-native.test.mjs tests/remotion.test.mjs
+```
+
 ### Sherpa-ONNX 模型补测
 
 升级 Sherpa-ONNX 或其运行库时，使用本地 SenseVoice 模型和一段有预期文字的语音样例。测试会验证两次识别以及取消检查。有桌面会话时，同时用 CLI 提交转写并等待同一任务 ID 完成，核对 `data.result.text`。
@@ -193,6 +209,7 @@ npm run test:stt
 | 浏览器 | browser、codex-bound-browser、codexBrowserLaunch | 导航、标签生命周期、布局、下载、链接与会话恢复 |
 | 聊天、Codex | chat、codex | 输入发送、Markdown、滚动、配置、导出与启动 |
 | 终端、远程 | terminal、remoteWorkspace | 工作目录、输入焦点、历史记录、链接、断线与重连 |
+| Remotion | remotion、remotion-native | 预览、元数据、热更新、时间轴、文字编辑及导出，按专项回归启用 Edge 用例 |
 | 媒体、语音 | music、gdMusic、video、speech、douyinResolver | 播放进度、快捷键、歌词、麦克风权限与识别结束 |
 | CLI | 涉及播放器或媒体界面时选择 music、video 相关测试 | CLI Rust 测试和命令行验收，重点覆盖参数、输出、任务与桌面会话 |
 | Android | android | 连接、镜像窗口、文件传输、关闭与资源释放 |
@@ -254,6 +271,15 @@ $LASTEXITCODE
 | UI-11 | 在样例数据库执行查询、编辑并保存，关闭重开，再尝试无效 SQL | 成功操作可查询确认，错误有反馈，连接可继续使用 |
 | UI-12 | 按改动涉及的功能连接 Android、远程服务、语音模型或 AI 服务，完成一次操作并断开重连 | 成功路径、失败反馈、取消和资源释放均符合界面操作结果 |
 | UI-13 | 在跟踪 HTTPS 远程分支的临时仓库中，依次验证远程分支与本地同步、远程分支领先一个提交时的「刷新远程 Git 状态」 | 分别显示「远程分支已是最新」和「发现远程更新（落后 1 个提交）」。远程跟踪引用已更新，本地 HEAD、暂存区和工作区保持原状，无 TLS 错误 |
+
+### 交互专项验收
+
+| 编号 | 操作 | 预期结果 |
+| --- | --- | --- |
+| UI-14 | Android 窗口及全屏下分别在画面、留白、工具按钮滚动，尝试 Ctrl 或 Meta 加滚轮。快速滚动中切换标签、隐藏窗口，再断开重连 | 画面内按指针位置滑动，留白使用默认中心。控件和缩放组合键不触发手势。恢复后无旧手势或重复监听，控制台无被动监听器阻止默认事件的警告 |
+| UI-15 | 记录测试设备原熄屏时间。分别运行主屏、副屏，测试正常退出、启动失败、断线后重连、快速重连和关闭应用。另在主屏期间手动更改熄屏时间 | 主屏在线时延长熄屏时间，副屏不覆盖。正常退出恢复原值，保留用户手动更改。设备不可达时检查失败日志，重连后核对实际值，必要时手动还原并记录偏差 |
+| UI-16 | 在隔离测试账户中从只有 model 的旧配置启动，使用测试密钥。添加、切换、删除模型，切换配置组，重启后新建会话 | 默认组保留原模型和密钥，界面不回显密钥。模型列表按组独立，删除最后一项回到默认值。重新打开设置及新会话使用已保存选择 |
+| UI-17 | 左右分屏分别从对话和 HTTP 响应的 URL 列表左击、中击、右击含查询参数和片段的链接，另点对话邮件链接 | 左键和中键只在来源分屏打开一个内置浏览器标签，地址完整。右键不打开标签，邮件链接保留原行为 |
 
 标准回归执行 UI-01 至 UI-05，并执行改动涉及的其他项目。外部服务、账号、设备、模型和 GUI 自动化能力缺失时记录 BLOCKED。发布验收补充目标安装包的首次安装、覆盖升级、启动、旧数据读取、卸载结果，并记录安装包版本和测试系统版本。
 

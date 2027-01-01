@@ -557,6 +557,43 @@ fn screen_off_timeout_setting(serial: &str, operation: &[&str]) -> Result<String
     output_with_timeout(command, Duration::from_secs(2))
 }
 
+fn configure_screen_timeout(
+    command: &mut Command,
+    session: &Session,
+    read: impl FnOnce(&str) -> Result<String, String>,
+) -> Option<String> {
+    if session.secondary {
+        return None;
+    }
+    match read(&session.serial) {
+        Ok(original) if original == "null" || original.parse::<i32>().is_ok() => {
+            command.arg(format!("screen_off_timeout={MIRROR_SCREEN_OFF_TIMEOUT_MS}"));
+            Some(original)
+        }
+        result => {
+            log::warn!(target: "android_mirror", "skip screen timeout override id={} serial={} original={result:?}", session.id, session.serial);
+            None
+        }
+    }
+}
+
+fn restore_timeout_setting(
+    original: &str,
+    mut settings: impl FnMut(&[&str]) -> Result<String, String>,
+) -> Result<(), String> {
+    let current = settings(&["get", "system", "screen_off_timeout"])?;
+    if current == original || current.parse() != Ok(MIRROR_SCREEN_OFF_TIMEOUT_MS) {
+        return Ok(());
+    }
+    // 只在会话设置的值仍生效时补写原值。
+    if original == "null" {
+        settings(&["delete", "system", "screen_off_timeout"])?;
+    } else {
+        settings(&["put", "system", "screen_off_timeout", original])?;
+    }
+    Ok(())
+}
+
 fn read_screen_off_timeout(serial: &str) -> Result<String, String> {
     screen_off_timeout_setting(serial, &["get", "system", "screen_off_timeout"])
 }
@@ -1356,18 +1393,9 @@ impl Session {
     }
 
     fn restore_screen_timeout(&self, original: &str) -> Result<(), String> {
-        let current = read_screen_off_timeout(&self.serial)?;
-        if current == original || current.parse() != Ok(MIRROR_SCREEN_OFF_TIMEOUT_MS) {
-            return Ok(());
-        }
-        // 只在会话设置的值仍生效时补写原值。
-        let operation = if original == "null" {
-            &["delete", "system", "screen_off_timeout"][..]
-        } else {
-            &["put", "system", "screen_off_timeout", original][..]
-        };
-        screen_off_timeout_setting(&self.serial, operation)?;
-        Ok(())
+        restore_timeout_setting(original, |operation| {
+            screen_off_timeout_setting(&self.serial, operation)
+        })
     }
 
     fn write_control(&self, data: &[u8]) -> Result<(), String> {
@@ -2463,21 +2491,11 @@ fn start(
             &format!("max_size={max_size}"),
         ]);
         let (display_sender, display_receiver) = std::sync::mpsc::sync_channel(1);
-        let original_screen_timeout = if secondary.is_some() {
+        if secondary.is_some() {
             command.args(["new_display=", "vd_destroy_content=false"]);
-            None
-        } else {
-            match read_screen_off_timeout(&session.serial) {
-                Ok(original) if original == "null" || original.parse::<i32>().is_ok() => {
-                    command.arg(format!("screen_off_timeout={MIRROR_SCREEN_OFF_TIMEOUT_MS}"));
-                    Some(original)
-                }
-                result => {
-                    log::warn!(target: "android_mirror", "skip screen timeout override id={} serial={} original={result:?}", session.id, session.serial);
-                    None
-                }
-            }
-        };
+        }
+        let original_screen_timeout =
+            configure_screen_timeout(&mut command, session, read_screen_off_timeout);
         {
             log::info!(target: "android_mirror", "stage=launch-scrcpy serial={} port={port}", session.serial);
             let mut child = session.child.lock().unwrap();

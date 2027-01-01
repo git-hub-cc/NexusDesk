@@ -54,12 +54,12 @@ test("网页链接阻止默认导航并在对话所在分屏打开，邮件链�
   const onClick = exports.ChatMarkdown.type({ content: "", pane: "right" }).props.onClick;
   let prevented = false;
   const preventDefault = () => { prevented = true; };
-  onClick({ target: new LinkTarget("mailto:user@example.com"), preventDefault });
+  onClick({ button: 0, target: new LinkTarget("mailto:user@example.com"), preventDefault });
   assert.equal(prevented, false);
   assert.equal(openedTabs.length, 0);
 
   const url = "https://example.com/page?q=1#section";
-  onClick({ target: new LinkTarget(url), preventDefault });
+  onClick({ button: 0, target: new LinkTarget(url), preventDefault });
   assert.equal(prevented, true);
   assert.equal(openedTabs.length, 1);
   const [{ tab, options }] = openedTabs;
@@ -68,4 +68,18 @@ test("网页链接阻止默认导航并在对话所在分屏打开，邮件链�
   assert.equal(tab.title, "example.com");
   assert.deepEqual(tab.browser, { root: "C:/project", url });
   assert.deepEqual(options, { pane: "right" });
+});
+
+test("对话链接中键打开左侧分屏，右键和已处理的点击不重复打开", () => {
+  openedTabs.length = 0;
+  const { onClick, onAuxClick } = exports.ChatMarkdown.type({ content: "", pane: "left" }).props;
+  const target = new LinkTarget("http://example.org/path");
+  onClick({ button: 0, target, defaultPrevented: true, preventDefault: assert.fail });
+  onAuxClick({ button: 2, target, preventDefault: assert.fail });
+  assert.equal(openedTabs.length, 0);
+  let prevented = false;
+  onAuxClick({ button: 1, target, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(openedTabs.length, 1);
+  assert.deepEqual(openedTabs[0].options, { pane: "left" });
 });
